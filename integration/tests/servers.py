@@ -78,12 +78,20 @@ class ResponsesHandler(BaseHTTPRequestHandler):
         assert self.path == "/v1/responses"
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.requests.append(body)
-        if self.server.mode == "failure":
+        error_message = "fixture failure" if self.server.mode == "failure" else None
+        if body.get("text", {}).get("format", {}).get("type") == "json_object" and not any(
+            "json" in item.get("content", "").lower() for item in body["input"]
+        ):
+            error_message = "Input must mention JSON"
+        if error_message:
             self.send_response(400)
             self.send_header("Content-Type", "application/json")
+            self.send_header("x-request-id", "req_fixture")
             self.end_headers()
             self.wfile.write(
-                b'{"error":{"message":"fixture failure","type":"invalid_request_error"}}'
+                json.dumps(
+                    {"error": {"message": error_message, "type": "invalid_request_error"}}
+                ).encode()
             )
             return
         tool_done = any(item.get("type") == "function_call_output" for item in body["input"])

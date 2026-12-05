@@ -1,5 +1,6 @@
 import json
 from copy import deepcopy
+from pathlib import Path
 from uuid import uuid4
 
 JOBS = "/api/v1/jobs"
@@ -27,7 +28,7 @@ def test_agent_edits_a_job_draft_and_rejects_an_invalid_revision(editor):
     assert saved["job"]["status"] == "draft"
     assert saved["turns"] == [{**first, "answer": "Added two passes."}]
     prompt = backend.llm.requests[0]
-    context = json.loads(prompt["input"][0]["content"])
+    context = json.loads(prompt["input"][1]["content"])
     output = context["definition_schema"]["$defs"]["Generate3dgsPass"]["x-pass-outputs"]
     assert output["model"]["$ref"] == "#/$defs/GaussianSplatAssetRef"
     assert not prompt.get("tools")
@@ -42,12 +43,12 @@ def test_agent_edits_a_job_draft_and_rejects_an_invalid_revision(editor):
     saved = backend.request("POST", chat, json=second).json()
     assert saved["job"]["definition"] == revised
     assert saved["job"]["status"] == "draft"
-    assert backend.llm.requests[-1]["input"][1:3] == [
+    assert backend.llm.requests[-1]["input"][2:4] == [
         {"role": "user", "content": first["message"]},
         {"role": "assistant", "content": "Added two passes."},
     ]
     assert (
-        json.loads(backend.llm.requests[-1]["input"][0]["content"])["job_definition"] == DEFINITION
+        json.loads(backend.llm.requests[-1]["input"][1]["content"])["job_definition"] == DEFINITION
     )
 
     invalid = deepcopy(DEFINITION)
@@ -76,3 +77,17 @@ def test_chat_history_is_scoped_to_its_job(editor):
     body = {"id": str(uuid4()), "message": "What can I add?"}
     backend.request("POST", f"{JOBS}/{one['id']}/chat", json=body)
     assert backend.request("GET", f"{JOBS}/{two['id']}/chat").json()["turns"] == []
+
+
+def test_job_chat_logs_provider_error_without_response_body(editor):
+    backend = editor
+    job = backend.request("POST", JOBS, 201, json={"definition": {"passes": []}}).json()
+    chat = f"{JOBS}/{job['id']}/chat"
+    backend.llm.mode = "failure"
+
+    backend.request("POST", chat, 502, json={"id": str(uuid4()), "message": "Add a pass."})
+
+    log = Path(backend.log.name).read_text()
+    assert "OpenAI job draft request failed: model=" in log
+    assert "status=400 code=None request_id=req_fixture error=BadRequestError" in log
+    assert "fixture failure" not in log

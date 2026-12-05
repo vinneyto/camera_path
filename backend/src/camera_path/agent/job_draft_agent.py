@@ -1,12 +1,15 @@
 """Build a proposal for a job draft without running its passes."""
 
 import json
+import logging
 
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import ValidationError
 
 from camera_path.services.job_pass_models import PASS_OUTPUTS, JobDefinition
 from camera_path.services.library_metadata import LibraryError
+
+logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = (
     "You edit a Camera Path job draft. Use only the supplied pass schemas and named outputs. "
@@ -40,8 +43,8 @@ class JobDraftAgent:
             async with AsyncOpenAI(api_key=self.api_key) as client:
                 response = await client.responses.create(
                     model=self.model,
-                    instructions=INSTRUCTIONS,
                     input=[
+                        {"role": "developer", "content": INSTRUCTIONS},
                         {"role": "developer", "content": json.dumps(context)},
                         *history,
                         {"role": "user", "content": message},
@@ -49,6 +52,15 @@ class JobDraftAgent:
                     text={"format": {"type": "json_object"}},
                 )
         except OpenAIError as error:
+            logger.warning(
+                "OpenAI job draft request failed: model=%s status=%s code=%s "
+                "request_id=%s error=%s",
+                self.model,
+                getattr(error, "status_code", None),
+                getattr(error, "code", None),
+                getattr(error, "request_id", None),
+                type(error).__name__,
+            )
             raise LibraryError("job_agent_request_failed", 502) from error
         return response.output_text
 
