@@ -10,6 +10,8 @@ import { Badge, Button } from "@camera-path/ui-kit";
 import { JobResultCard } from "./job-result-card";
 import { JobSourceImage } from "./job-source-image";
 import { JOB_TYPE_LABELS } from "@camera-path/types/job-types";
+import { isPassJob } from "@camera-path/types/is-pass-job";
+import { PassJobWorkspace } from "./pass-job-workspace";
 
 export function JobDetailsPage() {
   const resource = useJobResource();
@@ -17,6 +19,17 @@ export function JobDetailsPage() {
   const { canEdit, status: worker } = useInferenceStatus(
     job?.status === "queued" && !!job.inference_command,
   );
+  if (isPassJob(job)) {
+    return (
+      <PassJobWorkspace
+        job={job}
+        canEdit={canEdit}
+        refreshing={resource.isFetching}
+        refreshError={resource.isError}
+        onRefresh={() => void resource.refetch()}
+      />
+    );
+  }
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 px-5 py-12">
@@ -67,14 +80,6 @@ export function JobDetailsPage() {
             aria-live="polite"
           >
             <Badge>{inferenceJobLabel(job, worker)}</Badge>
-            {canEdit && job.status === "draft" && "definition" in job && (
-              <Link
-                className="underline"
-                href={`/jobs/new?jobId=${encodeURIComponent(job.id)}`}
-              >
-                Edit with agent
-              </Link>
-            )}
             {job.completed_at ? (
               <time dateTime={job.completed_at}>
                 {new Date(job.completed_at).toLocaleString()}

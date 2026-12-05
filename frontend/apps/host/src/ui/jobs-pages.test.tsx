@@ -15,12 +15,12 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { featureSlots } from "@host/composition/feature-slots";
 import { JobsPage } from "./jobs-page";
-import { JobCreatePage } from "./job-create-page";
 import { JobDetailsPage } from "./job-details-page";
 
 const { identity, push } = vi.hoisted(() => ({
@@ -30,7 +30,6 @@ const { identity, push } = vi.hoisted(() => ({
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push }),
-  useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => identity,
@@ -107,13 +106,7 @@ function mount(detailId?: string) {
   const page = (detailId?: string) => (
     <QueryClientProvider client={client}>
       <SlotProvider features={featureSlots}>
-        {detailId === "new" ? (
-          <JobCreatePage />
-        ) : detailId ? (
-          <JobDetailsPage jobId={detailId} />
-        ) : (
-          <JobsPage />
-        )}
+        {detailId ? <JobDetailsPage jobId={detailId} /> : <JobsPage />}
       </SlotProvider>
     </QueryClientProvider>
   );
@@ -165,16 +158,48 @@ it("shows an empty public list without creation controls for guests", async () =
   expect(requests.every((request) => request.method === "GET")).toBe(true);
 });
 
-it("opens the job builder without creating a draft until the first message", async () => {
+it("creates a named draft from the list and opens the agent at the job URL", async () => {
+  const draft: JobChat = {
+    job: {
+      ...pending,
+      name: "Chair workflow",
+      status: "draft",
+      definition: { schema_version: 1, passes: [] },
+      execution: { passes: {} },
+    },
+    turns: [],
+  };
+  const create = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith("/chat")) return Response.json(draft);
+      if (url === "/api/v1/jobs" && options.method === "POST") {
+        create(JSON.parse(String(options.body)));
+        return Response.json(draft.job, { status: 201 });
+      }
+      return Response.json(url === "/api/v1/jobs" ? [] : draft.job);
+    }),
+  );
   const view = mount();
   await screen.findByText("No jobs yet.");
-  fireEvent.click(screen.getByRole("button", { name: "Create job" }));
-  expect(push).toHaveBeenCalledWith("/jobs/new");
-  const count = requests.length;
+  const submit = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Create job",
+  });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Job name" }), {
+    target: { value: "  Chair workflow  " },
+  });
+  fireEvent.click(submit);
+  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
+  expect(create).toHaveBeenCalledExactlyOnceWith({
+    name: "Chair workflow",
+    definition: { schema_version: 1, passes: [] },
+  });
 
-  view.changeJob("new");
+  view.changeJob(id);
 
-  expect(screen.getByRole("heading", { name: "Create job" })).toBeTruthy();
+  await screen.findByRole("heading", { name: "Chair workflow" });
   const plan = screen.getByRole("region", { name: "Job plan" });
   const chat = screen.getByRole("region", { name: "Job agent" });
   expect(
@@ -187,7 +212,6 @@ it("opens the job builder without creating a draft until the first message", asy
     (screen.getByRole("button", { name: "Start job" }) as HTMLButtonElement)
       .disabled,
   ).toBe(true);
-  expect(requests).toHaveLength(count);
 });
 
 it("edits a saved job with the agent and starts it separately", async () => {
@@ -198,16 +222,16 @@ it("edits a saved job with the agent and starts it separately", async () => {
       definition: { schema_version: 1, passes: [] },
       execution: { passes: {} },
     },
-    turns: [],
+    turns: [{ id, message: "Can you plan a chair?", answer: "I can." }],
   };
   const posts: string[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, options: RequestInit) => {
-      if (options.method === "GET") return Response.json(draft);
+      if (options.method === "GET") {
+        return Response.json(url.endsWith("/chat") ? draft : draft.job);
+      }
       posts.push(url);
-      if (url === "/api/v1/jobs")
-        return Response.json(draft.job, { status: 201 });
       if (url.endsWith("/start")) {
         draft = { ...draft, job: { ...draft.job, status: "queued" } };
         return Response.json(draft.job);
@@ -244,12 +268,17 @@ it("edits a saved job with the agent and starts it separately", async () => {
             ],
           },
         },
-        turns: [{ ...submitted, answer: "Saved two passes." }],
+        turns: [...draft.turns, { ...submitted, answer: "Saved two passes." }],
       };
       return Response.json(draft);
     }),
   );
-  mount("new");
+  mount(id);
+  const composer = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+    name: "Message to job agent",
+  });
+  await screen.findByText("I can.");
+  await waitFor(() => expect(composer.disabled).toBe(false));
   function send(text: string) {
     fireEvent.change(
       screen.getByRole("textbox", { name: "Message to job agent" }),
@@ -263,8 +292,8 @@ it("edits a saved job with the agent and starts it separately", async () => {
   await screen.findByText("Saved two passes.");
   expect(screen.getByText("image.image")).toBeTruthy();
   expect(screen.getByText("draft")).toBeTruthy();
-  expect(window.location.search).toBe(`?jobId=${id}`);
-  expect(posts).toEqual(["/api/v1/jobs", `/api/v1/jobs/${id}/chat`]);
+  expect(posts).toEqual([`/api/v1/jobs/${id}/chat`]);
+  expect(push).not.toHaveBeenCalled();
 
   send("Bad edit");
   expect((await screen.findByRole("alert")).textContent).toContain(
@@ -275,19 +304,41 @@ it("edits a saved job with the agent and starts it separately", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Start job" }));
   await screen.findByText("queued");
   expect(posts.at(-1)).toBe(`/api/v1/jobs/${id}/start`);
+  expect(composer.disabled).toBe(true);
 });
 
-it("links an existing pass job draft to its agent conversation", async () => {
-  const draft: JobChat["job"] = {
-    ...pending,
-    status: "draft",
-    definition: { schema_version: 1, passes: [] },
-    execution: { passes: {} },
+it("shows guests the result in its pass card without requesting the conversation", async () => {
+  identity.canEdit = false;
+  const finished: JobChat["job"] = {
+    ...completed,
+    definition: {
+      schema_version: 1,
+      passes: [
+        {
+          id: "model",
+          type: "generate_3dgs",
+          input: { image: { asset_id: "input-image" } },
+        },
+      ],
+    },
+    execution: {
+      passes: { model: { status: "succeeded" } },
+      asset_bindings: { model: { model: [{ asset_id: asset.id }] } },
+    },
   };
-  job = draft;
+  job = finished;
   mount(id);
-  const link = await screen.findByRole("link", { name: "Edit with agent" });
-  expect(link.getAttribute("href")).toBe(`/jobs/new?jobId=${id}`);
+  const list = await screen.findByRole("list", { name: "Job passes" });
+  expect(within(list).getByText("Parameters and result")).toBeTruthy();
+  expect(
+    within(list)
+      .getByRole("link", { name: /Generated cloud/ })
+      .getAttribute("href"),
+  ).toBe(`/library/${asset.id}`);
+  expect(screen.queryByRole("region", { name: "Job agent" })).toBeNull();
+  expect(requests.every((request) => !request.url.endsWith("/chat"))).toBe(
+    true,
+  );
 });
 
 it("refreshes pass borders from their individual results while the job is active", async () => {
@@ -324,13 +375,14 @@ it("refreshes pass borders from their individual results while the job is active
     },
     turns: [],
   };
-  const read = vi.fn(async () => Response.json(thread));
+  const read = vi.fn(async (url: string) =>
+    Response.json(url.endsWith("/chat") ? thread : thread.job),
+  );
   vi.stubGlobal("fetch", read);
-  window.history.replaceState(null, "", `/jobs/new?jobId=${id}`);
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 
   try {
-    mount("new");
+    mount(id);
     const list = await screen.findByRole("list", { name: "Job passes" });
     const [image, edit, model] = within(list).getAllByRole("listitem");
     expect(image.classList.contains("border-emerald-500/70")).toBe(true);
@@ -340,7 +392,7 @@ it("refreshes pass borders from their individual results while the job is active
     thread.job.status = "failed";
     thread.job.execution.passes.edit = { status: "failed" };
     await act(() => vi.advanceTimersByTimeAsync(JOBS_POLL_INTERVAL_MS));
-    await within(edit).findByText("Status: failed");
+    await within(edit).findByText("failed");
     expect(edit.classList.contains("border-destructive/70")).toBe(true);
     expect(image.classList.contains("border-emerald-500/70")).toBe(true);
     expect(model.classList.contains("border-border")).toBe(true);

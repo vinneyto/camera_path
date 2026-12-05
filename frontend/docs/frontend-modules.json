@@ -550,24 +550,6 @@
           ]
         },
         {
-          "name": "onDraftCreated",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
-            "line": 12,
-            "column": 39
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
-              "line": 42,
-              "column": 9,
-              "expression": "onDraftCreated"
-            }
-          ]
-        },
-        {
           "name": "patch",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1354,9 +1336,9 @@
           "usages": [
             {
               "file": "packages/api/src/resources/use-job-resource.ts",
-              "line": 11,
+              "line": 20,
               "column": 17,
-              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n    },\n  })"
+              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n      refetchInterval: ({ state: { data } }) =>\n        data?.status === 200 &&\n        isPassJob(data.data) &&\n        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)\n          ? JOBS_POLL_INTERVAL_MS\n          : false,\n    },\n  })"
             }
           ]
         },
@@ -1710,7 +1692,7 @@
           "usages": [
             {
               "file": "packages/api/src/resources/use-job-resource.ts",
-              "line": 10,
+              "line": 19,
               "column": 17,
               "expression": "useJobId(id)"
             }
@@ -3357,10 +3339,13 @@
       "files": [
         "packages/features/job-details/src/index.ts",
         "packages/features/job-details/src/ui/job-details-page.tsx",
+        "packages/features/job-details/src/ui/job-draft-error.ts",
         "packages/features/job-details/src/ui/job-image-result.tsx",
+        "packages/features/job-details/src/ui/job-pass-list.tsx",
         "packages/features/job-details/src/ui/job-result-card.tsx",
         "packages/features/job-details/src/ui/job-scene-placement.tsx",
-        "packages/features/job-details/src/ui/job-source-image.tsx"
+        "packages/features/job-details/src/ui/job-source-image.tsx",
+        "packages/features/job-details/src/ui/pass-job-workspace.tsx"
       ],
       "slots": {
         "jobs": {
@@ -3368,14 +3353,69 @@
             {
               "name": "JobDetailsPage",
               "file": "packages/features/job-details/src/ui/job-details-page.tsx",
-              "line": 14,
+              "line": 16,
               "column": 1
             }
           ]
         }
       },
-      "actions": [],
+      "actions": [
+        {
+          "name": "useEditJobThroughChat",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
+            "line": 11,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
+              "line": 35,
+              "column": 16,
+              "expression": "useEditJobThroughChat"
+            }
+          ]
+        },
+        {
+          "name": "useStartJobDraft",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
+            "line": 12,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
+              "line": 36,
+              "column": 17,
+              "expression": "useStartJobDraft"
+            }
+          ]
+        }
+      ],
       "selectors": [
+        {
+          "name": "useGetJobChat",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 2548,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
+              "line": 32,
+              "column": 18,
+              "expression": "useGetJobChat(job.id, {\n    query: { enabled: canEdit, retry: false },\n  })"
+            }
+          ]
+        },
         {
           "name": "useInferenceStatus",
           "kind": "api-hook",
@@ -3388,7 +3428,7 @@
           "usages": [
             {
               "file": "packages/features/job-details/src/ui/job-details-page.tsx",
-              "line": 17,
+              "line": 19,
               "column": 39,
               "expression": "useInferenceStatus(\n    job?.status === \"queued\" && !!job.inference_command,\n  )"
             }
@@ -3400,13 +3440,13 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/resources/use-job-resource.ts",
-            "line": 9,
+            "line": 18,
             "column": 1
           },
           "usages": [
             {
               "file": "packages/features/job-details/src/ui/job-details-page.tsx",
-              "line": 15,
+              "line": 17,
               "column": 20,
               "expression": "useJobResource()"
             }
@@ -3421,16 +3461,11 @@
       "entrypoint": "packages/features/jobs/src/index.ts",
       "files": [
         "packages/features/jobs/src/index.ts",
-        "packages/features/jobs/src/ui/create-job-button.tsx",
         "packages/features/jobs/src/ui/image-file-preview.tsx",
         "packages/features/jobs/src/ui/image-job-create-form.tsx",
         "packages/features/jobs/src/ui/job-create-form.tsx",
-        "packages/features/jobs/src/ui/job-create-page.tsx",
-        "packages/features/jobs/src/ui/job-draft-error.ts",
-        "packages/features/jobs/src/ui/job-draft-workspace.tsx",
         "packages/features/jobs/src/ui/job-input-editor.tsx",
         "packages/features/jobs/src/ui/job-list-item.tsx",
-        "packages/features/jobs/src/ui/job-pass-list.tsx",
         "packages/features/jobs/src/ui/jobs-page.tsx",
         "packages/features/jobs/src/ui/optional-job-name.tsx",
         "packages/features/jobs/src/ui/parse-generation-input.ts",
@@ -3443,15 +3478,7 @@
             {
               "name": "JobsPage",
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 9,
-              "column": 1
-            }
-          ],
-          "create": [
-            {
-              "name": "JobCreatePage",
-              "file": "packages/features/jobs/src/ui/job-create-page.tsx",
-              "line": 8,
+              "line": 12,
               "column": 1
             }
           ]
@@ -3487,46 +3514,16 @@
           },
           "usages": [
             {
+              "file": "packages/features/jobs/src/ui/jobs-page.tsx",
+              "line": 15,
+              "column": 18,
+              "expression": "useCreateJobMutation"
+            },
+            {
               "file": "packages/features/jobs/src/ui/text-job-create-form.tsx",
               "line": 26,
               "column": 20,
               "expression": "useCreateJobMutation"
-            }
-          ]
-        },
-        {
-          "name": "useEditJobThroughChat",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
-            "line": 12,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 41,
-              "column": 16,
-              "expression": "useEditJobThroughChat"
-            }
-          ]
-        },
-        {
-          "name": "useStartJobDraft",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
-            "line": 12,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 46,
-              "column": 17,
-              "expression": "useStartJobDraft"
             }
           ]
         }
@@ -3543,34 +3540,10 @@
           },
           "usages": [
             {
-              "file": "packages/features/jobs/src/ui/create-job-button.tsx",
-              "line": 9,
+              "file": "packages/features/jobs/src/ui/jobs-page.tsx",
+              "line": 13,
               "column": 23,
               "expression": "useAuth()"
-            },
-            {
-              "file": "packages/features/jobs/src/ui/job-create-page.tsx",
-              "line": 9,
-              "column": 32,
-              "expression": "useAuth()"
-            }
-          ]
-        },
-        {
-          "name": "useGetJobChat",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/client/generated/client.ts",
-            "line": 2548,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 27,
-              "column": 18,
-              "expression": "useGetJobChat(jobId ?? \"\", {\n    query: {\n      enabled: jobId !== null,\n      retry: false,\n      refetchInterval: ({ state: { data } }) => {\n        const status = data?.status === 200 ? data.data.job.status : undefined;\n        return status === \"queued\" ||\n          status === \"running\" ||\n          status === \"stopping\"\n          ? JOBS_POLL_INTERVAL_MS\n          : false;\n      },\n    },\n  })"
             }
           ]
         },
@@ -3586,7 +3559,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 12,
+              "line": 18,
               "column": 30,
               "expression": "useInferenceStatus(\n    entries.some((job) => job.status === \"queued\" && job.inference_command),\n  )"
             }
@@ -3604,7 +3577,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 10,
+              "line": 16,
               "column": 16,
               "expression": "useJobsCatalog()"
             }
@@ -4326,7 +4299,6 @@
         "packages/features/projects/src/index.ts",
         "packages/features/projects/src/ports/editor-only.tsx",
         "packages/features/projects/src/ui/content.tsx",
-        "packages/features/projects/src/ui/project-create-form.tsx",
         "packages/features/projects/src/ui/project-list.tsx"
       ],
       "slots": {
@@ -5533,7 +5505,6 @@
         "apps/host/src/ui/cli-authorization/cli-authorization.tsx",
         "apps/host/src/ui/commands/workspace-commands.tsx",
         "apps/host/src/ui/feature-page-route.tsx",
-        "apps/host/src/ui/job-create-page.tsx",
         "apps/host/src/ui/job-details-page.tsx",
         "apps/host/src/ui/jobs-page.tsx",
         "apps/host/src/ui/project-list/index.ts",
@@ -5564,7 +5535,6 @@
         "src/app/api/v1/[...path]/route.ts",
         "src/app/cli/authorize/page.tsx",
         "src/app/jobs/[jobId]/page.tsx",
-        "src/app/jobs/new/page.tsx",
         "src/app/jobs/page.tsx",
         "src/app/layout.tsx",
         "src/app/library/[assetId]/page.tsx",
@@ -6492,6 +6462,7 @@
         "packages/types/src/index.ts",
         "packages/types/src/inference-job-label.ts",
         "packages/types/src/inference.ts",
+        "packages/types/src/is-pass-job.ts",
         "packages/types/src/job-types.ts",
         "packages/types/src/path-position.ts",
         "packages/types/src/project.ts",
@@ -6532,6 +6503,8 @@
         "packages/ui-kit/src/lib/cn.ts",
         "packages/ui-kit/src/lib/use-pointer-tap.ts",
         "packages/ui-kit/src/modal.tsx",
+        "packages/ui-kit/src/named-create-form.tsx",
+        "packages/ui-kit/src/pass-card.tsx",
         "packages/ui-kit/src/separator.tsx",
         "packages/ui-kit/src/textarea.tsx",
         "packages/ui-kit/src/theme/theme-provider.tsx",

@@ -3,8 +3,17 @@
 import { useEffect } from "react";
 import { API_URL } from "@camera-path/api/config";
 import { useJobId } from "@camera-path/store";
+import type { JobStatus } from "@camera-path/types/api";
+import { isPassJob } from "@camera-path/types/is-pass-job";
 import { useGetJob } from "../client/generated/client";
 import { ApiError } from "../client/orval-fetch";
+import { JOBS_POLL_INTERVAL_MS } from "../constants";
+
+const ACTIVE_PASS_JOB_STATUSES = new Set<JobStatus>([
+  "queued",
+  "running",
+  "stopping",
+]);
 
 export function useJobResource(id?: string) {
   const jobId = useJobId(id);
@@ -13,11 +22,19 @@ export function useJobResource(id?: string) {
       retry: (attempt, error) =>
         !(error instanceof ApiError && [404, 422].includes(error.status)) &&
         attempt < 2,
+      refetchInterval: ({ state: { data } }) =>
+        data?.status === 200 &&
+        isPassJob(data.data) &&
+        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)
+          ? JOBS_POLL_INTERVAL_MS
+          : false,
     },
   });
-  const status =
-    query.data?.status === 200 ? query.data.data.status : undefined;
-  const active = status === "queued" || status === "running";
+  const job = query.data?.status === 200 ? query.data.data : undefined;
+  const active =
+    job &&
+    !isPassJob(job) &&
+    (job.status === "queued" || job.status === "running");
   const { refetch } = query;
 
   useEffect(() => {

@@ -3,9 +3,9 @@ import { useDeleteProjectMutation } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useProjectsCatalog } from "@camera-path/api/resources";
 import { useRouter } from "next/navigation";
+import { NamedCreateForm } from "@camera-path/ui-kit/named-create-form";
 
 import { useCreateProjectMutation } from "@camera-path/actions";
-import { ProjectCreateForm } from "./project-create-form";
 import { ProjectList } from "./project-list";
 export function ProjectsContent() {
   const query = useProjectsCatalog();
@@ -18,7 +18,9 @@ export function ProjectsContent() {
     <>
       {canEdit && (
         <div className="mb-4">
-          <ProjectCreateForm
+          <NamedCreateForm
+            label="Project name"
+            placeholder="New project name"
             disabled={create.isPending}
             onCreate={async (name) => {
               try {

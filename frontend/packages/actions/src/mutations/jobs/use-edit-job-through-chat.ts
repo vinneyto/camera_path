@@ -1,15 +1,14 @@
 "use client";
 
 import {
-  createJob,
   getGetJobChatQueryKey,
-  getListJobsQueryKey,
+  getGetJobQueryKey,
   sendJobChatMessage,
 } from "@camera-path/api/client/generated/client";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-export function useEditJobThroughChat(onDraftCreated: (id: string) => void) {
+export function useEditJobThroughChat() {
   const cache = useQueryClient();
   return useMutation({
     mutationFn: async ({
@@ -17,33 +16,12 @@ export function useEditJobThroughChat(onDraftCreated: (id: string) => void) {
       message,
       messageId,
     }: {
-      jobId: string | null;
+      jobId: string;
       message: string;
       messageId: string;
     }) => {
-      let id = jobId;
-      if (!id) {
-        const {
-          data: job,
-          status,
-          headers,
-        } = await createJob({
-          definition: { schema_version: 1, passes: [] },
-        });
-        if (status !== 201 || !("definition" in job)) {
-          throw new Error("Could not create a job draft.");
-        }
-        id = job.id;
-        cache.setQueryData(getGetJobChatQueryKey(id), {
-          data: { job, turns: [] },
-          status: 200,
-          headers,
-        });
-        onDraftCreated(id);
-        void cache.invalidateQueries({ queryKey: getListJobsQueryKey() });
-      }
       try {
-        const response = await sendJobChatMessage(id, {
+        const response = await sendJobChatMessage(jobId, {
           id: messageId,
           message,
         });
@@ -52,15 +30,24 @@ export function useEditJobThroughChat(onDraftCreated: (id: string) => void) {
         return response;
       } catch (error) {
         if (error instanceof ApiError && error.status === 409) {
-          void cache.invalidateQueries({ queryKey: getGetJobChatQueryKey(id) });
+          void cache.invalidateQueries({
+            queryKey: getGetJobChatQueryKey(jobId),
+          });
+          void cache.invalidateQueries({ queryKey: getGetJobQueryKey(jobId) });
         }
         throw error;
       }
     },
     onSuccess: async (response) => {
-      const queryKey = getGetJobChatQueryKey(response.data.job.id);
-      await cache.cancelQueries({ queryKey });
-      cache.setQueryData(queryKey, response);
+      const job = response.data.job;
+      const chatKey = getGetJobChatQueryKey(job.id);
+      const jobKey = getGetJobQueryKey(job.id);
+      await Promise.all([
+        cache.cancelQueries({ queryKey: chatKey }),
+        cache.cancelQueries({ queryKey: jobKey }),
+      ]);
+      cache.setQueryData(chatKey, response);
+      cache.setQueryData(jobKey, { ...response, data: job });
     },
   });
 }

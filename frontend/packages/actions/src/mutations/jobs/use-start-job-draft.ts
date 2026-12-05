@@ -19,14 +19,18 @@ export function useStartJobDraft() {
     },
     onSuccess: async (response) => {
       const id = response.data.id;
-      const queryKey = getGetJobChatQueryKey(id);
-      await cache.cancelQueries({ queryKey });
-      cache.setQueryData<{ data: JobChat }>(queryKey, (previous) =>
+      const chatKey = getGetJobChatQueryKey(id);
+      const jobKey = getGetJobQueryKey(id);
+      await Promise.all([
+        cache.cancelQueries({ queryKey: chatKey }),
+        cache.cancelQueries({ queryKey: jobKey }),
+      ]);
+      cache.setQueryData<{ data: JobChat }>(chatKey, (previous) =>
         previous
           ? { ...previous, data: { ...previous.data, job: response.data } }
           : previous,
       );
-      cache.setQueryData(getGetJobQueryKey(id), response);
+      cache.setQueryData(jobKey, response);
       void cache.invalidateQueries({ queryKey: getListJobsQueryKey() });
     },
   });

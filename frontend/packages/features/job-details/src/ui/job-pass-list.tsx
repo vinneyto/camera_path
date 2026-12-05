@@ -1,8 +1,6 @@
-import type {
-  JobDefinition,
-  PassJob,
-  PassStateStatus,
-} from "@camera-path/types/api";
+import type { JobDefinition, PassJob } from "@camera-path/types/api";
+import { PassCard } from "@camera-path/ui-kit/pass-card";
+import { JobResultCard } from "./job-result-card";
 
 const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
   publish_image: "Publish image",
@@ -12,15 +10,8 @@ const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
   replace_anchor_with_asset: "Replace anchor with asset",
 };
 
-const STATUS_BORDER: Record<PassStateStatus, string> = {
-  pending: "border-border",
-  running: "border-border",
-  succeeded: "border-emerald-500/70",
-  failed: "border-destructive/70",
-};
-
-export function JobPassList({ job }: { job?: PassJob }) {
-  const passes = job?.definition.passes ?? [];
+export function JobPassList({ job }: { job: PassJob }) {
+  const passes = job.definition.passes;
 
   if (passes.length === 0) {
     return (
@@ -33,14 +24,25 @@ export function JobPassList({ job }: { job?: PassJob }) {
   return (
     <ol className="w-full max-w-md space-y-3" aria-label="Job passes">
       {passes.map((pass) => {
-        const status = job?.execution.passes[pass.id]?.status ?? "pending";
+        const run = job.execution.passes[pass.id];
+        const bindings = job.execution.asset_bindings?.[pass.id] ?? {};
+        const assetIds = new Set(
+          Object.values(bindings)
+            .flat()
+            .map(({ asset_id }) => asset_id),
+        );
         return (
-          <li
+          <PassCard
             key={pass.id}
-            className={`min-w-0 rounded-md border p-3 ${STATUS_BORDER[status]}`}
+            label={PASS_LABELS[pass.type]}
+            status={run?.status}
+            error={run?.error?.message}
+            details={{
+              input: pass.input,
+              output: { ...run?.outputs, ...bindings },
+            }}
+            bordered
           >
-            <h3 className="text-sm font-medium">{PASS_LABELS[pass.type]}</h3>
-            <span className="sr-only">Status: {status}</span>
             <code className="break-all text-xs text-muted-foreground">
               {pass.id}
             </code>
@@ -56,15 +58,14 @@ export function JobPassList({ job }: { job?: PassJob }) {
                 </p>
               );
             })}
-            <details className="mt-2 text-xs">
-              <summary className="w-fit cursor-pointer text-muted-foreground">
-                Inputs
-              </summary>
-              <pre className="mt-2 whitespace-pre-wrap break-all rounded bg-muted p-2">
-                {JSON.stringify(pass.input, null, 2)}
-              </pre>
-            </details>
-          </li>
+            {job.assets
+              .filter((asset) => assetIds.has(asset.id))
+              .map((asset) => (
+                <div className="mt-2" key={asset.id}>
+                  <JobResultCard asset={asset} />
+                </div>
+              ))}
+          </PassCard>
         );
       })}
     </ol>
