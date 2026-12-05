@@ -41,7 +41,7 @@ def test_upgrade_adopts_tables_created_by_backend(previous_database, partial):
             connection.execute("DROP INDEX uq_inference_active_job")
             connection.execute("DROP TABLE inference_uploads")
 
-    command.upgrade(config, "head")
+    command.upgrade(config, "20261122_0028")
     with sqlite3.connect(database) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
             ("20261122_0028",)

@@ -19,6 +19,7 @@ from camera_path.services.io import blocking_io
 from camera_path.services.job_completion_models import MAX_MESSAGE_BYTES
 from camera_path.services.job_inputs import JOB_INPUT_SCHEMAS, validate_job_input
 from camera_path.services.job_naming import text_generation_name
+from camera_path.services.job_pass_models import JobDefinition, PassExecution
 from camera_path.services.library import (
     IMAGE_FORMATS,
     MAX_IMAGE_BYTES,
@@ -98,6 +99,11 @@ class Job(JobFields):
     input: dict[str, Any] | None
     assets: list[LibraryAsset]
     input_asset: LibraryAsset | None = None
+
+
+class PassJob(Job):
+    definition: JobDefinition
+    execution: PassExecution
 
 
 class JobResultSummary(BaseModel):
@@ -230,32 +236,54 @@ class JobService:
 
     async def list(self, project_id: str | None = None) -> list[JobSummary]:
         async with self.sessions() as session:
-            jobs = await session.scalars(
-                select(JobRecord)
-                .where(
-                    JobRecord.scene_placement["project_id"].as_string() == project_id
-                    if project_id is not None
-                    else True
-                )
-                .options(
-                    selectinload(JobRecord.assets)
-                    .load_only(
-                        LibraryAssetRecord.id, LibraryAssetRecord.name, LibraryAssetRecord.status
+            jobs = (
+                await session.scalars(
+                    select(JobRecord)
+                    .where(
+                        JobRecord.scene_placement["project_id"].as_string() == project_id
+                        if project_id is not None
+                        else True
                     )
-                    .raiseload("*")
+                    .options(
+                        selectinload(JobRecord.assets)
+                        .load_only(
+                            LibraryAssetRecord.id,
+                            LibraryAssetRecord.name,
+                            LibraryAssetRecord.status,
+                        )
+                        .raiseload("*")
+                    )
+                    .order_by(JobRecord.created_at.desc().nulls_last(), JobRecord.id)
                 )
-                .order_by(JobRecord.created_at.desc().nulls_last(), JobRecord.id)
-            )
-            return [
-                JobSummary(
-                    **JobFields.model_validate(job).model_dump(),
-                    prompt=(job.input or {}).get("prompt"),
-                    image_asset_id=(job.input or {}).get("image_asset_id"),
-                    asset_count=len(job.assets),
-                    assets=[JobResultSummary.model_validate(asset) for asset in job.assets],
-                )
+            ).all()
+            planned = {
+                job.id: PassExecution.model_validate(job.execution).asset_ids()
                 for job in jobs
-            ]
+                if job.definition is not None
+            }
+            bound_assets = {
+                asset.id: asset
+                for asset in await self._bound_assets(
+                    session, {asset_id for ids in planned.values() for asset_id in ids}
+                )
+            }
+            rows = []
+            for job in jobs:
+                assets = (
+                    [bound_assets[key] for key in planned[job.id] if key in bound_assets]
+                    if job.id in planned
+                    else job.assets
+                )
+                rows.append(
+                    JobSummary(
+                        **JobFields.model_validate(job).model_dump(),
+                        prompt=(job.input or {}).get("prompt"),
+                        image_asset_id=(job.input or {}).get("image_asset_id"),
+                        asset_count=len(assets),
+                        assets=[JobResultSummary.model_validate(asset) for asset in assets],
+                    )
+                )
+            return rows
 
     async def get(self, job_id: str, request: Request | None = None) -> Job:
         try:
@@ -276,6 +304,25 @@ class JobService:
             job = await session.get(JobRecord, job_id)
             if job is None:
                 raise LibraryError("job_not_found", 404)
+            if job.definition is not None:
+                execution = PassExecution.model_validate(job.execution)
+                asset_ids = execution.asset_ids()
+                assets = (
+                    {asset.id: asset for asset in await self._bound_assets(session, asset_ids)}
+                    if request
+                    else {}
+                )
+                return PassJob(
+                    **JobFields.model_validate(job).model_dump(),
+                    input=None,
+                    assets=[
+                        await self._asset(assets[key], job_id, request)
+                        for key in asset_ids
+                        if key in assets
+                    ],
+                    definition=JobDefinition.model_validate(job.definition),
+                    execution=execution,
+                )
             image_id = (job.input or {}).get("image_asset_id")
             image = await session.get(LibraryAssetRecord, image_id) if image_id else None
             return Job(
@@ -288,6 +335,24 @@ class JobService:
                 if request
                 else [],
             )
+
+    async def get_pass_job(self, job_id: str, request: Request) -> PassJob:
+        job = await self.get(job_id, request)
+        if not isinstance(job, PassJob):
+            raise LibraryError("job_has_no_passes", 409)
+        return job
+
+    @staticmethod
+    async def _bound_assets(session, asset_ids):
+        if not asset_ids:
+            return []
+        return (
+            await session.scalars(
+                select(LibraryAssetRecord).where(
+                    LibraryAssetRecord.id.in_(asset_ids), LibraryAssetRecord.status == "ready"
+                )
+            )
+        ).all()
 
     async def _asset(self, record, job_id, request, *, source=False):
         asset = await self.library._model(record, request)

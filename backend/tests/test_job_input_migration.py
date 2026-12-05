@@ -20,7 +20,7 @@ def test_job_input_migration_preserves_legacy_jobs_and_result_links(tmp_path, mo
             "status,created_at) VALUES "
             "('asset','done',0,'Chair','ply','a.ply',8,'ready','2026-11-01')"
         )
-    command.upgrade(config, "head")
+    command.upgrade(config, "20261104_0017")
     with sqlite3.connect(database) as connection:
         assert connection.execute(
             "SELECT id,type,input,status,created_at,completed_at FROM jobs ORDER BY id"
@@ -39,7 +39,7 @@ def test_job_input_migration_preserves_legacy_jobs_and_result_links(tmp_path, mo
             ("pending", None),
         ]
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
-    command.upgrade(config, "head")
+    command.upgrade(config, "20261104_0017")
     with sqlite3.connect(database) as connection:
         connection.execute(
             "INSERT INTO jobs(id,type,input,status) VALUES ('new','generation',"

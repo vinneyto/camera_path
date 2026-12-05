@@ -13,6 +13,8 @@ export const JobStatus = {
   draft: 'draft',
   queued: 'queued',
   running: 'running',
+  stopping: 'stopping',
+  stopped: 'stopped',
   succeeded: 'succeeded',
   failed: 'failed',
   cancelled: 'cancelled',

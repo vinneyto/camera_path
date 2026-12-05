@@ -1,14 +1,57 @@
 import asyncio
 import json
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
 
+from camera_path.models import ErrorResponse
 from camera_path.persistence.enums import JobStatus
 from camera_path.routers.auth import AuthenticatedRoute, authenticated
-from camera_path.services.jobs import Job, JobCreate, JobSummary
+from camera_path.services.job_pass_models import (
+    JOB_DEFINITION_EXAMPLE,
+    JobDefinition,
+    PassCompletion,
+    PassFailure,
+    PassJobCreate,
+)
+from camera_path.services.jobs import Job, JobCreate, JobSummary, PassJob
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"], route_class=AuthenticatedRoute)
+
+DEFINITION_ERRORS = {
+    422: {
+        "model": ErrorResponse,
+        "description": "Invalid pass definition or reference.",
+        "content": {
+            "application/json": {
+                "example": {
+                    "code": "validation_error",
+                    "detail": "validation_error",
+                    "field_errors": [
+                        {
+                            "location": [
+                                "body",
+                                "definition",
+                                "passes",
+                                1,
+                                "input",
+                                "asset",
+                                "$ref",
+                            ],
+                            "message": "Expected GaussianSplatAssetRef, got ImageAssetRef.",
+                            "type": "incompatible_pass_output",
+                        }
+                    ],
+                }
+            }
+        },
+    }
+}
+
+LINKED_PASSES_EXAMPLE = json.dumps(
+    {"name": "Place a generated chair", "definition": JOB_DEFINITION_EXAMPLE}, indent=2
+)
 
 
 @router.get(
@@ -23,24 +66,98 @@ async def list_jobs(request: Request) -> list[JobSummary]:
 
 @router.post(
     "",
-    response_model=Job,
+    response_model=PassJob | Job,
     status_code=201,
     operation_id="createJob",
-    description="Create a draft, or queue it for generation when start is true.",
+    responses=DEFINITION_ERRORS,
+    description=(
+        "Create a pass job draft by supplying a definition. "
+        "Legacy job requests can queue generation with start=true. "
+        "This example starts from a library image and replaces an anchor with the result.\n\n"
+        f"```json\n{LINKED_PASSES_EXAMPLE}\n```"
+    ),
 )
 @authenticated
-async def create_job(data: JobCreate, request: Request) -> Job:
+async def create_job(data: PassJobCreate | JobCreate, request: Request) -> Job:
+    if isinstance(data, PassJobCreate):
+        return await request.app.state.pass_job_service.create(data, request)
     return await request.app.state.job_service.create(data, request)
 
 
 @router.get(
     "/{job_id}",
-    response_model=Job,
+    response_model=PassJob | Job,
     operation_id="getJob",
-    description="Read job completion and its surviving library results.",
+    description="Read job status, surviving assets, and any pass definition and execution state.",
 )
 async def get_job(job_id: str, request: Request) -> Job:
     return await request.app.state.job_service.get(job_id, request)
+
+
+@router.put(
+    "/{job_id}/definition",
+    operation_id="replaceJobDefinition",
+    description="Replace a draft job's entire definition. Starting a job locks its definition.",
+)
+@authenticated
+async def replace_job_definition(job_id: UUID, data: JobDefinition, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.replace(job_id, data, request)
+
+
+@router.post(
+    "/{job_id}/start",
+    operation_id="startJob",
+    description="Queue a draft or resume a stopped job with its definition and completed passes.",
+)
+@authenticated
+async def start_job(job_id: UUID, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.start(job_id, request)
+
+
+@router.post(
+    "/{job_id}/stop",
+    operation_id="stopJob",
+    description="Stop starting passes. An active pass can finish and its results are preserved.",
+)
+@authenticated
+async def stop_job(job_id: UUID, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.stop(job_id, request)
+
+
+@router.post(
+    "/{job_id}/passes/{pass_id}/start",
+    operation_id="startJobPass",
+    description="Mark the next pending pass in definition order as running.",
+)
+@authenticated
+async def start_job_pass(job_id: UUID, pass_id: str, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.start_pass(job_id, pass_id, request)
+
+
+@router.post(
+    "/{job_id}/passes/{pass_id}/complete",
+    operation_id="completeJobPass",
+    description=(
+        "Mark a running pass successful and record its named outputs. Publish assets through "
+        "the library first and submit their references in an array for each library output. "
+        "Retry the same completion with the same output references."
+    ),
+)
+@authenticated
+async def complete_job_pass(
+    job_id: UUID, pass_id: str, data: PassCompletion, request: Request
+) -> PassJob:
+    return await request.app.state.pass_job_service.complete(job_id, pass_id, data, request)
+
+
+@router.post(
+    "/{job_id}/passes/{pass_id}/fail",
+    operation_id="failJobPass",
+    description="Record an error on a running pass, fail the job, and preserve earlier outputs.",
+)
+@authenticated
+async def fail_job_pass(job_id: UUID, pass_id: str, data: PassFailure, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.fail(job_id, pass_id, data.error, request)
 
 
 @router.get(
@@ -88,7 +205,7 @@ async def stream_job_status(job_id: str, request: Request) -> StreamingResponse:
             elif idle >= 15:
                 yield ": keepalive\n\n"
                 idle = 0
-            if status not in (JobStatus.QUEUED, JobStatus.RUNNING):
+            if status not in (JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.STOPPING):
                 return
             await asyncio.sleep(1)
             status = await service.status(job.id)

@@ -56,6 +56,8 @@ class JobStatus(StrEnum):
     DRAFT = "draft"
     QUEUED = "queued"
     RUNNING = "running"
+    STOPPING = "stopping"
+    STOPPED = "stopped"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"

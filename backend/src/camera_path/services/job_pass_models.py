@@ -1,0 +1,216 @@
+"""Definitions and execution data for declarative jobs."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Prompt = Annotated[str, StringConstraints(min_length=1, max_length=16000, pattern=r"\S")]
+PassId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")]
+
+
+class ContractModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PassOutputRef(ContractModel):
+    ref: str = Field(
+        alias="$ref",
+        pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}\.[a-z][a-z0-9_]*$",
+        description="An earlier pass ID followed by a dot and its declared output name.",
+        examples=["chair_model.model"],
+    )
+
+
+class LibraryAssetRef(ContractModel):
+    asset_id: UUID
+    file_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class ImageAssetRef(LibraryAssetRef):
+    """A library reference to an image."""
+
+
+class GaussianSplatAssetRef(LibraryAssetRef):
+    """A library reference to a Gaussian splat model."""
+
+
+class SceneObjectRef(ContractModel):
+    scene_object_id: UUID
+
+
+class PromptInput(ContractModel):
+    prompt: Prompt
+
+
+class ImageInput(ContractModel):
+    image: ImageAssetRef | PassOutputRef = Field(
+        description="A library image or a reference to an earlier image output."
+    )
+
+
+class EditImageInput(ImageInput, PromptInput):
+    pass
+
+
+class ReplaceAnchorInput(ContractModel):
+    project_id: UUID
+    anchor_id: UUID
+    asset: GaussianSplatAssetRef | PassOutputRef = Field(
+        description="A library 3DGS model or a reference to an earlier 3DGS model output."
+    )
+
+
+class ImageSource(ContractModel):
+    url: AnyHttpUrl
+
+
+class PublishImageInput(ContractModel):
+    source: ImageSource
+
+
+class PassDefinition(ContractModel):
+    id: PassId
+
+
+class GenerateImagePass(PassDefinition):
+    """Generate an image from a text prompt."""
+
+    type: Literal["generate_image"]
+    input: PromptInput
+
+
+class EditImagePass(PassDefinition):
+    """Edit an existing image using a text prompt."""
+
+    type: Literal["edit_image"]
+    input: EditImageInput
+
+
+class Generate3dgsPass(PassDefinition):
+    """Generate a Gaussian splat model from a text prompt or image."""
+
+    type: Literal["generate_3dgs"]
+    input: PromptInput | ImageInput
+
+
+class ReplaceAnchorPass(PassDefinition):
+    """Replace a project anchor with an instance of a library model."""
+
+    type: Literal["replace_anchor_with_asset"]
+    input: ReplaceAnchorInput
+
+
+class PublishImagePass(PassDefinition):
+    """Publish an existing source image to the library."""
+
+    type: Literal["publish_image"]
+    input: PublishImageInput
+
+
+JobPass = Annotated[
+    GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass | PublishImagePass,
+    Field(discriminator="type"),
+]
+
+
+@dataclass(frozen=True)
+class Output:
+    schema: type[LibraryAssetRef] | type[SceneObjectRef]
+    multiple: bool = False
+
+    def openapi(self) -> dict:
+        value = {"$ref": f"#/components/schemas/{self.schema.__name__}"}
+        return {"type": "array", "items": value} if self.multiple else value
+
+
+PASS_OUTPUTS = {
+    GenerateImagePass: {"image": Output(ImageAssetRef)},
+    EditImagePass: {"image": Output(ImageAssetRef)},
+    Generate3dgsPass: {"model": Output(GaussianSplatAssetRef)},
+    ReplaceAnchorPass: {"scene_object": Output(SceneObjectRef)},
+    PublishImagePass: {"image": Output(ImageAssetRef)},
+}
+
+REFERENCE_INPUTS = {
+    EditImagePass: {"image": Output(ImageAssetRef)},
+    Generate3dgsPass: {"image": Output(ImageAssetRef)},
+    ReplaceAnchorPass: {"asset": Output(GaussianSplatAssetRef)},
+}
+
+JOB_DEFINITION_EXAMPLE = {
+    "schema_version": 1,
+    "passes": [
+        {
+            "id": "chair_model",
+            "type": "generate_3dgs",
+            "input": {"image": {"asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"}},
+        },
+        {
+            "id": "place_chair",
+            "type": "replace_anchor_with_asset",
+            "input": {
+                "project_id": "eec4101d-6924-449d-8442-db73df24506f",
+                "anchor_id": "e74ed6f4-934a-43a7-86f5-7dd161dd9757",
+                "asset": {"$ref": "chair_model.model"},
+            },
+        },
+    ],
+}
+
+
+class JobDefinition(ContractModel):
+    schema_version: Literal[1] = 1
+    passes: list[JobPass] = Field(max_length=100)
+
+
+class PassJobCreate(ContractModel):
+    name: Name | None = None
+    definition: JobDefinition
+
+
+class PassError(ContractModel):
+    code: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class PassFailure(ContractModel):
+    error: PassError
+
+
+class PassCompletion(ContractModel):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {"outputs": {"image": [{"asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"}]}}
+            ]
+        }
+    )
+
+    outputs: dict[str, list[LibraryAssetRef] | SceneObjectRef]
+
+
+class PassState(BaseModel):
+    status: Literal["pending", "running", "succeeded", "failed"] = "pending"
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    outputs: dict[str, SceneObjectRef] = Field(default_factory=dict)
+    error: PassError | None = None
+
+
+class PassExecution(BaseModel):
+    passes: dict[str, PassState]
+    asset_bindings: dict[str, dict[str, list[LibraryAssetRef]]] = Field(default_factory=dict)
+
+    def asset_ids(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                str(ref.asset_id)
+                for bindings in self.asset_bindings.values()
+                for assets in bindings.values()
+                for ref in assets
+            )
+        )

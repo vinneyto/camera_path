@@ -138,9 +138,14 @@ class JobRecord(Base):
             name="ck_jobs_input_type",
         ),
         CheckConstraint(
-            "(status IN ('succeeded','failed','cancelled') AND completed_at IS NOT NULL) OR "
-            "(status IN ('draft','queued','running') AND completed_at IS NULL)",
+            "(status IN ('succeeded','failed','cancelled','stopped') AND completed_at IS NOT NULL) "
+            "OR "
+            "(status IN ('draft','queued','running','stopping') AND completed_at IS NULL)",
             name="ck_jobs_completion",
+        ),
+        CheckConstraint(
+            "definition IS NULL OR (type IS NULL AND input IS NULL AND execution IS NOT NULL)",
+            name="ck_jobs_pass_definition",
         ),
     )
 
@@ -150,6 +155,7 @@ class JobRecord(Base):
     request_key: Mapped[str | None] = mapped_column(Text, unique=True, index=True)
     type: Mapped[str | None] = mapped_column(Text)
     input: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    definition: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     execution: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     status: Mapped[JobStatus] = mapped_column(
         enum_column(JobStatus, "ck_jobs_status"),

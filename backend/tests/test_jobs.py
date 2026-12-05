@@ -1,12 +1,20 @@
 from datetime import UTC, datetime
+from io import BytesIO
 from uuid import UUID, uuid4
 
 import pytest
 from conftest import create_editor_app
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 
 from camera_path.config import Settings
 from camera_path.persistence.records import JobRecord
+from camera_path.services.job_pass_models import (
+    PASS_OUTPUTS,
+    GenerateImagePass,
+    ImageAssetRef,
+    Output,
+)
 
 
 @pytest.fixture
@@ -44,6 +52,47 @@ async def test_validated_generation_input_is_persisted_without_starting_a_pipeli
     assert summary["name"] == job["name"]
     assert summary["status"] == "draft" and summary["asset_count"] == 0
     assert summary["assets"] == [] and "input" not in summary
+
+
+async def test_pass_output_can_bind_multiple_assets_when_its_schema_declares_a_list(
+    jobs, monkeypatch
+):
+    _, client = jobs
+    monkeypatch.setitem(PASS_OUTPUTS, GenerateImagePass, {"images": Output(ImageAssetRef, True)})
+    buffer = BytesIO()
+    Image.new("RGB", (2, 2)).save(buffer, format="PNG")
+    data = buffer.getvalue()
+    refs = []
+    for name in ("one.png", "two.png"):
+        reserved = await client.post(
+            "/api/v1/library/uploads",
+            json={"name": name, "format": "png", "size_bytes": len(data)},
+        )
+        assert reserved.status_code == 201
+        item = reserved.json()
+        assert (await client.put(item["upload_url"], content=data)).status_code == 204
+        assert (await client.post(f"/api/v1/library/{item['id']}/complete")).status_code == 200
+        refs.append({"asset_id": item["id"]})
+
+    draft = await client.post(
+        "/api/v1/jobs",
+        json={
+            "definition": {
+                "passes": [{"id": "batch", "type": "generate_image", "input": {"prompt": "Chairs"}}]
+            }
+        },
+    )
+    assert draft.status_code == 201
+    job = f"/api/v1/jobs/{draft.json()['id']}"
+    assert (await client.post(job + "/start")).status_code == 200
+    assert (await client.post(job + "/passes/batch/start")).status_code == 200
+    result = await client.post(job + "/passes/batch/complete", json={"outputs": {"images": refs}})
+    assert result.status_code == 200
+    body = result.json()
+    assert [
+        item["asset_id"] for item in body["execution"]["asset_bindings"]["batch"]["images"]
+    ] == [ref["asset_id"] for ref in refs]
+    assert [item["id"] for item in body["assets"]] == [ref["asset_id"] for ref in refs]
 
 
 async def test_job_name_is_a_bounded_snapshot_of_the_full_prompt(jobs):
