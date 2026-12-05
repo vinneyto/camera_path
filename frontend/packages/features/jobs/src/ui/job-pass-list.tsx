@@ -20,11 +20,16 @@ export function JobPassList({ definition }: { definition?: JobDefinition }) {
   }
 
   return (
-    <ol className="space-y-3" aria-label="Job passes">
+    <ol className="w-full max-w-md space-y-3" aria-label="Job passes">
       {passes.map((pass) => (
-        <li key={pass.id} className="min-w-0 rounded-md border p-3">
+        <li
+          key={pass.id}
+          className="min-w-0 rounded-md border border-emerald-500/40 p-3"
+        >
           <h3 className="text-sm font-medium">{PASS_LABELS[pass.type]}</h3>
-          <code className="text-xs text-muted-foreground">{pass.id}</code>
+          <code className="break-all text-xs text-muted-foreground">
+            {pass.id}
+          </code>
           {Object.entries(pass.input).map(([input, value]) => {
             if (!value || typeof value !== "object" || !("$ref" in value))
               return null;
