@@ -8,11 +8,17 @@ import { ChatLine } from "@camera-path/ui-kit/chat-line";
 import { ChatPanelLayout } from "@camera-path/ui-kit/chat-panel-layout";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Fragment, useRef, useState, type FormEvent } from "react";
+import {
+  Fragment,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { jobDraftError } from "./job-draft-error";
 import { JobPassList } from "./job-pass-list";
 
-export function JobDraftWorkspace() {
+export function JobDraftWorkspace({ header }: { header: ReactNode }) {
   const params = useSearchParams();
   const jobId = params.get("jobId");
   const [message, setMessage] = useState("");
@@ -55,7 +61,47 @@ export function JobDraftWorkspace() {
   }
 
   return (
-    <div className="grid min-w-0 gap-5 md:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_300px] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+      <section
+        aria-label="Job plan"
+        className="flex min-w-0 flex-col md:min-h-0 md:overflow-hidden"
+      >
+        {header}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:overflow-y-auto">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Job plan</h2>
+            {job && <Badge>{job.status}</Badge>}
+          </div>
+          <JobPassList definition={job?.definition} />
+          {start.error && (
+            <p role="alert" className="text-xs text-destructive">
+              {jobDraftError(start.error)}
+            </p>
+          )}
+          <div className="mt-auto flex items-center justify-end gap-2">
+            {locked && (
+              <Link className="text-sm underline" href={`/jobs/${job.id}`}>
+                View job
+              </Link>
+            )}
+            {!locked && (
+              <Button
+                disabled={
+                  !job?.definition.passes.length ||
+                  edit.isPending ||
+                  start.isPending
+                }
+                onClick={() => {
+                  if (job) start.mutate(job.id);
+                }}
+              >
+                {start.isPending ? "Starting…" : "Start job"}
+              </Button>
+            )}
+          </div>
+        </div>
+      </section>
+
       <ChatPanelLayout
         title="Job agent"
         emptyMessage="Describe the passes you want to run."
@@ -63,7 +109,7 @@ export function JobDraftWorkspace() {
           edit.isPending ? "Agent is editing the draft…" : undefined
         }
         messageCount={turns.length}
-        className="h-[min(620px,70dvh)] min-h-[300px] overflow-hidden rounded-xl border"
+        className="h-[min(620px,70dvh)] min-h-[300px] overflow-hidden border-t md:h-full md:min-h-0 md:border-l md:border-t-0"
         composer={
           <ChatComposerForm
             label="Message to job agent"
@@ -98,43 +144,6 @@ export function JobDraftWorkspace() {
           </Fragment>
         ))}
       </ChatPanelLayout>
-
-      <section
-        aria-label="Job plan"
-        className="flex min-w-0 flex-col gap-4 rounded-xl border p-4"
-      >
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Job plan</h2>
-          {job && <Badge>{job.status}</Badge>}
-        </div>
-        <JobPassList definition={job?.definition} />
-        {start.error && (
-          <p role="alert" className="text-xs text-destructive">
-            {jobDraftError(start.error)}
-          </p>
-        )}
-        <div className="mt-auto flex items-center justify-end gap-2">
-          {locked && (
-            <Link className="text-sm underline" href={`/jobs/${job.id}`}>
-              View job
-            </Link>
-          )}
-          {!locked && (
-            <Button
-              disabled={
-                !job?.definition.passes.length ||
-                edit.isPending ||
-                start.isPending
-              }
-              onClick={() => {
-                if (job) start.mutate(job.id);
-              }}
-            >
-              {start.isPending ? "Starting…" : "Start job"}
-            </Button>
-          )}
-        </div>
-      </section>
     </div>
   );
 }

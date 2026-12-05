@@ -173,6 +173,11 @@ it("opens the job builder without creating a draft until the first message", asy
   view.changeJob("new");
 
   expect(screen.getByRole("heading", { name: "Create job" })).toBeTruthy();
+  const plan = screen.getByRole("region", { name: "Job plan" });
+  const chat = screen.getByRole("region", { name: "Job agent" });
+  expect(
+    plan.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     screen.getByRole("textbox", { name: "Message to job agent" }),
   ).toBeTruthy();

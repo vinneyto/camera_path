@@ -3506,7 +3506,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 23,
+              "line": 29,
               "column": 16,
               "expression": "useEditJobThroughChat"
             }
@@ -3524,7 +3524,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 28,
+              "line": 34,
               "column": 17,
               "expression": "useStartJobDraft"
             }
@@ -3568,7 +3568,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
-              "line": 20,
+              "line": 26,
               "column": 18,
               "expression": "useGetJobChat(jobId ?? \"\", {\n    query: { enabled: jobId !== null, retry: false },\n  })"
             }
