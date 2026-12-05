@@ -34,26 +34,16 @@ Stop the broker with `docker compose down`; this keeps that volume.
 There are no `/api/v1/dev` routes in any mode. Producers use broker credentials rather than an
 editor JWT. An unavailable broker does not stop the ordinary HTTP API; the consumer reconnects.
 
-Open the frontend's **Jobs** page from the sidebar. Sign in as the editor and choose
-**Create job**. The detail page displays the reserved job ID; copy it into your terminal:
-
-```sh
-export JOB_ID='THE_ID_FROM_THE_JOB_PAGE'
-```
-
-The list and pending details update automatically. After publishing a completion, the detail
-page shows its result assets, each linking to the library page with its downloadable files.
-The UI reserves a job without starting generation or sending a completion message.
-
-Alternatively, reserve through HTTP using an editor token from the normal password/email-code
-sign-in flow as `TOKEN`. Job creation is an editor operation:
-
-Reserve an empty job (this does not start generation), from a second terminal:
+Reserve a legacy draft through HTTP using an editor token from the normal password and email-code
+sign-in flow. The job detail page will show the results after the completion message is processed.
 
 ```sh
 export TOKEN='YOUR_EDITOR_ACCESS_TOKEN'
 JOB_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/jobs \
-  -H "Authorization: Bearer $TOKEN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"generation","input":{"prompt":"External library import"}}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
 echo "$JOB_ID"
 ```
 

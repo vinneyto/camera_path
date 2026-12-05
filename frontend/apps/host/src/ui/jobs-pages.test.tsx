@@ -9,7 +9,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { featureSlots } from "@host/composition/feature-slots";
@@ -87,10 +86,9 @@ const completedSummary: JobSummary = {
 let jobs: JobSummary[];
 let job: Job;
 let listError: boolean;
-let createError: boolean;
 let detailStatus: number;
 let worker: InferenceStatus;
-const requests: { url: string; method: string; body?: BodyInit | null }[] = [];
+const requests: { url: string; method: string }[] = [];
 const clients: QueryClient[] = [];
 
 function mount(detailId?: string) {
@@ -120,7 +118,6 @@ beforeEach(() => {
   job = structuredClone(pending);
   jobs = [];
   listError = false;
-  createError = false;
   detailStatus = 200;
   worker = { connected: false, capabilities: [], available_capabilities: [] };
   push.mockClear();
@@ -131,15 +128,9 @@ beforeEach(() => {
       requests.push({
         url,
         method: options.method ?? "GET",
-        body: options.body,
       });
       if (url === "/api/v1/inference/status") return Response.json(worker);
       if (url === "/api/v1/jobs") {
-        if (options.method === "POST") {
-          return createError
-            ? Response.json({ detail: "Unavailable" }, { status: 503 })
-            : Response.json({ ...pending, status: "queued" }, { status: 201 });
-        }
         return listError
           ? Response.json({ detail: "Unavailable" }, { status: 503 })
           : Response.json(jobs);
@@ -165,158 +156,26 @@ it("shows an empty public list without creation controls for guests", async () =
   expect(requests.every((request) => request.method === "GET")).toBe(true);
 });
 
-it("opens creation from the list and queues generation", async () => {
+it("opens the creation placeholder without sending a job request", async () => {
   const view = mount();
+  await screen.findByText("No jobs yet.");
   fireEvent.click(screen.getByRole("button", { name: "Create job" }));
   expect(push).toHaveBeenCalledWith("/jobs/new");
-  expect(requests.every((request) => request.method === "GET")).toBe(true);
+  const count = requests.length;
+
   view.changeJob("new");
-  const submit = screen.getByRole("button", {
-    name: "Create and generate",
-  }) as HTMLButtonElement;
-  expect(submit.disabled).toBe(true);
-  const prompt = screen.getByRole("textbox", {
-    name: "Prompt",
-  }) as HTMLTextAreaElement;
-  fireEvent.change(prompt, { target: { value: "A wooden chair" } });
-  createError = true;
-  fireEvent.click(submit);
-  await screen.findByRole("alert");
-  expect(prompt.value).toBe("A wooden chair");
-  expect(push).not.toHaveBeenCalledWith(`/jobs/${id}`);
 
-  createError = false;
-  fireEvent.click(submit);
-  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
-  const submissions = requests.filter((request) => request.method === "POST");
+  expect(screen.getByRole("heading", { name: "Create job" })).toBeTruthy();
   expect(
-    submissions.map((request) => ({
-      url: request.url,
-      body: JSON.parse(String(request.body)),
-    })),
-  ).toEqual([
-    {
-      url: "/api/v1/jobs",
-      body: {
-        type: "generation",
-        input: { prompt: "A wooden chair" },
-        start: true,
-      },
-    },
-    {
-      url: "/api/v1/jobs",
-      body: {
-        type: "generation",
-        input: { prompt: "A wooden chair" },
-        start: true,
-      },
-    },
-  ]);
-});
-
-it("sends an explicit text job name outside the pipeline input", async () => {
-  mount("new");
-  expect(screen.queryByLabelText("Job name (optional)")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Set name" }));
-  fireEvent.change(
-    screen.getByRole("textbox", { name: "Job name (optional)" }),
-    { target: { value: " Hero chair " } },
-  );
-  fireEvent.change(screen.getByRole("textbox", { name: "Prompt" }), {
-    target: { value: "A small wooden chair with curved legs" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create and generate" }));
-  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
-  const sent = requests.find((request) => request.method === "POST");
-  expect(JSON.parse(String(sent?.body))).toEqual({
-    type: "generation",
-    input: { prompt: "A small wooden chair with curved legs" },
-    start: true,
-    name: "Hero chair",
-  });
-});
-
-it.each(["", " Hero image "])(
-  "keeps the source filename when an image job name is %j",
-  async (name) => {
-    const imageId = "74eeae84-3235-4825-bd78-c6cdedd3628c";
-    const submissions: { url: string; options: RequestInit }[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, options: RequestInit = {}) => {
-        submissions.push({ url, options });
-        if (url === "/api/v1/library/uploads")
-          return Response.json(
-            { id: imageId, upload_url: "/upload-image" },
-            { status: 201 },
-          );
-        if (url === "/upload-image") return new Response(null, { status: 204 });
-        if (url.endsWith("/complete"))
-          return Response.json({
-            id: imageId,
-            name: "chair.png",
-            format: "png",
-          });
-        if (url === "/api/v1/jobs")
-          return Response.json(
-            { ...pending, status: "queued" },
-            { status: 201 },
-          );
-        throw new Error(`Unexpected request: ${url}`);
-      }),
-    );
-    mount("new");
-    fireEvent.change(screen.getByLabelText("Template"), {
-      target: { value: "image" },
-    });
-    expect(screen.queryByLabelText("Job name (optional)")).toBeNull();
-    expect(
-      screen.queryByText(
-        /first 5 prompt words|full image filename|joined with underscores/i,
-      ),
-    ).toBeNull();
-    if (name) {
-      fireEvent.click(screen.getByRole("button", { name: "Set name" }));
-      fireEvent.change(screen.getByLabelText("Job name (optional)"), {
-        target: { value: name },
-      });
-    }
-    fireEvent.change(screen.getByLabelText("Source image"), {
-      target: {
-        files: [
-          new File(["image fixture"], "chair.png", { type: "image/png" }),
-        ],
-      },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Create and generate" }),
-    );
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
-    const upload = submissions.find(
-      (request) => request.url === "/api/v1/library/uploads",
-    );
-    expect(JSON.parse(String(upload?.options.body))).toMatchObject({
-      name: "chair.png",
-      format: "png",
-    });
-    const sent = submissions.find((request) => request.url === "/api/v1/jobs");
-    expect(JSON.parse(String(sent?.options.body))).toEqual({
-      type: "generation",
-      input: { image_asset_id: imageId },
-      start: true,
-      ...(name.trim() ? { name: name.trim() } : {}),
-    });
-  },
-);
-
-it("asks guests to sign in on the creation route", () => {
-  identity.canEdit = false;
-  mount("new");
-  expect(
-    screen.getByText("Sign in as an editor to create a job."),
+    screen.getByText("Job creation is temporarily unavailable in the editor."),
   ).toBeTruthy();
-  expect(screen.queryByRole("textbox", { name: "Prompt" })).toBeNull();
-  expect(requests).toHaveLength(0);
+  expect(
+    screen.getByRole("link", { name: "← Jobs" }).getAttribute("href"),
+  ).toBe("/jobs");
+  expect(
+    screen.queryByRole("button", { name: "Create and generate" }),
+  ).toBeNull();
+  expect(requests).toHaveLength(count);
 });
 
 it("shows saved name, explicit status, error, unknown type and direct library result links", async () => {
@@ -470,25 +329,6 @@ it("clears the previous job when navigating to a missing job", async () => {
   expect(
     screen.getByRole("link", { name: "← Jobs" }).getAttribute("href"),
   ).toBe("/jobs");
-});
-
-it("creates a 2D image job through the common jobs API", async () => {
-  mount("new");
-  fireEvent.change(screen.getByLabelText("Template"), {
-    target: { value: "text-image" },
-  });
-  fireEvent.change(screen.getByLabelText("Prompt"), {
-    target: { value: "A red chair on white" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create and generate" }));
-  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
-  expect(
-    JSON.parse(String(requests.find((r) => r.method === "POST")?.body)),
-  ).toEqual({
-    type: "image_generation",
-    input: { prompt: "A red chair on white" },
-    start: true,
-  });
 });
 
 it("enlarges unpublished chat image results without linking to a missing library page", async () => {
