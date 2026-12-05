@@ -41,7 +41,7 @@ def test_generation_labels_migration_updates_old_defaults_and_preserves_custom_l
                 "created_at,job_id,job_position) VALUES (?,?,?,?,1,'ready','2026-11-07',?,?)",
                 (asset_id, name, fmt, f"{asset_id}.{fmt}", job_id, position),
             )
-    command.upgrade(config, "head")
+    command.upgrade(config, "20261107_0020")
     with sqlite3.connect(database) as connection:
         assert dict(connection.execute("SELECT id,name FROM jobs")) == {
             "text": "A_small_wooden_chair_with",

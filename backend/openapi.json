@@ -1749,6 +1749,67 @@
         "title": "DeviceExchange",
         "type": "object"
       },
+      "EditImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageAssetRef"
+              },
+              {
+                "$ref": "#/components/schemas/PassOutputRef"
+              }
+            ],
+            "description": "A library image or a reference to an earlier image output.",
+            "title": "Image"
+          },
+          "prompt": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "image"
+        ],
+        "title": "EditImageInput",
+        "type": "object"
+      },
+      "EditImagePass": {
+        "additionalProperties": false,
+        "description": "Edit an existing image using a text prompt.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/EditImageInput"
+          },
+          "type": {
+            "const": "edit_image",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "EditImagePass",
+        "type": "object",
+        "x-pass-outputs": {
+          "image": {
+            "$ref": "#/components/schemas/ImageAssetRef"
+          }
+        }
+      },
       "ErrorResponse": {
         "properties": {
           "code": {
@@ -1878,6 +1939,105 @@
         "title": "FollowPathAim",
         "type": "object"
       },
+      "GaussianSplatAssetRef": {
+        "additionalProperties": false,
+        "description": "A library reference to a Gaussian splat model.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "GaussianSplatAssetRef",
+        "type": "object"
+      },
+      "Generate3dgsPass": {
+        "additionalProperties": false,
+        "description": "Generate a Gaussian splat model from a text prompt or image.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptInput"
+              },
+              {
+                "$ref": "#/components/schemas/ImageInput"
+              }
+            ],
+            "title": "Input"
+          },
+          "type": {
+            "const": "generate_3dgs",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "Generate3dgsPass",
+        "type": "object",
+        "x-pass-outputs": {
+          "model": {
+            "$ref": "#/components/schemas/GaussianSplatAssetRef"
+          }
+        }
+      },
+      "GenerateImagePass": {
+        "additionalProperties": false,
+        "description": "Generate an image from a text prompt.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/PromptInput"
+          },
+          "type": {
+            "const": "generate_image",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "GenerateImagePass",
+        "type": "object",
+        "x-pass-outputs": {
+          "image": {
+            "$ref": "#/components/schemas/ImageAssetRef"
+          }
+        }
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1889,6 +2049,73 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImageAssetRef": {
+        "additionalProperties": false,
+        "description": "A library reference to an image.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "ImageAssetRef",
+        "type": "object"
+      },
+      "ImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImageAssetRef"
+              },
+              {
+                "$ref": "#/components/schemas/PassOutputRef"
+              }
+            ],
+            "description": "A library image or a reference to an earlier image output.",
+            "title": "Image"
+          }
+        },
+        "required": [
+          "image"
+        ],
+        "title": "ImageInput",
+        "type": "object"
+      },
+      "ImageSource": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "format": "uri",
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ImageSource",
         "type": "object"
       },
       "Job": {
@@ -2135,6 +2362,56 @@
         "title": "JobCreate",
         "type": "object"
       },
+      "JobDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "passes": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "edit_image": "#/components/schemas/EditImagePass",
+                  "generate_3dgs": "#/components/schemas/Generate3dgsPass",
+                  "generate_image": "#/components/schemas/GenerateImagePass",
+                  "publish_image": "#/components/schemas/PublishImagePass",
+                  "replace_anchor_with_asset": "#/components/schemas/ReplaceAnchorPass"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GenerateImagePass"
+                },
+                {
+                  "$ref": "#/components/schemas/EditImagePass"
+                },
+                {
+                  "$ref": "#/components/schemas/Generate3dgsPass"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceAnchorPass"
+                },
+                {
+                  "$ref": "#/components/schemas/PublishImagePass"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "title": "Passes",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passes"
+        ],
+        "title": "JobDefinition",
+        "type": "object"
+      },
       "JobError": {
         "properties": {
           "code": {
@@ -2234,6 +2511,8 @@
           "draft",
           "queued",
           "running",
+          "stopping",
+          "stopped",
           "succeeded",
           "failed",
           "cancelled"
@@ -2677,6 +2956,34 @@
         "title": "LibraryAssetFile",
         "type": "object"
       },
+      "LibraryAssetRef": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "LibraryAssetRef",
+        "type": "object"
+      },
       "LibraryAssetsDelete": {
         "properties": {
           "asset_ids": {
@@ -3085,6 +3392,369 @@
         "title": "OrientationTimeline",
         "type": "object"
       },
+      "PassCompletion": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "outputs": {
+              "image": [
+                {
+                  "asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "outputs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryAssetRef"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneObjectRef"
+                }
+              ]
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "outputs"
+        ],
+        "title": "PassCompletion",
+        "type": "object"
+      },
+      "PassError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "PassError",
+        "type": "object"
+      },
+      "PassExecution": {
+        "properties": {
+          "asset_bindings": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "items": {
+                  "$ref": "#/components/schemas/LibraryAssetRef"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            "title": "Asset Bindings",
+            "type": "object"
+          },
+          "passes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PassState"
+            },
+            "title": "Passes",
+            "type": "object"
+          }
+        },
+        "required": [
+          "passes"
+        ],
+        "title": "PassExecution",
+        "type": "object"
+      },
+      "PassFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/PassError"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "PassFailure",
+        "type": "object"
+      },
+      "PassJob": {
+        "properties": {
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryAsset"
+            },
+            "title": "Assets",
+            "type": "array"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "definition": {
+            "$ref": "#/components/schemas/JobDefinition"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "execution": {
+            "$ref": "#/components/schemas/PassExecution"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "inference_command": {
+            "anyOf": [
+              {
+                "enum": [
+                  "generate_image",
+                  "generate_model"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inference Command"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input"
+          },
+          "input_asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryAsset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Explicit job name or an automatic name saved at creation.",
+            "title": "Name"
+          },
+          "scene_placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobScenePlacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/JobStatus"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "status",
+          "error",
+          "created_at",
+          "started_at",
+          "completed_at",
+          "input",
+          "assets",
+          "definition",
+          "execution"
+        ],
+        "title": "PassJob",
+        "type": "object"
+      },
+      "PassJobCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "definition": {
+            "$ref": "#/components/schemas/JobDefinition"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "definition"
+        ],
+        "title": "PassJobCreate",
+        "type": "object"
+      },
+      "PassOutputRef": {
+        "additionalProperties": false,
+        "properties": {
+          "$ref": {
+            "description": "An earlier pass ID followed by a dot and its declared output name.",
+            "examples": [
+              "chair_model.model"
+            ],
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}\\.[a-z][a-z0-9_]*$",
+            "title": "$Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "$ref"
+        ],
+        "title": "PassOutputRef",
+        "type": "object"
+      },
+      "PassState": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PassError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outputs": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SceneObjectRef"
+            },
+            "title": "Outputs",
+            "type": "object"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "PassState",
+        "type": "object"
+      },
       "Pipeline": {
         "properties": {
           "created_at": {
@@ -3404,6 +4074,67 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "PromptInput": {
+        "additionalProperties": false,
+        "properties": {
+          "prompt": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "PromptInput",
+        "type": "object"
+      },
+      "PublishImageInput": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/ImageSource"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "PublishImageInput",
+        "type": "object"
+      },
+      "PublishImagePass": {
+        "additionalProperties": false,
+        "description": "Publish an existing source image to the library.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/PublishImageInput"
+          },
+          "type": {
+            "const": "publish_image",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "PublishImagePass",
+        "type": "object",
+        "x-pass-outputs": {
+          "image": {
+            "$ref": "#/components/schemas/ImageAssetRef"
+          }
+        }
+      },
       "Receipt": {
         "additionalProperties": false,
         "properties": {
@@ -3473,6 +4204,71 @@
         ],
         "title": "Registration",
         "type": "object"
+      },
+      "ReplaceAnchorInput": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_id": {
+            "format": "uuid",
+            "title": "Anchor Id",
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GaussianSplatAssetRef"
+              },
+              {
+                "$ref": "#/components/schemas/PassOutputRef"
+              }
+            ],
+            "description": "A library 3DGS model or a reference to an earlier 3DGS model output.",
+            "title": "Asset"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "anchor_id",
+          "asset"
+        ],
+        "title": "ReplaceAnchorInput",
+        "type": "object"
+      },
+      "ReplaceAnchorPass": {
+        "additionalProperties": false,
+        "description": "Replace a project anchor with an instance of a library model.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ReplaceAnchorInput"
+          },
+          "type": {
+            "const": "replace_anchor_with_asset",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "ReplaceAnchorPass",
+        "type": "object",
+        "x-pass-outputs": {
+          "scene_object": {
+            "$ref": "#/components/schemas/SceneObjectRef"
+          }
+        }
       },
       "ResolvedLookAtPointAim": {
         "properties": {
@@ -3843,6 +4639,21 @@
           }
         },
         "title": "SceneObjectCreate",
+        "type": "object"
+      },
+      "SceneObjectRef": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_object_id": {
+            "format": "uuid",
+            "title": "Scene Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_object_id"
+        ],
+        "title": "SceneObjectRef",
         "type": "object"
       },
       "SceneObjectUpdate": {
@@ -5551,13 +6362,21 @@
         ]
       },
       "post": {
-        "description": "Create a draft, or queue it for generation when start is true.",
+        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"asset_id\": \"a0dc0846-b5a8-4933-9305-fa1514fdb9a7\"\n          }\n        }\n      },\n      {\n        \"id\": \"place_chair\",\n        \"type\": \"replace_anchor_with_asset\",\n        \"input\": {\n          \"project_id\": \"eec4101d-6924-449d-8442-db73df24506f\",\n          \"anchor_id\": \"e74ed6f4-934a-43a7-86f5-7dd161dd9757\",\n          \"asset\": {\n            \"$ref\": \"chair_model.model\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
         "operationId": "createJob",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/JobCreate"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PassJobCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/JobCreate"
+                  }
+                ],
+                "title": "Data"
               }
             }
           },
@@ -5568,7 +6387,147 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Job"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PassJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  ],
+                  "title": "Response Createjob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": "validation_error",
+                  "detail": "validation_error",
+                  "field_errors": [
+                    {
+                      "location": [
+                        "body",
+                        "definition",
+                        "passes",
+                        1,
+                        "input",
+                        "asset",
+                        "$ref"
+                      ],
+                      "message": "Expected GaussianSplatAssetRef, got ImageAssetRef.",
+                      "type": "incompatible_pass_output"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid pass definition or reference."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}": {
+      "get": {
+        "description": "Read job status, surviving assets, and any pass definition and execution state.",
+        "operationId": "getJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PassJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Job"
+                    }
+                  ],
+                  "title": "Response Getjob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/definition": {
+      "put": {
+        "description": "Replace a draft job's entire definition. Starting a job locks its definition.",
+        "operationId": "replaceJobDefinition",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobDefinition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
                 }
               }
             },
@@ -5593,50 +6552,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Job",
-        "tags": [
-          "Jobs"
-        ]
-      }
-    },
-    "/api/v1/jobs/{job_id}": {
-      "get": {
-        "description": "Read job completion and its surviving library results.",
-        "operationId": "getJob",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "title": "Job Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Job"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Job",
+        "summary": "Replace Job Definition",
         "tags": [
           "Jobs"
         ]
@@ -5729,6 +6645,209 @@
         ]
       }
     },
+    "/api/v1/jobs/{job_id}/passes/{pass_id}/complete": {
+      "post": {
+        "description": "Mark a running pass successful and record its named outputs. Publish assets through the library first and submit their references in an array for each library output. Retry the same completion with the same output references.",
+        "operationId": "completeJobPass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassCompletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete Job Pass",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/passes/{pass_id}/fail": {
+      "post": {
+        "description": "Record an error on a running pass, fail the job, and preserve earlier outputs.",
+        "operationId": "failJobPass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassFailure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fail Job Pass",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/passes/{pass_id}/start": {
+      "post": {
+        "description": "Mark the next pending pass in definition order as running.",
+        "operationId": "startJobPass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Job Pass",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
     "/api/v1/jobs/{job_id}/source-image": {
       "get": {
         "description": "Read the surviving original image used as input to this job.",
@@ -5768,6 +6887,110 @@
           }
         },
         "summary": "Get Job Source Image",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/start": {
+      "post": {
+        "description": "Queue a draft or resume a stopped job with its definition and completed passes.",
+        "operationId": "startJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Job",
+        "tags": [
+          "Jobs"
+        ]
+      }
+    },
+    "/api/v1/jobs/{job_id}/stop": {
+      "post": {
+        "description": "Stop starting passes. An active pass can finish and its results are preserved.",
+        "operationId": "stopJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop Job",
         "tags": [
           "Jobs"
         ]
@@ -11927,6 +13150,14 @@
     {
       "description": "Uploaded 3DGS assets, independent of projects.",
       "name": "Library"
+    },
+    {
+      "description": "Declarative job definitions and pass execution.",
+      "externalDocs": {
+        "description": "Camera Path job execution skill for agents",
+        "url": "https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md"
+      },
+      "name": "Jobs"
     },
     {
       "description": "Project scene graph and local transforms.",

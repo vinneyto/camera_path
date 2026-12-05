@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -9,7 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -57,10 +58,12 @@ from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
 from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.job_consumer import JobCompletionConsumer
+from camera_path.services.job_pass_models import PASS_OUTPUTS
 from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
 from camera_path.services.library_metadata import LibraryError
 from camera_path.services.library_storage import LibraryStorageError
+from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.pipeline_executor import PipelineExecutor
 from camera_path.services.pipelines import PipelineService
 from camera_path.services.scene_objects import SceneObjectService
@@ -68,6 +71,10 @@ from camera_path.services.user_settings import UserSettingsService
 from camera_path.trajectory import GeometryError
 
 OPENAPI_URL = f"{API_PREFIX}/openapi.json"
+JOB_SKILL_PATH = "/skills/camera-path-job-execution/v1/SKILL.md"
+JOB_SKILL_FILE = (
+    Path(__file__).with_name("skills") / "camera-path-job-execution" / "v1" / "SKILL.md"
+)
 ETAG_OPERATION_IDS = {
     "createProject",
     "getProject",
@@ -290,6 +297,14 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             {"name": "Timelines", "description": "Motion and camera control timelines."},
             {"name": "Chat", "description": "Trajectory-agent chat operations."},
             {"name": "Library", "description": "Uploaded 3DGS assets, independent of projects."},
+            {
+                "name": "Jobs",
+                "description": "Declarative job definitions and pass execution.",
+                "externalDocs": {
+                    "description": "Camera Path job execution skill for agents",
+                    "url": f"https://api.camerapath.dev{JOB_SKILL_PATH}",
+                },
+            },
             {"name": "Scene objects", "description": "Project scene graph and local transforms."},
             {"name": "Profile", "description": "Settings of the current user."},
         ],
@@ -329,6 +344,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     application.state.job_service = job_service
+    application.state.pass_job_service = PassJobService(job_service)
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
     application.state.project_repository = project_repository
@@ -363,6 +379,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     @application.get("/health", include_in_schema=False)
     async def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @application.get(JOB_SKILL_PATH, include_in_schema=False)
+    async def job_execution_skill() -> FileResponse:
+        return FileResponse(JOB_SKILL_FILE, media_type="text/markdown")
 
     @application.get("/docs", include_in_schema=False)
     async def scalar_docs():
@@ -478,6 +498,11 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             routes=application.routes,
             tags=application.openapi_tags,
         )
+        components = schema["components"]["schemas"]
+        for pass_type, outputs in PASS_OUTPUTS.items():
+            components[pass_type.__name__]["x-pass-outputs"] = {
+                name: output.openapi() for name, output in outputs.items()
+            }
         for path, path_item in schema["paths"].items():
             if not path.startswith(f"{API_PREFIX}/"):
                 continue

@@ -64,6 +64,7 @@ import type {
   HTTPValidationError,
   Job,
   JobCreate,
+  JobDefinition,
   JobSummary,
   Lease,
   LibraryAsset,
@@ -77,6 +78,10 @@ import type {
   MotionProfile,
   MotionProfileUpdate,
   OrientationTimeline,
+  PassCompletion,
+  PassFailure,
+  PassJob,
+  PassJobCreate,
   Pipeline,
   PipelineCreate,
   ProjectCreate,
@@ -2194,7 +2199,7 @@ export function useListJobs<TData = Awaited<ReturnType<typeof listJobs>>, TError
 
 
 export type createJobResponse201 = {
-  data: Job
+  data: PassJob | Job
   status: 201
 }
 
@@ -2204,7 +2209,7 @@ export type createJobResponse401 = {
 }
 
 export type createJobResponse422 = {
-  data: HTTPValidationError
+  data: ErrorResponse
   status: 422
 }
 
@@ -2226,10 +2231,41 @@ export const getCreateJobUrl = () => {
 }
 
 /**
- * Create a draft, or queue it for generation when start is true.
+ * Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.
+ *
+ * ```json
+ * {
+ *   "name": "Place a generated chair",
+ *   "definition": {
+ *     "schema_version": 1,
+ *     "passes": [
+ *       {
+ *         "id": "chair_model",
+ *         "type": "generate_3dgs",
+ *         "input": {
+ *           "image": {
+ *             "asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"
+ *           }
+ *         }
+ *       },
+ *       {
+ *         "id": "place_chair",
+ *         "type": "replace_anchor_with_asset",
+ *         "input": {
+ *           "project_id": "eec4101d-6924-449d-8442-db73df24506f",
+ *           "anchor_id": "e74ed6f4-934a-43a7-86f5-7dd161dd9757",
+ *           "asset": {
+ *             "$ref": "chair_model.model"
+ *           }
+ *         }
+ *       }
+ *     ]
+ *   }
+ * }
+ * ```
  * @summary Create Job
  */
-export const createJob = async (jobCreate: JobCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createJobResponse> => {
+export const createJob = async (passJobCreateJobCreate: PassJobCreate | JobCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createJobResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2250,7 +2286,7 @@ return orvalFetch<createJobResponse>(getCreateJobUrl(),
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(jobCreate)
+    body: JSON.stringify(passJobCreateJobCreate)
   }
 );}
 
@@ -2260,7 +2296,7 @@ return orvalFetch<createJobResponse>(getCreateJobUrl(),
 
 export const getCreateJobMutationKey = () => ['createJob'] as const;
 
-export const getCreateJobMutationOptions = <TError = void | HTTPValidationError,
+export const getCreateJobMutationOptions = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createJob>>, TError,CreateJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createJob>>, TError,CreateJobMutationVariables, TContext> => {
 
@@ -2288,14 +2324,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CreateJobMutationResult = NonNullable<Awaited<ReturnType<typeof createJob>>>
-    export type CreateJobMutationBody = JobCreate
-    export type CreateJobMutationError = void | HTTPValidationError
-    export type CreateJobMutationVariables = {data: JobCreate}
+    export type CreateJobMutationBody = PassJobCreate | JobCreate
+    export type CreateJobMutationError = void | ErrorResponse
+    export type CreateJobMutationVariables = {data: PassJobCreate | JobCreate}
 
     /**
  * @summary Create Job
  */
-export const useCreateJob = <TError = void | HTTPValidationError,
+export const useCreateJob = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createJob>>, TError,CreateJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createJob>>,
@@ -2307,7 +2343,7 @@ export const useCreateJob = <TError = void | HTTPValidationError,
     }
 
 export type getJobResponse200 = {
-  data: Job
+  data: PassJob | Job
   status: 200
 }
 
@@ -2334,7 +2370,7 @@ export const getGetJobUrl = (jobId: string,) => {
 }
 
 /**
- * Read job completion and its surviving library results.
+ * Read job status, surviving assets, and any pass definition and execution state.
  * @summary Get Job
  */
 export const getJob = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getJobResponse> => {
@@ -2426,6 +2462,120 @@ export function useGetJob<TData = Awaited<ReturnType<typeof getJob>>, TError = H
 
 
 
+
+export type replaceJobDefinitionResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type replaceJobDefinitionResponse401 = {
+  data: void
+  status: 401
+}
+
+export type replaceJobDefinitionResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type replaceJobDefinitionResponseSuccess = (replaceJobDefinitionResponse200) & {
+  headers: Headers;
+};
+export type replaceJobDefinitionResponseError = (replaceJobDefinitionResponse401 | replaceJobDefinitionResponse422) & {
+  headers: Headers;
+};
+
+export type replaceJobDefinitionResponse = (replaceJobDefinitionResponseSuccess | replaceJobDefinitionResponseError)
+
+export const getReplaceJobDefinitionUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/definition`
+}
+
+/**
+ * Replace a draft job's entire definition. Starting a job locks its definition.
+ * @summary Replace Job Definition
+ */
+export const replaceJobDefinition = async (jobId: string,
+    jobDefinition: JobDefinition, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceJobDefinitionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaceJobDefinitionResponse>(getReplaceJobDefinitionUrl(jobId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(jobDefinition)
+  }
+);}
+
+
+
+
+
+export const getReplaceJobDefinitionMutationKey = () => ['replaceJobDefinition'] as const;
+
+export const getReplaceJobDefinitionMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceJobDefinition>>, TError,ReplaceJobDefinitionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceJobDefinition>>, TError,ReplaceJobDefinitionMutationVariables, TContext> => {
+
+const mutationKey = getReplaceJobDefinitionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceJobDefinition>>, ReplaceJobDefinitionMutationVariables> = (props) => {
+          const {jobId,data} = props ?? {};
+
+          return  replaceJobDefinition(jobId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceJobDefinitionMutationResult = NonNullable<Awaited<ReturnType<typeof replaceJobDefinition>>>
+    export type ReplaceJobDefinitionMutationBody = JobDefinition
+    export type ReplaceJobDefinitionMutationError = void | HTTPValidationError
+    export type ReplaceJobDefinitionMutationVariables = {jobId: string;data: JobDefinition}
+
+    /**
+ * @summary Replace Job Definition
+ */
+export const useReplaceJobDefinition = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceJobDefinition>>, TError,ReplaceJobDefinitionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceJobDefinition>>,
+        TError,
+        ReplaceJobDefinitionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceJobDefinitionMutationOptions(options), queryClient);
+    }
 
 export type streamJobStatusResponse200 = {
   data: string
@@ -2669,6 +2819,339 @@ export function useGetJobImage<TData = Awaited<ReturnType<typeof getJobImage>>, 
 
 
 
+export type completeJobPassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type completeJobPassResponse401 = {
+  data: void
+  status: 401
+}
+
+export type completeJobPassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type completeJobPassResponseSuccess = (completeJobPassResponse200) & {
+  headers: Headers;
+};
+export type completeJobPassResponseError = (completeJobPassResponse401 | completeJobPassResponse422) & {
+  headers: Headers;
+};
+
+export type completeJobPassResponse = (completeJobPassResponseSuccess | completeJobPassResponseError)
+
+export const getCompleteJobPassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/passes/${passId}/complete`
+}
+
+/**
+ * Mark a running pass successful and record its named outputs. Publish assets through the library first and submit their references in an array for each library output. Retry the same completion with the same output references.
+ * @summary Complete Job Pass
+ */
+export const completeJobPass = async (jobId: string,
+    passId: string,
+    passCompletion: PassCompletion, options?: Parameters<typeof orvalFetch>[1]): Promise<completeJobPassResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<completeJobPassResponse>(getCompleteJobPassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(passCompletion)
+  }
+);}
+
+
+
+
+
+export const getCompleteJobPassMutationKey = () => ['completeJobPass'] as const;
+
+export const getCompleteJobPassMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeJobPass>>, TError,CompleteJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeJobPass>>, TError,CompleteJobPassMutationVariables, TContext> => {
+
+const mutationKey = getCompleteJobPassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeJobPass>>, CompleteJobPassMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  completeJobPass(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteJobPassMutationResult = NonNullable<Awaited<ReturnType<typeof completeJobPass>>>
+    export type CompleteJobPassMutationBody = PassCompletion
+    export type CompleteJobPassMutationError = void | HTTPValidationError
+    export type CompleteJobPassMutationVariables = {jobId: string;passId: string;data: PassCompletion}
+
+    /**
+ * @summary Complete Job Pass
+ */
+export const useCompleteJobPass = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeJobPass>>, TError,CompleteJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof completeJobPass>>,
+        TError,
+        CompleteJobPassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCompleteJobPassMutationOptions(options), queryClient);
+    }
+
+export type failJobPassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type failJobPassResponse401 = {
+  data: void
+  status: 401
+}
+
+export type failJobPassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type failJobPassResponseSuccess = (failJobPassResponse200) & {
+  headers: Headers;
+};
+export type failJobPassResponseError = (failJobPassResponse401 | failJobPassResponse422) & {
+  headers: Headers;
+};
+
+export type failJobPassResponse = (failJobPassResponseSuccess | failJobPassResponseError)
+
+export const getFailJobPassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/passes/${passId}/fail`
+}
+
+/**
+ * Record an error on a running pass, fail the job, and preserve earlier outputs.
+ * @summary Fail Job Pass
+ */
+export const failJobPass = async (jobId: string,
+    passId: string,
+    passFailure: PassFailure, options?: Parameters<typeof orvalFetch>[1]): Promise<failJobPassResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<failJobPassResponse>(getFailJobPassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(passFailure)
+  }
+);}
+
+
+
+
+
+export const getFailJobPassMutationKey = () => ['failJobPass'] as const;
+
+export const getFailJobPassMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof failJobPass>>, TError,FailJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof failJobPass>>, TError,FailJobPassMutationVariables, TContext> => {
+
+const mutationKey = getFailJobPassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof failJobPass>>, FailJobPassMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  failJobPass(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FailJobPassMutationResult = NonNullable<Awaited<ReturnType<typeof failJobPass>>>
+    export type FailJobPassMutationBody = PassFailure
+    export type FailJobPassMutationError = void | HTTPValidationError
+    export type FailJobPassMutationVariables = {jobId: string;passId: string;data: PassFailure}
+
+    /**
+ * @summary Fail Job Pass
+ */
+export const useFailJobPass = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof failJobPass>>, TError,FailJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof failJobPass>>,
+        TError,
+        FailJobPassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFailJobPassMutationOptions(options), queryClient);
+    }
+
+export type startJobPassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type startJobPassResponse401 = {
+  data: void
+  status: 401
+}
+
+export type startJobPassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type startJobPassResponseSuccess = (startJobPassResponse200) & {
+  headers: Headers;
+};
+export type startJobPassResponseError = (startJobPassResponse401 | startJobPassResponse422) & {
+  headers: Headers;
+};
+
+export type startJobPassResponse = (startJobPassResponseSuccess | startJobPassResponseError)
+
+export const getStartJobPassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/passes/${passId}/start`
+}
+
+/**
+ * Mark the next pending pass in definition order as running.
+ * @summary Start Job Pass
+ */
+export const startJobPass = async (jobId: string,
+    passId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<startJobPassResponse> => {
+
+  return orvalFetch<startJobPassResponse>(getStartJobPassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartJobPassMutationKey = () => ['startJobPass'] as const;
+
+export const getStartJobPassMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startJobPass>>, TError,StartJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startJobPass>>, TError,StartJobPassMutationVariables, TContext> => {
+
+const mutationKey = getStartJobPassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startJobPass>>, StartJobPassMutationVariables> = (props) => {
+          const {jobId,passId} = props ?? {};
+
+          return  startJobPass(jobId,passId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartJobPassMutationResult = NonNullable<Awaited<ReturnType<typeof startJobPass>>>
+
+    export type StartJobPassMutationError = void | HTTPValidationError
+    export type StartJobPassMutationVariables = {jobId: string;passId: string}
+
+    /**
+ * @summary Start Job Pass
+ */
+export const useStartJobPass = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startJobPass>>, TError,StartJobPassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startJobPass>>,
+        TError,
+        StartJobPassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartJobPassMutationOptions(options), queryClient);
+    }
+
 export type getJobSourceImageResponse200 = {
   data: Blob
   status: 200
@@ -2789,6 +3272,204 @@ export function useGetJobSourceImage<TData = Awaited<ReturnType<typeof getJobSou
 
 
 
+
+export type startJobResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type startJobResponse401 = {
+  data: void
+  status: 401
+}
+
+export type startJobResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type startJobResponseSuccess = (startJobResponse200) & {
+  headers: Headers;
+};
+export type startJobResponseError = (startJobResponse401 | startJobResponse422) & {
+  headers: Headers;
+};
+
+export type startJobResponse = (startJobResponseSuccess | startJobResponseError)
+
+export const getStartJobUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/start`
+}
+
+/**
+ * Queue a draft or resume a stopped job with its definition and completed passes.
+ * @summary Start Job
+ */
+export const startJob = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<startJobResponse> => {
+
+  return orvalFetch<startJobResponse>(getStartJobUrl(jobId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStartJobMutationKey = () => ['startJob'] as const;
+
+export const getStartJobMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startJob>>, TError,StartJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startJob>>, TError,StartJobMutationVariables, TContext> => {
+
+const mutationKey = getStartJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startJob>>, StartJobMutationVariables> = (props) => {
+          const {jobId} = props ?? {};
+
+          return  startJob(jobId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartJobMutationResult = NonNullable<Awaited<ReturnType<typeof startJob>>>
+
+    export type StartJobMutationError = void | HTTPValidationError
+    export type StartJobMutationVariables = {jobId: string}
+
+    /**
+ * @summary Start Job
+ */
+export const useStartJob = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startJob>>, TError,StartJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startJob>>,
+        TError,
+        StartJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartJobMutationOptions(options), queryClient);
+    }
+
+export type stopJobResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type stopJobResponse401 = {
+  data: void
+  status: 401
+}
+
+export type stopJobResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type stopJobResponseSuccess = (stopJobResponse200) & {
+  headers: Headers;
+};
+export type stopJobResponseError = (stopJobResponse401 | stopJobResponse422) & {
+  headers: Headers;
+};
+
+export type stopJobResponse = (stopJobResponseSuccess | stopJobResponseError)
+
+export const getStopJobUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/stop`
+}
+
+/**
+ * Stop starting passes. An active pass can finish and its results are preserved.
+ * @summary Stop Job
+ */
+export const stopJob = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<stopJobResponse> => {
+
+  return orvalFetch<stopJobResponse>(getStopJobUrl(jobId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getStopJobMutationKey = () => ['stopJob'] as const;
+
+export const getStopJobMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopJob>>, TError,StopJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof stopJob>>, TError,StopJobMutationVariables, TContext> => {
+
+const mutationKey = getStopJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof stopJob>>, StopJobMutationVariables> = (props) => {
+          const {jobId} = props ?? {};
+
+          return  stopJob(jobId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StopJobMutationResult = NonNullable<Awaited<ReturnType<typeof stopJob>>>
+
+    export type StopJobMutationError = void | HTTPValidationError
+    export type StopJobMutationVariables = {jobId: string}
+
+    /**
+ * @summary Stop Job
+ */
+export const useStopJob = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof stopJob>>, TError,StopJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof stopJob>>,
+        TError,
+        StopJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStopJobMutationOptions(options), queryClient);
+    }
 
 export type listLibraryAssetsResponse200 = {
   data: LibraryAsset[]

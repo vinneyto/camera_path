@@ -1,0 +1,151 @@
+"""Drive a pass-based job through the public REST API with fixture artifacts."""
+
+from uuid import uuid4
+
+import pytest
+from test_chat_assets import PNG
+from test_library import upload
+
+JOBS = "/api/v1/jobs"
+
+
+def pass_(id_, type_, **input_):
+    return {"id": id_, "type": type_, "input": input_}
+
+
+def definition(*passes):
+    return {"schema_version": 1, "passes": list(passes)}
+
+
+def ref(value):
+    return {"$ref": value}
+
+
+def test_job_lifecycle_and_asset_bindings(editor):
+    b = editor
+    project = b.project()
+    anchor = project.anchor()
+    image = upload(b, PNG, "png")
+    model = upload(b)
+    draft = b.request("POST", JOBS, 201, json={"definition": definition()}).json()
+    job = f"{JOBS}/{draft['id']}"
+    b.request("POST", job + "/start", 422)
+    plan = definition(
+        pass_("source", "publish_image", source={"url": "https://example.com/ref.png"}),
+        pass_("chair", "generate_3dgs", image=ref("source.image")),
+        pass_(
+            "placement",
+            "replace_anchor_with_asset",
+            project_id=project.id,
+            anchor_id=anchor["id"],
+            asset=ref("chair.model"),
+        ),
+    )
+    edited = b.request("PUT", job + "/definition", json=plan).json()
+    assert edited["definition"] == plan
+    assert [v["status"] for v in edited["execution"]["passes"].values()] == ["pending"] * 3
+    assert b.request("POST", job + "/start").json()["status"] == "queued"
+    b.request("PUT", job + "/definition", 409, json=plan)
+    b.request("POST", job + "/passes/chair/start", 409)
+
+    source = job + "/passes/source"
+    b.request("POST", source + "/start")
+    assert b.request("POST", job + "/stop").json()["status"] == "stopping"
+    b.request("POST", source + "/complete", 422, json={"outputs": {"image": []}})
+    b.request(
+        "POST",
+        source + "/complete",
+        422,
+        json={"outputs": {"image": [{"asset_id": model["id"]}]}},
+    )
+    b.request(
+        "POST",
+        source + "/complete",
+        422,
+        json={"outputs": {"image": [{"asset_id": image["id"], "file_id": "missing"}]}},
+    )
+    bindings = {"image": [{"asset_id": image["id"]}]}
+    stopped = b.request("POST", source + "/complete", json={"outputs": bindings}).json()
+    assert stopped["status"] == "stopped"
+    assert stopped["execution"]["asset_bindings"]["source"]["image"][0]["asset_id"] == image["id"]
+    assert stopped["execution"]["passes"]["source"]["status"] == "succeeded"
+    assert stopped["execution"]["passes"]["chair"]["status"] == "pending"
+    assert b.request("POST", source + "/complete", json={"outputs": bindings}).json() == stopped
+    b.request("POST", source + "/complete", 409, json={"outputs": {"image": []}})
+
+    b.stop()
+    b.start()
+    assert b.request("GET", job).json() == stopped
+    b.request("POST", job + "/start")
+    b.request("POST", job + "/passes/chair/start")
+    b.request(
+        "POST",
+        job + "/passes/chair/complete",
+        json={"outputs": {"model": [{"asset_id": model["id"], "file_id": "main"}]}},
+    )
+    b.request("POST", job + "/passes/placement/start")
+    scene = project.mutate(
+        "POST", "/scene-objects", 201, json={"library_asset_id": model["id"]}
+    ).json()
+    complete = b.request(
+        "POST",
+        job + "/passes/placement/complete",
+        json={"outputs": {"scene_object": {"scene_object_id": scene["id"]}}},
+    ).json()
+    assert complete["status"] == "succeeded"
+    assert complete["execution"]["passes"]["placement"]["outputs"]["scene_object"] == {
+        "scene_object_id": scene["id"]
+    }
+    assert [asset["id"] for asset in complete["assets"]] == [image["id"], model["id"]]
+    assert b.request("GET", JOBS).json()[0]["asset_count"] == 2
+
+
+def test_failed_pass_preserves_earlier_assets(editor):
+    b = editor
+    image = upload(b, PNG, "png")
+    plan = definition(
+        pass_("first", "generate_image", prompt="Chair"),
+        pass_("second", "edit_image", prompt="Add arms", image=ref("first.image")),
+    )
+    draft = b.request("POST", JOBS, 201, json={"definition": plan}).json()
+    job = f"{JOBS}/{draft['id']}"
+    b.request("POST", job + "/start")
+    b.request("POST", job + "/passes/first/start")
+    b.request(
+        "POST",
+        job + "/passes/first/complete",
+        json={"outputs": {"image": [{"asset_id": image["id"]}]}},
+    )
+    b.request("POST", job + "/passes/second/start")
+    error = {"code": "model_unavailable", "message": "Image editor unavailable."}
+    failed = b.request("POST", job + "/passes/second/fail", json={"error": error}).json()
+    assert failed["status"] == "failed" and failed["error"] == error
+    assert failed["execution"]["passes"]["second"]["error"] == error
+    assert failed["execution"]["asset_bindings"]["first"]["image"][0]["asset_id"] == image["id"]
+
+
+@pytest.mark.parametrize("invalid", ["duplicate", "unknown_pass", "forward", "unknown", "type"])
+def test_invalid_definitions_report_field_errors(editor, invalid):
+    producer = pass_("image", "generate_image", prompt="Chair")
+    consumer = pass_(
+        "place",
+        "replace_anchor_with_asset",
+        project_id=str(uuid4()),
+        anchor_id=str(uuid4()),
+        asset=ref("image.image"),
+    )
+    if invalid == "duplicate":
+        plan = definition(producer, producer)
+    elif invalid == "unknown_pass":
+        plan = definition(pass_("mystery", "unknown_pass"))
+    elif invalid == "forward":
+        plan = definition(consumer, producer)
+    elif invalid == "unknown":
+        consumer["input"]["asset"] = ref("image.model")
+        plan = definition(producer, consumer)
+    else:
+        plan = definition(producer, consumer)
+    body = editor.request("POST", JOBS, 422, json={"definition": plan}).json()
+    assert body["code"] == "validation_error"
+    assert body["field_errors"]
+    assert editor.request("GET", JOBS).json() == []

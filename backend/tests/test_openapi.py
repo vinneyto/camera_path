@@ -81,6 +81,28 @@ async def test_scalar_replaces_builtin_documentation(app) -> None:
     assert redoc_response.status_code == 404
 
 
+async def test_pass_definitions_and_execution_skill_are_discoverable(app) -> None:
+    schema = app.openapi()
+    jobs = next(tag for tag in schema["tags"] if tag["name"] == "Jobs")
+    assert jobs["externalDocs"]["url"] == (
+        "https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md"
+    )
+    models = schema["components"]["schemas"]
+    assert models["Generate3dgsPass"]["x-pass-outputs"]["model"] == {
+        "$ref": "#/components/schemas/GaussianSplatAssetRef"
+    }
+    create = schema["paths"]["/api/v1/jobs"]["post"]
+    example = create["description"].split("```json\n")[1].split("\n```")[0]
+    assert json.loads(example)["definition"]["passes"][1]["input"]["asset"] == {
+        "$ref": "chair_model.model"
+    }
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/skills/camera-path-job-execution/v1/SKILL.md")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert "name: camera-path-job-execution" in response.text
+
+
 async def test_openapi_contains_only_canonical_business_routes(app) -> None:
     schema = app.openapi()
     assert schema["paths"]

@@ -40,6 +40,8 @@ class JobCompletionService:
             job = await session.get(JobRecord, job_id)
             if job is None:
                 raise LibraryError("job_not_found", 404)
+            if job.definition is not None:
+                raise LibraryError("job_requires_pass_completion", 409)
             return job.completed_at is not None
 
     def _verify(
@@ -219,6 +221,8 @@ class JobCompletionService:
                 )
                 if job is None:
                     raise LibraryError("job_not_found", 404)
+                if job.definition is not None:
+                    raise LibraryError("job_requires_pass_completion", 409)
                 if job.completed_at is not None:
                     return job.id
                 try:

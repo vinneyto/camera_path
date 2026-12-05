@@ -537,6 +537,26 @@ email-code login flow without an external email account or provider credentials.
 require Docker and manage their own temporary RabbitMQ broker.
 See that guide for setup, API coverage, the optional real-time expiry test and CI.
 
+## Declarative pass jobs
+
+Create a draft with `POST /api/v1/jobs` and a `definition` containing `schema_version: 1`
+and an ordered `passes` list. Replace the plan with `PUT /api/v1/jobs/{id}/definition` while
+it is a draft. `POST /api/v1/jobs/{id}/start` locks the definition and queues the job.
+The Jobs operations in `/api/v1/openapi.json` include an example and describe the permitted
+inputs and named outputs. Read the execution skill at
+`/skills/camera-path-job-execution/v1/SKILL.md` on the API origin.
+
+In dev, use the existing editor authorization to post `start` followed by `complete` or `fail`
+under `/api/v1/jobs/{id}/passes/{pass_id}`. Publish fixture files through the Library API first.
+Pass completion records their IDs under `execution.asset_bindings` in the same transaction as the
+pass status. Read the job back to verify its locked definition, statuses, and outputs. A stop request
+allows an active pass to finish. Starting a stopped job continues with its first unfinished pass.
+
+Migration `20261205_0029` clears job history from before this release. It detaches library items,
+preserves their files and scene references, and marks active chat steps waiting on removed jobs
+as failed. Run it against your dev SQLite database with `uv run alembic upgrade head` from `backend`.
+The legacy job creation and inference contracts remain available during the worker migration.
+
 ## Queued job completion and multiple representations
 
 Library items can contain multiple SOG/PLY representations with one primary file. External
