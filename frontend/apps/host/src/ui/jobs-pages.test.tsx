@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { JOBS_POLL_INTERVAL_MS } from "@camera-path/api/constants";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SlotProvider } from "@camera-path/slots";
 import type {
@@ -14,6 +15,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { featureSlots } from "@host/composition/feature-slots";
@@ -286,6 +288,69 @@ it("links an existing pass job draft to its agent conversation", async () => {
   mount(id);
   const link = await screen.findByRole("link", { name: "Edit with agent" });
   expect(link.getAttribute("href")).toBe(`/jobs/new?jobId=${id}`);
+});
+
+it("refreshes pass borders from their individual results while the job is active", async () => {
+  const thread: JobChat = {
+    job: {
+      ...pending,
+      definition: {
+        schema_version: 1,
+        passes: [
+          {
+            id: "image",
+            type: "generate_image",
+            input: { prompt: "A chair" },
+          },
+          {
+            id: "edit",
+            type: "edit_image",
+            input: { image: { $ref: "image.image" }, prompt: "Make it red" },
+          },
+          {
+            id: "model",
+            type: "generate_3dgs",
+            input: { image: { $ref: "edit.image" } },
+          },
+        ],
+      },
+      execution: {
+        passes: {
+          image: { status: "succeeded" },
+          edit: { status: "running" },
+          model: { status: "pending" },
+        },
+      },
+    },
+    turns: [],
+  };
+  const read = vi.fn(async () => Response.json(thread));
+  vi.stubGlobal("fetch", read);
+  window.history.replaceState(null, "", `/jobs/new?jobId=${id}`);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+  try {
+    mount("new");
+    const list = await screen.findByRole("list", { name: "Job passes" });
+    const [image, edit, model] = within(list).getAllByRole("listitem");
+    expect(image.classList.contains("border-emerald-500/70")).toBe(true);
+    expect(edit.classList.contains("border-border")).toBe(true);
+    expect(model.classList.contains("border-border")).toBe(true);
+
+    thread.job.status = "failed";
+    thread.job.execution.passes.edit = { status: "failed" };
+    await act(() => vi.advanceTimersByTimeAsync(JOBS_POLL_INTERVAL_MS));
+    await within(edit).findByText("Status: failed");
+    expect(edit.classList.contains("border-destructive/70")).toBe(true);
+    expect(image.classList.contains("border-emerald-500/70")).toBe(true);
+    expect(model.classList.contains("border-border")).toBe(true);
+
+    const reads = read.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(JOBS_POLL_INTERVAL_MS));
+    expect(read).toHaveBeenCalledTimes(reads);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows saved name, explicit status, error, unknown type and direct library result links", async () => {

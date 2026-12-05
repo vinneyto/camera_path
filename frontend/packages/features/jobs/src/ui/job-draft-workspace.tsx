@@ -2,6 +2,7 @@
 
 import { useEditJobThroughChat, useStartJobDraft } from "@camera-path/actions";
 import { useGetJobChat } from "@camera-path/api/client/generated/client";
+import { JOBS_POLL_INTERVAL_MS } from "@camera-path/api/constants";
 import { Badge, Button } from "@camera-path/ui-kit";
 import { ChatComposerForm } from "@camera-path/ui-kit/chat-composer-form";
 import { ChatLine } from "@camera-path/ui-kit/chat-line";
@@ -24,7 +25,18 @@ export function JobDraftWorkspace({ header }: { header: ReactNode }) {
   const [message, setMessage] = useState("");
   const requestId = useRef<string | null>(null);
   const thread = useGetJobChat(jobId ?? "", {
-    query: { enabled: jobId !== null, retry: false },
+    query: {
+      enabled: jobId !== null,
+      retry: false,
+      refetchInterval: ({ state: { data } }) => {
+        const status = data?.status === 200 ? data.data.job.status : undefined;
+        return status === "queued" ||
+          status === "running" ||
+          status === "stopping"
+          ? JOBS_POLL_INTERVAL_MS
+          : false;
+      },
+    },
   });
   const edit = useEditJobThroughChat((id) => {
     const url = new URL(window.location.href);
@@ -72,13 +84,15 @@ export function JobDraftWorkspace({ header }: { header: ReactNode }) {
             <h2 className="text-sm font-semibold">Job plan</h2>
             {job && <Badge>{job.status}</Badge>}
           </div>
-          <JobPassList definition={job?.definition} />
+          <div className="md:my-auto">
+            <JobPassList job={job} />
+          </div>
           {start.error && (
             <p role="alert" className="text-xs text-destructive">
               {jobDraftError(start.error)}
             </p>
           )}
-          <div className="mt-auto flex items-center justify-end gap-2">
+          <div className="mt-auto flex items-center justify-end gap-2 md:mt-0">
             {locked && (
               <Link className="text-sm underline" href={`/jobs/${job.id}`}>
                 View job
