@@ -36,6 +36,8 @@
         "packages/actions/src/mutations/depth-of-field/use-delete-depth-of-field-timeline.ts",
         "packages/actions/src/mutations/jobs/use-create-image-job.ts",
         "packages/actions/src/mutations/jobs/use-create-job.ts",
+        "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
+        "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
         "packages/actions/src/mutations/library/use-delete-library-assets.ts",
         "packages/actions/src/mutations/library/use-upload-library-file.ts",
         "packages/actions/src/mutations/lidar/use-lidar-timeline.ts",
@@ -544,6 +546,24 @@
               "line": 66,
               "column": 7,
               "expression": "onAccepted"
+            }
+          ]
+        },
+        {
+          "name": "onDraftCreated",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
+            "line": 12,
+            "column": 39
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
+              "line": 42,
+              "column": 9,
+              "expression": "onDraftCreated"
             }
           ]
         },
@@ -1256,7 +1276,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5761,
+            "line": 6018,
             "column": 1
           },
           "usages": [
@@ -1280,7 +1300,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12350,
+            "line": 12607,
             "column": 1
           },
           "usages": [
@@ -1304,7 +1324,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6125,
+            "line": 6382,
             "column": 1
           },
           "usages": [
@@ -1328,7 +1348,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 2420,
+            "line": 2422,
             "column": 1
           },
           "usages": [
@@ -1346,7 +1366,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3988,
+            "line": 4245,
             "column": 1
           },
           "usages": [
@@ -1364,7 +1384,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7226,
+            "line": 7483,
             "column": 1
           },
           "usages": [
@@ -1388,7 +1408,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7590,
+            "line": 7847,
             "column": 1
           },
           "usages": [
@@ -1412,7 +1432,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4900,
+            "line": 5157,
             "column": 1
           },
           "usages": [
@@ -1430,7 +1450,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9402,
+            "line": 9659,
             "column": 1
           },
           "usages": [
@@ -1454,7 +1474,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12219,
+            "line": 12476,
             "column": 1
           },
           "usages": [
@@ -1478,7 +1498,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5150,
+            "line": 5407,
             "column": 1
           },
           "usages": [
@@ -1502,7 +1522,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8674,
+            "line": 8931,
             "column": 1
           },
           "usages": [
@@ -1526,7 +1546,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 2155,
+            "line": 2157,
             "column": 1
           },
           "usages": [
@@ -1544,7 +1564,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3542,
+            "line": 3799,
             "column": 1
           },
           "usages": [
@@ -1562,7 +1582,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9167,
+            "line": 9424,
             "column": 1
           },
           "usages": [
@@ -1580,7 +1600,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10028,
+            "line": 10285,
             "column": 1
           },
           "usages": [
@@ -1598,7 +1618,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4542,
+            "line": 4799,
             "column": 1
           },
           "usages": [
@@ -1622,7 +1642,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10728,
+            "line": 10985,
             "column": 1
           },
           "usages": [
@@ -1640,7 +1660,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11225,
+            "line": 11482,
             "column": 1
           },
           "usages": [
@@ -2692,7 +2712,6 @@
         "packages/features/chat-agent/src/model/use-chat-composer.ts",
         "packages/features/chat-agent/src/ports/editor-only.tsx",
         "packages/features/chat-agent/src/ui/anchor-reference-picker.tsx",
-        "packages/features/chat-agent/src/ui/auto-growing-textarea.tsx",
         "packages/features/chat-agent/src/ui/chat-image-attachments.tsx",
         "packages/features/chat-agent/src/ui/chat-image-input.tsx",
         "packages/features/chat-agent/src/ui/chat-image.tsx",
@@ -2783,7 +2802,7 @@
           "usages": [
             {
               "file": "packages/features/chat-agent/src/model/use-chat-composer.ts",
-              "line": 78,
+              "line": 67,
               "column": 5,
               "expression": "referenceChatObject"
             }
@@ -3370,7 +3389,7 @@
             {
               "file": "packages/features/job-details/src/ui/job-details-page.tsx",
               "line": 17,
-              "column": 30,
+              "column": 39,
               "expression": "useInferenceStatus(\n    job?.status === \"queued\" && !!job.inference_command,\n  )"
             }
           ]
@@ -3407,8 +3426,11 @@
         "packages/features/jobs/src/ui/image-job-create-form.tsx",
         "packages/features/jobs/src/ui/job-create-form.tsx",
         "packages/features/jobs/src/ui/job-create-page.tsx",
+        "packages/features/jobs/src/ui/job-draft-error.ts",
+        "packages/features/jobs/src/ui/job-draft-workspace.tsx",
         "packages/features/jobs/src/ui/job-input-editor.tsx",
         "packages/features/jobs/src/ui/job-list-item.tsx",
+        "packages/features/jobs/src/ui/job-pass-list.tsx",
         "packages/features/jobs/src/ui/jobs-page.tsx",
         "packages/features/jobs/src/ui/optional-job-name.tsx",
         "packages/features/jobs/src/ui/parse-generation-input.ts",
@@ -3429,7 +3451,7 @@
             {
               "name": "JobCreatePage",
               "file": "packages/features/jobs/src/ui/job-create-page.tsx",
-              "line": 5,
+              "line": 8,
               "column": 1
             }
           ]
@@ -3471,6 +3493,42 @@
               "expression": "useCreateJobMutation"
             }
           ]
+        },
+        {
+          "name": "useEditJobThroughChat",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
+            "line": 12,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
+              "line": 23,
+              "column": 16,
+              "expression": "useEditJobThroughChat"
+            }
+          ]
+        },
+        {
+          "name": "useStartJobDraft",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
+            "line": 12,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
+              "line": 28,
+              "column": 17,
+              "expression": "useStartJobDraft"
+            }
+          ]
         }
       ],
       "selectors": [
@@ -3489,6 +3547,30 @@
               "line": 9,
               "column": 23,
               "expression": "useAuth()"
+            },
+            {
+              "file": "packages/features/jobs/src/ui/job-create-page.tsx",
+              "line": 9,
+              "column": 32,
+              "expression": "useAuth()"
+            }
+          ]
+        },
+        {
+          "name": "useGetJobChat",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 2548,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/jobs/src/ui/job-draft-workspace.tsx",
+              "line": 20,
+              "column": 18,
+              "expression": "useGetJobChat(jobId ?? \"\", {\n    query: { enabled: jobId !== null, retry: false },\n  })"
             }
           ]
         },
@@ -6431,9 +6513,13 @@
       "root": "packages/ui-kit",
       "entrypoint": "packages/ui-kit/src/index.ts",
       "files": [
+        "packages/ui-kit/src/auto-growing-textarea.tsx",
         "packages/ui-kit/src/badge.tsx",
         "packages/ui-kit/src/button.tsx",
         "packages/ui-kit/src/card.tsx",
+        "packages/ui-kit/src/chat-composer-form.tsx",
+        "packages/ui-kit/src/chat-line.tsx",
+        "packages/ui-kit/src/chat-panel-layout.tsx",
         "packages/ui-kit/src/checkbox.tsx",
         "packages/ui-kit/src/confirmation-dialog.tsx",
         "packages/ui-kit/src/constants.ts",

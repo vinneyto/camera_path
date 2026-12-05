@@ -1,0 +1,78 @@
+import json
+from copy import deepcopy
+from uuid import uuid4
+
+JOBS = "/api/v1/jobs"
+DEFINITION = {
+    "schema_version": 1,
+    "passes": [
+        {"id": "image", "type": "generate_image", "input": {"prompt": "A chair"}},
+        {"id": "chair", "type": "generate_3dgs", "input": {"image": {"$ref": "image.image"}}},
+    ],
+}
+
+
+def test_agent_edits_a_job_draft_and_rejects_an_invalid_revision(editor):
+    backend = editor
+    job = backend.request("POST", JOBS, 201, json={"definition": {"passes": []}}).json()
+    path = f"{JOBS}/{job['id']}"
+    chat = f"{path}/chat"
+    assert backend.request("GET", chat).json()["turns"] == []
+    backend.request("GET", chat, 401, auth=False)
+
+    first = {"id": str(uuid4()), "message": "Make a chair image and turn it into 3DGS."}
+    backend.llm.answer = json.dumps({"answer": "Added two passes.", "definition": DEFINITION})
+    saved = backend.request("POST", chat, json=first).json()
+    assert saved["job"]["definition"] == DEFINITION
+    assert saved["job"]["status"] == "draft"
+    assert saved["turns"] == [{**first, "answer": "Added two passes."}]
+    prompt = backend.llm.requests[0]
+    context = json.loads(prompt["input"][0]["content"])
+    output = context["definition_schema"]["$defs"]["Generate3dgsPass"]["x-pass-outputs"]
+    assert output["model"]["$ref"] == "#/$defs/GaussianSplatAssetRef"
+    assert not prompt.get("tools")
+
+    assert backend.request("POST", chat, json=first).json() == saved
+    assert len(backend.llm.requests) == 1
+
+    revised = deepcopy(DEFINITION)
+    revised["passes"][0]["input"]["prompt"] = "A red chair"
+    backend.llm.answer = json.dumps({"answer": "Changed the image prompt.", "definition": revised})
+    second = {"id": str(uuid4()), "message": "Make it red."}
+    saved = backend.request("POST", chat, json=second).json()
+    assert saved["job"]["definition"] == revised
+    assert saved["job"]["status"] == "draft"
+    assert backend.llm.requests[-1]["input"][1:3] == [
+        {"role": "user", "content": first["message"]},
+        {"role": "assistant", "content": "Added two passes."},
+    ]
+    assert (
+        json.loads(backend.llm.requests[-1]["input"][0]["content"])["job_definition"] == DEFINITION
+    )
+
+    invalid = deepcopy(DEFINITION)
+    invalid["passes"][1]["input"]["image"]["$ref"] = "missing.image"
+    backend.llm.answer = json.dumps({"answer": "Proposed an edit.", "definition": invalid})
+    third = {"id": str(uuid4()), "message": "Try an invalid reference."}
+    failure = backend.request("POST", chat, 422, json=third).json()
+    assert failure["field_errors"][0]["location"][-2:] == ["image", "$ref"]
+    assert backend.request("GET", chat).json() == saved
+
+    backend.stop()
+    backend.start()
+    assert backend.request("GET", chat).json() == saved
+    assert backend.request("POST", f"{path}/start").json()["status"] == "queued"
+    backend.request("POST", chat, 409, json=third)
+    assert len(backend.llm.requests) == 3
+
+
+def test_chat_history_is_scoped_to_its_job(editor):
+    backend = editor
+    one, two = [
+        backend.request("POST", JOBS, 201, json={"definition": {"passes": []}}).json()
+        for _ in range(2)
+    ]
+    backend.llm.answer = json.dumps({"answer": "Still a draft.", "definition": None})
+    body = {"id": str(uuid4()), "message": "What can I add?"}
+    backend.request("POST", f"{JOBS}/{one['id']}/chat", json=body)
+    assert backend.request("GET", f"{JOBS}/{two['id']}/chat").json()["turns"] == []

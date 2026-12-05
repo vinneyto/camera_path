@@ -118,7 +118,7 @@ class ResponsesHandler(BaseHTTPRequestHandler):
                     "role": "assistant",
                     "status": "completed",
                     "content": [
-                        {"type": "output_text", "text": "Fixture answer", "annotations": []}
+                        {"type": "output_text", "text": self.server.answer, "annotations": []}
                     ],
                 }
             ]
@@ -178,6 +178,7 @@ class ResponsesServer(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), ResponsesHandler)
         self.mode = "answer"
+        self.answer = "Fixture answer"
         self.requests = []
         self.scene_tools = []
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)

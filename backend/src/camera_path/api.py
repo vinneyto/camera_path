@@ -15,6 +15,7 @@ from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from camera_path.agent import TrajectoryAgent
+from camera_path.agent.job_draft_agent import JobDraftAgent
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
@@ -56,6 +57,7 @@ from camera_path.services.generation_models import GENERATION_SOURCE
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
+from camera_path.services.job_chat import JobChatService
 from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.job_consumer import JobCompletionConsumer
 from camera_path.services.job_pass_models import PASS_OUTPUTS
@@ -344,7 +346,15 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     application.state.job_service = job_service
-    application.state.pass_job_service = PassJobService(job_service)
+    pass_job_service = PassJobService(job_service)
+    application.state.pass_job_service = pass_job_service
+    application.state.job_chat_service = JobChatService(
+        pass_job_service,
+        JobDraftAgent(
+            configured.openai_model,
+            configured.openai_api_key.get_secret_value() if configured.openai_api_key else None,
+        ),
+    )
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
     application.state.project_repository = project_repository

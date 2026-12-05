@@ -63,6 +63,8 @@ import type {
   GetInferenceSourceImageParams,
   HTTPValidationError,
   Job,
+  JobChat,
+  JobChatMessage,
   JobCreate,
   JobDefinition,
   JobSummary,
@@ -2462,6 +2464,261 @@ export function useGetJob<TData = Awaited<ReturnType<typeof getJob>>, TError = H
 
 
 
+
+export type getJobChatResponse200 = {
+  data: JobChat
+  status: 200
+}
+
+export type getJobChatResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getJobChatResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getJobChatResponseSuccess = (getJobChatResponse200) & {
+  headers: Headers;
+};
+export type getJobChatResponseError = (getJobChatResponse401 | getJobChatResponse422) & {
+  headers: Headers;
+};
+
+export type getJobChatResponse = (getJobChatResponseSuccess | getJobChatResponseError)
+
+export const getGetJobChatUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/chat`
+}
+
+/**
+ * Read an editor's job draft and its conversation history.
+ * @summary Get Job Chat
+ */
+export const getJobChat = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getJobChatResponse> => {
+
+  return orvalFetch<getJobChatResponse>(getGetJobChatUrl(jobId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetJobChatQueryKey = (jobId: string,) => {
+    return [
+    `/api/v1/jobs/${jobId}/chat`
+    ] as const;
+    }
+
+
+export const getGetJobChatQueryOptions = <TData = Awaited<ReturnType<typeof getJobChat>>, TError = void | HTTPValidationError>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetJobChatQueryKey(jobId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getJobChat>>> = ({ signal }) => getJobChat(jobId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: jobId !== null && jobId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetJobChatQueryResult = NonNullable<Awaited<ReturnType<typeof getJobChat>>>
+export type GetJobChatQueryError = void | HTTPValidationError
+
+
+export function useGetJobChat<TData = Awaited<ReturnType<typeof getJobChat>>, TError = void | HTTPValidationError>(
+ jobId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getJobChat>>,
+          TError,
+          Awaited<ReturnType<typeof getJobChat>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetJobChat<TData = Awaited<ReturnType<typeof getJobChat>>, TError = void | HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getJobChat>>,
+          TError,
+          Awaited<ReturnType<typeof getJobChat>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetJobChat<TData = Awaited<ReturnType<typeof getJobChat>>, TError = void | HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Job Chat
+ */
+
+export function useGetJobChat<TData = Awaited<ReturnType<typeof getJobChat>>, TError = void | HTTPValidationError>(
+ jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getJobChat>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetJobChatQueryOptions(jobId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type sendJobChatMessageResponse200 = {
+  data: JobChat
+  status: 200
+}
+
+export type sendJobChatMessageResponse401 = {
+  data: void
+  status: 401
+}
+
+export type sendJobChatMessageResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type sendJobChatMessageResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type sendJobChatMessageResponse502 = {
+  data: ErrorResponse
+  status: 502
+}
+
+export type sendJobChatMessageResponse503 = {
+  data: ErrorResponse
+  status: 503
+}
+
+export type sendJobChatMessageResponseSuccess = (sendJobChatMessageResponse200) & {
+  headers: Headers;
+};
+export type sendJobChatMessageResponseError = (sendJobChatMessageResponse401 | sendJobChatMessageResponse409 | sendJobChatMessageResponse422 | sendJobChatMessageResponse502 | sendJobChatMessageResponse503) & {
+  headers: Headers;
+};
+
+export type sendJobChatMessageResponse = (sendJobChatMessageResponseSuccess | sendJobChatMessageResponseError)
+
+export const getSendJobChatMessageUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}/chat`
+}
+
+/**
+ * Ask the job draft agent to revise a definition, then return the saved draft.
+ * @summary Send Job Chat Message
+ */
+export const sendJobChatMessage = async (jobId: string,
+    jobChatMessage: JobChatMessage, options?: Parameters<typeof orvalFetch>[1]): Promise<sendJobChatMessageResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<sendJobChatMessageResponse>(getSendJobChatMessageUrl(jobId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(jobChatMessage)
+  }
+);}
+
+
+
+
+
+export const getSendJobChatMessageMutationKey = () => ['sendJobChatMessage'] as const;
+
+export const getSendJobChatMessageMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendJobChatMessage>>, TError,SendJobChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendJobChatMessage>>, TError,SendJobChatMessageMutationVariables, TContext> => {
+
+const mutationKey = getSendJobChatMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendJobChatMessage>>, SendJobChatMessageMutationVariables> = (props) => {
+          const {jobId,data} = props ?? {};
+
+          return  sendJobChatMessage(jobId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendJobChatMessageMutationResult = NonNullable<Awaited<ReturnType<typeof sendJobChatMessage>>>
+    export type SendJobChatMessageMutationBody = JobChatMessage
+    export type SendJobChatMessageMutationError = void | ErrorResponse
+    export type SendJobChatMessageMutationVariables = {jobId: string;data: JobChatMessage}
+
+    /**
+ * @summary Send Job Chat Message
+ */
+export const useSendJobChatMessage = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendJobChatMessage>>, TError,SendJobChatMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendJobChatMessage>>,
+        TError,
+        SendJobChatMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendJobChatMessageMutationOptions(options), queryClient);
+    }
 
 export type replaceJobDefinitionResponse200 = {
   data: PassJob

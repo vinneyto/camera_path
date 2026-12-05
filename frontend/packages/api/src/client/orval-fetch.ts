@@ -1,4 +1,5 @@
 import { API_URL } from "@camera-path/api/config";
+import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
 
@@ -6,6 +7,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly payload?: Partial<ErrorResponse>,
   ) {
     super(message);
   }
@@ -72,12 +74,13 @@ export async function orvalFetch<T>(
     ) {
       window.dispatchEvent(new Event("camera-path-auth-expired"));
     }
-    const payload = (await response.json().catch(() => null)) as {
-      detail?: string;
-    } | null;
+    const payload = (await response
+      .json()
+      .catch(() => null)) as Partial<ErrorResponse> | null;
     throw new ApiError(
       payload?.detail ?? `Request failed with status ${response.status}`,
       response.status,
+      payload ?? undefined,
     );
   }
 

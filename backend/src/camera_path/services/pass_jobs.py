@@ -76,20 +76,23 @@ class PassJobService:
 
     async def replace(self, job_id: UUID, definition: JobDefinition, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
-            if job.row.status != JobStatus.DRAFT:
-                raise LibraryError("job_definition_locked", 409)
-            await self._validate_definition(session, definition, ["passes"])
-            job.row.definition = definition.model_dump(
-                mode="json", by_alias=True, exclude_none=True
-            )
-            job.execution = self._initial_execution(definition)
-            job.save()
+            job = await self.lock(session, job_id)
+            await self.apply_definition(session, job, definition)
         return await self.jobs.get_pass_job(str(job_id), request)
+
+    async def apply_definition(
+        self, session: AsyncSession, job: StoredPassJob, definition: JobDefinition
+    ) -> None:
+        if job.row.status != JobStatus.DRAFT:
+            raise LibraryError("job_definition_locked", 409)
+        await self._validate_definition(session, definition, ["passes"])
+        job.row.definition = definition.model_dump(mode="json", by_alias=True, exclude_none=True)
+        job.execution = self._initial_execution(definition)
+        job.save()
 
     async def start(self, job_id: UUID, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
+            job = await self.lock(session, job_id)
             if job.row.status in (JobStatus.DRAFT, JobStatus.STOPPED):
                 if not job.definition.passes:
                     raise invalid(
@@ -113,7 +116,7 @@ class PassJobService:
 
     async def stop(self, job_id: UUID, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
+            job = await self.lock(session, job_id)
             if job.row.status in (JobStatus.QUEUED, JobStatus.RUNNING):
                 if any(run.status == "running" for run in job.execution.passes.values()):
                     job.row.status = JobStatus.STOPPING
@@ -125,7 +128,7 @@ class PassJobService:
 
     async def start_pass(self, job_id: UUID, pass_id: str, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
+            job = await self.lock(session, job_id)
             _, state = self._pass(job, pass_id)
             if state.status != "running":
                 if job.row.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
@@ -152,7 +155,7 @@ class PassJobService:
         self, job_id: UUID, pass_id: str, data: PassCompletion, request: Request
     ) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
+            job = await self.lock(session, job_id)
             definition, state = self._pass(job, pass_id)
             assets = {key: value for key, value in data.outputs.items() if isinstance(value, list)}
             other = {
@@ -184,7 +187,7 @@ class PassJobService:
 
     async def fail(self, job_id: UUID, pass_id: str, error: PassError, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
-            job = await self._locked(session, job_id)
+            job = await self.lock(session, job_id)
             _, state = self._pass(job, pass_id)
             if state.status == "running":
                 state.status = "failed"
@@ -202,7 +205,7 @@ class PassJobService:
         return PassExecution(passes={p.id: PassState() for p in definition.passes})
 
     @staticmethod
-    async def _locked(session: AsyncSession, job_id: UUID) -> StoredPassJob:
+    async def lock(session: AsyncSession, job_id: UUID) -> StoredPassJob:
         await session.execute(text("BEGIN IMMEDIATE"))
         row = await session.get(JobRecord, str(job_id))
         if row is None:

@@ -14,7 +14,7 @@ import { JOB_TYPE_LABELS } from "@camera-path/types/job-types";
 export function JobDetailsPage() {
   const resource = useJobResource();
   const job = resource.data?.status === 200 ? resource.data.data : undefined;
-  const { status: worker } = useInferenceStatus(
+  const { canEdit, status: worker } = useInferenceStatus(
     job?.status === "queued" && !!job.inference_command,
   );
 
@@ -67,6 +67,14 @@ export function JobDetailsPage() {
             aria-live="polite"
           >
             <Badge>{inferenceJobLabel(job, worker)}</Badge>
+            {canEdit && job.status === "draft" && "definition" in job && (
+              <Link
+                className="underline"
+                href={`/jobs/new?jobId=${encodeURIComponent(job.id)}`}
+              >
+                Edit with agent
+              </Link>
+            )}
             {job.completed_at ? (
               <time dateTime={job.completed_at}>
                 {new Date(job.completed_at).toLocaleString()}

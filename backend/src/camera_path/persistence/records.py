@@ -178,6 +178,21 @@ class JobRecord(Base):
     )
 
 
+class JobChatTurnRecord(Base):
+    __tablename__ = "job_chat_turns"
+    __table_args__ = (
+        UniqueConstraint("job_id", "id", name="uq_job_chat_turn"),
+        Index("ix_job_chat_turn_order", "job_id", "sequence"),
+    )
+
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"))
+    id: Mapped[str] = mapped_column(Text, nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    answer: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class LibraryAssetFileRecord(Base):
     __tablename__ = "library_asset_files"
     __table_args__ = (

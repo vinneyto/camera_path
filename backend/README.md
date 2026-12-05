@@ -557,6 +557,11 @@ preserves their files and scene references, and marks active chat steps waiting 
 as failed. Run it against your dev SQLite database with `uv run alembic upgrade head` from `backend`.
 The legacy job creation and inference contracts remain available during the worker migration.
 
+The editor's `/jobs/new` opens the job agent and shows the saved pass definition. The first
+message creates an empty draft and the page adds its ID to the URL. Use the backend's existing
+`OPENAI_API_KEY` and model settings for the agent. The editor can reload a draft to continue
+its chat. Starting the job is a separate action that locks the definition.
+
 ## Queued job completion and multiple representations
 
 Library items can contain multiple SOG/PLY representations with one primary file. External
