@@ -22,7 +22,7 @@ export function JobPassList({ job }: { job: PassJob }) {
   }
 
   return (
-    <ol className="w-full max-w-md space-y-3" aria-label="Job passes">
+    <ol className="mx-auto w-full max-w-md space-y-3" aria-label="Job passes">
       {passes.map((pass) => {
         const run = job.execution.passes[pass.id];
         const bindings = job.execution.asset_bindings?.[pass.id] ?? {};

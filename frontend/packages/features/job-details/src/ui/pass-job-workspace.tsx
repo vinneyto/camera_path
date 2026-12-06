@@ -115,16 +115,14 @@ export function PassJobWorkspace({
                 {job.error.message}
               </p>
             )}
-          <div className="md:my-auto">
-            <JobPassList job={job} />
-          </div>
+          <JobPassList job={job} />
           {start.error && (
             <p role="alert" className="text-xs text-destructive">
               {jobDraftError(start.error)}
             </p>
           )}
           {editable && (
-            <div className="mt-auto flex items-center justify-end gap-2 md:mt-0">
+            <div className="mt-auto flex items-center justify-end gap-2">
               <Button
                 disabled={
                   !job.definition.passes.length ||
