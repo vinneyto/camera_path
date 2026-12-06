@@ -13,6 +13,7 @@ import httpx
 from camera_path_job_worker.models import LocalModels, download_weights
 from camera_path_job_worker.setup_models import initialize
 from camera_path_job_worker.worker import run_worker
+from dotenv import load_dotenv
 
 
 @dataclass(frozen=True)
@@ -127,12 +128,16 @@ def main():
     if args.worker_action and args.command != "worker":
         parser.error("init can only follow worker")
     try:
+        repo = args.repo
+        if args.command in {"worker", "download-weights"}:
+            repo = find_repo(repo)
+            load_dotenv(repo / "job_worker/.env", override=False)
         if args.worker_action == "init":
-            initialize(find_repo(args.repo))
+            initialize(repo)
             return
         profile = Profile.from_name(args.profile)
         if args.command == "download-weights":
-            download_weights(find_repo(args.repo))
+            download_weights(repo)
             return
         store = keychain()
         token = store.get_password(SERVICE, profile.credential_key)
@@ -154,7 +159,7 @@ def main():
             store.delete_password(SERVICE, profile.credential_key)
             print(f"Signed out of {profile.name}.")
             return
-        asyncio.run(run_worker(profile, token, LocalModels(find_repo(args.repo))))
+        asyncio.run(run_worker(profile, token, LocalModels(repo)))
     except KeyboardInterrupt:
         pass
     except httpx.HTTPStatusError as error:

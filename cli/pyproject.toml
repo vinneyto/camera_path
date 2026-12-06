@@ -3,7 +3,13 @@ name = "camera-path-cli"
 version = "0.1.0"
 description = "Camera Path remote job client for local inference"
 requires-python = ">=3.11"
-dependencies = ["httpx>=0.28,<1", "websockets>=15,<17", "keyring>=25,<26", "camera-path-job-worker"]
+dependencies = [
+    "httpx>=0.28,<1",
+    "websockets>=15,<17",
+    "keyring>=25,<26",
+    "python-dotenv>=1.1,<2",
+    "camera-path-job-worker",
+]
 
 [project.scripts]
 camera-path = "camera_path_cli.main:main"

@@ -1,10 +1,16 @@
 import hashlib
 import json
+import os
+import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
 import pytest
+from camera_path_job_worker.setup_models import cache_dir, flux_snapshot
 
+from camera_path_cli import main as cli
 from camera_path_cli.main import Profile, login
 from camera_path_cli.worker import InferenceConnection, save_json
 
@@ -159,6 +165,44 @@ def test_login_handles_slow_down_and_uses_profile_key():
     assert opens == [f"{PROFILE.web}/cli/authorize?user_code=test"]
     assert stored[0][1:] == (PROFILE.credential_key, "bearer")
     assert PROFILE.credential_key != Profile("prod", PROFILE.web, PROFILE.api).credential_key
+
+
+@pytest.mark.parametrize("command", [("worker", "init"), ("worker",)])
+@pytest.mark.parametrize("shell_override", [False, True])
+def test_worker_reads_repo_env(tmp_path, monkeypatch, command, shell_override):
+    repo = tmp_path / "checkout"
+    for directory in ("cli", "job_worker"):
+        (repo / directory).mkdir(parents=True)
+        (repo / directory / "pyproject.toml").touch()
+    file_cache, file_hub = tmp_path / "shared cache", tmp_path / "shared hub"
+    (repo / "job_worker/.env").write_text(
+        f'CAMERA_PATH_WORKER_CACHE="{file_cache}"\nHF_HUB_CACHE="{file_hub}"\n',
+        encoding="utf-8",
+    )
+    cache, hub = file_cache, file_hub
+    env = {}
+    if shell_override:
+        cache, hub = tmp_path / "shell cache", tmp_path / "shell hub"
+        env = {"CAMERA_PATH_WORKER_CACHE": str(cache), "HF_HUB_CACHE": str(hub)}
+    configured = []
+
+    def check_config(root):
+        configured.append(root)
+        assert cache_dir(root) == cache.resolve()
+        assert os.environ["HF_HUB_CACHE"] == str(hub)
+
+    async def check_worker(profile, token, models):
+        check_config(models.root)
+        assert models.comfy.snapshot == flux_snapshot(hub)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["camera-path", "--repo", str(repo), *command])
+    monkeypatch.setattr(cli, "initialize", check_config)
+    monkeypatch.setattr(cli, "run_worker", check_worker)
+    monkeypatch.setattr(cli, "keychain", lambda: SimpleNamespace(get_password=lambda *_: "token"))
+    with patch.dict(os.environ, env, clear=True):
+        cli.main()
+    assert configured == [repo]
 
 
 async def test_trellis_image_job_downloads_source_and_uploads_local_attempt(tmp_path):

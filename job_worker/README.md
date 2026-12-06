@@ -21,10 +21,14 @@ uv run --project cli camera-path --profile dev worker
 
 Run `init` again to resume incomplete downloads or reuse the prepared files.
 Tools, Python 3.12 environments, Hugging Face snapshots and prepared Trellis
-configs live in the ignored `.worker-cache/` directory by default. Set
-`CAMERA_PATH_WORKER_CACHE` on both commands to reuse this directory from another
-checkout. The worker also honors `HF_HUB_CACHE` for model snapshots. Trellis
-reuses the existing Torch and rembg caches for DINOv2 and U2Net.
+configs live in the ignored `.worker-cache/` directory by default.
+To reuse another checkout's cache, copy `job_worker/.env.example` to
+`job_worker/.env` and set `CAMERA_PATH_WORKER_CACHE` to that cache's absolute
+path. Set `HF_HUB_CACHE` if the Hugging Face snapshots live outside the
+worker cache's `hub/` directory. Worker setup and startup both read this file,
+including when launched through **Dev Setup** and **Dev Local Inference**.
+Environment variables take precedence. Trellis reuses the Torch and rembg
+caches for DINOv2 and U2Net.
 
 ComfyUI is pinned to v0.41.3. The two API workflows in
 `src/camera_path_job_worker/workflows/` use the same distilled BF16 FLUX
