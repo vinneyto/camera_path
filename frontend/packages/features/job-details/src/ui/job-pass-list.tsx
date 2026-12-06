@@ -48,8 +48,11 @@ export function JobPassList({ job }: { job: PassJob }) {
             status={run?.status}
             error={run?.error?.message}
             details={{
-              input: pass.input,
-              output: { ...run?.outputs, ...bindings },
+              ...pass,
+              execution: {
+                ...run,
+                outputs: { ...run?.outputs, ...bindings },
+              },
             }}
             bordered
           >

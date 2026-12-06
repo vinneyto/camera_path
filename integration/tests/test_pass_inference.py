@@ -63,7 +63,7 @@ def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
     untouched = project.anchor("Keep")
     plan = definition(
         pass_("image", "generate_image", prompt="A chair"),
-        pass_("model", "generate_3dgs", image=ref("image.image")),
+        {**pass_("model", "generate_3dgs", image=ref("image.image")), "asset_name": "Wooden chair"},
     )
     job_id = b.request("POST", JOBS, 201, json={"definition": plan}).json()["id"]
     job = f"{JOBS}/{job_id}"
@@ -128,6 +128,7 @@ def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
             b, winner, "POST", image + "/publish", json=image_manifest
         ).json()
         assert published["status"] == "ready"
+        assert published["name"] == "Chair.png"
         assert b.request("GET", job).json()["execution"]["asset_bindings"] == {}
         assert (
             worker_request(b, winner, "POST", image + "/publish", json=image_manifest).json()["id"]
@@ -157,6 +158,8 @@ def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
             attempt, "Chair", model_upload, bbox={"min": [0, 0, 0], "max": [1, 1, 1]}
         )
         asset = worker_request(b, winner, "POST", model + "/publish", json=model_manifest).json()
+        assert asset["name"] == "Wooden chair"
+        assert b.request("GET", f"/api/v1/library/{asset['id']}").json()["name"] == "Wooden chair"
         finished = worker_request(
             b,
             winner,

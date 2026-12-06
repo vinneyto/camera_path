@@ -317,6 +317,7 @@ it("shows guests the result in its pass card without requesting the conversation
         {
           id: "model",
           type: "generate_3dgs",
+          asset_name: "Generated cloud",
           input: { image: { asset_id: "input-image" } },
         },
       ],
@@ -330,6 +331,13 @@ it("shows guests the result in its pass card without requesting the conversation
   mount(id);
   const list = await screen.findByRole("list", { name: "Job passes" });
   expect(within(list).getByText("Parameters and result")).toBeTruthy();
+  expect(JSON.parse(list.querySelector("pre")?.textContent ?? "")).toEqual({
+    ...finished.definition.passes[0],
+    execution: {
+      status: "succeeded",
+      outputs: { model: [{ asset_id: asset.id }] },
+    },
+  });
   expect(
     within(list)
       .getByRole("link", { name: /Generated cloud/ })

@@ -42,15 +42,15 @@ class PassPublication(AttemptRequest, CompletionAsset):
     pass
 
 
-async def publication_formats(request, session, job_id, pass_id, owner):
+async def pass_publication_details(request, session, job_id, pass_id, owner):
     definition = await request.app.state.pass_job_service.working_pass(
         session, job_id, pass_id, owner
     )
     output_types = {output.schema for output in PASS_OUTPUTS[type(definition)].values()}
     if ImageAssetRef in output_types:
-        return IMAGE_FORMATS
+        return IMAGE_FORMATS, definition.asset_name
     if GaussianSplatAssetRef in output_types:
-        return {"ply", "sog"}
+        return {"ply", "sog"}, definition.asset_name
     raise LibraryError("job_pass_has_no_library_output", 409)
 
 
@@ -73,7 +73,7 @@ async def uploads(
     service = request.app.state.inference_artifacts
     async with service.sessions.begin() as session:
         await session.execute(text("BEGIN IMMEDIATE"))
-        allowed = await publication_formats(request, session, job_id, pass_id, owner)
+        allowed, _ = await pass_publication_details(request, session, job_id, pass_id, owner)
         return await service.reserve(
             session, str(job_id), data, request, pass_id=pass_id, allowed=allowed
         )
@@ -87,7 +87,7 @@ async def publish(
     owner = WorkerAttempt(worker, str(data.attempt_id))
 
     async def guard(session):
-        return await publication_formats(request, session, job_id, pass_id, owner)
+        return await pass_publication_details(request, session, job_id, pass_id, owner)
 
     return await request.app.state.inference_artifacts.publish_pass(
         str(job_id), pass_id, owner.attempt_id, data, request, guard

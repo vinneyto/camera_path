@@ -2938,6 +2938,7 @@ export const getCreateJobUrl = () => {
  *       {
  *         "id": "chair_model",
  *         "type": "generate_3dgs",
+ *         "asset_name": "Wooden chair",
  *         "input": {
  *           "image": {
  *             "$ref": "chair_image.image"

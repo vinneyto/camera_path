@@ -33,6 +33,8 @@ Upload the image through the Library API. Pass its ready asset ID directly in th
 ```
 
 For an image generated within the job, use a reference such as `{"$ref":"reference.image"}`.
+Set `asset_name` on a generation or image-edit pass when the user supplies a Library name
+for that result. Use the pass `id` in references.
 
 ## Generate and place models in one job
 

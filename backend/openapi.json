@@ -1832,6 +1832,20 @@
         "additionalProperties": false,
         "description": "Edit an existing image using a text prompt.",
         "properties": {
+          "asset_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name of the generated Library asset. Omit for the worker's default.",
+            "title": "Asset Name"
+          },
           "id": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
             "title": "Id",
@@ -2021,6 +2035,20 @@
         "additionalProperties": false,
         "description": "Generate a Gaussian splat model from a text prompt or image.",
         "properties": {
+          "asset_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name of the generated Library asset. Omit for the worker's default.",
+            "title": "Asset Name"
+          },
           "id": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
             "title": "Id",
@@ -2060,6 +2088,20 @@
         "additionalProperties": false,
         "description": "Generate an image from a text prompt.",
         "properties": {
+          "asset_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name of the generated Library asset. Omit for the worker's default.",
+            "title": "Asset Name"
+          },
           "id": {
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
             "title": "Id",
@@ -7022,7 +7064,7 @@
         ]
       },
       "post": {
-        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example generates an image and a 3D model, then replaces an anchor.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_image\",\n        \"type\": \"generate_image\",\n        \"input\": {\n          \"prompt\": \"A wooden chair\"\n        }\n      },\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"$ref\": \"chair_image.image\"\n          }\n        }\n      },\n      {\n        \"id\": \"place_chair\",\n        \"type\": \"replace_anchor_with_asset\",\n        \"input\": {\n          \"project_id\": \"eec4101d-6924-449d-8442-db73df24506f\",\n          \"anchor_id\": \"e74ed6f4-934a-43a7-86f5-7dd161dd9757\",\n          \"asset\": {\n            \"$ref\": \"chair_model.model\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
+        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example generates an image and a 3D model, then replaces an anchor.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_image\",\n        \"type\": \"generate_image\",\n        \"input\": {\n          \"prompt\": \"A wooden chair\"\n        }\n      },\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"asset_name\": \"Wooden chair\",\n        \"input\": {\n          \"image\": {\n            \"$ref\": \"chair_image.image\"\n          }\n        }\n      },\n      {\n        \"id\": \"place_chair\",\n        \"type\": \"replace_anchor_with_asset\",\n        \"input\": {\n          \"project_id\": \"eec4101d-6924-449d-8442-db73df24506f\",\n          \"anchor_id\": \"e74ed6f4-934a-43a7-86f5-7dd161dd9757\",\n          \"asset\": {\n            \"$ref\": \"chair_model.model\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
         "operationId": "createJob",
         "requestBody": {
           "content": {

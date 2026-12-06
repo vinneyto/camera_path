@@ -555,6 +555,8 @@ pass status. Read the job back to verify its locked definition, statuses, and ou
 allows an active pass to finish. Starting a stopped job continues with its first unfinished pass.
 
 Upload existing images through the Library API and use the resulting `asset_id` as a job input.
+Set the optional `asset_name` on a `generate_image`, `edit_image`, or `generate_3dgs`
+pass to name its published Library asset. The pass `id` is used in `$ref` references.
 To place generated models within a job, append a `replace_anchor_with_asset` pass per target
 anchor. Set `project_id` and `anchor_id` and reference the corresponding model with
 `"asset": {"$ref": "chair_model.model"}`. Each replacement records its `scene_object` output.

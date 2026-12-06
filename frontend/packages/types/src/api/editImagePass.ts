@@ -11,6 +11,8 @@ import type { EditImageInput } from './editImageInput';
  * Edit an existing image using a text prompt.
  */
 export interface EditImagePass {
+  /** Display name of the generated Library asset. Omit for the worker's default. */
+  asset_name?: string | null;
   /** @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$ */
   id: string;
   input: EditImageInput;

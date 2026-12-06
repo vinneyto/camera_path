@@ -68,21 +68,29 @@ class PassDefinition(ContractModel):
     id: PassId
 
 
-class GenerateImagePass(PassDefinition):
+class AssetGeneratingPass(PassDefinition):
+    asset_name: Name | None = Field(
+        default=None,
+        exclude_if=lambda name: name is None,
+        description="Display name of the generated Library asset. Omit for the worker's default.",
+    )
+
+
+class GenerateImagePass(AssetGeneratingPass):
     """Generate an image from a text prompt."""
 
     type: Literal["generate_image"]
     input: PromptInput
 
 
-class EditImagePass(PassDefinition):
+class EditImagePass(AssetGeneratingPass):
     """Edit an existing image using a text prompt."""
 
     type: Literal["edit_image"]
     input: EditImageInput
 
 
-class Generate3dgsPass(PassDefinition):
+class Generate3dgsPass(AssetGeneratingPass):
     """Generate a Gaussian splat model from a text prompt or image."""
 
     type: Literal["generate_3dgs"]
@@ -132,6 +140,7 @@ JOB_DEFINITION_EXAMPLE = {
         {
             "id": "chair_model",
             "type": "generate_3dgs",
+            "asset_name": "Wooden chair",
             "input": {"image": {"$ref": "chair_image.image"}},
         },
         {
