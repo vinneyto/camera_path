@@ -50,6 +50,16 @@ If you have a custom Painter `.env`, copy it from the old source directory befor
 The worker advertises the available legacy capabilities alongside
 `pass_jobs: true` once both managed pass runners are ready.
 
+## Worker API key
+
+An editor can create a **Worker** key under **Profile & settings → API keys**.
+Copy it when issued and set `CAMERA_PATH_WORKER_API_KEY` in
+`job_worker/.env` or the process environment. Start the same
+`camera-path --profile dev worker` or `camera-path --profile prod worker`
+command. The key authenticates both WebSocket notifications and REST calls.
+With the key unset, the worker uses its browser-issued session from Keychain.
+Revoke the key from the same profile panel when it is retired.
+
 ## Execution
 
 The worker takes a single job at a time and renews its lease while a pass runs.

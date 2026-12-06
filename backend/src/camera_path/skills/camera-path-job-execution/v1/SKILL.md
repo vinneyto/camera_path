@@ -5,6 +5,9 @@ description: Execute Camera Path job passes and bind published results to their 
 
 # Execute a Camera Path job
 
+An external agent can use an **Agent** API key in the
+`Authorization: Bearer <api-key>` header on the backend API origin.
+
 1. Read `/api/v1/openapi.json` on the Camera Path API origin. Use the Jobs and Library operations. Job passes are `generate_image`, `edit_image`, `generate_3dgs`, and `replace_anchor_with_asset`.
 2. Read the started job with `GET /api/v1/jobs/{job_id}`. Process its passes in definition order. Skip completed passes and start work only while the job is queued or running.
 3. Resolve each `$ref` after its producer succeeds. The reference joins a pass ID and a named output declared in the producer's `x-pass-outputs`. Read `execution.asset_bindings[pass_id][output_name]`. Unwrap the single entry for a single-asset output.

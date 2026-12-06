@@ -2,12 +2,19 @@ import asyncio
 import json
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 
 from camera_path.models import ErrorResponse
 from camera_path.persistence.enums import JobStatus
-from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    AuthServiceDep,
+    Credentials,
+    authenticated,
+    require_editor,
+)
+from camera_path.services.api_keys import API_KEY_PREFIX
 from camera_path.services.job_chat import JobChat, JobChatMessage
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
@@ -20,7 +27,20 @@ from camera_path.services.jobs import Job, JobCreate, JobSummary, PassJob
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"], route_class=AuthenticatedRoute)
 
+JOB_AUTHOR_ERRORS = {401: {"description": "Valid editor session or agent API key required."}}
+
+
+async def require_job_author(
+    request: Request, service: AuthServiceDep, credentials: Credentials
+) -> None:
+    if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
+        await request.app.state.api_key_service.principal(credentials.credentials, "agent")
+    else:
+        await require_editor(service, credentials)
+
+
 DEFINITION_ERRORS = {
+    **JOB_AUTHOR_ERRORS,
     422: {
         "model": ErrorResponse,
         "description": "Invalid pass definition or reference.",
@@ -47,7 +67,7 @@ DEFINITION_ERRORS = {
                 }
             }
         },
-    }
+    },
 }
 
 LINKED_PASSES_EXAMPLE = json.dumps(
@@ -70,6 +90,7 @@ async def list_jobs(request: Request) -> list[JobSummary]:
     response_model=PassJob | Job,
     status_code=201,
     operation_id="createJob",
+    dependencies=[Depends(require_job_author)],
     responses=DEFINITION_ERRORS,
     description=(
         "Create a pass job draft by supplying a definition. "
@@ -78,7 +99,6 @@ async def list_jobs(request: Request) -> list[JobSummary]:
         f"```json\n{LINKED_PASSES_EXAMPLE}\n```"
     ),
 )
-@authenticated
 async def create_job(data: PassJobCreate | JobCreate, request: Request) -> Job:
     if isinstance(data, PassJobCreate):
         return await request.app.state.pass_job_service.create(data, request)
@@ -127,9 +147,10 @@ async def send_job_chat_message(job_id: UUID, data: JobChatMessage, request: Req
 @router.put(
     "/{job_id}/definition",
     operation_id="replaceJobDefinition",
+    dependencies=[Depends(require_job_author)],
+    responses=JOB_AUTHOR_ERRORS,
     description="Replace a draft job's entire definition. Starting a job locks its definition.",
 )
-@authenticated
 async def replace_job_definition(job_id: UUID, data: JobDefinition, request: Request) -> PassJob:
     return await request.app.state.pass_job_service.replace(job_id, data, request)
 
@@ -137,9 +158,10 @@ async def replace_job_definition(job_id: UUID, data: JobDefinition, request: Req
 @router.post(
     "/{job_id}/start",
     operation_id="startJob",
+    dependencies=[Depends(require_job_author)],
+    responses=JOB_AUTHOR_ERRORS,
     description="Queue a draft or resume a stopped job with its definition and completed passes.",
 )
-@authenticated
 async def start_job(job_id: UUID, request: Request) -> PassJob:
     return await request.app.state.pass_job_service.start(job_id, request)
 
@@ -147,9 +169,10 @@ async def start_job(job_id: UUID, request: Request) -> PassJob:
 @router.post(
     "/{job_id}/stop",
     operation_id="stopJob",
+    dependencies=[Depends(require_job_author)],
+    responses=JOB_AUTHOR_ERRORS,
     description="Stop starting passes. An active pass can finish and its results are preserved.",
 )
-@authenticated
 async def stop_job(job_id: UUID, request: Request) -> PassJob:
     return await request.app.state.pass_job_service.stop(job_id, request)
 
