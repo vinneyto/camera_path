@@ -83,7 +83,9 @@ import type {
   PassCompletion,
   PassFailure,
   PassJob,
+  PassJobClaim,
   PassJobCreate,
+  PassPublication,
   Pipeline,
   PipelineCreate,
   ProjectCreate,
@@ -113,7 +115,9 @@ import type {
   UploadResponse,
   UserSettings,
   UserSettingsUpdate,
-  VerifyRequest
+  VerifyRequest,
+  WorkerPassCompletion,
+  WorkerPassFailure
 } from '../../../../types/src/api';
 
 import { orvalFetch } from '../orval-fetch';
@@ -1069,7 +1073,7 @@ export const useVerifyEditorCode = <TError = HTTPValidationError,
     }
 
 export type claimInferenceJobResponse200 = {
-  data: Claim
+  data: Claim | PassJobClaim
   status: 200
 }
 
@@ -1096,7 +1100,7 @@ export const getClaimInferenceJobUrl = (jobId: string,) => {
 }
 
 /**
- * Atomically acquire an available job or repeat the same active claim.
+ * Acquire a job or replay an active claim. Read pass jobs through GET /api/v1/jobs/{job_id}.
  * @summary Claim
  */
 export const claimInferenceJob = async (jobId: string,
@@ -1502,6 +1506,687 @@ export const useRenewInferenceLease = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getRenewInferenceLeaseMutationOptions(options), queryClient);
+    }
+
+export type completeInferencePassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type completeInferencePassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type completeInferencePassResponseSuccess = (completeInferencePassResponse200) & {
+  headers: Headers;
+};
+export type completeInferencePassResponseError = (completeInferencePassResponse422) & {
+  headers: Headers;
+};
+
+export type completeInferencePassResponse = (completeInferencePassResponseSuccess | completeInferencePassResponseError)
+
+export const getCompleteInferencePassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/complete`
+}
+
+/**
+ * Bind the asset published by this attempt to the pass's named output.
+ * @summary Complete
+ */
+export const completeInferencePass = async (jobId: string,
+    passId: string,
+    workerPassCompletion: WorkerPassCompletion, options?: Parameters<typeof orvalFetch>[1]): Promise<completeInferencePassResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<completeInferencePassResponse>(getCompleteInferencePassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workerPassCompletion)
+  }
+);}
+
+
+
+
+
+export const getCompleteInferencePassMutationKey = () => ['completeInferencePass'] as const;
+
+export const getCompleteInferencePassMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeInferencePass>>, TError,CompleteInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeInferencePass>>, TError,CompleteInferencePassMutationVariables, TContext> => {
+
+const mutationKey = getCompleteInferencePassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeInferencePass>>, CompleteInferencePassMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  completeInferencePass(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteInferencePassMutationResult = NonNullable<Awaited<ReturnType<typeof completeInferencePass>>>
+    export type CompleteInferencePassMutationBody = WorkerPassCompletion
+    export type CompleteInferencePassMutationError = HTTPValidationError
+    export type CompleteInferencePassMutationVariables = {jobId: string;passId: string;data: WorkerPassCompletion}
+
+    /**
+ * @summary Complete
+ */
+export const useCompleteInferencePass = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeInferencePass>>, TError,CompleteInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof completeInferencePass>>,
+        TError,
+        CompleteInferencePassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCompleteInferencePassMutationOptions(options), queryClient);
+    }
+
+export type failInferencePassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type failInferencePassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type failInferencePassResponseSuccess = (failInferencePassResponse200) & {
+  headers: Headers;
+};
+export type failInferencePassResponseError = (failInferencePassResponse422) & {
+  headers: Headers;
+};
+
+export type failInferencePassResponse = (failInferencePassResponseSuccess | failInferencePassResponseError)
+
+export const getFailInferencePassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/fail`
+}
+
+/**
+ * Fail the running pass and preserve previously completed outputs.
+ * @summary Fail
+ */
+export const failInferencePass = async (jobId: string,
+    passId: string,
+    workerPassFailure: WorkerPassFailure, options?: Parameters<typeof orvalFetch>[1]): Promise<failInferencePassResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<failInferencePassResponse>(getFailInferencePassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workerPassFailure)
+  }
+);}
+
+
+
+
+
+export const getFailInferencePassMutationKey = () => ['failInferencePass'] as const;
+
+export const getFailInferencePassMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof failInferencePass>>, TError,FailInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof failInferencePass>>, TError,FailInferencePassMutationVariables, TContext> => {
+
+const mutationKey = getFailInferencePassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof failInferencePass>>, FailInferencePassMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  failInferencePass(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FailInferencePassMutationResult = NonNullable<Awaited<ReturnType<typeof failInferencePass>>>
+    export type FailInferencePassMutationBody = WorkerPassFailure
+    export type FailInferencePassMutationError = HTTPValidationError
+    export type FailInferencePassMutationVariables = {jobId: string;passId: string;data: WorkerPassFailure}
+
+    /**
+ * @summary Fail
+ */
+export const useFailInferencePass = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof failInferencePass>>, TError,FailInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof failInferencePass>>,
+        TError,
+        FailInferencePassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFailInferencePassMutationOptions(options), queryClient);
+    }
+
+export type publishInferencePassAssetResponse200 = {
+  data: LibraryAsset
+  status: 200
+}
+
+export type publishInferencePassAssetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type publishInferencePassAssetResponseSuccess = (publishInferencePassAssetResponse200) & {
+  headers: Headers;
+};
+export type publishInferencePassAssetResponseError = (publishInferencePassAssetResponse422) & {
+  headers: Headers;
+};
+
+export type publishInferencePassAssetResponse = (publishInferencePassAssetResponseSuccess | publishInferencePassAssetResponseError)
+
+export const getPublishInferencePassAssetUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/publish`
+}
+
+/**
+ * Validate staged files and publish their library asset before completing the pass.
+ * @summary Publish
+ */
+export const publishInferencePassAsset = async (jobId: string,
+    passId: string,
+    passPublication: PassPublication, options?: Parameters<typeof orvalFetch>[1]): Promise<publishInferencePassAssetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<publishInferencePassAssetResponse>(getPublishInferencePassAssetUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(passPublication)
+  }
+);}
+
+
+
+
+
+export const getPublishInferencePassAssetMutationKey = () => ['publishInferencePassAsset'] as const;
+
+export const getPublishInferencePassAssetMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishInferencePassAsset>>, TError,PublishInferencePassAssetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof publishInferencePassAsset>>, TError,PublishInferencePassAssetMutationVariables, TContext> => {
+
+const mutationKey = getPublishInferencePassAssetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof publishInferencePassAsset>>, PublishInferencePassAssetMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  publishInferencePassAsset(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PublishInferencePassAssetMutationResult = NonNullable<Awaited<ReturnType<typeof publishInferencePassAsset>>>
+    export type PublishInferencePassAssetMutationBody = PassPublication
+    export type PublishInferencePassAssetMutationError = HTTPValidationError
+    export type PublishInferencePassAssetMutationVariables = {jobId: string;passId: string;data: PassPublication}
+
+    /**
+ * @summary Publish
+ */
+export const usePublishInferencePassAsset = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishInferencePassAsset>>, TError,PublishInferencePassAssetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof publishInferencePassAsset>>,
+        TError,
+        PublishInferencePassAssetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPublishInferencePassAssetMutationOptions(options), queryClient);
+    }
+
+export type replaceInferencePassAnchorResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type replaceInferencePassAnchorResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaceInferencePassAnchorResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaceInferencePassAnchorResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaceInferencePassAnchorResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type replaceInferencePassAnchorResponseSuccess = (replaceInferencePassAnchorResponse200) & {
+  headers: Headers;
+};
+export type replaceInferencePassAnchorResponseError = (replaceInferencePassAnchorResponse404 | replaceInferencePassAnchorResponse409 | replaceInferencePassAnchorResponse422 | replaceInferencePassAnchorResponse428) & {
+  headers: Headers;
+};
+
+export type replaceInferencePassAnchorResponse = (replaceInferencePassAnchorResponseSuccess | replaceInferencePassAnchorResponseError)
+
+export const getReplaceInferencePassAnchorUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/replace-anchor`
+}
+
+/**
+ * Apply only the declared anchor replacement and record its scene output atomically.
+ * @summary Replace Anchor
+ */
+export const replaceInferencePassAnchor = async (jobId: string,
+    passId: string,
+    attemptRequest: AttemptRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceInferencePassAnchorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaceInferencePassAnchorResponse>(getReplaceInferencePassAnchorUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(attemptRequest)
+  }
+);}
+
+
+
+
+
+export const getReplaceInferencePassAnchorMutationKey = () => ['replaceInferencePassAnchor'] as const;
+
+export const getReplaceInferencePassAnchorMutationOptions = <TError = ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext> => {
+
+const mutationKey = getReplaceInferencePassAnchorMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, ReplaceInferencePassAnchorMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  replaceInferencePassAnchor(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceInferencePassAnchorMutationResult = NonNullable<Awaited<ReturnType<typeof replaceInferencePassAnchor>>>
+    export type ReplaceInferencePassAnchorMutationBody = AttemptRequest
+    export type ReplaceInferencePassAnchorMutationError = ErrorResponse
+    export type ReplaceInferencePassAnchorMutationVariables = {jobId: string;passId: string;data: AttemptRequest}
+
+    /**
+ * @summary Replace Anchor
+ */
+export const useReplaceInferencePassAnchor = <TError = ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceInferencePassAnchor>>,
+        TError,
+        ReplaceInferencePassAnchorMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceInferencePassAnchorMutationOptions(options), queryClient);
+    }
+
+export type startInferencePassResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type startInferencePassResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type startInferencePassResponseSuccess = (startInferencePassResponse200) & {
+  headers: Headers;
+};
+export type startInferencePassResponseError = (startInferencePassResponse422) & {
+  headers: Headers;
+};
+
+export type startInferencePassResponse = (startInferencePassResponseSuccess | startInferencePassResponseError)
+
+export const getStartInferencePassUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/start`
+}
+
+/**
+ * Start the next pass of a job held by this worker.
+ * @summary Start
+ */
+export const startInferencePass = async (jobId: string,
+    passId: string,
+    attemptRequest: AttemptRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<startInferencePassResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<startInferencePassResponse>(getStartInferencePassUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(attemptRequest)
+  }
+);}
+
+
+
+
+
+export const getStartInferencePassMutationKey = () => ['startInferencePass'] as const;
+
+export const getStartInferencePassMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startInferencePass>>, TError,StartInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startInferencePass>>, TError,StartInferencePassMutationVariables, TContext> => {
+
+const mutationKey = getStartInferencePassMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startInferencePass>>, StartInferencePassMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  startInferencePass(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartInferencePassMutationResult = NonNullable<Awaited<ReturnType<typeof startInferencePass>>>
+    export type StartInferencePassMutationBody = AttemptRequest
+    export type StartInferencePassMutationError = HTTPValidationError
+    export type StartInferencePassMutationVariables = {jobId: string;passId: string;data: AttemptRequest}
+
+    /**
+ * @summary Start
+ */
+export const useStartInferencePass = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startInferencePass>>, TError,StartInferencePassMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startInferencePass>>,
+        TError,
+        StartInferencePassMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartInferencePassMutationOptions(options), queryClient);
+    }
+
+export type reserveInferencePassUploadsResponse200 = {
+  data: UploadResponse
+  status: 200
+}
+
+export type reserveInferencePassUploadsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type reserveInferencePassUploadsResponseSuccess = (reserveInferencePassUploadsResponse200) & {
+  headers: Headers;
+};
+export type reserveInferencePassUploadsResponseError = (reserveInferencePassUploadsResponse422) & {
+  headers: Headers;
+};
+
+export type reserveInferencePassUploadsResponse = (reserveInferencePassUploadsResponseSuccess | reserveInferencePassUploadsResponseError)
+
+export const getReserveInferencePassUploadsUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/uploads`
+}
+
+/**
+ * Reserve staged upload destinations for the running pass's declared asset type.
+ * @summary Uploads
+ */
+export const reserveInferencePassUploads = async (jobId: string,
+    passId: string,
+    uploadRequest: UploadRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<reserveInferencePassUploadsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<reserveInferencePassUploadsResponse>(getReserveInferencePassUploadsUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(uploadRequest)
+  }
+);}
+
+
+
+
+
+export const getReserveInferencePassUploadsMutationKey = () => ['reserveInferencePassUploads'] as const;
+
+export const getReserveInferencePassUploadsMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reserveInferencePassUploads>>, TError,ReserveInferencePassUploadsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reserveInferencePassUploads>>, TError,ReserveInferencePassUploadsMutationVariables, TContext> => {
+
+const mutationKey = getReserveInferencePassUploadsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reserveInferencePassUploads>>, ReserveInferencePassUploadsMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  reserveInferencePassUploads(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReserveInferencePassUploadsMutationResult = NonNullable<Awaited<ReturnType<typeof reserveInferencePassUploads>>>
+    export type ReserveInferencePassUploadsMutationBody = UploadRequest
+    export type ReserveInferencePassUploadsMutationError = HTTPValidationError
+    export type ReserveInferencePassUploadsMutationVariables = {jobId: string;passId: string;data: UploadRequest}
+
+    /**
+ * @summary Uploads
+ */
+export const useReserveInferencePassUploads = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reserveInferencePassUploads>>, TError,ReserveInferencePassUploadsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reserveInferencePassUploads>>,
+        TError,
+        ReserveInferencePassUploadsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReserveInferencePassUploadsMutationOptions(options), queryClient);
     }
 
 export type getInferenceSourceImageResponse200ImageJpeg = {

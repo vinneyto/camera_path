@@ -79,15 +79,18 @@ def parse_if_match(value: str) -> int:
     return int(match.group("revision"))
 
 
+def project_mutation_lock(request: Request, project_id: str) -> asyncio.Lock:
+    locks: dict[str, asyncio.Lock] = request.app.state.project_mutation_locks
+    return locks.setdefault(project_id, asyncio.Lock())
+
+
 async def guard_project_mutation(
     request: Request,
     project_id: str,
     service: ProjectServiceDep,
     if_match: Annotated[str | None, Header(alias="If-Match")] = None,
 ) -> AsyncIterator[None]:
-    locks: dict[str, asyncio.Lock] = request.app.state.project_mutation_locks
-    lock = locks.setdefault(project_id, asyncio.Lock())
-    async with lock:
+    async with project_mutation_lock(request, project_id):
         if request.url.path.startswith("/api/v1/"):
             if if_match is None:
                 raise PreconditionRequiredError("If-Match is required for this mutation")

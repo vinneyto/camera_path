@@ -322,9 +322,12 @@
           },
           "format": {
             "enum": [
-              "png",
               "ply",
-              "sog"
+              "sog",
+              "png",
+              "jpg",
+              "jpeg",
+              "webp"
             ],
             "title": "Format",
             "type": "string"
@@ -3718,6 +3721,33 @@
         "title": "PassJob",
         "type": "object"
       },
+      "PassJobClaim": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "lease_expires_at": {
+            "format": "date-time",
+            "title": "Lease Expires At",
+            "type": "string"
+          },
+          "type": {
+            "const": "pass_job",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lease_expires_at",
+          "type",
+          "attempt_id"
+        ],
+        "title": "PassJobClaim",
+        "type": "object"
+      },
       "PassJobCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3761,6 +3791,57 @@
           "$ref"
         ],
         "title": "PassOutputRef",
+        "type": "object"
+      },
+      "PassPublication": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "primary_upload_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Primary Upload Id",
+            "type": "string"
+          },
+          "upload_ids": {
+            "items": {
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Upload Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "primary_upload_id",
+          "upload_ids",
+          "attempt_id"
+        ],
+        "title": "PassPublication",
         "type": "object"
       },
       "PassState": {
@@ -4257,6 +4338,11 @@
             "maxItems": 2,
             "title": "Capabilities",
             "type": "array"
+          },
+          "pass_jobs": {
+            "default": false,
+            "title": "Pass Jobs",
+            "type": "boolean"
           },
           "schema_version": {
             "const": 1,
@@ -5568,6 +5654,69 @@
         ],
         "title": "VerifyRequest",
         "type": "object"
+      },
+      "WorkerPassCompletion": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "outputs": {
+              "image": [
+                {
+                  "asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "outputs": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryAssetRef"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneObjectRef"
+                }
+              ]
+            },
+            "title": "Outputs",
+            "type": "object"
+          }
+        },
+        "required": [
+          "outputs",
+          "attempt_id"
+        ],
+        "title": "WorkerPassCompletion",
+        "type": "object"
+      },
+      "WorkerPassFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "error": {
+            "$ref": "#/components/schemas/PassError"
+          }
+        },
+        "required": [
+          "error",
+          "attempt_id"
+        ],
+        "title": "WorkerPassFailure",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -5908,7 +6057,7 @@
     },
     "/api/v1/inference/jobs/{job_id}/claim": {
       "post": {
-        "description": "Atomically acquire an available job or repeat the same active claim.",
+        "description": "Acquire a job or replay an active claim. Read pass jobs through GET /api/v1/jobs/{job_id}.",
         "operationId": "claimInferenceJob",
         "parameters": [
           {
@@ -5937,7 +6086,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Claim"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Claim"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PassJobClaim"
+                    }
+                  ],
+                  "title": "Response Claiminferencejob"
                 }
               }
             },
@@ -6137,6 +6294,466 @@
           }
         ],
         "summary": "Heartbeat",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/complete": {
+      "post": {
+        "description": "Bind the asset published by this attempt to the pass's named output.",
+        "operationId": "completeInferencePass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerPassCompletion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Complete",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/fail": {
+      "post": {
+        "description": "Fail the running pass and preserve previously completed outputs.",
+        "operationId": "failInferencePass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerPassFailure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Fail",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/publish": {
+      "post": {
+        "description": "Validate staged files and publish their library asset before completing the pass.",
+        "operationId": "publishInferencePassAsset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PassPublication"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryAsset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/replace-anchor": {
+      "post": {
+        "description": "Apply only the declared anchor replacement and record its scene output atomically.",
+        "operationId": "replaceInferencePassAnchor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Anchor",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/start": {
+      "post": {
+        "description": "Start the next pass of a job held by this worker.",
+        "operationId": "startInferencePass",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/uploads": {
+      "post": {
+        "description": "Reserve staged upload destinations for the running pass's declared asset type.",
+        "operationId": "reserveInferencePassUploads",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Uploads",
         "tags": [
           "Local inference"
         ]

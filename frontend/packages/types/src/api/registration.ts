@@ -10,5 +10,6 @@ import type { RegistrationCapabilitiesItem } from './registrationCapabilitiesIte
 export interface Registration {
   /** @maxItems 2 */
   capabilities: RegistrationCapabilitiesItem[];
+  pass_jobs?: boolean;
   schema_version: 1;
 }

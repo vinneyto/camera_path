@@ -22,7 +22,7 @@ from camera_path.persistence.records import (
 from camera_path.services.anchor_replacement import apply_job_placement
 from camera_path.services.io import blocking_io
 from camera_path.services.job_completion_models import JobCompletionMessage
-from camera_path.services.library import LibraryService
+from camera_path.services.library import IMAGE_FORMATS, LibraryService
 from camera_path.services.library_metadata import LibraryError
 from camera_path.services.library_storage import LibraryStorage, has_library_file_header
 
@@ -174,9 +174,54 @@ class JobCompletionService:
         guard=None,
         finalize=None,
     ) -> str:
-        rotation_x, rotation_y, rotation_z = default_rotation_deg or (0.0, 0.0, 0.0)
+        async with self.verified_assets(message.assets) as (marker, results):
+            async with self.sessions.begin() as session:
+                await session.execute(text("BEGIN IMMEDIATE"))
+                job = (
+                    await session.get(JobRecord, message.job_id)
+                    if guard is None
+                    else await guard(session)
+                )
+                if job is None:
+                    raise LibraryError("job_not_found", 404)
+                if job.definition is not None:
+                    raise LibraryError("job_requires_pass_completion", 409)
+                if job.completed_at is not None:
+                    return job.id
+                asset_ids = await self.insert_assets(
+                    session, marker, results, default_rotation_deg, job_id=job.id
+                )
+                if job.scene_placement:
+                    generated = await session.scalar(
+                        select(LibraryAssetRecord).where(
+                            LibraryAssetRecord.job_id == job.id,
+                            LibraryAssetRecord.job_position == 0,
+                        )
+                    )
+                    if generated is not None:
+                        await apply_job_placement(session, job, generated)
+                job.status = "succeeded"
+                job.generation_dispatch_pending = False
+                job.error = None
+                job.completed_at = datetime.now(UTC)
+                if finalize is not None:
+                    await finalize(
+                        session,
+                        job,
+                        {
+                            "job_id": job.id,
+                            "status": "succeeded",
+                            "asset_ids": asset_ids,
+                            "attachment_id": None,
+                        },
+                    )
+                await session.flush()
+            return message.job_id
+
+    @asynccontextmanager
+    async def verified_assets(self, assets):
         results, identities = [], set()
-        for asset in message.assets:
+        for asset in assets:
             resolved = []
             for file in asset.files:
                 source = self.sources.get(file.source.storage)
@@ -211,93 +256,61 @@ class JobCompletionService:
                             owner=marker,
                         )
                     )
+                    if file.format in IMAGE_FORMATS:
+                        await blocking_io(
+                            lambda k=key, f=file.format: self.library.validate_image(k, f)
+                        )
                 await self.library.check_thumbnail(asset.thumbnail_key)
-            async with self.sessions.begin() as session:
-                await session.execute(text("BEGIN IMMEDIATE"))
-                job = (
-                    await session.get(JobRecord, message.job_id)
-                    if guard is None
-                    else await guard(session)
-                )
-                if job is None:
-                    raise LibraryError("job_not_found", 404)
-                if job.definition is not None:
-                    raise LibraryError("job_requires_pass_completion", 409)
-                if job.completed_at is not None:
-                    return job.id
-                try:
-                    await blocking_io(lambda: self._read_marker(marker))
-                except FileNotFoundError as error:
-                    raise OSError("Completion attempt expired") from error
-                owned = await self._owned_keys(session)
-                target_keys = [key for _, files in results for _, _, key, _ in files]
-                target_keys.extend(
-                    asset.thumbnail_key for asset, _ in results if asset.thumbnail_key
-                )
-                if any(key in owned for key in target_keys) or len(set(target_keys)) != len(
-                    target_keys
-                ):
-                    raise LibraryError("library_import_object_conflict", 422)
-                asset_ids = []
-                for position, (asset, files) in enumerate(results):
-                    primary = next((f, k) for f, _, k, _ in files if f.id == asset.primary_file_id)
-                    asset_id = str(uuid4())
-                    asset_ids.append(asset_id)
-                    session.add(
-                        LibraryAssetRecord(
-                            id=asset_id,
-                            job_id=job.id,
-                            job_position=position,
-                            name=asset.name,
-                            format=primary[0].format,
-                            size_bytes=primary[0].size_bytes,
-                            object_key=primary[1],
-                            status=LibraryAssetStatus.READY,
-                            created_at=datetime.now(UTC),
-                            tags=asset.tags,
-                            thumbnail_key=asset.thumbnail_key,
-                            bbox=asset.bbox.model_dump(mode="json") if asset.bbox else None,
-                            default_rotation_x_deg=rotation_x,
-                            default_rotation_y_deg=rotation_y,
-                            default_rotation_z_deg=rotation_z,
-                            files=[
-                                LibraryAssetFileRecord(
-                                    id=f.id,
-                                    position=i,
-                                    is_primary=f.id == asset.primary_file_id,
-                                    format=f.format,
-                                    object_key=key,
-                                    size_bytes=f.size_bytes,
-                                    sha256=f.sha256,
-                                )
-                                for i, (f, _, key, _) in enumerate(files)
-                            ],
+            yield marker, results
+
+    async def insert_assets(
+        self, session, marker, results, default_rotation_deg, *, job_id=None, fixed_asset_id=None
+    ):
+        rotation_x, rotation_y, rotation_z = default_rotation_deg or (0.0, 0.0, 0.0)
+        try:
+            await blocking_io(lambda: self._read_marker(marker))
+        except FileNotFoundError as error:
+            raise OSError("Completion attempt expired") from error
+        owned = await self._owned_keys(session)
+        target_keys = [key for _, files in results for _, _, key, _ in files]
+        target_keys.extend(asset.thumbnail_key for asset, _ in results if asset.thumbnail_key)
+        if any(key in owned for key in target_keys) or len(set(target_keys)) != len(target_keys):
+            raise LibraryError("library_import_object_conflict", 422)
+        asset_ids = []
+        for position, (asset, files) in enumerate(results):
+            primary = next((f, k) for f, _, k, _ in files if f.id == asset.primary_file_id)
+            asset_id = fixed_asset_id or str(uuid4())
+            asset_ids.append(asset_id)
+            session.add(
+                LibraryAssetRecord(
+                    id=asset_id,
+                    job_id=job_id,
+                    job_position=position if job_id else None,
+                    name=asset.name,
+                    format=primary[0].format,
+                    size_bytes=primary[0].size_bytes,
+                    object_key=primary[1],
+                    status=LibraryAssetStatus.READY,
+                    created_at=datetime.now(UTC),
+                    tags=asset.tags,
+                    thumbnail_key=asset.thumbnail_key,
+                    bbox=asset.bbox.model_dump(mode="json") if asset.bbox else None,
+                    default_rotation_x_deg=rotation_x,
+                    default_rotation_y_deg=rotation_y,
+                    default_rotation_z_deg=rotation_z,
+                    files=[
+                        LibraryAssetFileRecord(
+                            id=f.id,
+                            position=i,
+                            is_primary=f.id == asset.primary_file_id,
+                            format=f.format,
+                            object_key=key,
+                            size_bytes=f.size_bytes,
+                            sha256=f.sha256,
                         )
-                    )
-                await session.flush()
-                if job.scene_placement:
-                    generated = await session.scalar(
-                        select(LibraryAssetRecord).where(
-                            LibraryAssetRecord.job_id == job.id,
-                            LibraryAssetRecord.job_position == 0,
-                        )
-                    )
-                    if generated is not None:
-                        await apply_job_placement(session, job, generated)
-                job.status = "succeeded"
-                job.generation_dispatch_pending = False
-                job.error = None
-                job.completed_at = datetime.now(UTC)
-                if finalize is not None:
-                    await finalize(
-                        session,
-                        job,
-                        {
-                            "job_id": job.id,
-                            "status": "succeeded",
-                            "asset_ids": asset_ids,
-                            "attachment_id": None,
-                        },
-                    )
-                await session.flush()
-            return message.job_id
+                        for i, (f, _, key, _) in enumerate(files)
+                    ],
+                )
+            )
+        await session.flush()
+        return asset_ids

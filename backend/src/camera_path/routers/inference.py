@@ -16,6 +16,7 @@ from camera_path.services.inference import (
     ClaimRequest,
     FailureRequest,
     Lease,
+    PassJobClaim,
     Receipt,
     Registration,
     TerminalReplay,
@@ -36,7 +37,7 @@ async def status(request: Request) -> TransportStatus:
 @router.put("/worker", status_code=204, operation_id="registerInferenceWorker")
 async def register(data: Registration, request: Request, worker: Worker) -> None:
     """Register the model capabilities readied by this authenticated CLI session."""
-    request.app.state.inference.register(worker, data.capabilities)
+    request.app.state.inference.register(worker, data.capabilities, pass_jobs=data.pass_jobs)
 
 
 @router.websocket("/commands")
@@ -72,14 +73,11 @@ async def commands(socket: WebSocket):
                 auth_check = now + 5
             next_job = await service.next_for(worker)
             if next_job and (next_job != offered or now - last_offer >= 2):
-                await socket.send_json(
-                    {
-                        "schema_version": 1,
-                        "type": "command.available",
-                        "job_id": next_job[0],
-                        "command": next_job[1],
-                    }
-                )
+                job_id, command = next_job
+                event = {"schema_version": 1, "type": "job.available", "job_id": job_id}
+                if command is not None:
+                    event.update(type="command.available", command=command)
+                await socket.send_json(event)
                 last_offer = now
             offered = next_job
             await asyncio.wait((receive,), timeout=0.35)
@@ -95,8 +93,10 @@ async def commands(socket: WebSocket):
 
 
 @router.post("/jobs/{job_id}/claim", operation_id="claimInferenceJob")
-async def claim(job_id: UUID, data: ClaimRequest, request: Request, worker: Worker) -> Claim:
-    """Atomically acquire an available job or repeat the same active claim."""
+async def claim(
+    job_id: UUID, data: ClaimRequest, request: Request, worker: Worker
+) -> Claim | PassJobClaim:
+    """Acquire a job or replay an active claim. Read pass jobs through GET /api/v1/jobs/{job_id}."""
     return await request.app.state.inference.claim(worker, str(job_id), str(data.claim_id))
 
 
@@ -159,7 +159,7 @@ async def put(
     service = request.app.state.inference
 
     async def guard(session):
-        return await service.require(session, worker, str(job_id), str(attempt_id))
+        return await service.require(session, worker, str(job_id), str(attempt_id), allow_pass=True)
 
     await request.app.state.inference_artifacts.put(
         str(job_id),
