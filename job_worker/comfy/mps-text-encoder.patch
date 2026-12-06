@@ -1,0 +1,10 @@
+diff --git a/comfy/model_management.py b/comfy/model_management.py
+--- a/comfy/model_management.py
++++ b/comfy/model_management.py
+@@ -1219,5 +1219,5 @@
+ def text_encoder_device():
+-    if args.gpu_only:
++    if args.gpu_only or cpu_state == CPUState.MPS:
+         return get_torch_device()
+     if comfy.memory_management.aimdo_enabled:
+         return get_torch_device()

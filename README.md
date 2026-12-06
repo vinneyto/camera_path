@@ -9,9 +9,8 @@ OpenAPI and the generated frontend client describe the HTTP interface.
 camera_path/
 ├── backend/     # FastAPI application, geometry compiler, agent and tests
 ├── frontend/    # Next.js camera-path editor
-├── cli/         # Camera Path device login and local inference worker
-├── generation/  # Trellis 3D model runner
-├── painter/     # FLUX 2D model runner
+├── cli/         # Camera Path CLI and device login
+├── job_worker/  # Local pass worker, ComfyUI, Trellis and legacy Painter
 ├── infra/       # AWS deployment
 ├── integration/ # HTTP integration and legacy compatibility tests
 └── rust/sift/   # SIFT detector, WASM module and native CLI
@@ -25,7 +24,7 @@ with Compose. Open the repository root in VS Code and choose **Tasks: Run Task**
 1. **Dev Setup** installs the Python and npm dependencies, prepares the WASM
    toolchain, creates missing environment files and runs the database migrations.
    For a new database it prompts for the editor's email and password. On Apple
-   Silicon it offers to prepare the Painter and Trellis model environments and weights.
+   Silicon it offers to prepare the ComfyUI and Trellis model environments and weights.
 2. **Dev Start** launches **Dev Frontend**, **Dev Backend**, and Mailpit. Inference
    is optional and runs in a separate **Dev Local Inference** task after device login.
 3. Open [the editor](http://127.0.0.1:3000), and use [Mailpit](http://127.0.0.1:8025)
@@ -42,12 +41,9 @@ with Compose. Open the repository root in VS Code and choose **Tasks: Run Task**
    uv run --project cli camera-path --profile dev worker
    ```
 
-   One worker handles both prepared model families serially. Missing model
-   weights can be downloaded separately with:
-
-   ```bash
-   uv run --project cli camera-path download-weights
-   ```
+   Prepare or resume model setup with `uv run --project cli camera-path worker init`.
+   See [the local worker setup](job_worker/README.md) for the Hugging Face access
+   requirement, cache location and legacy Painter setup.
 
 Run the application from a terminal instead with `./scripts/dev.sh setup` and
 `./scripts/dev.sh start`. Ctrl+C stops its application processes. Mailpit stays
@@ -75,7 +71,8 @@ export CAMERA_PATH_DEV_BACKEND_PORT=8019 CAMERA_PATH_DEV_FRONTEND_PORT=3019
 Always pass `--profile dev` during development; the CLI otherwise targets
 production. After pulling a schema change, run `./scripts/dev.sh migrate`.
 See [backend](backend/README.md) and [frontend](frontend/README.md) setup docs
-and the [Trellis](generation/README.md) and [Painter](painter/README.md) runner docs.
+and the [Trellis](job_worker/trellis/README.md) and [Painter](job_worker/painter/README.md)
+runner docs.
 
 ## AWS infrastructure
 

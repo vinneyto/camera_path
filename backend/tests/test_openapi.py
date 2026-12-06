@@ -91,9 +91,30 @@ async def test_pass_definitions_and_execution_skill_are_discoverable(app) -> Non
     assert models["Generate3dgsPass"]["x-pass-outputs"]["model"] == {
         "$ref": "#/components/schemas/GaussianSplatAssetRef"
     }
+    assert "GaussianSplatAssetRef" in models
+    assert "PublishImagePass" not in models
+    assert models["ReplaceAnchorPass"]["x-pass-outputs"]["scene_object"] == {
+        "$ref": "#/components/schemas/SceneObjectRef"
+    }
+    worker_replace = schema["paths"][
+        "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/replace-anchor"
+    ]["post"]
+    assert worker_replace["operationId"] == "replaceInferencePassAnchor"
+    assert worker_replace["parameters"][-1]["name"] == "If-Match"
+    assert worker_replace["parameters"][-1]["required"]
+    replace = schema["paths"][
+        "/api/v1/projects/{project_id}/anchors/{anchor_id}/replace-with-asset"
+    ]["post"]
+    assert replace["operationId"] == "replaceAnchorWithAsset"
+    assert replace["parameters"][-1]["name"] == "If-Match"
+    assert replace["parameters"][-1]["required"]
+    assert "ETag" in replace["responses"]["201"]["headers"]
     create = schema["paths"]["/api/v1/jobs"]["post"]
     example = create["description"].split("```json\n")[1].split("\n```")[0]
-    assert json.loads(example)["definition"]["passes"][1]["input"]["asset"] == {
+    assert json.loads(example)["definition"]["passes"][1]["input"]["image"] == {
+        "$ref": "chair_image.image"
+    }
+    assert json.loads(example)["definition"]["passes"][2]["input"]["asset"] == {
         "$ref": "chair_model.model"
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

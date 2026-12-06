@@ -27,7 +27,9 @@ import type {
 import type {
   AimTimeline,
   Anchor,
+  AnchorAssetReplacement,
   AnchorCreate,
+  AnchorReplacementResult,
   AnchorUpdate,
   AttemptRequest,
   CameraKeyframe,
@@ -2918,7 +2920,7 @@ export const getCreateJobUrl = () => {
 }
 
 /**
- * Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.
+ * Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example generates an image and a 3D model, then replaces an anchor.
  *
  * ```json
  * {
@@ -2927,11 +2929,19 @@ export const getCreateJobUrl = () => {
  *     "schema_version": 1,
  *     "passes": [
  *       {
+ *         "id": "chair_image",
+ *         "type": "generate_image",
+ *         "input": {
+ *           "prompt": "A wooden chair"
+ *         }
+ *       },
+ *       {
  *         "id": "chair_model",
  *         "type": "generate_3dgs",
+ *         "asset_name": "Wooden chair",
  *         "input": {
  *           "image": {
- *             "asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"
+ *             "$ref": "chair_image.image"
  *           }
  *         }
  *       },
@@ -6509,6 +6519,137 @@ export const useUpdateAnchor = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getUpdateAnchorMutationOptions(options), queryClient);
+    }
+
+export type replaceAnchorWithAssetResponse201 = {
+  data: AnchorReplacementResult
+  status: 201
+}
+
+export type replaceAnchorWithAssetResponse401 = {
+  data: void
+  status: 401
+}
+
+export type replaceAnchorWithAssetResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaceAnchorWithAssetResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaceAnchorWithAssetResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaceAnchorWithAssetResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type replaceAnchorWithAssetResponseSuccess = (replaceAnchorWithAssetResponse201) & {
+  headers: Headers;
+};
+export type replaceAnchorWithAssetResponseError = (replaceAnchorWithAssetResponse401 | replaceAnchorWithAssetResponse404 | replaceAnchorWithAssetResponse409 | replaceAnchorWithAssetResponse422 | replaceAnchorWithAssetResponse428) & {
+  headers: Headers;
+};
+
+export type replaceAnchorWithAssetResponse = (replaceAnchorWithAssetResponseSuccess | replaceAnchorWithAssetResponseError)
+
+export const getReplaceAnchorWithAssetUrl = (projectId: string,
+    anchorId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/anchors/${anchorId}/replace-with-asset`
+}
+
+/**
+ * Fit a ready 3DGS asset to an unused anchor and atomically replace the anchor.
+ * @summary Replace an anchor with a library asset
+ */
+export const replaceAnchorWithAsset = async (projectId: string,
+    anchorId: string,
+    anchorAssetReplacement: AnchorAssetReplacement, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceAnchorWithAssetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaceAnchorWithAssetResponse>(getReplaceAnchorWithAssetUrl(projectId,anchorId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(anchorAssetReplacement)
+  }
+);}
+
+
+
+
+
+export const getReplaceAnchorWithAssetMutationKey = () => ['replaceAnchorWithAsset'] as const;
+
+export const getReplaceAnchorWithAssetMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceAnchorWithAsset>>, TError,ReplaceAnchorWithAssetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceAnchorWithAsset>>, TError,ReplaceAnchorWithAssetMutationVariables, TContext> => {
+
+const mutationKey = getReplaceAnchorWithAssetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceAnchorWithAsset>>, ReplaceAnchorWithAssetMutationVariables> = (props) => {
+          const {projectId,anchorId,data} = props ?? {};
+
+          return  replaceAnchorWithAsset(projectId,anchorId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceAnchorWithAssetMutationResult = NonNullable<Awaited<ReturnType<typeof replaceAnchorWithAsset>>>
+    export type ReplaceAnchorWithAssetMutationBody = AnchorAssetReplacement
+    export type ReplaceAnchorWithAssetMutationError = void | ErrorResponse
+    export type ReplaceAnchorWithAssetMutationVariables = {projectId: string;anchorId: string;data: AnchorAssetReplacement}
+
+    /**
+ * @summary Replace an anchor with a library asset
+ */
+export const useReplaceAnchorWithAsset = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceAnchorWithAsset>>, TError,ReplaceAnchorWithAssetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceAnchorWithAsset>>,
+        TError,
+        ReplaceAnchorWithAssetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceAnchorWithAssetMutationOptions(options), queryClient);
     }
 
 export type deleteAimTimelineResponse204 = {

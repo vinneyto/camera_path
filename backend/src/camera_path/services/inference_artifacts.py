@@ -367,7 +367,7 @@ class InferenceArtifacts:
         prefix = f"{pass_id}:"
         files = []
         async with self.sessions() as session:
-            allowed = await guard(session)
+            allowed, asset_name = await guard(session)
             if allowed == IMAGE_FORMATS and len(data.upload_ids) != 1:
                 raise LibraryError("inference_upload_invalid_format", 422)
             for upload_id in data.upload_ids:
@@ -389,7 +389,10 @@ class InferenceArtifacts:
                 if upload_id == data.primary_upload_id:
                     primary = file_id
             asset = LibraryAssetManifest(
-                name=data.name, bbox=data.bbox, primary_file_id=primary, files=files
+                name=asset_name or data.name,
+                bbox=data.bbox,
+                primary_file_id=primary,
+                files=files,
             )
             if await self._publication_exists(session, asset_id, asset):
                 return await self.importer.library.get(asset_id, request)

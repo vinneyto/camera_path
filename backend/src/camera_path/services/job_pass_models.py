@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Prompt = Annotated[str, StringConstraints(min_length=1, max_length=16000, pattern=r"\S")]
@@ -21,7 +21,7 @@ class PassOutputRef(ContractModel):
         alias="$ref",
         pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}\.[a-z][a-z0-9_]*$",
         description="An earlier pass ID followed by a dot and its declared output name.",
-        examples=["chair_model.model"],
+        examples=["chair_image.image"],
     )
 
 
@@ -64,33 +64,33 @@ class ReplaceAnchorInput(ContractModel):
     )
 
 
-class ImageSource(ContractModel):
-    url: AnyHttpUrl
-
-
-class PublishImageInput(ContractModel):
-    source: ImageSource
-
-
 class PassDefinition(ContractModel):
     id: PassId
 
 
-class GenerateImagePass(PassDefinition):
+class AssetGeneratingPass(PassDefinition):
+    asset_name: Name | None = Field(
+        default=None,
+        exclude_if=lambda name: name is None,
+        description="Display name of the generated Library asset. Omit for the worker's default.",
+    )
+
+
+class GenerateImagePass(AssetGeneratingPass):
     """Generate an image from a text prompt."""
 
     type: Literal["generate_image"]
     input: PromptInput
 
 
-class EditImagePass(PassDefinition):
+class EditImagePass(AssetGeneratingPass):
     """Edit an existing image using a text prompt."""
 
     type: Literal["edit_image"]
     input: EditImageInput
 
 
-class Generate3dgsPass(PassDefinition):
+class Generate3dgsPass(AssetGeneratingPass):
     """Generate a Gaussian splat model from a text prompt or image."""
 
     type: Literal["generate_3dgs"]
@@ -104,15 +104,8 @@ class ReplaceAnchorPass(PassDefinition):
     input: ReplaceAnchorInput
 
 
-class PublishImagePass(PassDefinition):
-    """Publish an existing source image to the library."""
-
-    type: Literal["publish_image"]
-    input: PublishImageInput
-
-
 JobPass = Annotated[
-    GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass | PublishImagePass,
+    GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass,
     Field(discriminator="type"),
 ]
 
@@ -132,7 +125,6 @@ PASS_OUTPUTS = {
     EditImagePass: {"image": Output(ImageAssetRef)},
     Generate3dgsPass: {"model": Output(GaussianSplatAssetRef)},
     ReplaceAnchorPass: {"scene_object": Output(SceneObjectRef)},
-    PublishImagePass: {"image": Output(ImageAssetRef)},
 }
 
 REFERENCE_INPUTS = {
@@ -144,10 +136,12 @@ REFERENCE_INPUTS = {
 JOB_DEFINITION_EXAMPLE = {
     "schema_version": 1,
     "passes": [
+        {"id": "chair_image", "type": "generate_image", "input": {"prompt": "A wooden chair"}},
         {
             "id": "chair_model",
             "type": "generate_3dgs",
-            "input": {"image": {"asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"}},
+            "asset_name": "Wooden chair",
+            "input": {"image": {"$ref": "chair_image.image"}},
         },
         {
             "id": "place_chair",
@@ -164,7 +158,10 @@ JOB_DEFINITION_EXAMPLE = {
 
 class JobDefinition(ContractModel):
     schema_version: Literal[1] = 1
-    passes: list[JobPass] = Field(max_length=100)
+    passes: list[JobPass] = Field(
+        max_length=100,
+        description="Ordered passes. Each pass ID must be unique within the job.",
+    )
 
 
 class PassJobCreate(ContractModel):

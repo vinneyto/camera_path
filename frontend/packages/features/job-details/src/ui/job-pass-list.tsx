@@ -3,7 +3,6 @@ import { PassCard } from "@camera-path/ui-kit/pass-card";
 import { JobResultCard } from "./job-result-card";
 
 const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
-  publish_image: "Publish image",
   generate_image: "Generate image",
   edit_image: "Edit image",
   generate_3dgs: "Generate 3DGS",
@@ -12,11 +11,22 @@ const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
 
 export function JobPassList({ job }: { job: PassJob }) {
   const passes = job.definition.passes;
+  const currentPassIds = new Set(passes.map(({ id }) => id));
+  const assetBindings = job.execution.asset_bindings ?? {};
+  const earlierAssetIds = new Set(
+    Object.entries(assetBindings)
+      .filter(([passId]) => !currentPassIds.has(passId))
+      .flatMap(([, outputs]) => Object.values(outputs).flat())
+      .map(({ asset_id }) => asset_id),
+  );
+  const earlierResults = job.assets.filter(({ id }) => earlierAssetIds.has(id));
 
-  if (passes.length === 0) {
+  if (passes.length === 0 && earlierResults.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        Passes will appear here after the agent saves a draft.
+        {job.status === "draft"
+          ? "Passes will appear here after the agent saves a draft."
+          : "No passes recorded."}
       </p>
     );
   }
@@ -25,7 +35,7 @@ export function JobPassList({ job }: { job: PassJob }) {
     <ol className="mx-auto w-full max-w-md space-y-3" aria-label="Job passes">
       {passes.map((pass) => {
         const run = job.execution.passes[pass.id];
-        const bindings = job.execution.asset_bindings?.[pass.id] ?? {};
+        const bindings = assetBindings[pass.id] ?? {};
         const assetIds = new Set(
           Object.values(bindings)
             .flat()
@@ -38,8 +48,11 @@ export function JobPassList({ job }: { job: PassJob }) {
             status={run?.status}
             error={run?.error?.message}
             details={{
-              input: pass.input,
-              output: { ...run?.outputs, ...bindings },
+              ...pass,
+              execution: {
+                ...run,
+                outputs: { ...run?.outputs, ...bindings },
+              },
             }}
             bordered
           >
@@ -68,6 +81,14 @@ export function JobPassList({ job }: { job: PassJob }) {
           </PassCard>
         );
       })}
+      {earlierResults.length > 0 && (
+        <li className="space-y-2">
+          <p className="text-sm font-medium">Earlier results</p>
+          {earlierResults.map((asset) => (
+            <JobResultCard key={asset.id} asset={asset} />
+          ))}
+        </li>
+      )}
     </ol>
   );
 }

@@ -1258,7 +1258,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6703,
+            "line": 6844,
             "column": 1
           },
           "usages": [
@@ -1282,7 +1282,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13292,
+            "line": 13433,
             "column": 1
           },
           "usages": [
@@ -1306,7 +1306,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7067,
+            "line": 7208,
             "column": 1
           },
           "usages": [
@@ -1330,7 +1330,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3107,
+            "line": 3117,
             "column": 1
           },
           "usages": [
@@ -1348,7 +1348,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4930,
+            "line": 4940,
             "column": 1
           },
           "usages": [
@@ -1366,7 +1366,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8168,
+            "line": 8309,
             "column": 1
           },
           "usages": [
@@ -1390,7 +1390,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8532,
+            "line": 8673,
             "column": 1
           },
           "usages": [
@@ -1414,7 +1414,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5842,
+            "line": 5852,
             "column": 1
           },
           "usages": [
@@ -1432,7 +1432,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10344,
+            "line": 10485,
             "column": 1
           },
           "usages": [
@@ -1456,7 +1456,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13161,
+            "line": 13302,
             "column": 1
           },
           "usages": [
@@ -1480,7 +1480,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6092,
+            "line": 6102,
             "column": 1
           },
           "usages": [
@@ -1504,7 +1504,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9616,
+            "line": 9757,
             "column": 1
           },
           "usages": [
@@ -1528,7 +1528,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 2842,
+            "line": 2844,
             "column": 1
           },
           "usages": [
@@ -1546,7 +1546,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4484,
+            "line": 4494,
             "column": 1
           },
           "usages": [
@@ -1564,7 +1564,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10109,
+            "line": 10250,
             "column": 1
           },
           "usages": [
@@ -1582,7 +1582,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10970,
+            "line": 11111,
             "column": 1
           },
           "usages": [
@@ -1600,7 +1600,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5484,
+            "line": 5494,
             "column": 1
           },
           "usages": [
@@ -1624,7 +1624,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11670,
+            "line": 11811,
             "column": 1
           },
           "usages": [
@@ -1642,7 +1642,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12167,
+            "line": 12308,
             "column": 1
           },
           "usages": [
@@ -3404,7 +3404,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3233,
+            "line": 3243,
             "column": 1
           },
           "usages": [

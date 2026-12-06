@@ -67,7 +67,9 @@ from camera_path.routers.dependencies import (
     ScenePointServiceDep,
     TimelineServiceDep,
     TrajectoryServiceDep,
+    parse_if_match,
 )
+from camera_path.services.anchors import AnchorAssetReplacement, AnchorReplacementResult
 
 router = APIRouter(route_class=AuthenticatedRoute)
 
@@ -293,6 +295,36 @@ async def delete_anchor(
     except ValueError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return _deleted(project)
+
+
+@router.post(
+    "/projects/{project_id}/anchors/{anchor_id}/replace-with-asset",
+    status_code=status.HTTP_201_CREATED,
+    tags=["Anchors"],
+    operation_id="replaceAnchorWithAsset",
+    summary="Replace an anchor with a library asset",
+    description="Fit a ready 3DGS asset to an unused anchor and atomically replace the anchor.",
+    responses=MUTATION_ERROR_RESPONSES,
+)
+@authenticated
+async def replace_anchor_with_asset(
+    project_id: str,
+    anchor_id: str,
+    data: AnchorAssetReplacement,
+    request: Request,
+    response: Response,
+    service: AnchorServiceDep,
+    _guard: MutationGuard,
+) -> AnchorReplacementResult:
+    expected = parse_if_match(request.headers["If-Match"])
+    try:
+        placed = await service.replace_with_asset(project_id, anchor_id, data, expected)
+    except KeyError as error:
+        raise _not_found(error) from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    set_revision_etag(response, expected + 1)
+    return placed
 
 
 @router.get(

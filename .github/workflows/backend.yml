@@ -5,9 +5,8 @@ on:
     paths:
       - "backend/**"
       - "cli/**"
+      - "job_worker/**"
       - "integration/**"
-      - "generation/**"
-      - "painter/**"
       - "scripts/**"
       - ".github/workflows/backend.yml"
   workflow_dispatch:
@@ -38,9 +37,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.10.3"
-      - run: uv sync --frozen --project painter
+      - run: uv sync --frozen --project job_worker/painter
       - name: Painter request, replay and PNG integrity tests
-        run: painter/.venv/bin/python -m unittest discover -s painter/tests
+        run: job_worker/painter/.venv/bin/python -m unittest discover -s job_worker/painter/tests
 
   generation:
     runs-on: ubuntu-latest
@@ -49,9 +48,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.10.3"
-      - run: uv sync --frozen --project generation
+      - run: uv sync --frozen --project job_worker/trellis --extra rabbitmq
       - name: Worker request, replay and image integrity tests
-        run: generation/.venv/bin/python -m unittest discover -s generation/tests
+        run: job_worker/trellis/.venv/bin/python -m unittest discover -s job_worker/trellis/tests
 
   api:
     runs-on: ubuntu-latest

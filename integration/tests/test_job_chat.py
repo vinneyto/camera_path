@@ -59,12 +59,21 @@ def test_agent_edits_a_job_draft_and_rejects_an_invalid_revision(editor):
     assert failure["field_errors"][0]["location"][-2:] == ["image", "$ref"]
     assert backend.request("GET", chat).json() == saved
 
+    duplicate = deepcopy(revised)
+    duplicate["passes"][1]["id"] = duplicate["passes"][0]["id"]
+    backend.llm.answer = json.dumps({"answer": "Proposed an edit.", "definition": duplicate})
+    fourth = {"id": str(uuid4()), "message": "Try a duplicate pass ID."}
+    failure = backend.request("POST", chat, 422, json=fourth).json()
+    assert failure["field_errors"][0]["location"] == ["body", "passes", 1, "id"]
+    assert failure["field_errors"][0]["message"] == "Duplicate pass ID: image."
+    assert backend.request("GET", chat).json() == saved
+
     backend.stop()
     backend.start()
     assert backend.request("GET", chat).json() == saved
     assert backend.request("POST", f"{path}/start").json()["status"] == "queued"
     backend.request("POST", chat, 409, json=third)
-    assert len(backend.llm.requests) == 3
+    assert len(backend.llm.requests) == 4
 
 
 def test_chat_history_is_scoped_to_its_job(editor):

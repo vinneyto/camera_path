@@ -103,15 +103,15 @@ class PassJobService:
                     raise invalid(
                         ["definition", "passes"], "Add at least one pass before starting."
                     )
+                completed = {
+                    pass_id
+                    for pass_id, state in job.execution.passes.items()
+                    if state.status == "succeeded"
+                }
+                if all(item.id in completed for item in job.definition.passes):
+                    raise LibraryError("job_not_startable", 409)
                 await self._validate_definition(
-                    session,
-                    job.definition,
-                    ["definition", "passes"],
-                    skip={
-                        pass_id
-                        for pass_id, state in job.execution.passes.items()
-                        if state.status == "succeeded"
-                    },
+                    session, job.definition, ["definition", "passes"], skip=completed
                 )
                 job.row.status = JobStatus.QUEUED
                 job.row.completed_at = None
@@ -123,7 +123,10 @@ class PassJobService:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             if job.row.status in (JobStatus.QUEUED, JobStatus.RUNNING):
-                if any(run.status == "running" for run in job.execution.passes.values()):
+                if any(
+                    job.execution.passes[item.id].status == "running"
+                    for item in job.definition.passes
+                ):
                     job.row.status = JobStatus.STOPPING
                 else:
                     self._finish(job.row, JobStatus.STOPPED)
@@ -277,7 +280,7 @@ class PassJobService:
                         expected=revision,
                         file_id=asset_ref.file_id,
                     )
-                except ValueError as error:
+                except (KeyError, ValueError) as error:
                     raise invalid(["anchor_id"], str(error)) from error
                 state.outputs = {"scene_object": SceneObjectRef(scene_object_id=record.id)}
                 self._succeed(job, state, attempt)
@@ -309,9 +312,9 @@ class PassJobService:
 
     @staticmethod
     def _pass(job: StoredPassJob, pass_id: str):
-        if pass_id not in job.execution.passes:
+        definition = next((p for p in job.definition.passes if p.id == pass_id), None)
+        if definition is None:
             raise LibraryError("job_pass_not_found", 404)
-        definition = next(p for p in job.definition.passes if p.id == pass_id)
         return definition, job.execution.passes[pass_id]
 
     @staticmethod
@@ -322,7 +325,9 @@ class PassJobService:
     def _succeed(self, job, state, attempt):
         state.status = "succeeded"
         state.completed_at = datetime.now(UTC)
-        if all(run.status == "succeeded" for run in job.execution.passes.values()):
+        if all(
+            job.execution.passes[item.id].status == "succeeded" for item in job.definition.passes
+        ):
             self._finish(job.row, JobStatus.SUCCEEDED)
         elif job.row.status == JobStatus.STOPPING:
             self._finish(job.row, JobStatus.STOPPED)
