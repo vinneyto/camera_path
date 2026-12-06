@@ -34,13 +34,18 @@ export function NamedCreateForm({
   return (
     <form className="flex gap-2" onSubmit={handleSubmit}>
       <Input
+        className="min-w-0 flex-1"
         aria-label={label}
         placeholder={placeholder}
         maxLength={maxLength}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <Button disabled={disabled || !name.trim()} type="submit">
+      <Button
+        className="shrink-0 whitespace-nowrap"
+        disabled={disabled || !name.trim()}
+        type="submit"
+      >
         <Plus className="size-3.5" aria-hidden />
         {submitLabel}
       </Button>
