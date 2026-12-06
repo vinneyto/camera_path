@@ -56,6 +56,14 @@ class EditImageInput(ImageInput, PromptInput):
     pass
 
 
+class ReplaceAnchorInput(ContractModel):
+    project_id: UUID
+    anchor_id: UUID
+    asset: GaussianSplatAssetRef | PassOutputRef = Field(
+        description="A library 3DGS model or a reference to an earlier 3DGS model output."
+    )
+
+
 class PassDefinition(ContractModel):
     id: PassId
 
@@ -81,8 +89,15 @@ class Generate3dgsPass(PassDefinition):
     input: PromptInput | ImageInput
 
 
+class ReplaceAnchorPass(PassDefinition):
+    """Replace a project anchor with an instance of a library model."""
+
+    type: Literal["replace_anchor_with_asset"]
+    input: ReplaceAnchorInput
+
+
 JobPass = Annotated[
-    GenerateImagePass | EditImagePass | Generate3dgsPass,
+    GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass,
     Field(discriminator="type"),
 ]
 
@@ -101,11 +116,13 @@ PASS_OUTPUTS = {
     GenerateImagePass: {"image": Output(ImageAssetRef)},
     EditImagePass: {"image": Output(ImageAssetRef)},
     Generate3dgsPass: {"model": Output(GaussianSplatAssetRef)},
+    ReplaceAnchorPass: {"scene_object": Output(SceneObjectRef)},
 }
 
 REFERENCE_INPUTS = {
     EditImagePass: {"image": Output(ImageAssetRef)},
     Generate3dgsPass: {"image": Output(ImageAssetRef)},
+    ReplaceAnchorPass: {"asset": Output(GaussianSplatAssetRef)},
 }
 
 JOB_DEFINITION_EXAMPLE = {
@@ -116,6 +133,15 @@ JOB_DEFINITION_EXAMPLE = {
             "id": "chair_model",
             "type": "generate_3dgs",
             "input": {"image": {"$ref": "chair_image.image"}},
+        },
+        {
+            "id": "place_chair",
+            "type": "replace_anchor_with_asset",
+            "input": {
+                "project_id": "eec4101d-6924-449d-8442-db73df24506f",
+                "anchor_id": "e74ed6f4-934a-43a7-86f5-7dd161dd9757",
+                "asset": {"$ref": "chair_model.model"},
+            },
         },
     ],
 }
@@ -149,7 +175,7 @@ class PassCompletion(ContractModel):
         }
     )
 
-    outputs: dict[str, list[LibraryAssetRef]]
+    outputs: dict[str, list[LibraryAssetRef] | SceneObjectRef]
 
 
 class PassState(BaseModel):

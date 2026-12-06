@@ -58,3 +58,7 @@ using their recorded asset bindings. A pass-scoped local journal retains staged
 artifact metadata across retries. ComfyUI listens only on loopback and exits
 after each workflow stage. The prompt upsampler exits before the diffusion
 checkpoint loads, and the renderer exits before a Trellis pass starts.
+An ordered job can include several `generate_3dgs` and `replace_anchor_with_asset`
+passes. Each replacement can reference an earlier model output. The worker invokes
+the backend's claim-scoped replacement endpoint, which records the scene output
+alongside the pass status.

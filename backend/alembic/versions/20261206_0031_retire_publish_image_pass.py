@@ -1,4 +1,4 @@
-"""Remove library imports and scene mutations from job definitions."""
+"""Remove image imports from job definitions."""
 
 from datetime import UTC, datetime
 
@@ -11,7 +11,6 @@ down_revision = "20261205_0030"
 branch_labels = None
 depends_on = None
 
-RETIRED = {"publish_image", "replace_anchor_with_asset"}
 ACTIVE = {"queued", "running", "stopping"}
 
 
@@ -34,7 +33,7 @@ def upgrade():
     definitions = connection.execute(sa.select(jobs).where(jobs.c.definition.is_not(None)))
     for job in definitions:
         definition = job.definition
-        retired = {item["id"] for item in definition["passes"] if item["type"] in RETIRED}
+        retired = {item["id"] for item in definition["passes"] if item["type"] == "publish_image"}
         if not retired:
             continue
 

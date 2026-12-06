@@ -2008,7 +2008,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "File Id"
           }
         },
@@ -2471,7 +2470,8 @@
                 "mapping": {
                   "edit_image": "#/components/schemas/EditImagePass",
                   "generate_3dgs": "#/components/schemas/Generate3dgsPass",
-                  "generate_image": "#/components/schemas/GenerateImagePass"
+                  "generate_image": "#/components/schemas/GenerateImagePass",
+                  "replace_anchor_with_asset": "#/components/schemas/ReplaceAnchorPass"
                 },
                 "propertyName": "type"
               },
@@ -2484,6 +2484,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/Generate3dgsPass"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceAnchorPass"
                 }
               ]
             },
@@ -3500,10 +3503,17 @@
         "properties": {
           "outputs": {
             "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/LibraryAssetRef"
-              },
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryAssetRef"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneObjectRef"
+                }
+              ]
             },
             "title": "Outputs",
             "type": "object"
@@ -4328,6 +4338,71 @@
         ],
         "title": "Registration",
         "type": "object"
+      },
+      "ReplaceAnchorInput": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_id": {
+            "format": "uuid",
+            "title": "Anchor Id",
+            "type": "string"
+          },
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GaussianSplatAssetRef"
+              },
+              {
+                "$ref": "#/components/schemas/PassOutputRef"
+              }
+            ],
+            "description": "A library 3DGS model or a reference to an earlier 3DGS model output.",
+            "title": "Asset"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "anchor_id",
+          "asset"
+        ],
+        "title": "ReplaceAnchorInput",
+        "type": "object"
+      },
+      "ReplaceAnchorPass": {
+        "additionalProperties": false,
+        "description": "Replace a project anchor with an instance of a library model.",
+        "properties": {
+          "id": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ReplaceAnchorInput"
+          },
+          "type": {
+            "const": "replace_anchor_with_asset",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "input"
+        ],
+        "title": "ReplaceAnchorPass",
+        "type": "object",
+        "x-pass-outputs": {
+          "scene_object": {
+            "$ref": "#/components/schemas/SceneObjectRef"
+          }
+        }
       },
       "ResolvedLookAtPointAim": {
         "properties": {
@@ -5583,10 +5658,17 @@
           },
           "outputs": {
             "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/LibraryAssetRef"
-              },
-              "type": "array"
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryAssetRef"
+                  },
+                  "type": "array"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneObjectRef"
+                }
+              ]
             },
             "title": "Outputs",
             "type": "object"
@@ -6406,6 +6488,116 @@
         ]
       }
     },
+    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/replace-anchor": {
+      "post": {
+        "description": "Apply only the declared anchor replacement and record its scene output atomically.",
+        "operationId": "replaceInferencePassAnchor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pass_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+              "title": "Pass Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PassJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace Anchor",
+        "tags": [
+          "Local inference"
+        ]
+      }
+    },
     "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/start": {
       "post": {
         "description": "Start the next pass of a job held by this worker.",
@@ -6830,7 +7022,7 @@
         ]
       },
       "post": {
-        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_image\",\n        \"type\": \"generate_image\",\n        \"input\": {\n          \"prompt\": \"A wooden chair\"\n        }\n      },\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"$ref\": \"chair_image.image\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
+        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example generates an image and a 3D model, then replaces an anchor.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_image\",\n        \"type\": \"generate_image\",\n        \"input\": {\n          \"prompt\": \"A wooden chair\"\n        }\n      },\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"$ref\": \"chair_image.image\"\n          }\n        }\n      },\n      {\n        \"id\": \"place_chair\",\n        \"type\": \"replace_anchor_with_asset\",\n        \"input\": {\n          \"project_id\": \"eec4101d-6924-449d-8442-db73df24506f\",\n          \"anchor_id\": \"e74ed6f4-934a-43a7-86f5-7dd161dd9757\",\n          \"asset\": {\n            \"$ref\": \"chair_model.model\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
         "operationId": "createJob",
         "requestBody": {
           "content": {
@@ -6884,7 +7076,7 @@
                         "body",
                         "definition",
                         "passes",
-                        1,
+                        2,
                         "input",
                         "asset",
                         "$ref"

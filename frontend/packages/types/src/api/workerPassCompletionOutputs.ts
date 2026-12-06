@@ -6,5 +6,6 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { LibraryAssetRef } from './libraryAssetRef';
+import type { SceneObjectRef } from './sceneObjectRef';
 
-export type WorkerPassCompletionOutputs = {[key: string]: LibraryAssetRef[]};
+export type WorkerPassCompletionOutputs = {[key: string]: LibraryAssetRef[] | SceneObjectRef};

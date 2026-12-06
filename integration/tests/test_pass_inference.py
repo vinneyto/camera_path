@@ -167,7 +167,6 @@ def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
         assert finished["status"] == "succeeded"
         assert project.get("/scene-objects").json() == []
         worker_request(b, winner, "POST", path + "/heartbeat", 409, json=attempt)
-        worker_request(b, winner, "POST", model + "/replace-anchor", 404, json=attempt)
 
         route = f"/anchors/{anchor['id']}/replace-with-asset"
         placement = {"library_asset_id": asset["id"]}
@@ -205,6 +204,104 @@ def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
         assert scene[0]["library_asset_id"] == asset["id"]
         assert [item["id"] for item in project.get("/anchors").json()] == [untouched["id"]]
         assert b.request("GET", job).json() == finished
+
+
+def test_worker_replaces_three_anchors_in_one_job(editor):
+    b = editor
+    project = b.project()
+    stale_revision = project.get().headers["etag"]
+    anchors = [
+        project.mutate(
+            "POST",
+            "/anchors",
+            201,
+            json={"label": f"Target {index}", "surface_position": [index, 0, 0], "lift": 1},
+        ).json()
+        for index in range(3)
+    ]
+    keep = project.anchor("Keep")["id"]
+    model_ids = [f"model_{index}" for index in range(3)]
+    place_ids = [f"place_{index}" for index in range(3)]
+    plan = definition(
+        *(pass_(model, "generate_3dgs", prompt=f"Model {model}") for model in model_ids),
+        *(
+            pass_(
+                placement,
+                "replace_anchor_with_asset",
+                project_id=project.id,
+                anchor_id=anchor["id"],
+                asset=ref(f"{model}.model"),
+            )
+            for model, placement, anchor in zip(model_ids, place_ids, anchors, strict=True)
+        ),
+    )
+    job_id = b.request("POST", JOBS, 201, json={"definition": plan}).json()["id"]
+    b.request("POST", f"{JOBS}/{job_id}/start")
+    path = attempt_path(job_id)
+    bearer = pair(b)
+    register_pass_worker(b, bearer)
+    url = b.url.replace("http:", "ws:", 1) + WORKERS + "/commands"
+    with connect(url, additional_headers=bearer, open_timeout=5) as socket:
+        assert json.loads(socket.recv(timeout=5))["job_id"] == job_id
+        claim = worker_request(
+            b, bearer, "POST", path + "/claim", json={"claim_id": str(uuid4())}
+        ).json()
+        attempt = {"attempt_id": claim["attempt_id"]}
+        assets = []
+        for model in model_ids:
+            route = f"{path}/passes/{model}"
+            worker_request(b, bearer, "POST", route + "/start", json=attempt)
+            uploaded = stage(b, bearer, route, attempt, "ply", PLY)
+            data = manifest(attempt, model, uploaded, bbox={"min": [0, 0, 0], "max": [1, 1, 1]})
+            asset = worker_request(b, bearer, "POST", route + "/publish", json=data).json()
+            assets.append(asset["id"])
+            status = worker_request(
+                b,
+                bearer,
+                "POST",
+                route + "/complete",
+                json={**attempt, "outputs": {"model": [{"asset_id": asset["id"]}]}},
+            ).json()
+            assert status["status"] == "running"
+
+        initial_route = f"{path}/passes/{place_ids[0]}"
+        worker_request(b, bearer, "POST", initial_route + "/start", json=attempt)
+        worker_request(b, bearer, "POST", initial_route + "/replace-anchor", 428, json=attempt)
+        worker_request(
+            b,
+            {**bearer, "If-Match": stale_revision},
+            "POST",
+            initial_route + "/replace-anchor",
+            409,
+            json=attempt,
+        )
+        worker_request(
+            b, bearer, "POST", initial_route + "/complete", 409, json={**attempt, "outputs": {}}
+        )
+        assert project.get("/scene-objects").json() == []
+
+        for placement in place_ids:
+            route = f"{path}/passes/{placement}"
+            worker_request(b, bearer, "POST", route + "/start", json=attempt)
+            revision = worker_request(b, bearer, "GET", project.path).headers["etag"]
+            headers = {**bearer, "If-Match": revision}
+            result = worker_request(
+                b, headers, "POST", route + "/replace-anchor", json=attempt
+            ).json()
+            assert (
+                worker_request(b, headers, "POST", route + "/replace-anchor", json=attempt).json()
+                == result
+            )
+        assert result["status"] == "succeeded"
+        objects = project.get("/scene-objects").json()
+        scene = {item["id"]: item["library_asset_id"] for item in objects}
+        outputs = [
+            result["execution"]["passes"][placement]["outputs"]["scene_object"]["scene_object_id"]
+            for placement in place_ids
+        ]
+        assert len(scene) == 3
+        assert [scene[output] for output in outputs] == assets
+        assert [item["id"] for item in project.get("/anchors").json()] == [keep]
 
 
 def test_worker_gets_jobs_started_on_an_open_socket_and_can_report_failure(editor):

@@ -7,12 +7,61 @@ from uuid import uuid4
 import httpx
 import pytest
 from camera_path_job_worker.comfy import ComfyRunner
+from camera_path_job_worker.pass_jobs import run_pass_job
 from camera_path_job_worker.worker import InferenceConnection
 from PIL import Image
 
 from camera_path_cli.main import Profile
 
 PROFILE = Profile("dev", "http://127.0.0.1:3000", "http://127.0.0.1:8000/api/v1")
+
+
+async def test_replace_anchor_refreshes_project_revision_and_retries(tmp_path):
+    job_id, attempt_id, project_id, anchor_id = (str(uuid4()) for _ in range(4))
+    job = {
+        "id": job_id,
+        "status": "running",
+        "definition": {
+            "passes": [
+                {"id": "model", "type": "generate_3dgs", "input": {"prompt": "A chair"}},
+                {
+                    "id": "place",
+                    "type": "replace_anchor_with_asset",
+                    "input": {
+                        "project_id": project_id,
+                        "anchor_id": anchor_id,
+                        "asset": {"$ref": "model.model"},
+                    },
+                },
+            ]
+        },
+        "execution": {"passes": {"model": {"status": "succeeded"}, "place": {"status": "pending"}}},
+    }
+    revisions = []
+
+    def handle(request):
+        path = request.url.path
+        if request.method == "GET":
+            if path == f"/api/v1/jobs/{job_id}":
+                return httpx.Response(200, json=job)
+            assert path == f"/api/v1/projects/{project_id}"
+            return httpx.Response(200, headers={"ETag": f'"{len(revisions) + 1}"'})
+        assert json.loads(request.content) == {"attempt_id": attempt_id}
+        if path.endswith(("/heartbeat", "/passes/place/start")):
+            return httpx.Response(200)
+        assert path.endswith("/passes/place/replace-anchor")
+        revisions.append(request.headers["If-Match"])
+        if len(revisions) == 1:
+            return httpx.Response(409, json={"code": "revision_conflict"})
+        return httpx.Response(200, json={**job, "status": "succeeded"})
+
+    async with httpx.AsyncClient(
+        base_url=PROFILE.api, transport=httpx.MockTransport(handle)
+    ) as http:
+        connection = InferenceConnection(PROFILE, "worker-token", http, object(), tmp_path)
+        await run_pass_job(connection, job_id, attempt_id, tmp_path)
+
+    assert revisions == ['"1"', '"2"']
 
 
 async def test_restart_keeps_previous_binding_and_reuses_reserved_artifact(tmp_path):

@@ -182,6 +182,40 @@ async def publish_pass(connection, route, definition, execution, attempt, direct
     ).json()
 
 
+async def replace_pass_anchor(connection, route, project_id, body):
+    for _ in range(3):
+        try:
+            project = await connection.retry(
+                lambda: connection.request("GET", f"projects/{project_id}")
+            )
+            response = await connection.retry(
+                lambda revision=project.headers["etag"]: connection.request(
+                    "POST",
+                    f"{route}/replace-anchor",
+                    headers={"If-Match": revision},
+                    json=body,
+                )
+            )
+            return response.json()
+        except httpx.HTTPStatusError as error:
+            status = error.response.status_code
+            if (
+                status == 404
+                and error.response.json().get("code") == "project_not_found"
+            ):
+                raise PassRejected(
+                    "project_not_found", "The target project no longer exists."
+                ) from None
+            if (
+                status != 409
+                or error.response.json().get("code") != "revision_conflict"
+            ):
+                raise
+    raise PassRejected(
+        "revision_conflict", "The project changed during anchor replacement."
+    )
+
+
 async def execute_pass(connection, definition, job, directory, prefix, attempt):
     pass_id = definition["id"]
     route = f"{prefix}/passes/{pass_id}"
@@ -191,9 +225,14 @@ async def execute_pass(connection, definition, job, directory, prefix, attempt):
     )
     print(f"Job {job['id']}: {pass_id} ({definition['type']}) started.", flush=True)
     try:
-        updated = await publish_pass(
-            connection, route, definition, job["execution"], attempt, directory
-        )
+        if definition["type"] == "replace_anchor_with_asset":
+            updated = await replace_pass_anchor(
+                connection, route, definition["input"]["project_id"], body
+            )
+        else:
+            updated = await publish_pass(
+                connection, route, definition, job["execution"], attempt, directory
+            )
     except httpx.HTTPStatusError as error:
         if error.response.status_code not in {400, 413, 415, 422}:
             raise

@@ -165,6 +165,8 @@ export * from './receipt';
 export * from './receiptStatus';
 export * from './registration';
 export * from './registrationCapabilitiesItem';
+export * from './replaceAnchorInput';
+export * from './replaceAnchorPass';
 export * from './resolvedLookAtPointAim';
 export * from './resolvedScenePointDepthOfFieldFocus';
 export * from './sceneObject';

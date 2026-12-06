@@ -35,7 +35,7 @@ DEFINITION_ERRORS = {
                                 "body",
                                 "definition",
                                 "passes",
-                                1,
+                                2,
                                 "input",
                                 "asset",
                                 "$ref",
@@ -74,7 +74,7 @@ async def list_jobs(request: Request) -> list[JobSummary]:
     description=(
         "Create a pass job draft by supplying a definition. "
         "Legacy job requests can queue generation with start=true. "
-        "This example starts from a library image and replaces an anchor with the result.\n\n"
+        "This example generates an image and a 3D model, then replaces an anchor.\n\n"
         f"```json\n{LINKED_PASSES_EXAMPLE}\n```"
     ),
 )

@@ -1843,6 +1843,132 @@ export const usePublishInferencePassAsset = <TError = HTTPValidationError,
       return useMutation(getPublishInferencePassAssetMutationOptions(options), queryClient);
     }
 
+export type replaceInferencePassAnchorResponse200 = {
+  data: PassJob
+  status: 200
+}
+
+export type replaceInferencePassAnchorResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaceInferencePassAnchorResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaceInferencePassAnchorResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaceInferencePassAnchorResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type replaceInferencePassAnchorResponseSuccess = (replaceInferencePassAnchorResponse200) & {
+  headers: Headers;
+};
+export type replaceInferencePassAnchorResponseError = (replaceInferencePassAnchorResponse404 | replaceInferencePassAnchorResponse409 | replaceInferencePassAnchorResponse422 | replaceInferencePassAnchorResponse428) & {
+  headers: Headers;
+};
+
+export type replaceInferencePassAnchorResponse = (replaceInferencePassAnchorResponseSuccess | replaceInferencePassAnchorResponseError)
+
+export const getReplaceInferencePassAnchorUrl = (jobId: string,
+    passId: string,) => {
+
+
+
+
+  return `/api/v1/inference/jobs/${jobId}/passes/${passId}/replace-anchor`
+}
+
+/**
+ * Apply only the declared anchor replacement and record its scene output atomically.
+ * @summary Replace Anchor
+ */
+export const replaceInferencePassAnchor = async (jobId: string,
+    passId: string,
+    attemptRequest: AttemptRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceInferencePassAnchorResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<replaceInferencePassAnchorResponse>(getReplaceInferencePassAnchorUrl(jobId,passId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(attemptRequest)
+  }
+);}
+
+
+
+
+
+export const getReplaceInferencePassAnchorMutationKey = () => ['replaceInferencePassAnchor'] as const;
+
+export const getReplaceInferencePassAnchorMutationOptions = <TError = ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext> => {
+
+const mutationKey = getReplaceInferencePassAnchorMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, ReplaceInferencePassAnchorMutationVariables> = (props) => {
+          const {jobId,passId,data} = props ?? {};
+
+          return  replaceInferencePassAnchor(jobId,passId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceInferencePassAnchorMutationResult = NonNullable<Awaited<ReturnType<typeof replaceInferencePassAnchor>>>
+    export type ReplaceInferencePassAnchorMutationBody = AttemptRequest
+    export type ReplaceInferencePassAnchorMutationError = ErrorResponse
+    export type ReplaceInferencePassAnchorMutationVariables = {jobId: string;passId: string;data: AttemptRequest}
+
+    /**
+ * @summary Replace Anchor
+ */
+export const useReplaceInferencePassAnchor = <TError = ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceInferencePassAnchor>>, TError,ReplaceInferencePassAnchorMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceInferencePassAnchor>>,
+        TError,
+        ReplaceInferencePassAnchorMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceInferencePassAnchorMutationOptions(options), queryClient);
+    }
+
 export type startInferencePassResponse200 = {
   data: PassJob
   status: 200
@@ -2794,7 +2920,7 @@ export const getCreateJobUrl = () => {
 }
 
 /**
- * Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.
+ * Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example generates an image and a 3D model, then replaces an anchor.
  *
  * ```json
  * {
@@ -2815,6 +2941,17 @@ export const getCreateJobUrl = () => {
  *         "input": {
  *           "image": {
  *             "$ref": "chair_image.image"
+ *           }
+ *         }
+ *       },
+ *       {
+ *         "id": "place_chair",
+ *         "type": "replace_anchor_with_asset",
+ *         "input": {
+ *           "project_id": "eec4101d-6924-449d-8442-db73df24506f",
+ *           "anchor_id": "e74ed6f4-934a-43a7-86f5-7dd161dd9757",
+ *           "asset": {
+ *             "$ref": "chair_model.model"
  *           }
  *         }
  *       }

@@ -6,6 +6,7 @@ const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
   generate_image: "Generate image",
   edit_image: "Edit image",
   generate_3dgs: "Generate 3DGS",
+  replace_anchor_with_asset: "Replace anchor with asset",
 };
 
 export function JobPassList({ job }: { job: PassJob }) {
@@ -25,7 +26,7 @@ export function JobPassList({ job }: { job: PassJob }) {
       <p className="text-sm text-muted-foreground">
         {job.status === "draft"
           ? "Passes will appear here after the agent saves a draft."
-          : "No generation passes recorded."}
+          : "No passes recorded."}
       </p>
     );
   }

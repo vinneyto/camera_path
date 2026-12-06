@@ -513,9 +513,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
         components = schema["components"]["schemas"]
         for pass_type, outputs in PASS_OUTPUTS.items():
-            for output in outputs.values():
-                if output.schema.__name__ not in components:
-                    components[output.schema.__name__] = output.schema.model_json_schema()
             components[pass_type.__name__]["x-pass-outputs"] = {
                 name: output.openapi() for name, output in outputs.items()
             }
@@ -523,7 +520,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if not path.startswith(f"{API_PREFIX}/"):
                 continue
             for method, operation in path_item.items():
-                if method not in {"post", "patch", "delete"} or "{project_id}" not in path:
+                if method not in {"post", "patch", "delete"} or (
+                    "{project_id}" not in path
+                    and operation.get("operationId") != "replaceInferencePassAnchor"
+                ):
                     continue
                 for parameter in operation.get("parameters", []):
                     if parameter["in"] == "header" and parameter["name"] == "If-Match":

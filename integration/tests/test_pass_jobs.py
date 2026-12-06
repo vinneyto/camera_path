@@ -125,15 +125,10 @@ def test_invalid_definitions_report_field_errors(editor, invalid):
     assert editor.request("GET", JOBS).json() == []
 
 
-@pytest.mark.parametrize(
-    "retired",
-    [
-        pass_("source", "publish_image", source={"url": "https://example.com/ref.png"}),
-        pass_("place", "replace_anchor_with_asset", asset=ref("chair.model")),
-    ],
-)
-def test_retired_passes_are_rejected_in_created_and_edited_jobs(editor, retired):
-    payload = definition(retired)
+def test_publish_image_is_rejected_in_created_and_edited_jobs(editor):
+    payload = definition(
+        pass_("source", "publish_image", source={"url": "https://example.com/ref.png"})
+    )
     response = editor.request("POST", JOBS, 422, json={"definition": payload})
     assert response.json()["code"] == "validation_error"
     job = editor.request("POST", JOBS, 201, json={"definition": definition()}).json()

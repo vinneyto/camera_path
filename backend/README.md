@@ -540,7 +540,8 @@ See that guide for setup, API coverage, the optional real-time expiry test and C
 ## Declarative pass jobs
 
 Create a draft with `POST /api/v1/jobs` and a `definition` containing `schema_version: 1`
-and an ordered `passes` list containing `generate_image`, `edit_image`, or `generate_3dgs`.
+and an ordered `passes` list containing `generate_image`, `edit_image`, `generate_3dgs`,
+or `replace_anchor_with_asset`.
 Replace the plan with `PUT /api/v1/jobs/{id}/definition` while
 it is a draft. `POST /api/v1/jobs/{id}/start` locks the definition and queues the job.
 The Jobs operations in `/api/v1/openapi.json` include an example and describe the permitted
@@ -554,12 +555,15 @@ pass status. Read the job back to verify its locked definition, statuses, and ou
 allows an active pass to finish. Starting a stopped job continues with its first unfinished pass.
 
 Upload existing images through the Library API and use the resulting `asset_id` as a job input.
-To place a ready 3DGS result, call
+To place generated models within a job, append a `replace_anchor_with_asset` pass per target
+anchor. Set `project_id` and `anchor_id` and reference the corresponding model with
+`"asset": {"$ref": "chair_model.model"}`. Each replacement records its `scene_object` output.
+For a direct editor operation on a ready 3DGS asset, call
 `POST /api/v1/projects/{project_id}/anchors/{anchor_id}/replace-with-asset`
 with the project `If-Match` ETag and `{"library_asset_id":"…"}`. It returns the created
 `scene_object_id`, the `removed_anchor_id`, and the new project ETag.
 
-Migration `20261206_0031` removes retired pass types from saved definitions, keeps recorded
+Migration `20261206_0031` removes `publish_image` from saved definitions, keeps recorded
 outputs, and resolves references to already published images. Active jobs with unfinished
 retired passes become stopped. If an unfinished job still needs a source image that was never
 published, upload it through Library and supply its asset ID in a new draft.
@@ -598,7 +602,10 @@ claims it. When the backend restarts, register again and reconnect to receive qu
    `bbox` when available. `POST /complete` with the attempt ID and `outputs` containing the
    published asset ID under the pass's output name. Each pass publishes one library asset.
    A model asset can have multiple PLY and SOG files.
-4. If a pass fails, `POST /fail` with the attempt ID and a structured error.
+4. For an anchor replacement, read the project ETag and `POST /replace-anchor` with the
+   attempt ID and the `If-Match` header. The backend applies the declared replacement and
+   records its scene output in one transaction. If any pass fails, `POST /fail` with the
+   attempt ID and a structured error.
 
 The lease covers the entire job. One worker can hold it at a time. If the lease expires, the
 server keeps completed passes and returns the interrupted pass to `pending`. A stop request
