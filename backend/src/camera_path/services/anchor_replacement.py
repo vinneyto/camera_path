@@ -38,6 +38,14 @@ async def replace_anchor(
         raise ValueError("Anchor is referenced by a trajectory; remove that reference first")
     if asset.status != "ready" or asset.format not in {"ply", "sog"}:
         raise ValueError("Only ready 3DGS assets can replace anchors")
+    file = next(
+        (f for f in asset.files if (f.id == file_id if file_id is not None else f.is_primary)),
+        None,
+    )
+    if file is None:
+        raise KeyError("Library asset file not found in this asset")
+    if file.format not in {"ply", "sog"}:
+        raise ValueError("Only PLY and SOG assets can replace anchors")
     transform = (
         fit_asset_to_anchor(
             anchor,
@@ -58,9 +66,6 @@ async def replace_anchor(
             select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
         )
     await advance_project_revision(session, project_id, expected)
-    file = next(
-        f for f in asset.files if (f.id == file_id if file_id is not None else f.is_primary)
-    )
     record = await SceneObjectRepository(None).add(
         session,
         project_id,

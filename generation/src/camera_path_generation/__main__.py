@@ -53,7 +53,8 @@ def main() -> None:
     image_model_dir = args.image_model_dir.expanduser().resolve() if args.image_model_dir else None
     if image_model_dir and not (image_model_dir / "pipeline.json").is_file():
         parser.error(
-            "Prepare GENERATION_IMAGE_MODEL_DIR with scripts/prepare_model.py --mode image"
+            "Prepare GENERATION_IMAGE_MODEL_DIR with "
+            "job_worker/trellis/prepare_model.py --mode image"
         )
     if args.trellis_port_dir is not None:
         port_dir = args.trellis_port_dir.expanduser().resolve()

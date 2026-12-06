@@ -5,14 +5,8 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
-import type { PublishImageInput } from './publishImageInput';
 
-/**
- * Publish an existing source image to the library.
- */
-export interface PublishImagePass {
-  /** @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$ */
-  id: string;
-  input: PublishImageInput;
-  type: 'publish_image';
+export interface AnchorReplacementResult {
+  removed_anchor_id: string;
+  scene_object_id: string;
 }

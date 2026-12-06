@@ -91,10 +91,19 @@ async def test_pass_definitions_and_execution_skill_are_discoverable(app) -> Non
     assert models["Generate3dgsPass"]["x-pass-outputs"]["model"] == {
         "$ref": "#/components/schemas/GaussianSplatAssetRef"
     }
+    assert "GaussianSplatAssetRef" in models
+    assert {"PublishImagePass", "ReplaceAnchorPass"}.isdisjoint(models)
+    replace = schema["paths"][
+        "/api/v1/projects/{project_id}/anchors/{anchor_id}/replace-with-asset"
+    ]["post"]
+    assert replace["operationId"] == "replaceAnchorWithAsset"
+    assert replace["parameters"][-1]["name"] == "If-Match"
+    assert replace["parameters"][-1]["required"]
+    assert "ETag" in replace["responses"]["201"]["headers"]
     create = schema["paths"]["/api/v1/jobs"]["post"]
     example = create["description"].split("```json\n")[1].split("\n```")[0]
-    assert json.loads(example)["definition"]["passes"][1]["input"]["asset"] == {
-        "$ref": "chair_model.model"
+    assert json.loads(example)["definition"]["passes"][1]["input"]["image"] == {
+        "$ref": "chair_image.image"
     }
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/skills/camera-path-job-execution/v1/SKILL.md")

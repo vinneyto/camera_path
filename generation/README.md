@@ -18,10 +18,10 @@ Git. The patch keeps exported Gaussian opacity values finite.
 cd generation
 git clone https://github.com/vinayapathak/trellis-mac-mps.git
 git -C trellis-mac-mps checkout --detach f7c175a8620c2c23923d5b6fca3bf7f53604335f
-git -C trellis-mac-mps apply ../trellis-finite-opacity.patch
+git -C trellis-mac-mps apply ../../job_worker/trellis/trellis-finite-opacity.patch
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python -e . -r requirements-trellis-mps.txt
-cp -n .env.example .env
+uv sync --python 3.12
+uv pip install --python .venv/bin/python -r ../job_worker/trellis/requirements-trellis-mps.txt
 ```
 
 ### Download model weights
@@ -30,8 +30,8 @@ From `generation/`, download the text model, its shared Gaussian decoders and
 the CLIP text encoder from Hugging Face.
 
 ```bash
-HF_HUB_OFFLINE=0 .venv/bin/python scripts/prepare_model.py
-HF_HUB_OFFLINE=0 .venv/bin/python scripts/prepare_model.py --mode image
+HF_HUB_OFFLINE=0 .venv/bin/python ../job_worker/trellis/prepare_model.py
+HF_HUB_OFFLINE=0 .venv/bin/python ../job_worker/trellis/prepare_model.py --mode image
 ```
 
 The text command downloads about 2.7 GB on an empty Hugging Face cache. The image
@@ -45,7 +45,7 @@ GENERATION_IMAGE_MODEL_DIR=~/.camera-path/models/trellis-image-large
 
 The image command prepares the image flow models, shared Gaussian decoders, DINOv2
 encoder source/weights and U2Net background removal weights. It reuses the Hugging Face,
-Torch and rembg caches. Dev Setup runs both preparation commands when Trellis is enabled.
+Torch and rembg caches. The unified worker prepares both modes with `camera-path worker init`.
 
 Use `--model-dir` to put the config in another directory. Trellis checkpoints stay
 in the Hugging Face cache; encoder/background paths point to their prepared caches. Keep `HF_HUB_OFFLINE=1` in `.env` for worker runs.

@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -10,7 +9,9 @@ from dotenv import load_dotenv
 
 
 def model_dir(env, name):
-    return Path(os.getenv(env) or f"~/.camera-path/models/{name}").expanduser().resolve()
+    return (
+        Path(os.getenv(env) or f"~/.camera-path/models/{name}").expanduser().resolve()
+    )
 
 
 def paths():
@@ -38,7 +39,10 @@ def check_painter(directory):
         or not Path(config["background_model"]).is_file()
         or any(
             not tuple((snapshot / component).glob("*.safetensors"))
-            or any(not path.is_file() for path in (snapshot / component).glob("*.safetensors"))
+            or any(
+                not path.is_file()
+                for path in (snapshot / component).glob("*.safetensors")
+            )
             for component in ("text_encoder", "transformer", "vae")
         )
     ):
@@ -62,7 +66,9 @@ def check_trellis(text, image):
             and Path(args["image_encoder"]["weights"]).is_file()
             and Path(args["background_model"]).is_file()
         ):
-            raise FileNotFoundError("Trellis image encoder or background weights are missing.")
+            raise FileNotFoundError(
+                "Trellis image encoder or background weights are missing."
+            )
 
 
 def main():
@@ -70,24 +76,15 @@ def main():
     painter, text, image = paths()
     is_painter = Path.cwd().name == "painter"
     action = sys.argv[1]
-    if action == "prepare":
-        if is_painter:
-            commands = [("--model-dir", painter)]
-        else:
-            commands = [
-                ("--mode", "text", "--model-dir", text),
-                ("--mode", "image", "--model-dir", image),
-            ]
-        for args in commands:
-            subprocess.run([sys.executable, "scripts/prepare_model.py", *args], check=True)
-        return
     os.environ["HF_HUB_OFFLINE"] = "1"
     os.environ["TRANSFORMERS_OFFLINE"] = "1"
     os.environ.setdefault("SPARSE_BACKEND", "pytorch")
     os.environ.setdefault("ATTN_BACKEND", "sdpa")
     os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     port = (
-        Path(os.getenv("GENERATION_TRELLIS_PORT_DIR") or "trellis-mac-mps").expanduser().resolve()
+        Path(os.getenv("GENERATION_TRELLIS_PORT_DIR") or "trellis-mac-mps")
+        .expanduser()
+        .resolve()
     )
     if not is_painter:
         if not (port / "trellis/pipelines").is_dir():
@@ -116,8 +113,8 @@ def main():
 
         service = PainterService(directory, FluxRunner(painter, device=device))
     else:
-        from camera_path_generation.service import GenerationService
-        from camera_path_generation.trellis_runner import TrellisRunner
+        from camera_path_trellis.service import GenerationService
+        from camera_path_trellis.trellis_runner import TrellisRunner
 
         service = GenerationService(directory, TrellisRunner(text, image))
     result = service.process(raw)

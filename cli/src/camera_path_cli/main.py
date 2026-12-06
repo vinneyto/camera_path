@@ -10,9 +10,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
-
-from .models import LocalModels, download_weights
-from .worker import run_worker
+from camera_path_job_worker.models import LocalModels, download_weights
+from camera_path_job_worker.setup_models import initialize
+from camera_path_job_worker.worker import run_worker
 
 
 @dataclass(frozen=True)
@@ -112,9 +112,7 @@ def login(client, profile, store, *, browser=webbrowser.open, sleep=time.sleep):
 
 def find_repo(root):
     for candidate in (Path(root).resolve(), *Path(root).resolve().parents):
-        if all(
-            (candidate / name / "pyproject.toml").is_file() for name in ("painter", "generation")
-        ):
+        if all((candidate / name / "pyproject.toml").is_file() for name in ("cli", "job_worker")):
             return candidate
     raise ValueError("Run from a Camera Path repository checkout or provide --repo.")
 
@@ -124,8 +122,14 @@ def main():
     parser.add_argument("--profile", choices=("dev", "prod"), default="prod")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("command", choices=("login", "worker", "logout", "download-weights"))
+    parser.add_argument("worker_action", nargs="?", choices=("init",))
     args = parser.parse_args()
+    if args.worker_action and args.command != "worker":
+        parser.error("init can only follow worker")
     try:
+        if args.worker_action == "init":
+            initialize(find_repo(args.repo))
+            return
         profile = Profile.from_name(args.profile)
         if args.command == "download-weights":
             download_weights(find_repo(args.repo))
@@ -159,7 +163,7 @@ def main():
         ) from None
     except httpx.TransportError:
         raise SystemExit("Could not connect to Camera Path for this profile.") from None
-    except (ValueError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         raise SystemExit(str(error)) from None
 
 

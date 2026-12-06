@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from huggingface_hub import hf_hub_download
+from huggingface_hub.errors import LocalEntryNotFoundError
 
 TEXT_REPO = "microsoft/TRELLIS-text-base"
 TEXT_REVISION = "f8e8cf00c40d53dea26b718e49169ce83cf24c67"
@@ -15,6 +16,8 @@ IMAGE_REVISION = "25e0d31ffbebe4b5a97464dd851910efc3002d96"
 CLIP_REPO = "openai/clip-vit-large-patch14"
 CLIP_REVISION = "32bd64288804d66eefd0ccbe215aa642df71cc41"
 DINOV2_REVISION = "7764ea0f912e53c92e82eb78a2a1631e92725fc8"
+DINOV2_SHA256 = "36e4deffbaef061a2576705b0c36f93621e2ae20bf6274694821b0b492551b51"
+U2NET_MD5 = "60024c5c889badc19c04ad937298a77b"
 
 CHECKPOINT_SOURCES = {
     "sparse_structure_decoder": (IMAGE_REPO, IMAGE_REVISION),
@@ -33,27 +36,40 @@ CLIP_FILES = (
 )
 
 
+def download(repo, filename, *, revision):
+    try:
+        return hf_hub_download(repo, filename, revision=revision, local_files_only=True)
+    except LocalEntryNotFoundError:
+        return hf_hub_download(repo, filename, revision=revision)
+
+
 def prepare_model(model_dir: Path, mode: str = "text") -> Path:
-    repo, revision = (IMAGE_REPO, IMAGE_REVISION) if mode == "image" else (TEXT_REPO, TEXT_REVISION)
-    upstream = hf_hub_download(repo, "pipeline.json", revision=revision)
+    repo, revision = (
+        (IMAGE_REPO, IMAGE_REVISION) if mode == "image" else (TEXT_REPO, TEXT_REVISION)
+    )
+    upstream = download(repo, "pipeline.json", revision=revision)
     config = json.loads(Path(upstream).read_text(encoding="utf-8"))
     args = config["args"]
     models = {}
     for name, (repo, revision) in CHECKPOINT_SOURCES.items():
         if mode == "image":
             repo, revision = IMAGE_REPO, IMAGE_REVISION
-        checkpoint = args["models"][name].removeprefix("JeffreyXiang/TRELLIS-image-large/")
-        hf_hub_download(repo, f"{checkpoint}.json", revision=revision)
-        weights = hf_hub_download(repo, f"{checkpoint}.safetensors", revision=revision)
+        checkpoint = args["models"][name].removeprefix(
+            "JeffreyXiang/TRELLIS-image-large/"
+        )
+        download(repo, f"{checkpoint}.json", revision=revision)
+        weights = download(repo, f"{checkpoint}.safetensors", revision=revision)
         models[name] = str(Path(weights).absolute().with_suffix(""))
     args["models"] = models
 
     if mode == "text":
         for filename in CLIP_FILES:
-            clip_file = hf_hub_download(CLIP_REPO, filename, revision=CLIP_REVISION)
+            clip_file = download(CLIP_REPO, filename, revision=CLIP_REVISION)
         args["text_cond_model"] = str(Path(clip_file).absolute().parent)
     else:
-        args["image_encoder"], args["background_model"] = prepare_image_dependencies(model_dir)
+        args["image_encoder"], args["background_model"] = prepare_image_dependencies(
+            model_dir
+        )
 
     content = json.dumps(config, indent=2) + "\n"
     model_dir.mkdir(parents=True, exist_ok=True)
@@ -93,10 +109,13 @@ def prepare_image_dependencies(model_dir: Path) -> tuple[dict, str]:
                 check=True,
             )
             subprocess.run(
-                ["git", "-C", str(staged), "checkout", "--detach", DINOV2_REVISION], check=True
+                ["git", "-C", str(staged), "checkout", "--detach", DINOV2_REVISION],
+                check=True,
             )
             staged.rename(code)
-    weights = Path(torch.hub.get_dir()) / "checkpoints" / "dinov2_vitl14_reg4_pretrain.pth"
+    weights = (
+        Path(torch.hub.get_dir()) / "checkpoints" / "dinov2_vitl14_reg4_pretrain.pth"
+    )
     if not weights.is_file():
         weights.parent.mkdir(parents=True, exist_ok=True)
         torch.hub.download_url_to_file(
@@ -104,7 +123,9 @@ def prepare_image_dependencies(model_dir: Path) -> tuple[dict, str]:
             str(weights),
         )
     background = U2netSession.download_models()
-    return {"repo_dir": str(code), "weights": str(weights)}, str(Path(background).resolve())
+    return {"repo_dir": str(code), "weights": str(weights)}, str(
+        Path(background).resolve()
+    )
 
 
 def main() -> None:
@@ -125,7 +146,9 @@ def main() -> None:
         config = prepare_model(directory.expanduser().resolve(), args.mode)
     except FileExistsError as error:
         parser.error(str(error))
-    setting = "GENERATION_IMAGE_MODEL_DIR" if args.mode == "image" else "GENERATION_MODEL_DIR"
+    setting = (
+        "GENERATION_IMAGE_MODEL_DIR" if args.mode == "image" else "GENERATION_MODEL_DIR"
+    )
     print(f"{setting}={config.parent}")
 
 

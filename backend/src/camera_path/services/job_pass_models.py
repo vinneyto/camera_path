@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Prompt = Annotated[str, StringConstraints(min_length=1, max_length=16000, pattern=r"\S")]
@@ -21,7 +21,7 @@ class PassOutputRef(ContractModel):
         alias="$ref",
         pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,63}\.[a-z][a-z0-9_]*$",
         description="An earlier pass ID followed by a dot and its declared output name.",
-        examples=["chair_model.model"],
+        examples=["chair_image.image"],
     )
 
 
@@ -56,22 +56,6 @@ class EditImageInput(ImageInput, PromptInput):
     pass
 
 
-class ReplaceAnchorInput(ContractModel):
-    project_id: UUID
-    anchor_id: UUID
-    asset: GaussianSplatAssetRef | PassOutputRef = Field(
-        description="A library 3DGS model or a reference to an earlier 3DGS model output."
-    )
-
-
-class ImageSource(ContractModel):
-    url: AnyHttpUrl
-
-
-class PublishImageInput(ContractModel):
-    source: ImageSource
-
-
 class PassDefinition(ContractModel):
     id: PassId
 
@@ -97,22 +81,8 @@ class Generate3dgsPass(PassDefinition):
     input: PromptInput | ImageInput
 
 
-class ReplaceAnchorPass(PassDefinition):
-    """Replace a project anchor with an instance of a library model."""
-
-    type: Literal["replace_anchor_with_asset"]
-    input: ReplaceAnchorInput
-
-
-class PublishImagePass(PassDefinition):
-    """Publish an existing source image to the library."""
-
-    type: Literal["publish_image"]
-    input: PublishImageInput
-
-
 JobPass = Annotated[
-    GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass | PublishImagePass,
+    GenerateImagePass | EditImagePass | Generate3dgsPass,
     Field(discriminator="type"),
 ]
 
@@ -131,32 +101,21 @@ PASS_OUTPUTS = {
     GenerateImagePass: {"image": Output(ImageAssetRef)},
     EditImagePass: {"image": Output(ImageAssetRef)},
     Generate3dgsPass: {"model": Output(GaussianSplatAssetRef)},
-    ReplaceAnchorPass: {"scene_object": Output(SceneObjectRef)},
-    PublishImagePass: {"image": Output(ImageAssetRef)},
 }
 
 REFERENCE_INPUTS = {
     EditImagePass: {"image": Output(ImageAssetRef)},
     Generate3dgsPass: {"image": Output(ImageAssetRef)},
-    ReplaceAnchorPass: {"asset": Output(GaussianSplatAssetRef)},
 }
 
 JOB_DEFINITION_EXAMPLE = {
     "schema_version": 1,
     "passes": [
+        {"id": "chair_image", "type": "generate_image", "input": {"prompt": "A wooden chair"}},
         {
             "id": "chair_model",
             "type": "generate_3dgs",
-            "input": {"image": {"asset_id": "a0dc0846-b5a8-4933-9305-fa1514fdb9a7"}},
-        },
-        {
-            "id": "place_chair",
-            "type": "replace_anchor_with_asset",
-            "input": {
-                "project_id": "eec4101d-6924-449d-8442-db73df24506f",
-                "anchor_id": "e74ed6f4-934a-43a7-86f5-7dd161dd9757",
-                "asset": {"$ref": "chair_model.model"},
-            },
+            "input": {"image": {"$ref": "chair_image.image"}},
         },
     ],
 }
@@ -190,7 +149,7 @@ class PassCompletion(ContractModel):
         }
     )
 
-    outputs: dict[str, list[LibraryAssetRef] | SceneObjectRef]
+    outputs: dict[str, list[LibraryAssetRef]]
 
 
 class PassState(BaseModel):

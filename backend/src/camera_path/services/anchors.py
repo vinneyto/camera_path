@@ -1,6 +1,25 @@
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+
 from camera_path.models import Anchor, AnchorCreate, AnchorUpdate, Project, SplineSegment, new_id
+from camera_path.persistence.records import LibraryAssetRecord
 from camera_path.repositories.anchor import AnchorRepository
+from camera_path.services.anchor_replacement import replace_anchor
 from camera_path.services.base import ServiceBase
+
+
+class AnchorAssetReplacement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    library_asset_id: UUID
+    library_asset_file_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class AnchorReplacementResult(BaseModel):
+    scene_object_id: str
+    removed_anchor_id: str
 
 
 class AnchorService(ServiceBase):
@@ -40,3 +59,21 @@ class AnchorService(ServiceBase):
                 raise ValueError(f"anchor {anchor_id} is used by segment {segment.id}")
         del draft.anchors[anchor_id]
         return await self._save_anchors(draft, expected)
+
+    async def replace_with_asset(
+        self, project_id: str, anchor_id: str, data: AnchorAssetReplacement, expected: int
+    ) -> AnchorReplacementResult:
+        async with self.repository.session_factory.begin() as session:
+            await session.execute(text("BEGIN IMMEDIATE"))
+            asset = await session.get(LibraryAssetRecord, str(data.library_asset_id))
+            if asset is None:
+                raise KeyError("Library asset not found")
+            record = await replace_anchor(
+                session,
+                project_id,
+                anchor_id,
+                asset,
+                expected=expected,
+                file_id=data.library_asset_file_id,
+            )
+        return AnchorReplacementResult(scene_object_id=record.id, removed_anchor_id=anchor_id)

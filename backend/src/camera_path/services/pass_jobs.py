@@ -13,14 +13,11 @@ from camera_path.persistence.records import (
     JobRecord,
     LibraryAssetFileRecord,
     LibraryAssetRecord,
-    SceneObjectRecord,
 )
-from camera_path.services.anchor_replacement import replace_anchor
 from camera_path.services.inference import InferenceService, WorkerAttempt, pass_asset_id
 from camera_path.services.job_pass_models import (
     PASS_OUTPUTS,
     REFERENCE_INPUTS,
-    GaussianSplatAssetRef,
     ImageAssetRef,
     JobDefinition,
     LibraryAssetRef,
@@ -30,8 +27,6 @@ from camera_path.services.job_pass_models import (
     PassJobCreate,
     PassOutputRef,
     PassState,
-    ReplaceAnchorPass,
-    SceneObjectRef,
 )
 from camera_path.services.jobs import JobService, PassJob
 from camera_path.services.library import IMAGE_FORMATS
@@ -103,15 +98,15 @@ class PassJobService:
                     raise invalid(
                         ["definition", "passes"], "Add at least one pass before starting."
                     )
+                completed = {
+                    pass_id
+                    for pass_id, state in job.execution.passes.items()
+                    if state.status == "succeeded"
+                }
+                if all(item.id in completed for item in job.definition.passes):
+                    raise LibraryError("job_not_startable", 409)
                 await self._validate_definition(
-                    session,
-                    job.definition,
-                    ["definition", "passes"],
-                    skip={
-                        pass_id
-                        for pass_id, state in job.execution.passes.items()
-                        if state.status == "succeeded"
-                    },
+                    session, job.definition, ["definition", "passes"], skip=completed
                 )
                 job.row.status = JobStatus.QUEUED
                 job.row.completed_at = None
@@ -123,7 +118,10 @@ class PassJobService:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             if job.row.status in (JobStatus.QUEUED, JobStatus.RUNNING):
-                if any(run.status == "running" for run in job.execution.passes.values()):
+                if any(
+                    job.execution.passes[item.id].status == "running"
+                    for item in job.definition.passes
+                ):
                     job.row.status = JobStatus.STOPPING
                 else:
                     self._finish(job.row, JobStatus.STOPPED)
@@ -175,22 +173,12 @@ class PassJobService:
             attempt = await self.inference.pass_attempt(
                 session, job.row, worker, replay=state.status == "succeeded"
             )
-            assets = {key: value for key, value in data.outputs.items() if isinstance(value, list)}
-            other = {
-                key: value
-                for key, value in data.outputs.items()
-                if isinstance(value, SceneObjectRef)
-            }
+            assets = data.outputs
             if state.status == "succeeded":
-                if (
-                    assets != job.execution.asset_bindings.get(pass_id, {})
-                    or other != state.outputs
-                ):
+                if assets != job.execution.asset_bindings.get(pass_id, {}):
                     raise LibraryError("job_pass_output_conflict", 409)
             elif state.status == "running":
                 if worker is not None:
-                    if isinstance(definition, ReplaceAnchorPass):
-                        raise LibraryError("job_pass_requires_anchor_replacement", 409)
                     expected = pass_asset_id(worker.attempt_id, pass_id)
                     if any(
                         str(asset.asset_id) != expected
@@ -199,9 +187,7 @@ class PassJobService:
                     ):
                         raise LibraryError("job_pass_asset_not_published_by_attempt", 409)
                 await self._validate_outputs(session, definition, data)
-                if assets:
-                    job.execution.asset_bindings[pass_id] = assets
-                state.outputs = other
+                job.execution.asset_bindings[pass_id] = assets
                 self._succeed(job, state, attempt)
             else:
                 raise LibraryError("job_pass_not_running", 409)
@@ -242,49 +228,6 @@ class PassJobService:
             raise LibraryError("job_pass_not_running", 409)
         return definition
 
-    async def _anchor_pass(self, session, job, pass_id, worker):
-        definition, state = self._pass(job, pass_id)
-        attempt = await self.inference.pass_attempt(
-            session, job.row, worker, replay=state.status == "succeeded"
-        )
-        if not isinstance(definition, ReplaceAnchorPass):
-            raise LibraryError("job_pass_has_no_anchor_replacement", 409)
-        return definition.input, state, attempt
-
-    async def anchor_pass_project(self, job_id, pass_id, worker) -> str:
-        async with self.sessions() as session:
-            job = await self._load(session, job_id)
-            target, _, _ = await self._anchor_pass(session, job, pass_id, worker)
-            return str(target.project_id)
-
-    async def replace_pass_anchor(self, job_id, pass_id, worker, revision, request):
-        async with self.sessions.begin() as session:
-            job = await self.lock(session, job_id)
-            target, state, attempt = await self._anchor_pass(session, job, pass_id, worker)
-            if state.status == "running":
-                asset_ref = target.asset
-                if isinstance(asset_ref, PassOutputRef):
-                    source, output = asset_ref.ref.split(".")
-                    (asset_ref,) = job.execution.asset_bindings[source][output]
-                await self._validate_asset(session, asset_ref, GaussianSplatAssetRef, ["asset"])
-                asset = await session.get(LibraryAssetRecord, str(asset_ref.asset_id))
-                try:
-                    record = await replace_anchor(
-                        session,
-                        str(target.project_id),
-                        str(target.anchor_id),
-                        asset,
-                        expected=revision,
-                        file_id=asset_ref.file_id,
-                    )
-                except ValueError as error:
-                    raise invalid(["anchor_id"], str(error)) from error
-                state.outputs = {"scene_object": SceneObjectRef(scene_object_id=record.id)}
-                self._succeed(job, state, attempt)
-            elif state.status != "succeeded":
-                raise LibraryError("job_pass_not_running", 409)
-        return await self.jobs.get_pass_job(str(job_id), request)
-
     @staticmethod
     def _initial_execution(definition: JobDefinition) -> PassExecution:
         return PassExecution(passes={p.id: PassState() for p in definition.passes})
@@ -309,9 +252,9 @@ class PassJobService:
 
     @staticmethod
     def _pass(job: StoredPassJob, pass_id: str):
-        if pass_id not in job.execution.passes:
+        definition = next((p for p in job.definition.passes if p.id == pass_id), None)
+        if definition is None:
             raise LibraryError("job_pass_not_found", 404)
-        definition = next(p for p in job.definition.passes if p.id == pass_id)
         return definition, job.execution.passes[pass_id]
 
     @staticmethod
@@ -322,7 +265,9 @@ class PassJobService:
     def _succeed(self, job, state, attempt):
         state.status = "succeeded"
         state.completed_at = datetime.now(UTC)
-        if all(run.status == "succeeded" for run in job.execution.passes.values()):
+        if all(
+            job.execution.passes[item.id].status == "succeeded" for item in job.definition.passes
+        ):
             self._finish(job.row, JobStatus.SUCCEEDED)
         elif job.row.status == JobStatus.STOPPING:
             self._finish(job.row, JobStatus.STOPPED)
@@ -373,20 +318,13 @@ class PassJobService:
         for name, output in declared.items():
             path = ["outputs", name]
             value = data.outputs.get(name)
-            if output.schema is SceneObjectRef:
-                if not isinstance(value, SceneObjectRef):
-                    raise invalid(path, "Expected a scene object output.")
-                record = await session.get(SceneObjectRecord, str(value.scene_object_id))
-                if record is None or record.project_id != str(definition.input.project_id):
-                    raise invalid(path, "Scene object is missing from the target project.")
-            else:
-                if not isinstance(value, list) or (not output.multiple and len(value) != 1):
-                    raise invalid(
-                        path,
-                        "Expected an asset list." if output.multiple else "Expected one asset.",
-                    )
-                for index, asset in enumerate(value):
-                    await self._validate_asset(session, asset, output.schema, [*path, index])
+            if value is None or (not output.multiple and len(value) != 1):
+                raise invalid(
+                    path,
+                    "Expected an asset list." if output.multiple else "Expected one asset.",
+                )
+            for index, asset in enumerate(value):
+                await self._validate_asset(session, asset, output.schema, [*path, index])
 
     @staticmethod
     async def _validate_asset(

@@ -20,7 +20,9 @@ def load_image_pipeline(model_dir: Path):
         Path(config["background_model"]),
     ):
         if not file.is_file():
-            raise FileNotFoundError(f"Missing image model dependency: {file}. Run Dev Setup.")
+            raise FileNotFoundError(
+                f"Missing image model dependency: {file}. Run Dev Setup."
+            )
 
     # The upstream factory downloads DINOv2 through torch.hub. Assemble its same
     # components from prepared local paths instead, using the pinned port's API.
@@ -33,9 +35,14 @@ def load_image_pipeline(model_dir: Path):
         setattr(pipeline, name + "_params", spec["params"])
     pipeline.slat_normalization = config["slat_normalization"]
     model = torch.hub.load(
-        encoder["repo_dir"], config["image_cond_model"], source="local", pretrained=False
+        encoder["repo_dir"],
+        config["image_cond_model"],
+        source="local",
+        pretrained=False,
     )
-    model.load_state_dict(torch.load(encoder["weights"], map_location="cpu", weights_only=True))
+    model.load_state_dict(
+        torch.load(encoder["weights"], map_location="cpu", weights_only=True)
+    )
     pipeline.models["image_cond_model"] = model.eval()
     pipeline.image_cond_model_transform = transforms.Compose(
         [

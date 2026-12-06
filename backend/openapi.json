@@ -127,6 +127,34 @@
         "title": "Anchor",
         "type": "object"
       },
+      "AnchorAssetReplacement": {
+        "additionalProperties": false,
+        "properties": {
+          "library_asset_file_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Asset File Id"
+          },
+          "library_asset_id": {
+            "format": "uuid",
+            "title": "Library Asset Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "library_asset_id"
+        ],
+        "title": "AnchorAssetReplacement",
+        "type": "object"
+      },
       "AnchorCreate": {
         "properties": {
           "label": {
@@ -194,6 +222,24 @@
           "surface_position"
         ],
         "title": "AnchorCreate",
+        "type": "object"
+      },
+      "AnchorReplacementResult": {
+        "properties": {
+          "removed_anchor_id": {
+            "title": "Removed Anchor Id",
+            "type": "string"
+          },
+          "scene_object_id": {
+            "title": "Scene Object Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_object_id",
+          "removed_anchor_id"
+        ],
+        "title": "AnchorReplacementResult",
         "type": "object"
       },
       "AnchorUpdate": {
@@ -1962,6 +2008,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "File Id"
           }
         },
@@ -2103,22 +2150,6 @@
           "image"
         ],
         "title": "ImageInput",
-        "type": "object"
-      },
-      "ImageSource": {
-        "additionalProperties": false,
-        "properties": {
-          "url": {
-            "format": "uri",
-            "minLength": 1,
-            "title": "Url",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
-        ],
-        "title": "ImageSource",
         "type": "object"
       },
       "Job": {
@@ -2440,9 +2471,7 @@
                 "mapping": {
                   "edit_image": "#/components/schemas/EditImagePass",
                   "generate_3dgs": "#/components/schemas/Generate3dgsPass",
-                  "generate_image": "#/components/schemas/GenerateImagePass",
-                  "publish_image": "#/components/schemas/PublishImagePass",
-                  "replace_anchor_with_asset": "#/components/schemas/ReplaceAnchorPass"
+                  "generate_image": "#/components/schemas/GenerateImagePass"
                 },
                 "propertyName": "type"
               },
@@ -2455,12 +2484,6 @@
                 },
                 {
                   "$ref": "#/components/schemas/Generate3dgsPass"
-                },
-                {
-                  "$ref": "#/components/schemas/ReplaceAnchorPass"
-                },
-                {
-                  "$ref": "#/components/schemas/PublishImagePass"
                 }
               ]
             },
@@ -3477,17 +3500,10 @@
         "properties": {
           "outputs": {
             "additionalProperties": {
-              "anyOf": [
-                {
-                  "items": {
-                    "$ref": "#/components/schemas/LibraryAssetRef"
-                  },
-                  "type": "array"
-                },
-                {
-                  "$ref": "#/components/schemas/SceneObjectRef"
-                }
-              ]
+              "items": {
+                "$ref": "#/components/schemas/LibraryAssetRef"
+              },
+              "type": "array"
             },
             "title": "Outputs",
             "type": "object"
@@ -3780,7 +3796,7 @@
           "$ref": {
             "description": "An earlier pass ID followed by a dot and its declared output name.",
             "examples": [
-              "chair_model.model"
+              "chair_image.image"
             ],
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}\\.[a-z][a-z0-9_]*$",
             "title": "$Ref",
@@ -4238,50 +4254,6 @@
         "title": "PromptInput",
         "type": "object"
       },
-      "PublishImageInput": {
-        "additionalProperties": false,
-        "properties": {
-          "source": {
-            "$ref": "#/components/schemas/ImageSource"
-          }
-        },
-        "required": [
-          "source"
-        ],
-        "title": "PublishImageInput",
-        "type": "object"
-      },
-      "PublishImagePass": {
-        "additionalProperties": false,
-        "description": "Publish an existing source image to the library.",
-        "properties": {
-          "id": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
-            "title": "Id",
-            "type": "string"
-          },
-          "input": {
-            "$ref": "#/components/schemas/PublishImageInput"
-          },
-          "type": {
-            "const": "publish_image",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "input"
-        ],
-        "title": "PublishImagePass",
-        "type": "object",
-        "x-pass-outputs": {
-          "image": {
-            "$ref": "#/components/schemas/ImageAssetRef"
-          }
-        }
-      },
       "Receipt": {
         "additionalProperties": false,
         "properties": {
@@ -4356,71 +4328,6 @@
         ],
         "title": "Registration",
         "type": "object"
-      },
-      "ReplaceAnchorInput": {
-        "additionalProperties": false,
-        "properties": {
-          "anchor_id": {
-            "format": "uuid",
-            "title": "Anchor Id",
-            "type": "string"
-          },
-          "asset": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GaussianSplatAssetRef"
-              },
-              {
-                "$ref": "#/components/schemas/PassOutputRef"
-              }
-            ],
-            "description": "A library 3DGS model or a reference to an earlier 3DGS model output.",
-            "title": "Asset"
-          },
-          "project_id": {
-            "format": "uuid",
-            "title": "Project Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "project_id",
-          "anchor_id",
-          "asset"
-        ],
-        "title": "ReplaceAnchorInput",
-        "type": "object"
-      },
-      "ReplaceAnchorPass": {
-        "additionalProperties": false,
-        "description": "Replace a project anchor with an instance of a library model.",
-        "properties": {
-          "id": {
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
-            "title": "Id",
-            "type": "string"
-          },
-          "input": {
-            "$ref": "#/components/schemas/ReplaceAnchorInput"
-          },
-          "type": {
-            "const": "replace_anchor_with_asset",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "type",
-          "input"
-        ],
-        "title": "ReplaceAnchorPass",
-        "type": "object",
-        "x-pass-outputs": {
-          "scene_object": {
-            "$ref": "#/components/schemas/SceneObjectRef"
-          }
-        }
       },
       "ResolvedLookAtPointAim": {
         "properties": {
@@ -5676,17 +5583,10 @@
           },
           "outputs": {
             "additionalProperties": {
-              "anyOf": [
-                {
-                  "items": {
-                    "$ref": "#/components/schemas/LibraryAssetRef"
-                  },
-                  "type": "array"
-                },
-                {
-                  "$ref": "#/components/schemas/SceneObjectRef"
-                }
-              ]
+              "items": {
+                "$ref": "#/components/schemas/LibraryAssetRef"
+              },
+              "type": "array"
             },
             "title": "Outputs",
             "type": "object"
@@ -6506,121 +6406,6 @@
         ]
       }
     },
-    "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/replace-anchor": {
-      "post": {
-        "description": "Apply only the declared anchor replacement and record its scene output atomically.",
-        "operationId": "replaceInferencePassAnchor",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "job_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Job Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "pass_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
-              "title": "Pass Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "If-Match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-Match"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AttemptRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PassJob"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The requested resource was not found."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Revision or reference conflict."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Invalid request or trajectory geometry."
-          },
-          "428": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The If-Match header is required."
-          }
-        },
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "summary": "Replace Anchor",
-        "tags": [
-          "Local inference"
-        ]
-      }
-    },
     "/api/v1/inference/jobs/{job_id}/passes/{pass_id}/start": {
       "post": {
         "description": "Start the next pass of a job held by this worker.",
@@ -7045,7 +6830,7 @@
         ]
       },
       "post": {
-        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"asset_id\": \"a0dc0846-b5a8-4933-9305-fa1514fdb9a7\"\n          }\n        }\n      },\n      {\n        \"id\": \"place_chair\",\n        \"type\": \"replace_anchor_with_asset\",\n        \"input\": {\n          \"project_id\": \"eec4101d-6924-449d-8442-db73df24506f\",\n          \"anchor_id\": \"e74ed6f4-934a-43a7-86f5-7dd161dd9757\",\n          \"asset\": {\n            \"$ref\": \"chair_model.model\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
+        "description": "Create a pass job draft by supplying a definition. Legacy job requests can queue generation with start=true. This example starts from a library image and replaces an anchor with the result.\n\n```json\n{\n  \"name\": \"Place a generated chair\",\n  \"definition\": {\n    \"schema_version\": 1,\n    \"passes\": [\n      {\n        \"id\": \"chair_image\",\n        \"type\": \"generate_image\",\n        \"input\": {\n          \"prompt\": \"A wooden chair\"\n        }\n      },\n      {\n        \"id\": \"chair_model\",\n        \"type\": \"generate_3dgs\",\n        \"input\": {\n          \"image\": {\n            \"$ref\": \"chair_image.image\"\n          }\n        }\n      }\n    ]\n  }\n}\n```",
         "operationId": "createJob",
         "requestBody": {
           "content": {
@@ -8949,6 +8734,128 @@
           }
         ],
         "summary": "Update an anchor",
+        "tags": [
+          "Anchors"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/anchors/{anchor_id}/replace-with-asset": {
+      "post": {
+        "description": "Fit a ready 3DGS asset to an unused anchor and atomically replace the anchor.",
+        "operationId": "replaceAnchorWithAsset",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "anchor_id",
+            "required": true,
+            "schema": {
+              "title": "Anchor Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnchorAssetReplacement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnchorReplacementResult"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace an anchor with a library asset",
         "tags": [
           "Anchors"
         ]

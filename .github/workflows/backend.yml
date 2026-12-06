@@ -5,6 +5,7 @@ on:
     paths:
       - "backend/**"
       - "cli/**"
+      - "job_worker/**"
       - "integration/**"
       - "generation/**"
       - "painter/**"

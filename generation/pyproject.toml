@@ -5,9 +5,7 @@ description = "Standalone Trellis generation worker"
 requires-python = ">=3.11"
 dependencies = [
     "aio-pika>=10.1,<11",
-    "numpy>=2,<3",
-    "plyfile>=1.1,<2",
-    "pydantic>=2.13.5,<3",
+    "camera-path-trellis",
     "python-dotenv>=1.1,<2",
 ]
 
@@ -24,3 +22,6 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.uv.sources]
+camera-path-trellis = { path = "../job_worker/trellis", editable = true }

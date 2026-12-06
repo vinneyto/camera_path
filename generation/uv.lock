@@ -47,20 +47,33 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aio-pika" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "plyfile" },
-    { name = "pydantic" },
+    { name = "camera-path-trellis" },
     { name = "python-dotenv" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = ">=10.1,<11" },
+    { name = "camera-path-trellis", editable = "../job_worker/trellis" },
+    { name = "python-dotenv", specifier = ">=1.1,<2" },
+]
+
+[[package]]
+name = "camera-path-trellis"
+version = "0.1.0"
+source = { editable = "../job_worker/trellis" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "plyfile" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "numpy", specifier = ">=2,<3" },
     { name = "plyfile", specifier = ">=1.1,<2" },
     { name = "pydantic", specifier = ">=2.13.5,<3" },
-    { name = "python-dotenv", specifier = ">=1.1,<2" },
 ]
 
 [[package]]

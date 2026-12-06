@@ -125,10 +125,10 @@ def setup_inference():
     if (platform.system(), platform.machine()) != ("Darwin", "arm64"):
         return
     answer = input(
-        "Prepare local Painter and Trellis (downloads missing model weights) [y/N]? "
+        "Prepare local ComfyUI and Trellis (downloads missing model weights) [y/N]? "
     )
     if answer.strip().lower() in ("y", "yes"):
-        run("uv", "run", "--project", "cli", "camera-path", "download-weights")
+        run("uv", "run", "--project", "cli", "camera-path", "worker", "init")
 
 
 def setup():

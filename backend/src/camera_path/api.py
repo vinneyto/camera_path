@@ -87,6 +87,7 @@ ETAG_OPERATION_IDS = {
     "createAnchor",
     "updateAnchor",
     "deleteAnchor",
+    "replaceAnchorWithAsset",
     "listScenePoints",
     "createScenePoint",
     "updateScenePoint",
@@ -512,6 +513,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
         components = schema["components"]["schemas"]
         for pass_type, outputs in PASS_OUTPUTS.items():
+            for output in outputs.values():
+                if output.schema.__name__ not in components:
+                    components[output.schema.__name__] = output.schema.model_json_schema()
             components[pass_type.__name__]["x-pass-outputs"] = {
                 name: output.openapi() for name, output in outputs.items()
             }

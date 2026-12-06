@@ -53,7 +53,7 @@ def manifest(attempt, name, upload_id, **kwargs):
     }
 
 
-def test_claimed_worker_publishes_assets_and_replaces_only_the_declared_anchor(editor):
+def test_worker_publishes_assets_before_editor_replaces_anchor(editor):
     b = editor
     project = b.project()
     anchor = project.mutate(
@@ -64,13 +64,6 @@ def test_claimed_worker_publishes_assets_and_replaces_only_the_declared_anchor(e
     plan = definition(
         pass_("image", "generate_image", prompt="A chair"),
         pass_("model", "generate_3dgs", image=ref("image.image")),
-        pass_(
-            "place",
-            "replace_anchor_with_asset",
-            project_id=project.id,
-            anchor_id=anchor["id"],
-            asset=ref("model.model"),
-        ),
     )
     job_id = b.request("POST", JOBS, 201, json={"definition": plan}).json()["id"]
     job = f"{JOBS}/{job_id}"
@@ -127,7 +120,6 @@ def test_claimed_worker_publishes_assets_and_replaces_only_the_declared_anchor(e
         )
         image = path + "/passes/image"
         model = path + "/passes/model"
-        place = path + "/passes/place"
         worker_request(b, winner, "POST", model + "/start", 409, json=attempt)
         worker_request(b, winner, "POST", image + "/start", json=attempt)
         image_upload = stage(b, winner, image, attempt, "png", PNG)
@@ -165,41 +157,54 @@ def test_claimed_worker_publishes_assets_and_replaces_only_the_declared_anchor(e
             attempt, "Chair", model_upload, bbox={"min": [0, 0, 0], "max": [1, 1, 1]}
         )
         asset = worker_request(b, winner, "POST", model + "/publish", json=model_manifest).json()
-        worker_request(
+        finished = worker_request(
             b,
             winner,
             "POST",
             model + "/complete",
             json={**attempt, "outputs": {"model": [{"asset_id": asset["id"]}]}},
-        )
-
-        worker_request(b, winner, "POST", place + "/start", json=attempt)
-        worker_request(b, winner, "POST", place + "/replace-anchor", 428, json=attempt)
-        worker_request(
-            b,
-            {**winner, "If-Match": original_revision},
-            "POST",
-            place + "/replace-anchor",
-            409,
-            json=attempt,
-        )
-        headers = {**winner, "If-Match": project.get().headers["etag"]}
-        finished = worker_request(
-            b, headers, "POST", place + "/replace-anchor", json=attempt
         ).json()
         assert finished["status"] == "succeeded"
-        assert (
-            worker_request(b, headers, "POST", place + "/replace-anchor", json=attempt).json()
-            == finished
+        assert project.get("/scene-objects").json() == []
+        worker_request(b, winner, "POST", path + "/heartbeat", 409, json=attempt)
+        worker_request(b, winner, "POST", model + "/replace-anchor", 404, json=attempt)
+
+        route = f"/anchors/{anchor['id']}/replace-with-asset"
+        placement = {"library_asset_id": asset["id"]}
+        b.request("POST", project.path + route, 428, json=placement)
+        b.request(
+            "POST",
+            project.path + route,
+            409,
+            headers={"If-Match": original_revision},
+            json=placement,
         )
+        current_revision = project.get().headers["etag"]
+        worker_request(
+            b,
+            {**winner, "If-Match": current_revision},
+            "POST",
+            project.path + route,
+            401,
+            json=placement,
+        )
+        project.mutate("POST", route, 404, json={**placement, "library_asset_file_id": "missing"})
+        assert project.get().headers["etag"] == current_revision
+        assert project.get("/scene-objects").json() == []
+        response = project.mutate("POST", route, 201, json=placement)
+        placed = response.json()
+        assert response.headers["etag"] == project.get().headers["etag"]
+        assert placed["removed_anchor_id"] == anchor["id"]
         assert (
             finished["execution"]["asset_bindings"]["image"]["image"][0]["asset_id"]
             == published["id"]
         )
         scene = project.get("/scene-objects").json()
-        assert len(scene) == 1 and scene[0]["library_asset_id"] == asset["id"]
-        assert project.get("/anchors").json()[0]["id"] == untouched["id"]
-        worker_request(b, winner, "POST", path + "/heartbeat", 409, json=attempt)
+        assert len(scene) == 1
+        assert scene[0]["id"] == placed["scene_object_id"]
+        assert scene[0]["library_asset_id"] == asset["id"]
+        assert [item["id"] for item in project.get("/anchors").json()] == [untouched["id"]]
+        assert b.request("GET", job).json() == finished
 
 
 def test_worker_gets_jobs_started_on_an_open_socket_and_can_report_failure(editor):

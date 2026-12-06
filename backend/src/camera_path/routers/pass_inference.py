@@ -1,17 +1,10 @@
 """REST operations authorized by an active pass-job claim."""
 
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Request
 from sqlalchemy import text
 
-from camera_path.routers.contract import MUTATION_ERROR_RESPONSES
-from camera_path.routers.dependencies import (
-    PreconditionRequiredError,
-    parse_if_match,
-    project_mutation_lock,
-)
 from camera_path.routers.inference import Worker
 from camera_path.services.inference import AttemptRequest, WorkerAttempt
 from camera_path.services.inference_artifacts import CompletionAsset, UploadRequest, UploadResponse
@@ -116,25 +109,3 @@ async def fail(
     return await request.app.state.pass_job_service.fail(
         job_id, pass_id, data.error, request, WorkerAttempt(worker, str(data.attempt_id))
     )
-
-
-@router.post(
-    "/replace-anchor", operation_id="replaceInferencePassAnchor", responses=MUTATION_ERROR_RESPONSES
-)
-async def replace_anchor(
-    job_id: UUID,
-    pass_id: PassId,
-    data: AttemptRequest,
-    request: Request,
-    worker: Worker,
-    if_match: Annotated[str | None, Header(alias="If-Match")] = None,
-) -> PassJob:
-    """Apply only the declared anchor replacement and record its scene output atomically."""
-    if if_match is None:
-        raise PreconditionRequiredError("If-Match is required for this mutation")
-    revision = parse_if_match(if_match)
-    owner = WorkerAttempt(worker, str(data.attempt_id))
-    service = request.app.state.pass_job_service
-    project_id = await service.anchor_pass_project(job_id, pass_id, owner)
-    async with project_mutation_lock(request, project_id):
-        return await service.replace_pass_anchor(job_id, pass_id, owner, revision, request)
