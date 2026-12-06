@@ -42,67 +42,70 @@ export function JobPassList({
   }
 
   return (
-    <ol
+    <div
       className={cn(
         "mx-auto w-full",
         size === "compact" ? "space-y-2" : "max-w-md space-y-3",
       )}
-      aria-label="Job passes"
     >
-      {passes.map((pass) => {
-        const run = job.execution.passes[pass.id];
-        const bindings = assetBindings[pass.id] ?? {};
-        const assetIds = new Set(
-          Object.values(bindings)
-            .flat()
-            .map(({ asset_id }) => asset_id),
-        );
-        return (
-          <PassCard
-            key={pass.id}
-            label={PASS_LABELS[pass.type]}
-            status={run?.status}
-            error={run?.error?.message}
-            details={{
-              ...pass,
-              execution: {
-                ...run,
-                outputs: { ...run?.outputs, ...bindings },
-              },
-            }}
-            size={size}
-          >
-            <code className="break-all text-xs text-muted-foreground">
-              {pass.id}
-            </code>
-            {Object.entries(pass.input).map(([input, value]) => {
-              if (!value || typeof value !== "object" || !("$ref" in value))
-                return null;
-              return (
-                <p
-                  className="mt-1 break-all text-xs text-muted-foreground"
-                  key={input}
-                >
-                  {input} ← <code>{String(value.$ref)}</code>
-                </p>
-              );
-            })}
-            {job.assets
-              .filter((asset) => assetIds.has(asset.id))
-              .map((asset) => (
-                <div className="mt-2" key={asset.id}>
-                  <JobResultCard
-                    asset={asset}
-                    size={size}
-                    imageAction={imageAction?.(asset)}
-                  />
-                </div>
-              ))}
-          </PassCard>
-        );
-      })}
+      {passes.length > 0 && (
+        <ol aria-label="Job passes">
+          {passes.map((pass) => {
+            const run = job.execution.passes[pass.id];
+            const bindings = assetBindings[pass.id] ?? {};
+            const assetIds = new Set(
+              Object.values(bindings)
+                .flat()
+                .map(({ asset_id }) => asset_id),
+            );
+            return (
+              <PassCard
+                key={pass.id}
+                label={PASS_LABELS[pass.type]}
+                status={run?.status}
+                error={run?.error?.message}
+                details={{
+                  ...pass,
+                  execution: {
+                    ...run,
+                    outputs: { ...run?.outputs, ...bindings },
+                  },
+                }}
+                size={size}
+              >
+                <code className="break-all text-xs text-muted-foreground">
+                  {pass.id}
+                </code>
+                {Object.entries(pass.input).map(([input, value]) => {
+                  if (!value || typeof value !== "object" || !("$ref" in value))
+                    return null;
+                  return (
+                    <p
+                      className="mt-1 break-all text-xs text-muted-foreground"
+                      key={input}
+                    >
+                      {input} ← <code>{String(value.$ref)}</code>
+                    </p>
+                  );
+                })}
+                {job.assets
+                  .filter((asset) => assetIds.has(asset.id))
+                  .map((asset) => (
+                    <div className="mt-2" key={asset.id}>
+                      <JobResultCard
+                        asset={asset}
+                        size={size}
+                        imageAction={imageAction?.(asset)}
+                      />
+                    </div>
+                  ))}
+              </PassCard>
+            );
+          })}
+        </ol>
+      )}
       {earlierResults.length > 0 && (
-        <li className="space-y-2">
+        <div className="space-y-2">
           <p className="text-sm font-medium">Earlier results</p>
           {earlierResults.map((asset) => (
             <JobResultCard
@@ -112,8 +115,8 @@ export function JobPassList({
               imageAction={imageAction?.(asset)}
             />
           ))}
-        </li>
+        </div>
       )}
-    </ol>
+    </div>
   );
 }

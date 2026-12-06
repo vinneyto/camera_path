@@ -51,7 +51,7 @@ export function PassCard({
   return (
     <li
       className={cn(
-        "min-w-0 rounded-md border",
+        "min-w-0 border-x border-b first:rounded-t-md first:border-t last:rounded-b-md",
         size === "compact" ? "p-2" : "p-3",
         style.border,
       )}

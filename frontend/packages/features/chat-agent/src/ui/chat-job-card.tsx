@@ -21,7 +21,7 @@ export function ChatJobCard({
   const job = resource.data?.status === 200 ? resource.data.data : undefined;
 
   return (
-    <Card className="min-w-0 space-y-2 p-2">
+    <Card className="mx-3 my-2 min-w-0 space-y-2 p-2">
       <div className="flex items-start justify-between gap-2">
         <Link
           href={`/jobs/${encodeURIComponent(id)}`}
