@@ -6,10 +6,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
+from starlette.requests import HTTPConnection
 from starlette.websockets import WebSocketDisconnect
 
-from camera_path.routers.auth import require_editor
-from camera_path.routers.cli_auth import require_cli_worker
+from camera_path.routers.auth import Credentials, require_editor
+from camera_path.services.api_keys import API_KEY_PREFIX
 from camera_path.services.inference import (
     AttemptRequest,
     Claim,
@@ -25,7 +26,19 @@ from camera_path.services.inference import (
 from camera_path.services.inference_artifacts import CompleteRequest, UploadRequest, UploadResponse
 
 router = APIRouter(prefix="/inference", tags=["Local inference"])
-Worker = Annotated[str, Depends(require_cli_worker)]
+
+
+async def worker_principal(connection: HTTPConnection, token: str | None) -> str:
+    if token and token.startswith(API_KEY_PREFIX):
+        return await connection.app.state.api_key_service.principal(token, "worker")
+    return await connection.app.state.cli_auth_service.principal(token)
+
+
+async def require_worker(request: Request, credentials: Credentials) -> str:
+    return await worker_principal(request, credentials.credentials if credentials else None)
+
+
+Worker = Annotated[str, Depends(require_worker)]
 
 
 @router.get("/status", operation_id="getInferenceStatus", dependencies=[Depends(require_editor)])
@@ -42,14 +55,13 @@ async def register(data: Registration, request: Request, worker: Worker) -> None
 
 @router.websocket("/commands")
 async def commands(socket: WebSocket):
-    auth = socket.app.state.cli_auth_service
     service = socket.app.state.inference
     scheme, _, token = socket.headers.get("authorization", "").partition(" ")
     token = token if scheme.lower() == "bearer" else None
     # Accept first so the CLI can distinguish revocation from reconnectable loss.
     await socket.accept()
     try:
-        worker = await auth.principal(token)
+        worker = await worker_principal(socket, token)
     except HTTPException:
         await socket.close(code=4401)
         return
@@ -66,7 +78,7 @@ async def commands(socket: WebSocket):
             now = loop.time()
             if now >= auth_check:
                 try:
-                    await auth.principal(token)
+                    await worker_principal(socket, token)
                 except HTTPException:
                     await socket.close(code=4401)
                     return

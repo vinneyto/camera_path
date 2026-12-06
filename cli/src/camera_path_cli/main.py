@@ -129,15 +129,23 @@ def main():
         parser.error("init can only follow worker")
     try:
         repo = args.repo
+        api_key = None
         if args.command in {"worker", "download-weights"}:
             repo = find_repo(repo)
             load_dotenv(repo / "job_worker/.env", override=False)
+            api_key = os.environ.pop("CAMERA_PATH_WORKER_API_KEY", None)
         if args.worker_action == "init":
             initialize(repo)
             return
         profile = Profile.from_name(args.profile)
         if args.command == "download-weights":
             download_weights(repo)
+            return
+        if args.command == "worker":
+            token = api_key or keychain().get_password(SERVICE, profile.credential_key)
+            if token is None:
+                raise ValueError(f"Not signed in to {profile.name}. Run login first.")
+            asyncio.run(run_worker(profile, token, LocalModels(repo)))
             return
         store = keychain()
         token = store.get_password(SERVICE, profile.credential_key)
@@ -149,17 +157,12 @@ def main():
             return
         if token is None:
             raise ValueError(f"Not signed in to {profile.name}. Run login first.")
-        if args.command == "logout":
-            with httpx.Client(base_url=profile.api, timeout=15, trust_env=False) as client:
-                response = client.post(
-                    "auth/cli/logout", headers={"Authorization": f"Bearer {token}"}
-                )
-                if response.status_code != 401:
-                    response.raise_for_status()
-            store.delete_password(SERVICE, profile.credential_key)
-            print(f"Signed out of {profile.name}.")
-            return
-        asyncio.run(run_worker(profile, token, LocalModels(repo)))
+        with httpx.Client(base_url=profile.api, timeout=15, trust_env=False) as client:
+            response = client.post("auth/cli/logout", headers={"Authorization": f"Bearer {token}"})
+            if response.status_code != 401:
+                response.raise_for_status()
+        store.delete_password(SERVICE, profile.credential_key)
+        print(f"Signed out of {profile.name}.")
     except KeyboardInterrupt:
         pass
     except httpx.HTTPStatusError as error:

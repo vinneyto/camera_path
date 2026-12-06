@@ -335,6 +335,102 @@
         "title": "AnchorUpdate",
         "type": "object"
       },
+      "ApiKeyCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "agent",
+              "worker"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role"
+        ],
+        "title": "ApiKeyCreate",
+        "type": "object"
+      },
+      "ApiKeyIssued": {
+        "properties": {
+          "api_key": {
+            "title": "Api Key",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "agent",
+              "worker"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "created_at",
+          "api_key"
+        ],
+        "title": "ApiKeyIssued",
+        "type": "object"
+      },
+      "ApiKeySummary": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "agent",
+              "worker"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "created_at"
+        ],
+        "title": "ApiKeySummary",
+        "type": "object"
+      },
       "ArcLengthSample": {
         "properties": {
           "distance": {
@@ -5759,6 +5855,133 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/auth/api-keys": {
+      "get": {
+        "description": "List API key metadata for the current editor.",
+        "operationId": "listApiKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeySummary"
+                  },
+                  "title": "Response Listapikeys",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Keys",
+        "tags": [
+          "API keys"
+        ]
+      },
+      "post": {
+        "description": "Issue a scoped API key and return its value once.",
+        "operationId": "createApiKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyIssued"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Key",
+        "tags": [
+          "API keys"
+        ]
+      }
+    },
+    "/api/v1/auth/api-keys/{key_id}": {
+      "delete": {
+        "description": "Revoke a key issued by the current editor.",
+        "operationId": "revokeApiKey",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Key",
+        "tags": [
+          "API keys"
+        ]
+      }
+    },
     "/api/v1/auth/cli/decision": {
       "post": {
         "description": "Approve or deny a displayed device code as the signed-in editor.",
@@ -7105,7 +7328,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or agent API key required."
           },
           "422": {
             "content": {
@@ -7379,7 +7602,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or agent API key required."
           },
           "422": {
             "content": {
@@ -7765,7 +7988,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or agent API key required."
           },
           "422": {
             "content": {
@@ -7817,7 +8040,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or agent API key required."
           },
           "422": {
             "content": {
@@ -14133,6 +14356,10 @@
     {
       "description": "Settings of the current user.",
       "name": "Profile"
+    },
+    {
+      "description": "Issue and revoke agent and worker keys.",
+      "name": "API keys"
     }
   ]
 }

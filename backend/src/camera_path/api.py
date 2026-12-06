@@ -29,6 +29,7 @@ from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.user_settings import UserSettingsRepository
 from camera_path.routers.api import router as business_router
+from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
@@ -50,6 +51,7 @@ from camera_path.services import (
     TimelineService,
     TrajectoryService,
 )
+from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
 from camera_path.services.cli_auth import CliAuthService
@@ -311,6 +313,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             },
             {"name": "Scene objects", "description": "Project scene graph and local transforms."},
             {"name": "Profile", "description": "Settings of the current user."},
+            {"name": "API keys", "description": "Issue and revoke agent and worker keys."},
         ],
     )
     application.state.project_service = project_service
@@ -363,6 +366,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.email_sender
     )
+    application.state.api_key_service = ApiKeyService(application.state.auth_service)
     application.state.cli_auth_service = CliAuthService(
         application.state.auth_service, configured.cli_web_url
     )
@@ -489,6 +493,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     application.include_router(resource_router, prefix=API_PREFIX)
     application.include_router(auth_router, prefix=API_PREFIX)
+    application.include_router(api_key_router, prefix=API_PREFIX)
     application.include_router(cli_auth_router, prefix=API_PREFIX)
     application.include_router(inference_router, prefix=API_PREFIX)
     application.include_router(pass_inference_router, prefix=API_PREFIX)
