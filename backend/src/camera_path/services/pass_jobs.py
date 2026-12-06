@@ -1,15 +1,19 @@
 """Persist pass definitions and apply explicit execution updates from REST clients."""
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import Request
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from camera_path.persistence.enums import JobStatus, LibraryAssetStatus
+from camera_path.persistence.enums import ChatRole, JobStatus, LibraryAssetStatus
 from camera_path.persistence.records import (
+    ChatJobRecord,
+    ChatMessageRecord,
     JobRecord,
     LibraryAssetFileRecord,
     LibraryAssetRecord,
@@ -62,22 +66,59 @@ class PassJobService:
         self.sessions = jobs.sessions
         self.inference = inference
 
-    async def create(self, data: PassJobCreate, request: Request) -> PassJob:
+    async def create(
+        self,
+        data: PassJobCreate,
+        request: Request,
+        *,
+        chat_origin: tuple[str, str] | None = None,
+        start: bool = False,
+    ) -> PassJob:
+        definition = data.definition.model_dump(mode="json", by_alias=True, exclude_none=True)
+        key = (
+            hashlib.sha256(
+                json.dumps([chat_origin, data.name, definition, start], sort_keys=True).encode()
+            ).hexdigest()
+            if chat_origin is not None
+            else None
+        )
         async with self.sessions.begin() as session:
             await session.execute(text("BEGIN IMMEDIATE"))
-            await self._validate_definition(session, data.definition, ["definition", "passes"])
-            row = JobRecord(
-                id=str(uuid4()),
-                name=data.name,
-                definition=data.definition.model_dump(
-                    mode="json", by_alias=True, exclude_none=True
-                ),
-                created_at=datetime.now(UTC),
+            job_id = (
+                await session.scalar(select(JobRecord.id).where(JobRecord.request_key == key))
+                if key is not None
+                else None
             )
-            job = StoredPassJob(row, data.definition, self._initial_execution(data.definition))
-            job.save()
-            session.add(row)
-        return await self.jobs.get_pass_job(row.id, request)
+            if job_id is None:
+                await self._validate_definition(session, data.definition, ["definition", "passes"])
+                if start and not data.definition.passes:
+                    raise invalid(
+                        ["definition", "passes"], "Add at least one pass before starting."
+                    )
+                row = JobRecord(
+                    id=str(uuid4()),
+                    name=data.name,
+                    definition=definition,
+                    request_key=key,
+                    status=JobStatus.QUEUED if start else JobStatus.DRAFT,
+                    created_at=datetime.now(UTC),
+                )
+                job = StoredPassJob(row, data.definition, self._initial_execution(data.definition))
+                job.save()
+                session.add(row)
+                job_id = row.id
+                if chat_origin is not None:
+                    project_id, message_id = chat_origin
+                    message = await session.get(ChatMessageRecord, message_id)
+                    if (
+                        message is None
+                        or message.project_id != project_id
+                        or message.role != ChatRole.USER
+                    ):
+                        raise LibraryError("chat_message_not_found", 404)
+                    await session.flush()
+                    session.add(ChatJobRecord(job_id=job_id, message_id=message_id))
+        return await self.jobs.get_pass_job(job_id, request)
 
     async def replace(self, job_id: UUID, definition: JobDefinition, request: Request) -> PassJob:
         async with self.sessions.begin() as session:

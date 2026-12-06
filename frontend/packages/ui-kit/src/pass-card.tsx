@@ -1,6 +1,6 @@
 import { CheckCircle2, Circle, CircleAlert, LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
-import type { PipelineStepRunStatus } from "@camera-path/types/api";
+import type { PassStateStatus } from "@camera-path/types/api";
 import { cn } from "./lib/cn";
 
 const STATUS_STYLE = {
@@ -10,11 +10,6 @@ const STATUS_STYLE = {
     border: "border-border",
   },
   running: {
-    icon: LoaderCircle,
-    text: "animate-spin text-muted-foreground",
-    border: "border-border",
-  },
-  waiting: {
     icon: LoaderCircle,
     text: "animate-spin text-muted-foreground",
     border: "border-border",
@@ -30,7 +25,7 @@ const STATUS_STYLE = {
     border: "border-destructive/70",
   },
 } satisfies Record<
-  PipelineStepRunStatus,
+  PassStateStatus,
   { icon: typeof Circle; text: string; border: string }
 >;
 
@@ -40,15 +35,15 @@ export function PassCard({
   statusLabel = status,
   error,
   details,
-  bordered,
+  size = "default",
   children,
 }: {
   label: string;
-  status?: PipelineStepRunStatus;
+  status?: PassStateStatus;
   statusLabel?: string;
   error?: string;
   details: unknown;
-  bordered?: boolean;
+  size?: "default" | "compact";
   children?: ReactNode;
 }) {
   const style = STATUS_STYLE[status];
@@ -56,9 +51,9 @@ export function PassCard({
   return (
     <li
       className={cn(
-        "min-w-0 py-1",
-        bordered && "rounded-md border p-3",
-        bordered && style.border,
+        "min-w-0 rounded-md border",
+        size === "compact" ? "p-2" : "p-3",
+        style.border,
       )}
     >
       <div className="flex items-start gap-2">

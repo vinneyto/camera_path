@@ -15,7 +15,6 @@ from camera_path.routers.auth import (
     require_editor,
 )
 from camera_path.services.api_keys import API_KEY_PREFIX
-from camera_path.services.job_chat import JobChat, JobChatMessage
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
     JobDefinition,
@@ -23,7 +22,7 @@ from camera_path.services.job_pass_models import (
     PassFailure,
     PassJobCreate,
 )
-from camera_path.services.jobs import Job, JobCreate, JobSummary, PassJob
+from camera_path.services.jobs import Job, JobSummary, PassJob
 
 router = APIRouter(prefix="/jobs", tags=["Jobs"], route_class=AuthenticatedRoute)
 
@@ -87,22 +86,19 @@ async def list_jobs(request: Request) -> list[JobSummary]:
 
 @router.post(
     "",
-    response_model=PassJob | Job,
+    response_model=PassJob,
     status_code=201,
     operation_id="createJob",
     dependencies=[Depends(require_job_author)],
     responses=DEFINITION_ERRORS,
     description=(
         "Create a pass job draft by supplying a definition. "
-        "Legacy job requests can queue generation with start=true. "
         "This example generates an image and a 3D model, then replaces an anchor.\n\n"
         f"```json\n{LINKED_PASSES_EXAMPLE}\n```"
     ),
 )
-async def create_job(data: PassJobCreate | JobCreate, request: Request) -> Job:
-    if isinstance(data, PassJobCreate):
-        return await request.app.state.pass_job_service.create(data, request)
-    return await request.app.state.job_service.create(data, request)
+async def create_job(data: PassJobCreate, request: Request) -> PassJob:
+    return await request.app.state.pass_job_service.create(data, request)
 
 
 @router.get(
@@ -113,35 +109,6 @@ async def create_job(data: PassJobCreate | JobCreate, request: Request) -> Job:
 )
 async def get_job(job_id: str, request: Request) -> Job:
     return await request.app.state.job_service.get(job_id, request)
-
-
-@router.get(
-    "/{job_id}/chat",
-    operation_id="getJobChat",
-    description="Read an editor's job draft and its conversation history.",
-)
-@authenticated
-async def get_job_chat(job_id: UUID, request: Request) -> JobChat:
-    return await request.app.state.job_chat_service.get(job_id, request)
-
-
-@router.post(
-    "/{job_id}/chat",
-    operation_id="sendJobChatMessage",
-    description="Ask the job draft agent to revise a definition, then return the saved draft.",
-    responses={
-        409: {"model": ErrorResponse, "description": "The draft changed or has been started."},
-        422: {
-            "model": ErrorResponse,
-            "description": "The message or proposed definition is invalid.",
-        },
-        502: {"model": ErrorResponse, "description": "The draft agent request failed."},
-        503: {"model": ErrorResponse, "description": "The draft agent is unavailable."},
-    },
-)
-@authenticated
-async def send_job_chat_message(job_id: UUID, data: JobChatMessage, request: Request) -> JobChat:
-    return await request.app.state.job_chat_service.send(job_id, data, request)
 
 
 @router.put(

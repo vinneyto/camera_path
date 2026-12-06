@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from collections import defaultdict
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import ChatHistoryMessage
 from camera_path.persistence.enums import ChatRole
-from camera_path.persistence.records import ChatMessageRecord
+from camera_path.persistence.records import ChatJobRecord, ChatMessageRecord, JobRecord
 from camera_path.repositories.sync import sync_rows
 
 
@@ -14,6 +16,15 @@ class ChatMessageRepository:
         self.session = session
 
     async def list(self, project_id: str) -> list[ChatHistoryMessage]:
+        links = defaultdict(list)
+        for message_id, job_id in await self.session.execute(
+            select(ChatJobRecord.message_id, ChatJobRecord.job_id)
+            .join(ChatMessageRecord, ChatMessageRecord.id == ChatJobRecord.message_id)
+            .join(JobRecord, JobRecord.id == ChatJobRecord.job_id)
+            .where(ChatMessageRecord.project_id == project_id)
+            .order_by(JobRecord.created_at, JobRecord.id)
+        ):
+            links[message_id].append(job_id)
         records = await self.session.scalars(
             select(ChatMessageRecord)
             .where(ChatMessageRecord.project_id == project_id)
@@ -21,7 +32,11 @@ class ChatMessageRepository:
         )
         return [
             ChatHistoryMessage(
-                id=item.id, role=item.role.value, content=item.content, **(item.context or {})
+                id=item.id,
+                role=item.role.value,
+                content=item.content,
+                job_ids=links[item.id],
+                **(item.context or {}),
             )
             for item in records
         ]

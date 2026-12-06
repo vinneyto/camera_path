@@ -1,5 +1,7 @@
+import type { ReactNode } from "react";
 import type { JobDefinition, PassJob } from "@camera-path/types/api";
-import { PassCard } from "@camera-path/ui-kit/pass-card";
+import { PassCard } from "./pass-card";
+import { cn } from "./lib/cn";
 import { JobResultCard } from "./job-result-card";
 
 const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
@@ -9,7 +11,15 @@ const PASS_LABELS: Record<JobDefinition["passes"][number]["type"], string> = {
   replace_anchor_with_asset: "Replace anchor with asset",
 };
 
-export function JobPassList({ job }: { job: PassJob }) {
+export function JobPassList({
+  job,
+  size = "default",
+  imageAction,
+}: {
+  job: PassJob;
+  size?: "default" | "compact";
+  imageAction?: (asset: PassJob["assets"][number]) => ReactNode;
+}) {
   const passes = job.definition.passes;
   const currentPassIds = new Set(passes.map(({ id }) => id));
   const assetBindings = job.execution.asset_bindings ?? {};
@@ -25,14 +35,20 @@ export function JobPassList({ job }: { job: PassJob }) {
     return (
       <p className="text-sm text-muted-foreground">
         {job.status === "draft"
-          ? "Passes will appear here after the agent saves a draft."
+          ? "No passes in this draft."
           : "No passes recorded."}
       </p>
     );
   }
 
   return (
-    <ol className="mx-auto w-full max-w-md space-y-3" aria-label="Job passes">
+    <ol
+      className={cn(
+        "mx-auto w-full",
+        size === "compact" ? "space-y-2" : "max-w-md space-y-3",
+      )}
+      aria-label="Job passes"
+    >
       {passes.map((pass) => {
         const run = job.execution.passes[pass.id];
         const bindings = assetBindings[pass.id] ?? {};
@@ -54,7 +70,7 @@ export function JobPassList({ job }: { job: PassJob }) {
                 outputs: { ...run?.outputs, ...bindings },
               },
             }}
-            bordered
+            size={size}
           >
             <code className="break-all text-xs text-muted-foreground">
               {pass.id}
@@ -75,7 +91,11 @@ export function JobPassList({ job }: { job: PassJob }) {
               .filter((asset) => assetIds.has(asset.id))
               .map((asset) => (
                 <div className="mt-2" key={asset.id}>
-                  <JobResultCard asset={asset} />
+                  <JobResultCard
+                    asset={asset}
+                    size={size}
+                    imageAction={imageAction?.(asset)}
+                  />
                 </div>
               ))}
           </PassCard>
@@ -85,7 +105,12 @@ export function JobPassList({ job }: { job: PassJob }) {
         <li className="space-y-2">
           <p className="text-sm font-medium">Earlier results</p>
           {earlierResults.map((asset) => (
-            <JobResultCard key={asset.id} asset={asset} />
+            <JobResultCard
+              key={asset.id}
+              asset={asset}
+              size={size}
+              imageAction={imageAction?.(asset)}
+            />
           ))}
         </li>
       )}

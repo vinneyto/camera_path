@@ -136,9 +136,7 @@ async def test_normalized_resources_survive_repository_restart(tmp_path: Path) -
     with sqlite3.connect(database_path) as connection:
         tables = {
             row[0]
-            for row in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
         }
     assert "project_snapshots" not in tables
     assert {

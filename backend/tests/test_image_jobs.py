@@ -19,6 +19,7 @@ from camera_path.models import ProjectCreate
 from camera_path.persistence.records import JobRecord
 from camera_path.services.generation_models import GenerationResult
 from camera_path.services.image_generation_models import PAINTER_MODEL, PAINTER_REVISION
+from camera_path.services.jobs import JobCreate
 from camera_path.services.library_metadata import LibraryError
 
 
@@ -38,7 +39,8 @@ async def images(tmp_path):
             database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
             library_directory=tmp_path / "library",
             message_queue="none",
-        )
+        ),
+        legacy_jobs=True,
     )
     await app.state.project_repository.initialize()
     app.state.job_service.image_settings = {
@@ -55,7 +57,7 @@ async def images(tmp_path):
 
 async def create(client, **kwargs):
     response = await client.post(
-        "/api/v1/jobs",
+        "/test/legacy-jobs",
         json={
             "type": "image_generation",
             "input": {"prompt": "A red chair"},
@@ -131,27 +133,20 @@ async def test_failed_or_invalid_provider_output_has_no_partial_library_asset(im
     assert await app.state.library_service.repository.list_ready() == []
 
 
-async def test_chat_results_stay_hidden_and_cross_project_edit_is_rejected(images):
+async def test_pending_legacy_chat_result_remains_readable(images):
     app, client = images
     project = await app.state.project_service.create_project(ProjectCreate())
-    job = await app.state.job_service.create_chat_image(
-        project.id, str(uuid4()), {"prompt": "A chair"}, "chat-1"
+    attachment_id = str(uuid4())
+    job = await app.state.job_service.create(
+        JobCreate(type="image_generation", input={"prompt": "A chair"}, start=True),
+        chat_context={"project_id": project.id, "attachment_id": attachment_id},
     )
     await app.state.image_jobs.process(job.id)
-    attachment = await app.state.job_service.chat_image(job.id)
     result = (await client.get(f"/api/v1/jobs/{job.id}")).json()
     assert result["assets"][0]["status"] == "pending"
     assert result["assets"][0]["download_url"] == f"/api/v1/jobs/{job.id}/image"
     assert await app.state.library_service.repository.list_ready() == []
     assert (await client.get(f"/api/v1/jobs/{job.id}/image")).content == png()
-    other = await app.state.project_service.create_project(ProjectCreate())
-    with pytest.raises(ValueError, match="not available in this project"):
-        await app.state.job_service.create_chat_image(
-            other.id,
-            str(uuid4()),
-            {"prompt": "Make it blue", "source_attachment_id": attachment.id},
-            "chat-2",
-        )
 
 
 async def test_painter_dispatch_import_replay_and_manifest_validation(images, tmp_path):
@@ -216,7 +211,7 @@ async def test_painter_dispatch_import_replay_and_manifest_validation(images, tm
 async def test_server_owns_image_input_schema(images, parameters):
     _, client = images
     response = await client.post(
-        "/api/v1/jobs", json={"type": "image_generation", "input": parameters}
+        "/test/legacy-jobs", json={"type": "image_generation", "input": parameters}
     )
     assert response.status_code == 422
     assert (await client.get("/api/v1/jobs")).json() == []

@@ -30,7 +30,7 @@ def descriptor(b):
         )
     return {
         "schema_version": 2,
-        "job_id": b.create_job()["id"],
+        "job_id": b.seed_legacy_job()["id"],
         "message_id": str(uuid4()),
         "assets": [
             {
@@ -148,7 +148,7 @@ def test_debug_routes_are_absent_with_rabbitmq(dev_backend):
 def test_jobs_reservation_validation_and_unknown_completion(dev_backend):
     b = dev_backend
     b.request("POST", "/api/v1/jobs", 401, auth=False)
-    reserved = b.create_job()
+    reserved = b.seed_legacy_job()
     assert reserved["status"] == "draft" and reserved["completed_at"] is None
     assert reserved["input"] == {"prompt": "A wooden chair"} and reserved["assets"] == []
     assert b.request("GET", f"/api/v1/jobs/{reserved['id']}", auth=False).json() == reserved
@@ -176,7 +176,7 @@ def test_documented_helper_submits_two_ply_files(dev_backend):
     files = [source / "full.ply", source / "preview.ply"]
     for path, data in zip(files, contents, strict=True):
         path.write_bytes(data)
-    job = b.create_job()
+    job = b.seed_legacy_job()
     helper = Path(__file__).resolve().parents[2] / "backend/examples/make_job_completion.py"
     generated = subprocess.run(
         [
@@ -241,7 +241,7 @@ def test_temporary_source_failure_retries_without_blocking_other_jobs(dev_backen
         assert json.loads(retry["body"]) == data
         assert retry["properties"]["headers"]["camera-path-attempt"] == 4
         other = copy.deepcopy(data)
-        other["job_id"] = b.create_job()["id"]
+        other["job_id"] = b.seed_legacy_job()["id"]
         other["message_id"] = str(uuid4())
         other["assets"][0]["files"] = [other["assets"][0]["files"][1]]
         other["assets"][0]["primary_file_id"] = "ply"

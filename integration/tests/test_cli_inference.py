@@ -35,9 +35,7 @@ def pair(backend):
 
 
 def job(backend, kind, value):
-    return backend.request(
-        "POST", PREFIX + "/jobs", 201, json={"type": kind, "input": value, "start": True}
-    ).json()
+    return backend.seed_legacy_job(kind=kind, data=value, start=True)
 
 
 def worker_request(backend, bearer, method, path, status=200, **kwargs):

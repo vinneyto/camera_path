@@ -30,7 +30,7 @@ async def test_worker_progress_marks_job_running_without_completing_it(images):
     _, client, integration, *_ = images
     job = (
         await client.post(
-            "/api/v1/jobs",
+            "/test/legacy-jobs",
             json={"type": "generation", "input": {"prompt": "A chair"}, "start": True},
         )
     ).json()
@@ -53,7 +53,8 @@ async def images(tmp_path):
             database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
             library_directory=tmp_path / "library",
             message_queue="none",
-        )
+        ),
+        legacy_jobs=True,
     )
     await app.state.project_repository.initialize()
     app.state.job_service.generation_enabled = True
@@ -121,7 +122,7 @@ async def test_image_job_locks_input_dispatches_a_path_imports_output_and_preser
     original = picture()
     image = (await upload(client, original)).json()
     response = await client.post(
-        "/api/v1/jobs",
+        "/test/legacy-jobs",
         json={
             "type": "generation",
             "input": {"image_asset_id": image["id"]},
@@ -201,7 +202,7 @@ async def test_failed_job_releases_image_and_invalid_image_references_are_reject
     ):
         assert (
             await client.post(
-                "/api/v1/jobs",
+                "/test/legacy-jobs",
                 json={
                     "type": "generation",
                     "input": parameters,
@@ -211,7 +212,7 @@ async def test_failed_job_releases_image_and_invalid_image_references_are_reject
         ).status_code == 422
     job = (
         await client.post(
-            "/api/v1/jobs",
+            "/test/legacy-jobs",
             json={
                 "type": "generation",
                 "input": {"image_asset_id": image["id"]},
@@ -236,7 +237,7 @@ async def test_image_is_locked_until_all_consumers_finish_and_cannot_be_placed_i
     jobs = [
         (
             await client.post(
-                "/api/v1/jobs",
+                "/test/legacy-jobs",
                 json={
                     "type": "generation",
                     "input": {"image_asset_id": image["id"]},
@@ -289,7 +290,7 @@ async def test_image_job_default_keeps_extension_and_explicit_names_are_preserve
     _, client, integration, *_ = images
     image = (await upload(client, picture())).json()
     response = await client.post(
-        "/api/v1/jobs",
+        "/test/legacy-jobs",
         json={
             "type": "generation",
             "input": {"image_asset_id": image["id"]},

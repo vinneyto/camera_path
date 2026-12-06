@@ -223,13 +223,42 @@ class Backend:
         )
         return response
 
-    def create_job(self, prompt="A wooden chair"):
-        return self.request(
-            "POST",
-            "/api/v1/jobs",
-            201,
-            json={"type": "generation", "input": {"prompt": prompt}},
-        ).json()
+    def seed_legacy_job(
+        self, prompt="A wooden chair", *, kind="generation", data=None, start=False, name=None
+    ):
+        """Prepare a historical job for tests of the legacy completion transports."""
+        command = [
+            str(ROOT / "backend/.venv/bin/python"),
+            "-c",
+            """
+import asyncio
+import sys
+from camera_path.api import create_app
+from camera_path.services.jobs import JobCreate
+
+async def seed():
+    app = create_app()
+    try:
+        job = await app.state.job_service.create(JobCreate.model_validate_json(sys.argv[1]))
+        print(job.id)
+    finally:
+        await app.state.project_repository.close()
+
+asyncio.run(seed())
+""",
+            json.dumps(
+                {
+                    "type": kind,
+                    "input": data if data is not None else {"prompt": prompt},
+                    "start": start,
+                    "name": name,
+                }
+            ),
+        ]
+        job_id = subprocess.check_output(
+            command, cwd=self.directory, env=self.env, text=True, stderr=self.log, timeout=20
+        ).strip()
+        return self.request("GET", f"/api/v1/jobs/{job_id}", auth=False).json()
 
     def project(self, name="Integration"):
         return Project(

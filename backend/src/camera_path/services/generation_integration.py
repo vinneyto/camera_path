@@ -55,7 +55,6 @@ class GenerationIntegration:
         self.source = source
         self.sessions = importer.sessions
         self.default_rotation_deg = default_rotation_deg
-        self.pipelines = None
 
     async def dispatch(self) -> None:
         while True:
@@ -131,8 +130,6 @@ class GenerationIntegration:
                     )
                     .values(status=JobStatus.RUNNING, started_at=datetime.now(UTC))
                 )
-            if self.pipelines is not None:
-                await self.pipelines.job_phase(event.job_id, "generating")
             return event.job_id
         if event.error is not None:
             await self._fail(event.job_id, event.error)
@@ -144,8 +141,6 @@ class GenerationIntegration:
                 message = await blocking_io(lambda: self._completion(event, worker_input, name))
             except ValueError as error:
                 raise LibraryError("invalid_generation_result", 422) from error
-            if self.pipelines is not None:
-                await self.pipelines.job_phase(event.job_id, "importing")
             await self.importer.register(message, default_rotation_deg=self.default_rotation_deg)
         return event.job_id
 

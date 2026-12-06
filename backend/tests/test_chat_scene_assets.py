@@ -11,12 +11,8 @@ from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
 from camera_path.config import Settings
-from camera_path.dev.library_storage import LocalLibraryStorage
-from camera_path.models import Anchor, AnchorUpdate
+from camera_path.models import Anchor
 from camera_path.services.anchor_asset_fit import fit_asset_to_anchor
-from camera_path.services.generation_integration import GenerationIntegration
-from camera_path.services.generation_models import GenerationResult
-from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.library_metadata import BoundingBox
 from camera_path.services.scene_transforms import transformed_offset
 
@@ -120,27 +116,14 @@ async def test_attachment_publication_and_agent_context_without_provider(scene, 
                     output=[
                         SimpleNamespace(
                             type="function_call",
-                            name="submit_pipeline",
-                            arguments=json.dumps(
-                                {
-                                    "definition": {
-                                        "title": "Publish original image",
-                                        "steps": [
-                                            {
-                                                "id": "image",
-                                                "command": "publish_chat_image",
-                                                "input": {"attachment_id": image["id"]},
-                                            }
-                                        ],
-                                    }
-                                }
-                            ),
+                            name="create_library_asset",
+                            arguments=json.dumps({"attachment_id": image["id"]}),
                             call_id="call1",
                         )
                     ],
                     output_text="",
                 )
-            return SimpleNamespace(output=[], output_text="Image publication queued")
+            return SimpleNamespace(output=[], output_text="Image published")
 
     monkeypatch.setattr(
         "camera_path.agent.trajectory_agent.AsyncOpenAI",
@@ -151,13 +134,9 @@ async def test_attachment_publication_and_agent_context_without_provider(scene, 
     result = await agent.handle(
         project["id"], "save this image", "m1", f"anchor:{anchor_id}", [image["id"]], request
     )
-    assert result.answer == "Image publication queued"
+    assert result.answer == "Image published"
     assert calls[0]["input"][0]["content"][1]["type"] == "input_image"
     assert "anchor:" + anchor_id in calls[0]["input"][0]["content"][0]["text"]
-    pipelines = await app.state.pipeline_service.list(project["id"])
-    assert len(pipelines) == 1
-    assert await app.state.library_service.repository.list_ready() == []
-    await app.state.pipeline_executor.process(pipelines[0].id)
     assert len(await app.state.library_service.repository.list_ready()) == 1
     draft = await app.state.project_repository.get(project["id"])
     tools = agent.scene_tools
@@ -168,87 +147,46 @@ async def test_attachment_publication_and_agent_context_without_provider(scene, 
     assert len(await app.state.library_service.repository.list_ready()) == 1
 
 
-@pytest.mark.parametrize("changed", [False, True, "removed", "referenced"])
-async def test_durable_generation_replacement_and_replay(scene, tmp_path, changed):
+async def test_chat_pass_job_is_linked_and_idempotent(scene):
     app, client, project, request = scene
-    image, _ = await attach(scene)
-    anchor_id = next(iter(project["anchors"]))
-    draft = await app.state.chat_service.save_user_message(
-        project["id"], "m1", "generate and replace", f"anchor:{anchor_id}", [image["id"]]
-    )
+    project_id = project["id"]
+    draft = await app.state.chat_service.save_user_message(project_id, "m1", "Generate a chair")
     tools = app.state.trajectory_agent.scene_tools
-    await tools.execute(
-        draft, "m1", "create_library_asset", {"attachment_id": image["id"]}, request
-    )
-    args = {"image_asset_id": image["id"], "replace_anchor_id": anchor_id, "name": None}
-    job = await tools.execute(draft, "m1", "start_image_generation", args, request)
-    assert (await tools.execute(draft, "m1", "start_image_generation", args, request))["id"] == job[
-        "id"
-    ]
-    if changed == "removed":
-        await app.state.anchor_service.delete_anchor(project["id"], anchor_id)
-    elif changed == "referenced":
-        second = (
-            await client.post(
-                f"/projects/{project['id']}/anchors",
-                json={"label": "B", "surface_position": [10, 0, 0], "lift": 2},
-            )
-        ).json()
-        other_id = next(key for key in second["anchors"] if key != anchor_id)
-        response = await client.post(
-            f"/projects/{project['id']}/segments/spline", json={"anchor_ids": [anchor_id, other_id]}
-        )
-        assert response.status_code == 200
-    elif changed:
-        await app.state.anchor_service.update_anchor(project["id"], anchor_id, AnchorUpdate(lift=3))
-    output = LocalLibraryStorage(tmp_path / "output")
-    raw = b"ply\nformat ascii 1.0\nelement vertex 0\nend_header\n"
-    output.write_object(f"{job['id']}/result.ply", io.BytesIO(raw))
-    # Construct the worker input through the real staging adapter, not a guessed path.
-    integration = GenerationIntegration(
-        None,
-        JobCompletionService(app.state.library_service, {"generation": output}),
-        output,
-        default_rotation_deg=(180, 0, 0),
-    )
-    worker_input, _ = await integration._worker_input(
-        job["id"], {"image_asset_id": image["id"]}, stage=True
-    )
-    manifest = {
-        "schema_version": 1,
-        "job_id": job["id"],
-        "input": worker_input.model_dump(),
-        "files": [f"{job['id']}/result.ply"],
-        "bbox": {"min": [-1, -1, -1], "max": [1, 1, 1]},
+    definition = {
+        "passes": [
+            {"id": "image", "type": "generate_image", "input": {"prompt": "Chair"}},
+            {"id": "model", "type": "generate_3dgs", "input": {"image": {"$ref": "image.image"}}},
+            {
+                "id": "place",
+                "type": "replace_anchor_with_asset",
+                "input": {
+                    "project_id": project_id,
+                    "anchor_id": next(iter(project["anchors"])),
+                    "asset": {"$ref": "model.model"},
+                },
+            },
+        ]
     }
-    output.write_object(f"{job['id']}/result.json", io.BytesIO(json.dumps(manifest).encode()))
-    event = GenerationResult(
-        schema_version=1,
-        job_id=job["id"],
-        status="succeeded",
-        result_path=f"{job['id']}/result.json",
-    )
-    await integration.register(event)
-    await integration.register(event)
-    result = await tools.job(job["id"])
-    assert result["status"] == "succeeded"
-    assert len(result["assets"]) == 1
-    assert result["assets"][0]["bbox"] == manifest["bbox"]
-    objects, _ = await app.state.scene_object_service.repository.list(project["id"])
-    anchors = (await app.state.project_repository.get(project["id"])).anchors
-    if changed:
-        assert result["scene_placement"]["status"] == "skipped"
-        assert objects == []
-        assert (anchor_id in anchors) == (changed != "removed")
-    else:
-        assert result["scene_placement"]["status"] == "succeeded"
-        assert len(objects) == 1
-        assert anchor_id not in anchors
-        assert [
-            objects[0].position_x,
-            objects[0].position_y,
-            objects[0].position_z,
-        ] == pytest.approx([3, 1, 4])
+    args = {"name": "Chair", "definition": definition, "start": False}
+    job = await tools.execute(draft, "m1", "submit_job", args, request)
+    assert job["status"] == "draft"
+    assert await tools.execute(draft, "m1", "submit_job", args, request) == job
+    assert len((await client.get("/api/v1/jobs")).json()) == 1
+    others = (await client.post("/projects", json={})).json()
+    other_draft = await app.state.project_repository.get(others["id"])
+    with pytest.raises(ValueError, match="current project"):
+        await tools.execute(other_draft, "m1", "submit_job", args, request)
+    with pytest.raises(ValueError, match="not linked"):
+        await tools.execute(other_draft, "m1", "start_chat_job", {"job_id": job["id"]}, request)
+
+    draft = await app.state.project_repository.get(project_id)
+    assert draft.chat_history[0].job_ids == [job["id"]]
+    assert (await tools.execute(draft, "m1", "start_chat_job", {"job_id": job["id"]}, request))[
+        "status"
+    ] == "queued"
+    await app.state.chat_service.clear_chat(project_id)
+    assert (await client.get(f"/api/v1/jobs/{job['id']}")).json()["status"] == "queued"
+    assert (await client.get(f"/api/v1/projects/{project_id}/chat/messages")).json() == []
 
 
 @pytest.mark.parametrize("normal", [(0, 1, 0), (1, 0, 0), (0, -1, 0)])
@@ -331,43 +269,6 @@ def test_fit_rejects_missing_or_degenerate_geometry(bbox, lift):
     anchor = Anchor(label="A", surface_position=(0, 0, 0), lift=lift)
     with pytest.raises(ValueError):
         fit_asset_to_anchor(anchor, BoundingBox(**bbox) if bbox else None, (0, 0, 0))
-
-
-async def test_failed_generation_preserves_anchor_and_original_image(scene, tmp_path):
-    app, _, project, request = scene
-    image, _ = await attach(scene)
-    anchor_id = next(iter(project["anchors"]))
-    draft = await app.state.chat_service.save_user_message(
-        project["id"], "failure", "generate", f"anchor:{anchor_id}", [image["id"]]
-    )
-    tools = app.state.trajectory_agent.scene_tools
-    await tools.execute(
-        draft, "failure", "create_library_asset", {"attachment_id": image["id"]}, request
-    )
-    job = await tools.execute(
-        draft,
-        "failure",
-        "start_image_generation",
-        {"image_asset_id": image["id"], "replace_anchor_id": anchor_id, "name": None},
-        request,
-    )
-    output = LocalLibraryStorage(tmp_path / "failed-output")
-    integration = GenerationIntegration(
-        None, JobCompletionService(app.state.library_service, {}), output, default_rotation_deg=None
-    )
-    await integration.register(
-        GenerationResult(
-            schema_version=1,
-            job_id=job["id"],
-            status="failed",
-            error={"code": "generation_failed", "message": "fixture failure"},
-        )
-    )
-    current = await app.state.project_repository.get(project["id"])
-    assert anchor_id in current.anchors
-    assert (await tools.job(job["id"]))["status"] == "failed"
-    assert (await tools.job(job["id"]))["assets"] == []
-    assert len(await app.state.library_service.repository.list_ready()) == 1
 
 
 async def test_agent_creates_moves_and_deletes_primitives_without_library_or_provider(scene):

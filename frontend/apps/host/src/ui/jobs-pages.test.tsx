@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SlotProvider } from "@camera-path/slots";
 import type {
   Job,
-  JobChat,
+  PassJob,
   JobSummary,
   LibraryAsset,
 } from "@camera-path/types/api";
@@ -15,7 +15,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -23,14 +22,7 @@ import { featureSlots } from "@host/composition/feature-slots";
 import { JobsPage } from "./jobs-page";
 import { JobDetailsPage } from "./job-details-page";
 
-const { identity, push } = vi.hoisted(() => ({
-  identity: { canEdit: true, loading: false },
-  push: vi.fn(),
-}));
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  useRouter: () => ({ push }),
-}));
+const identity = vi.hoisted(() => ({ canEdit: true, loading: false }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => identity,
 }));
@@ -91,7 +83,7 @@ const completedSummary: JobSummary = {
   assets: [{ id: asset.id, name: asset.name }],
 };
 let jobs: JobSummary[];
-let job: Job;
+let job: Job | PassJob;
 let listError: boolean;
 let detailStatus: number;
 let worker: InferenceStatus;
@@ -121,7 +113,6 @@ beforeEach(() => {
   listError = false;
   detailStatus = 200;
   worker = { connected: false, capabilities: [], available_capabilities: [] };
-  push.mockClear();
   requests.length = 0;
   window.history.replaceState(null, "", "/jobs");
   vi.stubGlobal(
@@ -158,158 +149,28 @@ it("shows an empty public list without creation controls for guests", async () =
   expect(requests.every((request) => request.method === "GET")).toBe(true);
 });
 
-it("creates a named draft from the list and opens the agent at the job URL", async () => {
-  const draft: JobChat = {
-    job: {
-      ...pending,
-      name: "Chair workflow",
-      status: "draft",
-      definition: { schema_version: 1, passes: [] },
-      execution: { passes: {} },
-    },
-    turns: [],
-  };
-  const create = vi.fn();
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, options: RequestInit) => {
-      if (url.endsWith("/chat")) return Response.json(draft);
-      if (url === "/api/v1/jobs" && options.method === "POST") {
-        create(JSON.parse(String(options.body)));
-        return Response.json(draft.job, { status: 201 });
-      }
-      return Response.json(url === "/api/v1/jobs" ? [] : draft.job);
-    }),
-  );
-  const view = mount();
-  await screen.findByText("No jobs yet.");
-  const submit = screen.getByRole<HTMLButtonElement>("button", {
-    name: "Create job",
-  });
-  expect(submit.disabled).toBe(true);
-  fireEvent.change(screen.getByRole("textbox", { name: "Job name" }), {
-    target: { value: "  Chair workflow  " },
-  });
-  fireEvent.click(submit);
-  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
-  expect(create).toHaveBeenCalledExactlyOnceWith({
+it("shows editors the saved draft without a separate chat or authoring controls", async () => {
+  job = {
+    ...pending,
     name: "Chair workflow",
+    status: "draft",
     definition: { schema_version: 1, passes: [] },
-  });
+    execution: { passes: {} },
+  } satisfies PassJob;
+  const page = mount();
+  await screen.findByText("No jobs yet.");
+  expect(screen.queryByRole("button", { name: "Create job" })).toBeNull();
 
-  view.changeJob(id);
-
+  page.changeJob(id);
   await screen.findByRole("heading", { name: "Chair workflow" });
-  const plan = screen.getByRole("region", { name: "Job plan" });
-  const chat = screen.getByRole("region", { name: "Job agent" });
-  expect(
-    plan.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    screen.getByRole("textbox", { name: "Message to job agent" }),
-  ).toBeTruthy();
-  expect(
-    (screen.getByRole("button", { name: "Start job" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
-});
-
-it("edits a saved job with the agent and starts it separately", async () => {
-  let draft: JobChat = {
-    job: {
-      ...pending,
-      status: "draft",
-      definition: { schema_version: 1, passes: [] },
-      execution: { passes: {} },
-    },
-    turns: [{ id, message: "Can you plan a chair?", answer: "I can." }],
-  };
-  const posts: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, options: RequestInit) => {
-      if (options.method === "GET") {
-        return Response.json(url.endsWith("/chat") ? draft : draft.job);
-      }
-      posts.push(url);
-      if (url.endsWith("/start")) {
-        draft = { ...draft, job: { ...draft.job, status: "queued" } };
-        return Response.json(draft.job);
-      }
-      const submitted = JSON.parse(String(options.body));
-      if (submitted.message === "Bad edit") {
-        return Response.json(
-          {
-            code: "validation_error",
-            detail: "validation_error",
-            field_errors: [
-              { message: "Reference must point to an earlier pass." },
-            ],
-          },
-          { status: 422 },
-        );
-      }
-      draft = {
-        job: {
-          ...draft.job,
-          definition: {
-            schema_version: 1,
-            passes: [
-              {
-                id: "image",
-                type: "generate_image",
-                input: { prompt: "A chair" },
-              },
-              {
-                id: "model",
-                type: "generate_3dgs",
-                input: { image: { $ref: "image.image" } },
-              },
-            ],
-          },
-        },
-        turns: [...draft.turns, { ...submitted, answer: "Saved two passes." }],
-      };
-      return Response.json(draft);
-    }),
-  );
-  mount(id);
-  const composer = await screen.findByRole<HTMLTextAreaElement>("textbox", {
-    name: "Message to job agent",
-  });
-  await screen.findByText("I can.");
-  await waitFor(() => expect(composer.disabled).toBe(false));
-  function send(text: string) {
-    fireEvent.change(
-      screen.getByRole("textbox", { name: "Message to job agent" }),
-      {
-        target: { value: text },
-      },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  }
-  send("Generate a chair image and model.");
-  await screen.findByText("Saved two passes.");
-  expect(screen.getByText("image.image")).toBeTruthy();
-  expect(screen.getByText("draft")).toBeTruthy();
-  expect(posts).toEqual([`/api/v1/jobs/${id}/chat`]);
-  expect(push).not.toHaveBeenCalled();
-
-  send("Bad edit");
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "Reference must point to an earlier pass.",
-  );
-  expect(screen.getByText("image.image")).toBeTruthy();
-  expect(screen.getByText("draft")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Start job" }));
-  await screen.findByText("queued");
-  expect(posts.at(-1)).toBe(`/api/v1/jobs/${id}/start`);
-  expect(composer.disabled).toBe(true);
+  expect(screen.queryByRole("region", { name: "Job agent" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start job" })).toBeNull();
+  expect(requests.every(({ method }) => method === "GET")).toBe(true);
 });
 
 it("shows guests the result in its pass card without requesting the conversation", async () => {
   identity.canEdit = false;
-  const finished: JobChat["job"] = {
+  const finished: PassJob = {
     ...completed,
     definition: {
       schema_version: 1,
@@ -350,7 +211,7 @@ it("shows guests the result in its pass card without requesting the conversation
 });
 
 it("refreshes pass borders from their individual results while the job is active", async () => {
-  const thread: JobChat = {
+  const thread: { job: PassJob } = {
     job: {
       ...pending,
       definition: {
@@ -381,11 +242,8 @@ it("refreshes pass borders from their individual results while the job is active
         },
       },
     },
-    turns: [],
   };
-  const read = vi.fn(async (url: string) =>
-    Response.json(url.endsWith("/chat") ? thread : thread.job),
-  );
+  const read = vi.fn(async () => Response.json(thread.job));
   vi.stubGlobal("fetch", read);
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
 

@@ -15,7 +15,7 @@ export function ChatMessage({
   disabled,
 }: Pick<ChatHistoryMessage, "content" | "role" | "id"> &
   Partial<Pick<ChatHistoryMessage, "selected_object" | "attachments">> & {
-    onContinue?: (image: ChatAttachment, anchorId?: string | null) => void;
+    onContinue?: (image: ChatAttachment) => void;
     disabled?: boolean;
   }) {
   return (

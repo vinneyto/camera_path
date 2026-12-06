@@ -197,7 +197,7 @@ unknown fields and invalid RGB hex colors are rejected. Exactly one source is re
 format and download URL. No geometry or generated model file is stored on the server.
 The client builds centered unit geometry (cube sides 1, sphere diameter 1, cone diameter/height 1
 with its tip along +Y). Existing local TRS defines its placement and dimensions; omitted primitive
-transforms are identity. The agent's `create_scene_primitive` pipeline command uses this same path.
+transforms are identity. The agent's `create_scene_primitive` tool uses this same path.
 
 Use `GET/POST /api/v1/projects/{id}/scene-objects` and
 `PATCH/DELETE /api/v1/projects/{id}/scene-objects/{object_id}`. Creation defaults to the
@@ -366,56 +366,27 @@ The backend saves a project-validated selection snapshot with the user message; 
 later does not retarget an earlier request. Original PNG/JPEG/WebP images (up to 20 MB each) are
 staged with `POST /api/v1/projects/{id}/chat/attachments`, uploaded to the returned URL, then validated
 with `POST /api/v1/projects/{id}/chat/attachments/{attachment_id}/complete`. Staging does not publish
-the image in the library. The `publish_chat_image` pipeline command publishes it explicitly.
+the image in the library. The agent can publish an uploaded original when it needs to use
+the image in a generation pass.
 
-The agent reads scene/library data directly and submits every mutation as a persisted command
-pipeline, including one-command operations. `generate_image` creates an `image_generation` job for a transparent PNG. The
-backend selects Painter (local FLUX via the paired worker) or OpenAI using
-`CAMERA_PATH_IMAGE_GENERATION_PROVIDER=painter|openai|none` (default `painter`).
-OpenAI uses `OPENAI_API_KEY` and `CAMERA_PATH_OPENAI_IMAGE_MODEL` (default `gpt-image-1.5`).
-See [Painter setup](../job_worker/painter/README.md) for local inference. The pipeline
-executor submits and awaits jobs; it does not call an image SDK or worker directly.
-Generated versions remain staged chat attachments until selected and explicitly published.
-`generate_model` accepts a text prompt or a ready image asset and waits for generation and library
-import. A typical image pipeline is `publish_chat_image` → `generate_model` → `place_model`.
-References such as `{"$ref":"image.asset_id"}` pass outputs between earlier and later steps.
+## Pass jobs in project chat
 
-`place_model` supports an optional `anchor_id`, `fit_to_anchor` (default true) and `replace_anchor`
-(default false). `replace_anchor_with_asset` always replaces the anchor. Fit uses the stored bbox,
-library rotation and anchor height; quaternions use XYZW. Without fit, placement uses the anchor
-base and library scale/rotation. Placement/removal and the step checkpoint commit together.
-Deleted/changed anchors or trajectory references stop placement and retain the generated asset.
-Existing non-pipeline job replacement intents remain supported.
+The project agent queues generation by submitting a job with `definition.passes`. One job can
+generate an image, generate a 3DGS model from it and replace a target anchor. A pass can reference
+an earlier result with `{"$ref":"image.image"}` or `{"$ref":"model.model"}`. The worker publishes
+generated assets in the Library before reporting the pass outputs. Each generation pass can set
+`asset_name` to choose the Library name.
 
-## Command pipelines and step events
+The chat message stores a link to the job. The same job appears in Jobs and in the project
+conversation. The worker continues processing if the user leaves the project or clears its chat.
+If the user asks to confirm the plan, the agent saves the job as a draft and starts it after
+approval in the chat. Routine scene and trajectory edits use the agent's existing tools.
 
-`POST /api/v1/projects/{id}/pipelines` accepts `{message_id, definition}`. The source message must
-exist in that project's chat. Definitions contain `schema_version:1`, `title`, `start_mode` and
-ordered `steps` (`id`, `command`, `input`). Supported commands and reference shapes are validated;
-references only point backwards. Definitions are immutable. The default `auto` mode queues work
-immediately; `wait_for_confirmation` waits for
-`POST /api/v1/projects/{id}/pipelines/{pipeline_id}/confirm`. Repeated submission/confirmation is
-idempotent. Chat approval and the UI button use the same saved definition.
+External agents create and start the same global jobs using `POST /api/v1/jobs` and
+`POST /api/v1/jobs/{job_id}/start` with an agent key. See the [job execution skill][job-skill]
+for the definition and references.
 
-The application-lifespan executor runs independently of the model and browser. It checkpoints
-resolved inputs, job IDs, outputs, timestamps and errors. Generation waits release the database;
-after restart the same job is resumed. A failed step stops subsequent steps and preserves earlier
-results. A pipeline does not roll back all previous commands. An interrupted image-provider request
-with an unknown outcome is reported as failed instead of automatically issuing a second billable
-request; the user can submit a new pipeline.
-
-`GET /api/v1/projects/{id}/pipelines` and `.../pipelines/{pipeline_id}` return complete reports.
-`GET .../pipelines/events` sends an SSE `snapshot` and committed `pipeline` events containing
-`pipeline` and `step_id`; event IDs support `Last-Event-ID` replay. Events are saved with the state
-change, so fast consecutive steps are not lost. Reconnection sends current state before replay.
-The client ignores older versions, updates cards immediately and refreshes changed scene data.
-The chat UI provides image enlargement, continuation, confirmation, and copying either the
-definition or the execution JSON. Reports contain resource IDs rather than credentials or file data.
-
-`tests/test_pipelines.py`, `tests/test_chat_scene_assets.py` and the matching integration tests exercise these paths
-with a local Responses API fixture and worker result manifests. They require no real agent key.
-Live natural-language behavior still requires `OPENAI_API_KEY`; no key is needed merely to upload
-images or save selected-object context in chat.
+[job-skill]: https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md
 
 ## Streaming chat
 
@@ -587,11 +558,9 @@ published, upload it through Library and supply its asset ID in a new draft.
 Migration `20261205_0029` clears job history from before this release. It detaches library items,
 preserves their files and scene references, and marks active chat steps waiting on removed jobs
 as failed. Run it against your dev SQLite database with `uv run alembic upgrade head` from `backend`.
-The legacy job creation and inference contracts remain available during the worker migration.
-
-The Jobs list creates a named draft and opens `/jobs/{id}`. Use the backend's existing
-`OPENAI_API_KEY` and model settings for the agent. The editor can reload a draft to continue
-its chat. Starting the job is a separate action that locks the definition.
+Migration `20261206_0033` links surviving jobs from earlier project chat pipelines to
+their original messages. Saved assets, projects, and chat messages remain available.
+The Jobs screens list and display jobs created through project chat or the API.
 
 ### Pass jobs on an inference worker
 
@@ -636,29 +605,10 @@ assets. The monolith verifies every file, registers all assets and completes the
 The first successful completion wins, including after assets are deleted. Development uses
 RabbitMQ over AMQP; AWS uses SQS. The common consumer knows neither provider. Files already
 inside library storage are adopted; external files are copied under UUIDs.
-The Jobs page lists every job type with its saved `name`, lifecycle status, errors and surviving
-library results. Creation accepts an optional top-level `name` (up to 200 characters);
-blank/null selects an automatic name. Text jobs join the first five whitespace-separated prompt words with `_`.
-Image jobs use the complete source filename, including its extension. The name remains after source
-deletion. Original image assets retain the complete filename; image-generated 3DGS assets use
-the filename stem, including when the job has a custom name. Text-generated assets use the job
-name. Migrations update the old automatic job/result labels while preserving custom names;
-legacy jobs without recoverable metadata keep a null name. The public API lists jobs at
-`GET /api/v1/jobs`, returns details at
-`GET /api/v1/jobs/{id}` and streams status through `GET /api/v1/jobs/{id}/events`.
-Editors can reserve a draft through `POST /api/v1/jobs` with
-`{"type":"generation","input":{"prompt":"A wooden chair"}}`. The generation form includes
-`"start":true` so the backend persists the job as queued and dispatches it to Trellis.
-The server validates input against its JSON Schema, rejects unknown types/fields and blank prompts,
-and stores the exact validated JSON. Frontend presets are not stored on the backend.
-Image jobs use `{"type":"generation","input":{"image_asset_id":"<image UUID>"},"start":true}`.
-The referenced image must already be ready in the library. PNG/JPEG/WebP uploads are
-limited to 20 MB, 40 megapixels and one frame, and fully decoded before publication.
-Job details expose the original as `input_asset`, separately from generated `assets`.
-Deleting an image used by any queued/running job returns `409 generation_input_in_use`
-(including bulk deletion). After success/failure/cancellation, deletion is allowed;
-`input_asset` becomes null while `input.image_asset_id` preserves history. Images cannot
-be placed in scenes or receive 3D transform defaults.
+The Jobs page includes historical jobs and their surviving results. Read them through
+`GET /api/v1/jobs` and `GET /api/v1/jobs/{id}`. Existing single-operation jobs can
+continue receiving completion messages. New results can be uploaded directly to the
+Library or published by a pass job. See the [Library import reference](docs/library-import.md).
 
 The command for generation is announced by the backend over a WebSocket to a paired
 `camera-path worker`. The queue and its attempts live in SQLite, not on the device.
@@ -685,7 +635,7 @@ previously undispatched queued jobs; previously dispatched or running jobs with 
 unknown outcome fail rather than silently submitting them twice. Explicit OpenAI
 jobs, drafts and terminal history are preserved. The deprecated broker adapters
 are available only with explicit legacy configuration for migration/compatibility.
-The independent [SQS library import](docs/library-import.md) is unaffected.
+See the [queued Library import notes](docs/library-import.md) when upgrading producers.
 
 Dev Setup writes an active `CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG=[180,0,0]` in
 `backend/.env` when no value is configured, and preserves custom values. You can also set it manually
@@ -694,30 +644,9 @@ The backend saves them as library placement defaults on newly generated assets. 
 and its bounding box stay in the original asset coordinates. Set `[0,0,0]` explicitly
 to keep zero rotation through Dev Setup.
 
-### 2D image jobs
+### Image generation passes
 
-`POST /api/v1/jobs` accepts
-`{"type":"image_generation","input":{"prompt":"A wooden chair"},"start":true}`.
-Add `input.image_asset_id` to edit a ready PNG/JPEG/WebP image. The server
-validates this input schema; clients cannot choose providers or submit arbitrary
-worker parameters. The provider, model/revision, seed and inference settings are
-snapshotted in `jobs.execution` at creation. `generation` remains the separate
-3D job type; both use the same create/list/detail/status/error/result lifecycle.
-
-A standalone 2D job publishes its PNG to the library. Chat-created versions use
-pending library assets and ready project attachments, keeping them hidden until
-explicit publication. Jobs and pipeline cards link to each other. The detail page
-can enlarge/download PNGs, including unpublished versions.
-`GET /api/v1/jobs/{job_id}/image` serves a completed result; `/source-image` serves
-a surviving source. Deleting an active job's input is blocked. After completion,
-deletion is allowed and the job retains its original input ID.
-
-Painter through the local worker is the default, even if chat has an OpenAI key.
-Set `CAMERA_PATH_IMAGE_GENERATION_PROVIDER=openai` explicitly to use server-side
-OpenAI image generation, or `none` to disable new image jobs. Painter and TRELLIS
-do not call each other: the backend pipeline publishes the chosen image, submits the
-3D job, waits for the library result, and then places the model.
-
-OpenAI jobs use durable leases. A saved PNG can be imported after restart without
-a provider call. An interrupted request with an unknown outcome fails explicitly;
-it is not automatically sent again. A new job is required to retry it.
+Use `generate_image` with `input.prompt` or `edit_image` with `input.prompt` and
+`input.image`. An edit can use a ready Library image or the output of an earlier pass.
+The subsequent `generate_3dgs` pass can use the published image through a pass reference.
+For local inference setup, see the [job worker](../job_worker/README.md).

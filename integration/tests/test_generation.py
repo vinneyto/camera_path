@@ -20,12 +20,7 @@ def configure(b, broker_url):
 
 
 def create_generation(b, prompt, *, name=None):
-    job = b.request(
-        "POST",
-        "/api/v1/jobs",
-        201,
-        json={"type": "generation", "input": {"prompt": prompt}, "start": True, "name": name},
-    ).json()
+    job = b.seed_legacy_job(prompt, start=True, name=name)
     assert job["status"] == "queued" and job["assets"] == []
     return job
 
@@ -79,7 +74,7 @@ def status_event(lines):
 
 def test_generation_round_trip_after_backend_restart(dev_backend):
     b = dev_backend
-    legacy = b.create_job("Previously queued")
+    legacy = b.seed_legacy_job("Previously queued")
     b.stop()
     with sqlite3.connect(b.directory / "db.sqlite3") as db:
         db.execute("UPDATE jobs SET status = 'queued' WHERE id = ?", (legacy["id"],))
@@ -140,7 +135,7 @@ def test_generation_round_trip_after_backend_restart(dev_backend):
     assert malformed["error"]["code"] == "invalid_generation_result"
 
     # Legacy completion messages still use their own queue and importer.
-    draft = b.create_job()
+    draft = b.seed_legacy_job()
     assert draft["status"] == "draft"
 
 
@@ -188,17 +183,7 @@ def test_image_generation_original_lock_and_result_round_trip(dev_backend):
     ).json()
     b.request("PUT", image["upload_url"], 204, content=original)
     image = b.request("POST", f"/api/v1/library/{image['id']}/complete").json()
-    job = b.request(
-        "POST",
-        "/api/v1/jobs",
-        201,
-        json={
-            "type": "generation",
-            "input": {"image_asset_id": image["id"]},
-            "start": True,
-            "name": "Image study",
-        },
-    ).json()
+    job = b.seed_legacy_job(data={"image_asset_id": image["id"]}, start=True, name="Image study")
     b.request("DELETE", f"/api/v1/library/{image['id']}", 409)
     queue = b.env["CAMERA_PATH_GENERATION_REQUEST_QUEUE"]
     b.broker.wait_queue(queue)

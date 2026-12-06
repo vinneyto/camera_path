@@ -36,16 +36,11 @@ def test_painter_result_survives_backend_restart_and_imports_once(dev_backend):
     ).json()
     b.request("PUT", source["upload_url"], 204, content=PNG)
     b.request("POST", f"/api/v1/library/{source['id']}/complete")
-    job = b.request(
-        "POST",
-        "/api/v1/jobs",
-        201,
-        json={
-            "type": "image_generation",
-            "start": True,
-            "input": {"prompt": "Make the chair blue", "image_asset_id": source["id"]},
-        },
-    ).json()
+    job = b.seed_legacy_job(
+        kind="image_generation",
+        start=True,
+        data={"prompt": "Make the chair blue", "image_asset_id": source["id"]},
+    )
     b.request("DELETE", f"/api/v1/library/{source['id']}", 409)
     requests = b.env["CAMERA_PATH_PAINTER_REQUEST_QUEUE"]
     results = b.env["CAMERA_PATH_PAINTER_RESULT_QUEUE"]

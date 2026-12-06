@@ -34,11 +34,6 @@ class ImageJobs:
         self.sessions = jobs.sessions
         self.images = JobImages(jobs)
         self.queue, self.source = queue, source
-        self.pipelines = None
-
-    async def _notify(self, job_id, phase):
-        if self.pipelines is not None:
-            await self.pipelines.job_phase(job_id, phase)
 
     async def fail(self, job_id, code, message):
         async with self.sessions.begin() as session:
@@ -94,7 +89,6 @@ class ImageJobs:
             parameters = {**job.execution, **job.input}
         pulse = asyncio.create_task(self._pulse(job_id, owner))
         try:
-            await self._notify(job_id, "generating")
             raw = await self.images.saved(job_id)
             if raw is None:
                 if previous_phase == "request_sent":
@@ -111,7 +105,6 @@ class ImageJobs:
                     raise ValueError("OpenAI image generation is not configured")
                 await self._patch(job_id, owner, phase="request_sent")
                 raw = await self.generate(parameters, source)
-            await self._notify(job_id, "importing")
             await self.images.complete(job_id, raw)
         except asyncio.CancelledError:
             raise
@@ -217,7 +210,6 @@ class ImageJobs:
                 if job.status == JobStatus.QUEUED:
                     job.status = JobStatus.RUNNING
                     job.started_at = datetime.now(UTC)
-            await self._notify(event.job_id, "generating")
         elif event.error:
             await self.fail(event.job_id, event.error.code, event.error.message)
         else:
@@ -241,7 +233,6 @@ class ImageJobs:
 
             try:
                 raw = await blocking_io(read)
-                await self._notify(event.job_id, "importing")
                 await self.images.complete(event.job_id, raw)
             except ValueError as error:
                 raise LibraryError("invalid_image_result", 422) from error

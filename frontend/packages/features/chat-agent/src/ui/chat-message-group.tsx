@@ -1,31 +1,28 @@
 "use client";
-import type { ChatAttachment, Pipeline } from "@camera-path/types/api";
+import type { ChatAttachment, LibraryAsset } from "@camera-path/types/api";
 import type { ChatHistoryMessage } from "@camera-path/types/project";
 import { ChatMessage } from "./chat-message";
-import { PipelineCard } from "./pipeline-card";
+import { ChatJobCard } from "./chat-job-card";
 
 export function ChatMessageGroup({
   message,
-  pipelines,
-  onConfirm,
+  onUseJobImage,
   onContinue,
   disabled,
 }: {
   message: ChatHistoryMessage;
-  pipelines: Pipeline[];
-  onConfirm?: (id: string) => void;
-  onContinue?: (image: ChatAttachment, anchorId?: string | null) => void;
+  onUseJobImage?: (asset: LibraryAsset) => void;
+  onContinue?: (image: ChatAttachment) => void;
   disabled?: boolean;
 }) {
   return (
     <>
       <ChatMessage {...message} onContinue={onContinue} disabled={disabled} />
-      {pipelines.map((pipeline) => (
-        <PipelineCard
-          key={pipeline.id}
-          pipeline={pipeline}
-          onConfirm={onConfirm}
-          onContinue={onContinue}
+      {message.job_ids?.map((id) => (
+        <ChatJobCard
+          key={id}
+          id={id}
+          onUseImage={onUseJobImage}
           disabled={disabled}
         />
       ))}
