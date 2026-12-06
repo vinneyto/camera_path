@@ -2507,6 +2507,7 @@
         "additionalProperties": false,
         "properties": {
           "passes": {
+            "description": "Ordered passes. Each pass ID must be unique within the job.",
             "items": {
               "discriminator": {
                 "mapping": {

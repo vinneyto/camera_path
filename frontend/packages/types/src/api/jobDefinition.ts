@@ -11,7 +11,10 @@ import type { GenerateImagePass } from './generateImagePass';
 import type { ReplaceAnchorPass } from './replaceAnchorPass';
 
 export interface JobDefinition {
-  /** @maxItems 100 */
+  /**
+     * Ordered passes. Each pass ID must be unique within the job.
+     * @maxItems 100
+     */
   passes: (GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass)[];
   schema_version?: 1;
 }

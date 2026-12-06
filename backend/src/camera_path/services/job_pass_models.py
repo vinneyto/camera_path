@@ -158,7 +158,10 @@ JOB_DEFINITION_EXAMPLE = {
 
 class JobDefinition(ContractModel):
     schema_version: Literal[1] = 1
-    passes: list[JobPass] = Field(max_length=100)
+    passes: list[JobPass] = Field(
+        max_length=100,
+        description="Ordered passes. Each pass ID must be unique within the job.",
+    )
 
 
 class PassJobCreate(ContractModel):
