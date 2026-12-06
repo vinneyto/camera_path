@@ -1,0 +1,110 @@
+"""Issue role-scoped bearer keys and authenticate them by digest."""
+
+import secrets
+from contextlib import asynccontextmanager
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from sqlalchemy import delete, select
+
+from camera_path.persistence.api_keys import ApiKeyRecord
+from camera_path.persistence.records import EditorRecord
+from camera_path.repositories.auth import EDITOR_ID
+from camera_path.services.auth import AuthService
+
+API_KEY_PREFIX = "cpkey_"
+ApiKeyRole = Literal["agent", "worker"]
+
+
+class ApiKeyCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    role: ApiKeyRole
+
+
+class ApiKeySummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    role: ApiKeyRole
+    created_at: int
+
+
+class ApiKeyIssued(ApiKeySummary):
+    api_key: str = Field(repr=False)
+
+
+class ApiKeyService:
+    def __init__(self, editor_auth: AuthService) -> None:
+        self.editor_auth = editor_auth
+        self.repository = editor_auth.repository
+
+    def _digest(self, key: str) -> str:
+        return self.editor_auth.digest(f"api-key:{key}")
+
+    @staticmethod
+    def _for_current_editor(column):
+        return (
+            select(column)
+            .join(EditorRecord, EditorRecord.credential_version == ApiKeyRecord.credential_version)
+            .where(EditorRecord.id == EDITOR_ID)
+        )
+
+    async def list(self) -> list[ApiKeySummary]:
+        async with self.repository.sessions() as session:
+            keys = await session.scalars(
+                self._for_current_editor(ApiKeyRecord).order_by(
+                    ApiKeyRecord.created_at.desc(), ApiKeyRecord.id
+                )
+            )
+            return [ApiKeySummary.model_validate(key) for key in keys]
+
+    @asynccontextmanager
+    async def _editor_mutation(self, editor_token: str | None):
+        _, session_id = await self.editor_auth.principal(editor_token)
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            editor = await self.repository.editor(session)
+            active = await self.repository.active_session(session, session_id)
+            if editor is None or active is None or active.expires_at <= self.editor_auth.now():
+                raise self.editor_auth.unauthorized()
+            yield session, editor
+
+    async def issue(self, editor_token: str | None, data: ApiKeyCreate) -> ApiKeyIssued:
+        token = f"{API_KEY_PREFIX}{secrets.token_urlsafe(32)}"
+        async with self._editor_mutation(editor_token) as (session, editor):
+            key = ApiKeyRecord(
+                id=str(uuid4()),
+                name=data.name,
+                role=data.role,
+                digest=self._digest(token),
+                credential_version=editor.credential_version,
+                created_at=self.editor_auth.now(),
+            )
+            session.add(key)
+        return ApiKeyIssued(**ApiKeySummary.model_validate(key).model_dump(), api_key=token)
+
+    async def revoke(self, editor_token: str | None, key_id: UUID) -> None:
+        async with self._editor_mutation(editor_token) as (session, editor):
+            await session.execute(
+                delete(ApiKeyRecord).where(
+                    ApiKeyRecord.id == str(key_id),
+                    ApiKeyRecord.credential_version == editor.credential_version,
+                )
+            )
+
+    async def principal(self, token: str, role: ApiKeyRole) -> str:
+        if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:
+            raise self.editor_auth.unauthorized()
+        async with self.repository.sessions() as session:
+            key_id = await session.scalar(
+                self._for_current_editor(ApiKeyRecord.id).where(
+                    ApiKeyRecord.digest == self._digest(token), ApiKeyRecord.role == role
+                )
+            )
+        if key_id is None:
+            raise self.editor_auth.unauthorized()
+        return key_id

@@ -40,6 +40,65 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("issues a scoped API key, copies it, and revokes it from the editor profile", async () => {
+  const key = {
+    id: "fixture-id",
+    name: "Local Mac",
+    role: "worker",
+    created_at: 0,
+  };
+  const secret = "fixture-worker-key";
+  let active = false;
+  const clipboard = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockResolvedValue();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith("/session"))
+        return Response.json({ username: "leo@example.com" });
+      if (url.endsWith("/api-keys")) {
+        if (options.method === "GET") return Response.json(active ? [key] : []);
+        expect(JSON.parse(String(options.body))).toEqual({
+          name: key.name,
+          role: key.role,
+        });
+        active = true;
+        return Response.json({ ...key, api_key: secret }, { status: 201 });
+      }
+      if (url.endsWith(`/api-keys/${key.id}`)) {
+        expect(options.method).toBe("DELETE");
+        active = false;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(url);
+    }),
+  );
+  const client = mount();
+  fireEvent.click(await screen.findByRole("button", { name: "API keys" }));
+  await screen.findByText("No API keys yet.");
+  fireEvent.change(screen.getByLabelText("Key name"), {
+    target: { value: key.name },
+  });
+  fireEvent.change(screen.getByLabelText("Key role"), {
+    target: { value: key.role },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
+  expect(await screen.findByDisplayValue(secret)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
+  await screen.findByRole("button", { name: "Copied" });
+  expect(clipboard).toHaveBeenCalledWith(secret);
+  fireEvent.click(
+    await screen.findByRole("button", { name: `Revoke ${key.name}` }),
+  );
+  await waitFor(() => expect(screen.queryByDisplayValue(secret)).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByText("Local Mac · worker")).toBeNull(),
+  );
+  clipboard.mockRestore();
+  client.clear();
+});
+
 it("keeps the sign-in modal open until a correct email code, then shows the editor account", async () => {
   let verified = false;
   const requests: string[] = [];

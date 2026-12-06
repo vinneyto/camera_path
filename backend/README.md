@@ -537,6 +537,20 @@ email-code login flow without an external email account or provider credentials.
 require Docker and manage their own temporary RabbitMQ broker.
 See that guide for setup, API coverage, the optional real-time expiry test and CI.
 
+## API keys
+
+Open **Profile & settings → API keys** as an editor. Issue an **Agent** key
+for job creation, draft edits, start and stop, or a **Worker** key for
+inference registration, the notification WebSocket, and claim-scoped execution.
+Use `Authorization: Bearer <api-key>` against the backend API origin. Agents
+can read job state from `GET /api/v1/jobs/{job_id}`. Worker keys use the same
+lease and attempt ownership checks as browser-issued device sessions.
+
+The profile lists key metadata and provides revocation. The key value is
+returned at issuance, and the backend stores a digest tied to the current editor
+credentials. See [worker setup](../job_worker/README.md#worker-api-key) for the
+CLI environment variable.
+
 ## Declarative pass jobs
 
 Create a draft with `POST /api/v1/jobs` and a `definition` containing `schema_version: 1`

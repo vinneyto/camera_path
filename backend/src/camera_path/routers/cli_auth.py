@@ -22,10 +22,6 @@ def get_cli_auth_service(request: Request) -> CliAuthService:
 CliAuthServiceDep = Annotated[CliAuthService, Depends(get_cli_auth_service)]
 
 
-async def require_cli_worker(service: CliAuthServiceDep, credentials: Credentials) -> str:
-    return await service.principal(credentials.credentials if credentials else None)
-
-
 class DeviceChallenge(BaseModel):
     device_code: str
     user_code: str

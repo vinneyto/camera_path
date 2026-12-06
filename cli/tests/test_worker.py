@@ -205,6 +205,26 @@ def test_worker_reads_repo_env(tmp_path, monkeypatch, command, shell_override):
     assert configured == [repo]
 
 
+def test_worker_uses_env_api_key_without_accessing_keychain(tmp_path, monkeypatch):
+    worker = tmp_path / "job_worker"
+    worker.mkdir()
+    (worker / ".env").write_text("CAMERA_PATH_WORKER_API_KEY=fixture-worker-key\n")
+    monkeypatch.delenv("CAMERA_PATH_WORKER_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "argv", ["camera-path", "--profile", "dev", "worker"])
+    monkeypatch.setattr(cli, "find_repo", lambda _: tmp_path)
+    monkeypatch.setattr(cli, "keychain", lambda: pytest.fail("Keychain should not be opened"))
+    calls = []
+
+    async def check_worker(profile, token, models):
+        assert "CAMERA_PATH_WORKER_API_KEY" not in os.environ
+        calls.append((profile.name, token, models.root))
+
+    monkeypatch.setattr(cli, "run_worker", check_worker)
+    with patch.dict(os.environ):
+        cli.main()
+    assert calls == [("dev", "fixture-worker-key", tmp_path)]
+
+
 async def test_trellis_image_job_downloads_source_and_uploads_local_attempt(tmp_path):
     source = b"synthetic image"
     bbox = {"min": [0, 0, 0], "max": [1, 1, 1]}

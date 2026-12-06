@@ -18,6 +18,9 @@ from .pass_jobs import run_pass_job
 
 HEARTBEAT_SECONDS = 30
 MAX_SOURCE_SIZE = 20 * 1024**2
+WORKER_AUTH_ERROR = (
+    "Worker credential was rejected. Check the API key or run logout then login."
+)
 
 
 def origin(url):
@@ -389,19 +392,13 @@ class InferenceConnection:
                         await self.process(event)
             except InvalidStatus as error:
                 if error.response.status_code in {401, 403}:
-                    raise RuntimeError(
-                        "Worker session expired or was revoked. Run logout then login."
-                    ) from None
+                    raise RuntimeError(WORKER_AUTH_ERROR) from None
             except ConnectionClosed as error:
                 if error.rcvd is not None and error.rcvd.code in {1008, 4401, 4403}:
-                    raise RuntimeError(
-                        "Worker session expired or was revoked. Run logout then login."
-                    ) from None
+                    raise RuntimeError(WORKER_AUTH_ERROR) from None
             except httpx.HTTPStatusError as error:
                 if error.response.status_code in {401, 403}:
-                    raise RuntimeError(
-                        "Worker session expired or was revoked. Run logout then login."
-                    ) from None
+                    raise RuntimeError(WORKER_AUTH_ERROR) from None
                 if (
                     error.response.status_code < 500
                     and error.response.status_code
