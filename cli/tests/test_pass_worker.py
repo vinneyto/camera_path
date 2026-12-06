@@ -2,18 +2,41 @@ import asyncio
 import hashlib
 import json
 from contextlib import asynccontextmanager
+from io import BytesIO
 from uuid import uuid4
 
 import httpx
 import pytest
 from camera_path_job_worker.comfy import ComfyRunner
-from camera_path_job_worker.pass_jobs import run_pass_job
+from camera_path_job_worker.pass_jobs import download_image, run_pass_job
 from camera_path_job_worker.worker import InferenceConnection
 from PIL import Image
 
 from camera_path_cli.main import Profile
 
 PROFILE = Profile("dev", "http://127.0.0.1:3000", "http://127.0.0.1:8000/api/v1")
+
+
+async def test_download_uses_primary_jpeg_for_reference_with_auxiliary_images(tmp_path):
+    original = BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.new("RGB", (8, 12), "red").save(
+        original,
+        format="MPO",
+        save_all=True,
+        exif=exif,
+        append_images=[Image.new("L", (4, 6)), Image.new("L", (2, 3))],
+    )
+
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=original.getvalue()))
+    async with httpx.AsyncClient(transport=transport) as client:
+        path = await download_image(client, "https://images.example/photo.jpeg", tmp_path)
+
+    assert path.suffix == ".jpg"
+    with Image.open(path) as image:
+        assert image.format == "JPEG" and image.size == (12, 8)
+        assert image.getexif().get(274, 1) == 1
 
 
 async def test_replace_anchor_refreshes_project_revision_and_retries(tmp_path):
@@ -173,9 +196,15 @@ async def test_restart_keeps_previous_binding_and_reuses_reserved_artifact(tmp_p
     assert list(tmp_path.iterdir()) == [source]
 
 
-@pytest.mark.parametrize("kind", ["generate_image", "edit_image"])
-async def test_comfy_releases_upsampler_before_loading_diffusion_model(tmp_path, kind):
-    source = tmp_path / "source.png" if kind == "edit_image" else None
+@pytest.mark.parametrize(
+    "dimensions", [None, (24, 32), (1536, 2048)], ids=["generate", "small-edit", "large-edit"]
+)
+async def test_comfy_releases_upsampler_before_loading_diffusion_model(tmp_path, dimensions):
+    kind = "edit_image" if dimensions else "generate_image"
+    source = None
+    if dimensions is not None:
+        source = tmp_path / "source.png"
+        Image.new("RGB", dimensions, "red").save(source)
     order = []
     active = False
     output = tmp_path / "comfy-output"
@@ -188,14 +217,21 @@ async def test_comfy_releases_upsampler_before_loading_diffusion_model(tmp_path,
             nonlocal active
             assert not active
             active = True
-            assert staged_source == source
             assert directory == tmp_path
             if "caption" in graph:
+                if dimensions == (1536, 2048):
+                    assert staged_source != source
+                    assert graph["image"]["inputs"]["image"] == staged_source.name
+                    with Image.open(staged_source) as thumbnail:
+                        assert thumbnail.size == (768, 1024)
+                else:
+                    assert staged_source == source
                 assert "model" not in graph
                 assert graph["upsample"]["inputs"]["prompt"] == "A chair in snow"
                 order.append("caption")
                 yield {"caption": {"text": ["A wooden chair covered in snow."]}}, output
             else:
+                assert staged_source == source
                 assert "upsampler" not in graph
                 assert graph["positive"]["inputs"]["text"] == "A wooden chair covered in snow."
                 order.append("render")

@@ -1,6 +1,9 @@
 """Chat images remain staged until the agent explicitly publishes a library item."""
 
+from io import BytesIO
+
 from fastapi import HTTPException
+from PIL import Image, ImageOps
 
 from camera_path.models import ChatAttachment
 from camera_path.persistence.records import ChatAttachmentRecord, LibraryAssetRecord
@@ -78,7 +81,7 @@ class ChatAttachments:
                 result.append(self.model(record))
             return result
 
-    async def content(self, project_id, attachment_id):
+    async def content(self, project_id, attachment_id, *, for_agent=False):
         async with self.sessions() as session:
             record = await self.record(session, project_id, attachment_id)
             asset = (
@@ -90,7 +93,20 @@ class ChatAttachments:
 
         def read():
             with self.library.storage.open_reader(key) as stream:
-                return stream.read()
+                data = stream.read()
+            if for_agent and record.format in {"jpg", "jpeg"}:
+                with Image.open(BytesIO(data)) as image:
+                    if image.format == "MPO":
+                        primary = ImageOps.exif_transpose(image)
+                        with BytesIO() as output:
+                            primary.save(
+                                output,
+                                "JPEG",
+                                quality=95,
+                                icc_profile=primary.info.get("icc_profile"),
+                            )
+                            return output.getvalue()
+            return data
 
         return await blocking_io(
             read

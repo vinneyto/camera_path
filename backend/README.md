@@ -367,7 +367,8 @@ later does not retarget an earlier request. Original PNG/JPEG/WebP images (up to
 staged with `POST /api/v1/projects/{id}/chat/attachments`, uploaded to the returned URL, then validated
 with `POST /api/v1/projects/{id}/chat/attachments/{attachment_id}/complete`. Staging does not publish
 the image in the library. The agent can publish an uploaded original when it needs to use
-the image in a generation pass.
+the image in a generation pass. JPEG exports with auxiliary images keep the original file
+in chat and Library. The agent and generation passes use the main image.
 
 ## Pass jobs in project chat
 

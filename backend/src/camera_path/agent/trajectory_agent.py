@@ -575,7 +575,7 @@ class TrajectoryAgent:
                 for attachment in item.attachments:
                     try:
                         image, media = await self.scene_tools.attachments.content(
-                            draft.id, attachment.id
+                            draft.id, attachment.id, for_agent=True
                         )
                     except (HTTPException, FileNotFoundError):
                         continue

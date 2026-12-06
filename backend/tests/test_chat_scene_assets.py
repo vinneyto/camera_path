@@ -1,5 +1,6 @@
 """Real persistence and generation contracts; no provider token or external requests."""
 
+import base64
 import io
 import json
 from types import SimpleNamespace
@@ -53,14 +54,15 @@ async def scene(tmp_path):
     await app.state.project_repository.close()
 
 
-async def attach(scene):
+async def attach(scene, *, name="chair.png", raw=None):
     _, client, project, _ = scene
-    image = io.BytesIO()
-    Image.new("RGB", (4, 5), "red").save(image, format="PNG")
-    raw = image.getvalue()
+    if raw is None:
+        image = io.BytesIO()
+        Image.new("RGB", (4, 5), "red").save(image, format="PNG")
+        raw = image.getvalue()
     url = f"/api/v1/projects/{project['id']}/chat/attachments"
     upload = await client.post(
-        url, json={"name": "chair.png", "format": "png", "size_bytes": len(raw)}
+        url, json={"name": name, "format": name.rsplit(".", 1)[1], "size_bytes": len(raw)}
     )
     assert upload.status_code == 201, upload.text
     pending = upload.json()
@@ -102,9 +104,25 @@ async def test_staged_image_selection_and_message_retry(scene):
     ).status_code == 404
 
 
-async def test_attachment_publication_and_agent_context_without_provider(scene, monkeypatch):
-    app, _, project, request = scene
-    image, _ = await attach(scene)
+@pytest.mark.parametrize("multi_picture_jpeg", [False, True], ids=["png", "jpeg-with-aux"])
+async def test_attachment_publication_and_agent_context_without_provider(
+    scene, monkeypatch, multi_picture_jpeg
+):
+    app, client, project, request = scene
+    if multi_picture_jpeg:
+        jpeg = io.BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6  # Rotate the main image 90 degrees clockwise.
+        Image.new("RGB", (4, 5), "red").save(
+            jpeg,
+            format="MPO",
+            save_all=True,
+            exif=exif,
+            append_images=[Image.new("L", (2, 3)), Image.new("L", (1, 2))],
+        )
+        image, raw = await attach(scene, name="photo.jpeg", raw=jpeg.getvalue())
+    else:
+        image, raw = await attach(scene)
     anchor_id = next(iter(project["anchors"]))
     calls = []
 
@@ -135,7 +153,14 @@ async def test_attachment_publication_and_agent_context_without_provider(scene, 
         project["id"], "save this image", "m1", f"anchor:{anchor_id}", [image["id"]], request
     )
     assert result.answer == "Image published"
-    assert calls[0]["input"][0]["content"][1]["type"] == "input_image"
+    reference = calls[0]["input"][0]["content"][1]
+    assert reference["type"] == "input_image"
+    if multi_picture_jpeg:
+        mime, data = reference["image_url"].split(",", 1)
+        assert mime == "data:image/jpeg;base64"
+        with Image.open(io.BytesIO(base64.b64decode(data))) as sent:
+            assert sent.format == "JPEG" and sent.size == (5, 4)
+    assert (await client.get(image["url"])).content == raw
     assert "anchor:" + anchor_id in calls[0]["input"][0]["content"][0]["text"]
     assert len(await app.state.library_service.repository.list_ready()) == 1
     draft = await app.state.project_repository.get(project["id"])
@@ -144,6 +169,8 @@ async def test_attachment_publication_and_agent_context_without_provider(scene, 
         draft, "m1", "create_library_asset", {"attachment_id": image["id"]}, request
     )
     assert first["id"] == image["id"]
+    asset = (await client.get(f"/api/v1/library/{first['id']}")).json()
+    assert (await client.get(asset["download_url"])).content == raw
     assert len(await app.state.library_service.repository.list_ready()) == 1
 
 
