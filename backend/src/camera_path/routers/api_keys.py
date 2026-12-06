@@ -11,7 +11,6 @@ router = APIRouter(
     prefix="/auth/api-keys",
     tags=["API keys"],
     route_class=AuthenticatedRoute,
-    responses={401: {"description": "Valid editor JWT required."}},
 )
 
 
@@ -24,6 +23,7 @@ async def list_keys(request: Request, response: Response) -> list[ApiKeySummary]
 
 
 @router.post("", status_code=201, operation_id="createApiKey")
+@authenticated
 async def create_key(
     data: ApiKeyCreate, request: Request, response: Response, credentials: Credentials
 ) -> ApiKeyIssued:
@@ -34,6 +34,7 @@ async def create_key(
 
 
 @router.delete("/{key_id}", status_code=204, operation_id="revokeApiKey")
+@authenticated
 async def revoke_key(key_id: UUID, request: Request, credentials: Credentials) -> None:
     """Revoke a key issued by the current editor."""
     token = credentials.credentials if credentials else None
