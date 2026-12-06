@@ -6,9 +6,11 @@ from sqlalchemy import update
 from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.persistence.inference_attempt import InferenceAttemptRecord
-from camera_path.services.inference import AttemptRequest, FailureRequest
+from camera_path.services.inference import AttemptRequest, FailureRequest, WorkerAttempt
+from camera_path.services.job_pass_models import LibraryAssetRef, PassJobCreate
 from camera_path.services.jobs import JobCreate
 from camera_path.services.library_metadata import LibraryError
+from camera_path.services.pass_jobs import PassJobService
 
 
 @pytest.fixture
@@ -83,3 +85,78 @@ async def test_expired_attempt_fenced_and_job_stops_after_three_claims(cli_jobs)
     failed = await service.jobs.get(job.id)
     assert failed.status == "failed" and failed.error.code == "inference_attempts_exhausted"
     assert await service.next_for(workers[0]) == (consecutive.id, "generate_model")
+
+
+async def test_expired_pass_attempt_preserves_outputs_and_observes_stop(cli_jobs):
+    from uuid import UUID
+
+    inference = cli_jobs
+    service = PassJobService(inference.jobs, inference)
+    worker_id = str(uuid4())
+    inference.register(worker_id, [], pass_jobs=True)
+    assert inference.attach(worker_id, object())
+    draft = await service.create(
+        PassJobCreate.model_validate(
+            {
+                "definition": {
+                    "passes": [
+                        {"id": "image", "type": "generate_image", "input": {"prompt": "Chair"}},
+                        {
+                            "id": "model",
+                            "type": "generate_3dgs",
+                            "input": {"image": {"$ref": "image.image"}},
+                        },
+                    ]
+                }
+            }
+        ),
+        None,
+    )
+    job_id = UUID(draft.id)
+    await service.start(job_id, None)
+    binding = {"image": [LibraryAssetRef(asset_id=uuid4())]}
+    async with inference.sessions.begin() as session:
+        job = await service.lock(session, job_id)
+        job.execution.passes["image"].status = "succeeded"
+        job.execution.asset_bindings["image"] = binding
+        job.save()
+
+    async def claim_and_start():
+        claim = await inference.claim(worker_id, draft.id, str(uuid4()))
+        owner = WorkerAttempt(worker_id, str(claim.attempt_id))
+        await service.start_pass(job_id, "model", None, owner)
+        return owner
+
+    async def expire(owner):
+        async with inference.sessions.begin() as session:
+            await session.execute(
+                update(InferenceAttemptRecord)
+                .where(InferenceAttemptRecord.id == owner.attempt_id)
+                .values(lease_expires_at=0)
+            )
+        await inference.expire()
+
+    lost = await claim_and_start()
+    await expire(lost)
+    queued = await inference.jobs.get_pass_job(draft.id, None)
+    assert queued.status == "queued"
+    assert queued.execution.passes["model"].status == "pending"
+    assert queued.execution.asset_bindings == {"image": binding}
+    with pytest.raises(LibraryError, match="inference_attempt_conflict"):
+        await service.start_pass(job_id, "model", None, lost)
+
+    worker = await claim_and_start()
+    assert (await service.stop(job_id, None)).status == "stopping"
+    await expire(worker)
+    stopped = await inference.jobs.get_pass_job(draft.id, None)
+    assert stopped.status == "stopped"
+    assert stopped.execution.passes["model"].status == "pending"
+    assert stopped.execution.asset_bindings == {"image": binding}
+
+    await service.start(job_id, None)
+    restarted = await claim_and_start()
+    await expire(restarted)
+    failed = await inference.jobs.get_pass_job(draft.id, None)
+    assert failed.status == "failed"
+    assert failed.execution.passes["model"].error.code == "inference_attempts_exhausted"
+    assert failed.execution.asset_bindings == {"image": binding}

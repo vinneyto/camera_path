@@ -10,7 +10,10 @@ export type ArtifactFileFormat = typeof ArtifactFileFormat[keyof typeof Artifact
 
 
 export const ArtifactFileFormat = {
-  png: 'png',
   ply: 'ply',
   sog: 'sog',
+  png: 'png',
+  jpg: 'jpg',
+  jpeg: 'jpeg',
+  webp: 'webp',
 } as const;

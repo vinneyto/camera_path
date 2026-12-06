@@ -60,7 +60,9 @@ class ChatAttachments:
                     asset.object_key, asset.size_bytes
                 ):
                     raise HTTPException(422, "Uploaded image is missing, incomplete or invalid")
-                await blocking_io(lambda: self.library._validate_image(asset))
+                await blocking_io(
+                    lambda: self.library.validate_image(asset.object_key, asset.format)
+                )
                 record.ready = True
         return self.model(record, published=asset.status == "ready")
 

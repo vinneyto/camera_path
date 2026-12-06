@@ -6,7 +6,7 @@ import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import uuid4
 
 from fastapi import Request
@@ -16,19 +16,27 @@ from sqlalchemy import delete, select, text
 
 from camera_path.persistence.inference_attempt import InferenceAttemptRecord
 from camera_path.persistence.inference_upload import InferenceUploadRecord
-from camera_path.persistence.records import JobRecord
+from camera_path.persistence.records import JobRecord, LibraryAssetRecord
+from camera_path.services.inference import pass_asset_id
 from camera_path.services.io import blocking_io
 from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.job_completion_models import (
     FileId,
     JobCompletionAsset,
     JobCompletionMessage,
+    LibraryAssetManifest,
+    LibraryFileManifest,
     LibraryFileSource,
     LibraryImportFile,
     MessageModel,
 )
 from camera_path.services.job_images import JobImages
-from camera_path.services.library import MAX_IMAGE_BYTES, MAX_LIBRARY_FILE_BYTES
+from camera_path.services.library import (
+    IMAGE_FORMATS,
+    MAX_IMAGE_BYTES,
+    MAX_LIBRARY_FILE_BYTES,
+    LibraryFormat,
+)
 from camera_path.services.library_metadata import BoundingBox, LibraryError, canonical_uuid
 from camera_path.services.library_storage import has_library_file_header
 
@@ -41,7 +49,7 @@ ArtifactId = Annotated[str, Field(min_length=36, max_length=36)]
 
 class ArtifactFile(MessageModel):
     file_id: FileId
-    format: Literal["png", "ply", "sog"]
+    format: LibraryFormat
     size_bytes: Annotated[StrictInt, Field(gt=0, le=MAX_LIBRARY_FILE_BYTES)]
     sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
 
@@ -52,8 +60,8 @@ class ArtifactFile(MessageModel):
 
     @model_validator(mode="after")
     def validate_size(self):
-        if self.format == "png" and self.size_bytes > MAX_IMAGE_BYTES:
-            raise ValueError("PNG exceeds the image size limit")
+        if self.format in IMAGE_FORMATS and self.size_bytes > MAX_IMAGE_BYTES:
+            raise ValueError("File exceeds the image size limit")
         return self
 
 
@@ -105,6 +113,8 @@ class CompletionAsset(MessageModel):
     def validate_primary(self):
         if self.primary_upload_id not in self.upload_ids:
             raise ValueError("The primary upload must be listed")
+        if len(self.upload_ids) != len(set(self.upload_ids)):
+            raise ValueError("Upload IDs must be distinct")
         return self
 
 
@@ -159,31 +169,41 @@ class InferenceArtifacts:
             jobs.library, {"inference": _StagedReader(self.storage)}
         )
 
-    async def reserve(self, session, job_id: str, body: UploadRequest, request: Request):
-        job = await session.get(JobRecord, job_id)
-        allowed = {"png"} if job and job.type == "image_generation" else {"ply", "sog"}
+    async def reserve(
+        self,
+        session,
+        job_id: str,
+        body: UploadRequest,
+        request: Request,
+        *,
+        pass_id=None,
+        allowed=None,
+    ):
+        if allowed is None:
+            job = await session.get(JobRecord, job_id)
+            allowed = {"png"} if job and job.type == "image_generation" else {"ply", "sog"}
         if any(file.format not in allowed for file in body.files):
             raise LibraryError("inference_upload_invalid_format", 422)
-        previous = {
-            row.file_id: row
-            for row in await session.scalars(
-                select(InferenceUploadRecord).where(
-                    InferenceUploadRecord.job_id == job_id,
-                    InferenceUploadRecord.attempt_id == body.attempt_id,
-                )
-            )
-        }
+        prefix = f"{pass_id}:" if pass_id else ""
+        query = select(InferenceUploadRecord).where(
+            InferenceUploadRecord.job_id == job_id,
+            InferenceUploadRecord.attempt_id == body.attempt_id,
+        )
+        if prefix:
+            query = query.where(InferenceUploadRecord.file_id.startswith(prefix, autoescape=True))
+        previous = {row.file_id.removeprefix(prefix): row for row in await session.scalars(query)}
         if len(set(previous) | {file.file_id for file in body.files}) > 32:
             raise LibraryError("inference_upload_limit", 422)
         result = []
         for file in body.files:
             row = previous.get(file.file_id)
+            metadata = {**file.model_dump(), "file_id": prefix + file.file_id}
             if row is None:
                 row = InferenceUploadRecord(
-                    id=str(uuid4()), job_id=job_id, attempt_id=body.attempt_id, **file.model_dump()
+                    id=str(uuid4()), job_id=job_id, attempt_id=body.attempt_id, **metadata
                 )
                 session.add(row)
-            elif any(getattr(row, key) != value for key, value in file.model_dump().items()):
+            elif any(getattr(row, key) != value for key, value in metadata.items()):
                 raise LibraryError("inference_upload_conflict", 409)
             destination = await self.storage.inference_upload_destination(
                 staging_key(row), row.size_bytes, row.sha256
@@ -199,7 +219,7 @@ class InferenceArtifacts:
             upload_url, headers, ttl = destination
             result.append(
                 UploadDestination(
-                    file_id=row.file_id,
+                    file_id=file.file_id,
                     upload_id=row.id,
                     upload_url=upload_url,
                     headers=headers,
@@ -340,6 +360,82 @@ class InferenceArtifacts:
             finalize=save_result,
         )
         return result
+
+    async def publish_pass(self, job_id, pass_id, attempt_id, data, request, guard):
+        """Publish the pass's staged asset under an immutable ID for this attempt."""
+        asset_id = pass_asset_id(attempt_id, pass_id)
+        prefix = f"{pass_id}:"
+        files = []
+        async with self.sessions() as session:
+            allowed = await guard(session)
+            if allowed == IMAGE_FORMATS and len(data.upload_ids) != 1:
+                raise LibraryError("inference_upload_invalid_format", 422)
+            for upload_id in data.upload_ids:
+                row = await self._get_upload(session, job_id, attempt_id, upload_id)
+                if not row.file_id.startswith(prefix):
+                    raise LibraryError("inference_upload_not_found", 404)
+                if row.format not in allowed:
+                    raise LibraryError("inference_upload_invalid_format", 422)
+                file_id = row.file_id.removeprefix(prefix)
+                files.append(
+                    LibraryFileManifest(
+                        id=file_id,
+                        format=row.format,
+                        size_bytes=row.size_bytes,
+                        sha256=row.sha256,
+                        source=LibraryFileSource(storage="inference", path=staging_key(row)),
+                    )
+                )
+                if upload_id == data.primary_upload_id:
+                    primary = file_id
+            asset = LibraryAssetManifest(
+                name=data.name, bbox=data.bbox, primary_file_id=primary, files=files
+            )
+            if await self._publication_exists(session, asset_id, asset):
+                return await self.importer.library.get(asset_id, request)
+
+        async with (
+            self.importer.verified_assets([asset]) as (marker, results),
+            self.sessions.begin() as session,
+        ):
+            await session.execute(text("BEGIN IMMEDIATE"))
+            await guard(session)
+            if not await self._publication_exists(session, asset_id, asset):
+                await self.importer.insert_assets(
+                    session,
+                    marker,
+                    results,
+                    self.default_rotation_deg if allowed != IMAGE_FORMATS else None,
+                    fixed_asset_id=asset_id,
+                )
+        return await self.importer.library.get(asset_id, request)
+
+    @staticmethod
+    async def _publication_exists(session, asset_id, manifest):
+        asset = await session.get(LibraryAssetRecord, asset_id)
+        if asset is None:
+            return False
+        expected = [
+            (
+                file.id,
+                file.format,
+                file.size_bytes,
+                file.sha256,
+                file.id == manifest.primary_file_id,
+            )
+            for file in manifest.files
+        ]
+        actual = [
+            (file.id, file.format, file.size_bytes, file.sha256, file.is_primary)
+            for file in asset.files
+        ]
+        if (
+            asset.name != manifest.name
+            or asset.bbox != (manifest.bbox.model_dump(mode="json") if manifest.bbox else None)
+            or actual != expected
+        ):
+            raise LibraryError("job_pass_publication_conflict", 409)
+        return True
 
     async def recover(self):
         await self.importer.recover()

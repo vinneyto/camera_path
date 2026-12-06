@@ -22,6 +22,7 @@ async def replace_anchor(
     *,
     fit_to_anchor=True,
     remove_anchor=True,
+    file_id=None,
 ):
     anchors = await AnchorRepository(session).list(project_id)
     anchor = anchors.get(anchor_id)
@@ -57,7 +58,9 @@ async def replace_anchor(
             select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
         )
     await advance_project_revision(session, project_id, expected)
-    file = next(f for f in asset.files if f.is_primary)
+    file = next(
+        f for f in asset.files if (f.id == file_id if file_id is not None else f.is_primary)
+    )
     record = await SceneObjectRepository(None).add(
         session,
         project_id,

@@ -15,9 +15,12 @@ from camera_path.persistence.records import (
     LibraryAssetRecord,
     SceneObjectRecord,
 )
+from camera_path.services.anchor_replacement import replace_anchor
+from camera_path.services.inference import InferenceService, WorkerAttempt, pass_asset_id
 from camera_path.services.job_pass_models import (
     PASS_OUTPUTS,
     REFERENCE_INPUTS,
+    GaussianSplatAssetRef,
     ImageAssetRef,
     JobDefinition,
     LibraryAssetRef,
@@ -27,6 +30,7 @@ from camera_path.services.job_pass_models import (
     PassJobCreate,
     PassOutputRef,
     PassState,
+    ReplaceAnchorPass,
     SceneObjectRef,
 )
 from camera_path.services.jobs import JobService, PassJob
@@ -53,9 +57,10 @@ class StoredPassJob:
 
 
 class PassJobService:
-    def __init__(self, jobs: JobService):
+    def __init__(self, jobs: JobService, inference: InferenceService):
         self.jobs = jobs
         self.sessions = jobs.sessions
+        self.inference = inference
 
     async def create(self, data: PassJobCreate, request: Request) -> PassJob:
         async with self.sessions.begin() as session:
@@ -122,14 +127,19 @@ class PassJobService:
                     job.row.status = JobStatus.STOPPING
                 else:
                     self._finish(job.row, JobStatus.STOPPED)
+                    if attempt := await self.inference.active_attempt(session, job.row.id):
+                        attempt.state = "stopped"
             elif job.row.status not in (JobStatus.STOPPING, JobStatus.STOPPED):
                 raise LibraryError("job_not_stoppable", 409)
         return await self.jobs.get_pass_job(str(job_id), request)
 
-    async def start_pass(self, job_id: UUID, pass_id: str, request: Request) -> PassJob:
+    async def start_pass(
+        self, job_id: UUID, pass_id: str, request: Request, worker: WorkerAttempt | None = None
+    ) -> PassJob:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             _, state = self._pass(job, pass_id)
+            await self.inference.pass_attempt(session, job.row, worker)
             if state.status != "running":
                 if job.row.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
                     raise LibraryError("job_not_running", 409)
@@ -152,11 +162,19 @@ class PassJobService:
         return await self.jobs.get_pass_job(str(job_id), request)
 
     async def complete(
-        self, job_id: UUID, pass_id: str, data: PassCompletion, request: Request
+        self,
+        job_id: UUID,
+        pass_id: str,
+        data: PassCompletion,
+        request: Request,
+        worker: WorkerAttempt | None = None,
     ) -> PassJob:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             definition, state = self._pass(job, pass_id)
+            attempt = await self.inference.pass_attempt(
+                session, job.row, worker, replay=state.status == "succeeded"
+            )
             assets = {key: value for key, value in data.outputs.items() if isinstance(value, list)}
             other = {
                 key: value
@@ -170,33 +188,100 @@ class PassJobService:
                 ):
                     raise LibraryError("job_pass_output_conflict", 409)
             elif state.status == "running":
+                if worker is not None:
+                    if isinstance(definition, ReplaceAnchorPass):
+                        raise LibraryError("job_pass_requires_anchor_replacement", 409)
+                    expected = pass_asset_id(worker.attempt_id, pass_id)
+                    if any(
+                        str(asset.asset_id) != expected
+                        for values in assets.values()
+                        for asset in values
+                    ):
+                        raise LibraryError("job_pass_asset_not_published_by_attempt", 409)
                 await self._validate_outputs(session, definition, data)
                 if assets:
                     job.execution.asset_bindings[pass_id] = assets
                 state.outputs = other
-                state.status = "succeeded"
-                state.completed_at = datetime.now(UTC)
-                if all(run.status == "succeeded" for run in job.execution.passes.values()):
-                    self._finish(job.row, JobStatus.SUCCEEDED)
-                elif job.row.status == JobStatus.STOPPING:
-                    self._finish(job.row, JobStatus.STOPPED)
-                job.save()
+                self._succeed(job, state, attempt)
             else:
                 raise LibraryError("job_pass_not_running", 409)
         return await self.jobs.get_pass_job(str(job_id), request)
 
-    async def fail(self, job_id: UUID, pass_id: str, error: PassError, request: Request) -> PassJob:
+    async def fail(
+        self,
+        job_id: UUID,
+        pass_id: str,
+        error: PassError,
+        request: Request,
+        worker: WorkerAttempt | None = None,
+    ) -> PassJob:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             _, state = self._pass(job, pass_id)
+            attempt = await self.inference.pass_attempt(
+                session, job.row, worker, replay=state.status == "failed" and state.error == error
+            )
             if state.status == "running":
                 state.status = "failed"
                 state.completed_at = datetime.now(UTC)
                 state.error = error
                 job.row.error = error.model_dump()
                 self._finish(job.row, JobStatus.FAILED)
+                if attempt is not None:
+                    attempt.state = "failed"
                 job.save()
             elif state.status != "failed" or state.error != error:
+                raise LibraryError("job_pass_not_running", 409)
+        return await self.jobs.get_pass_job(str(job_id), request)
+
+    async def working_pass(self, session, job_id, pass_id, worker):
+        job = await self._load(session, job_id)
+        definition, state = self._pass(job, pass_id)
+        await self.inference.pass_attempt(session, job.row, worker)
+        if state.status != "running":
+            raise LibraryError("job_pass_not_running", 409)
+        return definition
+
+    async def _anchor_pass(self, session, job, pass_id, worker):
+        definition, state = self._pass(job, pass_id)
+        attempt = await self.inference.pass_attempt(
+            session, job.row, worker, replay=state.status == "succeeded"
+        )
+        if not isinstance(definition, ReplaceAnchorPass):
+            raise LibraryError("job_pass_has_no_anchor_replacement", 409)
+        return definition.input, state, attempt
+
+    async def anchor_pass_project(self, job_id, pass_id, worker) -> str:
+        async with self.sessions() as session:
+            job = await self._load(session, job_id)
+            target, _, _ = await self._anchor_pass(session, job, pass_id, worker)
+            return str(target.project_id)
+
+    async def replace_pass_anchor(self, job_id, pass_id, worker, revision, request):
+        async with self.sessions.begin() as session:
+            job = await self.lock(session, job_id)
+            target, state, attempt = await self._anchor_pass(session, job, pass_id, worker)
+            if state.status == "running":
+                asset_ref = target.asset
+                if isinstance(asset_ref, PassOutputRef):
+                    source, output = asset_ref.ref.split(".")
+                    (asset_ref,) = job.execution.asset_bindings[source][output]
+                await self._validate_asset(session, asset_ref, GaussianSplatAssetRef, ["asset"])
+                asset = await session.get(LibraryAssetRecord, str(asset_ref.asset_id))
+                try:
+                    record = await replace_anchor(
+                        session,
+                        str(target.project_id),
+                        str(target.anchor_id),
+                        asset,
+                        expected=revision,
+                        file_id=asset_ref.file_id,
+                    )
+                except ValueError as error:
+                    raise invalid(["anchor_id"], str(error)) from error
+                state.outputs = {"scene_object": SceneObjectRef(scene_object_id=record.id)}
+                self._succeed(job, state, attempt)
+            elif state.status != "succeeded":
                 raise LibraryError("job_pass_not_running", 409)
         return await self.jobs.get_pass_job(str(job_id), request)
 
@@ -207,6 +292,10 @@ class PassJobService:
     @staticmethod
     async def lock(session: AsyncSession, job_id: UUID) -> StoredPassJob:
         await session.execute(text("BEGIN IMMEDIATE"))
+        return await PassJobService._load(session, job_id)
+
+    @staticmethod
+    async def _load(session: AsyncSession, job_id: UUID) -> StoredPassJob:
         row = await session.get(JobRecord, str(job_id))
         if row is None:
             raise LibraryError("job_not_found", 404)
@@ -229,6 +318,17 @@ class PassJobService:
     def _finish(row: JobRecord, status: JobStatus) -> None:
         row.status = status
         row.completed_at = datetime.now(UTC)
+
+    def _succeed(self, job, state, attempt):
+        state.status = "succeeded"
+        state.completed_at = datetime.now(UTC)
+        if all(run.status == "succeeded" for run in job.execution.passes.values()):
+            self._finish(job.row, JobStatus.SUCCEEDED)
+        elif job.row.status == JobStatus.STOPPING:
+            self._finish(job.row, JobStatus.STOPPED)
+        if attempt is not None and job.row.status in (JobStatus.SUCCEEDED, JobStatus.STOPPED):
+            attempt.state = job.row.status.value
+        job.save()
 
     async def _validate_definition(
         self,

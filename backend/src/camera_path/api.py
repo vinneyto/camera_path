@@ -36,6 +36,7 @@ from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
 from camera_path.routers.jobs import router as jobs_router
 from camera_path.routers.library import router as library_router
+from camera_path.routers.pass_inference import router as pass_inference_router
 from camera_path.routers.pipelines import router as pipeline_router
 from camera_path.routers.profile import router as profile_router
 from camera_path.routers.resources import router as resource_router
@@ -346,7 +347,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     application.state.job_service = job_service
-    pass_job_service = PassJobService(job_service)
+    pass_job_service = PassJobService(job_service, inference)
     application.state.pass_job_service = pass_job_service
     application.state.job_chat_service = JobChatService(
         pass_job_service,
@@ -489,6 +490,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(auth_router, prefix=API_PREFIX)
     application.include_router(cli_auth_router, prefix=API_PREFIX)
     application.include_router(inference_router, prefix=API_PREFIX)
+    application.include_router(pass_inference_router, prefix=API_PREFIX)
     application.include_router(library_router, prefix=API_PREFIX)
     application.include_router(chat_attachment_router, prefix=API_PREFIX)
     application.include_router(jobs_router, prefix=API_PREFIX)

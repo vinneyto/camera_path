@@ -28,9 +28,9 @@ class LibraryFileSource(MessageModel):
     _path = field_validator("path")(relative_key)
 
 
-class LibraryImportFile(MessageModel):
+class LibraryFileManifest(MessageModel):
     id: FileId
-    format: Literal["ply", "sog"]
+    format: Literal["png", "jpg", "jpeg", "webp", "ply", "sog"]
     size_bytes: Annotated[StrictInt, Field(gt=0, le=2 * 1024**3)]
     sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
     source: LibraryFileSource
@@ -41,13 +41,17 @@ class LibraryImportFile(MessageModel):
         return value.lower()
 
 
-class JobCompletionAsset(MessageModel):
+class LibraryImportFile(LibraryFileManifest):
+    format: Literal["ply", "sog"]
+
+
+class LibraryAssetManifest(MessageModel):
     name: str = Field(min_length=1, max_length=200)
     tags: list[str] = Field(default_factory=list)
     thumbnail_key: str | None = None
     bbox: BoundingBox | None = None
     primary_file_id: FileId
-    files: list[LibraryImportFile] = Field(min_length=1)
+    files: list[LibraryFileManifest] = Field(min_length=1)
 
     _tags = field_validator("tags")(normalize_tags)
 
@@ -66,6 +70,10 @@ class JobCompletionAsset(MessageModel):
         if len(set(sources)) != len(sources):
             raise ValueError("Each file must have a distinct source")
         return self
+
+
+class JobCompletionAsset(LibraryAssetManifest):
+    files: list[LibraryImportFile] = Field(min_length=1)
 
 
 class JobCompletionMessage(MessageModel):

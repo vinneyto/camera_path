@@ -289,28 +289,25 @@ class LibraryService:
                 if not await self.storage.finalize_upload(record.object_key, record.size_bytes):
                     raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
                 if record.format in IMAGE_FORMATS:
-                    await blocking_io(lambda: self._validate_image(record))
+                    await blocking_io(lambda: self.validate_image(record.object_key, record.format))
                 await self.check_thumbnail(record.thumbnail_key)
                 record.status = LibraryAssetStatus.READY
                 await session.flush()
         return await self._model(record, request)
 
-    def _validate_image(self, record: LibraryAssetRecord) -> None:
+    def validate_image(self, key: str, file_format: str) -> None:
         from io import BytesIO
 
         from PIL import Image, UnidentifiedImageError
 
         try:
-            with self.storage.open_reader(record.object_key) as stream:
+            with self.storage.open_reader(key) as stream:
                 data = stream.read(MAX_IMAGE_BYTES + 1)
             if len(data) > MAX_IMAGE_BYTES:
                 raise ValueError("Image exceeds 20 MB")
             with Image.open(BytesIO(data)) as image:
                 expected = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP"}
-                if (
-                    image.format != expected[record.format]
-                    or image.width * image.height > 40_000_000
-                ):
+                if image.format != expected[file_format] or image.width * image.height > 40_000_000:
                     raise ValueError("Invalid image format or dimensions")
                 if getattr(image, "n_frames", 1) != 1:
                     raise ValueError("Animated images are not supported")

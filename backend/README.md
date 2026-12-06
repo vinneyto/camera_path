@@ -557,10 +557,44 @@ preserves their files and scene references, and marks active chat steps waiting 
 as failed. Run it against your dev SQLite database with `uv run alembic upgrade head` from `backend`.
 The legacy job creation and inference contracts remain available during the worker migration.
 
-The editor's `/jobs/new` opens the job agent and shows the saved pass definition. The first
-message creates an empty draft and the page adds its ID to the URL. Use the backend's existing
+The Jobs list creates a named draft and opens `/jobs/{id}`. Use the backend's existing
 `OPENAI_API_KEY` and model settings for the agent. The editor can reload a draft to continue
 its chat. Starting the job is a separate action that locks the definition.
+
+### Pass jobs on an inference worker
+
+Use the CLI device login token as the bearer credential. Register before connecting to
+`/api/v1/inference/commands` with `PUT /api/v1/inference/worker` and this body:
+
+```json
+{"schema_version": 1, "capabilities": [], "pass_jobs": true}
+```
+
+`pass_jobs` opts in to the full pass catalog. The WebSocket sends availability notifications such
+as `{"schema_version":1,"type":"job.available","job_id":"…"}`. It can repeat an offer until a worker
+claims it. When the backend restarts, register again and reconnect to receive queued work.
+
+1. Send `POST /api/v1/inference/jobs/{job_id}/claim` with `{"claim_id":"<client-generated UUID>"}`.
+   Keep that ID for retries. A successful pass-job claim returns `type: "pass_job"`, `attempt_id`,
+   and `lease_expires_at`. Renew the claim with `POST /api/v1/inference/jobs/{job_id}/heartbeat`
+   and the `attempt_id`. Read the plan and current progress at `GET /api/v1/jobs/{job_id}`.
+2. Under `/api/v1/inference/jobs/{job_id}/passes/{pass_id}`, `POST /start` with the `attempt_id`.
+   Work through the saved definition in order and skip successful passes on resume.
+3. For a library output, `POST /uploads` with the attempt ID and file metadata. PUT the bytes at
+   the URLs returned. Local PUTs use the worker bearer token. S3 URLs are presigned. Then
+   `POST /publish` with the attempt ID, asset name, `primary_upload_id`, `upload_ids`, and model
+   `bbox` when available. `POST /complete` with the attempt ID and `outputs` containing the
+   published asset ID under the pass's output name. Each pass publishes one library asset.
+   A model asset can have multiple PLY and SOG files.
+4. For an anchor replacement, read the project ETag, then `POST /replace-anchor` with the attempt ID
+   and the `If-Match` header. The server applies the declared project, anchor, and asset reference
+   and records the scene output in the same transaction. `POST /fail` with the attempt ID and a
+   structured error if a pass fails.
+
+The lease covers the entire job. One worker can hold it at a time. If the lease expires, the
+server keeps completed passes and returns the interrupted pass to `pending`. A stop request
+keeps the job stopped once the active pass finishes or its lease expires. The backend uses the
+same worker API with filesystem storage in dev and S3 on AWS.
 
 ## Queued job completion and multiple representations
 
