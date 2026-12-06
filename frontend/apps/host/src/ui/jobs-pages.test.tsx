@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
+import { JOBS_POLL_INTERVAL_MS } from "@camera-path/api/constants";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SlotProvider } from "@camera-path/slots";
-import type { Job, JobSummary, LibraryAsset } from "@camera-path/types/api";
+import type {
+  Job,
+  JobChat,
+  JobSummary,
+  LibraryAsset,
+} from "@camera-path/types/api";
 import type { InferenceStatus } from "@camera-path/types/inference";
 import {
   act,
@@ -9,11 +15,12 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { featureSlots } from "@host/composition/feature-slots";
 import { JobsPage } from "./jobs-page";
-import { JobCreatePage } from "./job-create-page";
 import { JobDetailsPage } from "./job-details-page";
 
 const { identity, push } = vi.hoisted(() => ({
@@ -99,13 +106,7 @@ function mount(detailId?: string) {
   const page = (detailId?: string) => (
     <QueryClientProvider client={client}>
       <SlotProvider features={featureSlots}>
-        {detailId === "new" ? (
-          <JobCreatePage />
-        ) : detailId ? (
-          <JobDetailsPage jobId={detailId} />
-        ) : (
-          <JobsPage />
-        )}
+        {detailId ? <JobDetailsPage jobId={detailId} /> : <JobsPage />}
       </SlotProvider>
     </QueryClientProvider>
   );
@@ -122,6 +123,7 @@ beforeEach(() => {
   worker = { connected: false, capabilities: [], available_capabilities: [] };
   push.mockClear();
   requests.length = 0;
+  window.history.replaceState(null, "", "/jobs");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, options: RequestInit) => {
@@ -156,26 +158,251 @@ it("shows an empty public list without creation controls for guests", async () =
   expect(requests.every((request) => request.method === "GET")).toBe(true);
 });
 
-it("opens the creation placeholder without sending a job request", async () => {
+it("creates a named draft from the list and opens the agent at the job URL", async () => {
+  const draft: JobChat = {
+    job: {
+      ...pending,
+      name: "Chair workflow",
+      status: "draft",
+      definition: { schema_version: 1, passes: [] },
+      execution: { passes: {} },
+    },
+    turns: [],
+  };
+  const create = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith("/chat")) return Response.json(draft);
+      if (url === "/api/v1/jobs" && options.method === "POST") {
+        create(JSON.parse(String(options.body)));
+        return Response.json(draft.job, { status: 201 });
+      }
+      return Response.json(url === "/api/v1/jobs" ? [] : draft.job);
+    }),
+  );
   const view = mount();
   await screen.findByText("No jobs yet.");
-  fireEvent.click(screen.getByRole("button", { name: "Create job" }));
-  expect(push).toHaveBeenCalledWith("/jobs/new");
-  const count = requests.length;
+  const submit = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Create job",
+  });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Job name" }), {
+    target: { value: "  Chair workflow  " },
+  });
+  fireEvent.click(submit);
+  await waitFor(() => expect(push).toHaveBeenCalledWith(`/jobs/${id}`));
+  expect(create).toHaveBeenCalledExactlyOnceWith({
+    name: "Chair workflow",
+    definition: { schema_version: 1, passes: [] },
+  });
 
-  view.changeJob("new");
+  view.changeJob(id);
 
-  expect(screen.getByRole("heading", { name: "Create job" })).toBeTruthy();
+  await screen.findByRole("heading", { name: "Chair workflow" });
+  const plan = screen.getByRole("region", { name: "Job plan" });
+  const chat = screen.getByRole("region", { name: "Job agent" });
   expect(
-    screen.getByText("Job creation is temporarily unavailable in the editor."),
+    plan.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(
-    screen.getByRole("link", { name: "← Jobs" }).getAttribute("href"),
-  ).toBe("/jobs");
+    screen.getByRole("textbox", { name: "Message to job agent" }),
+  ).toBeTruthy();
   expect(
-    screen.queryByRole("button", { name: "Create and generate" }),
-  ).toBeNull();
-  expect(requests).toHaveLength(count);
+    (screen.getByRole("button", { name: "Start job" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+});
+
+it("edits a saved job with the agent and starts it separately", async () => {
+  let draft: JobChat = {
+    job: {
+      ...pending,
+      status: "draft",
+      definition: { schema_version: 1, passes: [] },
+      execution: { passes: {} },
+    },
+    turns: [{ id, message: "Can you plan a chair?", answer: "I can." }],
+  };
+  const posts: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (options.method === "GET") {
+        return Response.json(url.endsWith("/chat") ? draft : draft.job);
+      }
+      posts.push(url);
+      if (url.endsWith("/start")) {
+        draft = { ...draft, job: { ...draft.job, status: "queued" } };
+        return Response.json(draft.job);
+      }
+      const submitted = JSON.parse(String(options.body));
+      if (submitted.message === "Bad edit") {
+        return Response.json(
+          {
+            code: "validation_error",
+            detail: "validation_error",
+            field_errors: [
+              { message: "Reference must point to an earlier pass." },
+            ],
+          },
+          { status: 422 },
+        );
+      }
+      draft = {
+        job: {
+          ...draft.job,
+          definition: {
+            schema_version: 1,
+            passes: [
+              {
+                id: "image",
+                type: "generate_image",
+                input: { prompt: "A chair" },
+              },
+              {
+                id: "model",
+                type: "generate_3dgs",
+                input: { image: { $ref: "image.image" } },
+              },
+            ],
+          },
+        },
+        turns: [...draft.turns, { ...submitted, answer: "Saved two passes." }],
+      };
+      return Response.json(draft);
+    }),
+  );
+  mount(id);
+  const composer = await screen.findByRole<HTMLTextAreaElement>("textbox", {
+    name: "Message to job agent",
+  });
+  await screen.findByText("I can.");
+  await waitFor(() => expect(composer.disabled).toBe(false));
+  function send(text: string) {
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Message to job agent" }),
+      {
+        target: { value: text },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  }
+  send("Generate a chair image and model.");
+  await screen.findByText("Saved two passes.");
+  expect(screen.getByText("image.image")).toBeTruthy();
+  expect(screen.getByText("draft")).toBeTruthy();
+  expect(posts).toEqual([`/api/v1/jobs/${id}/chat`]);
+  expect(push).not.toHaveBeenCalled();
+
+  send("Bad edit");
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Reference must point to an earlier pass.",
+  );
+  expect(screen.getByText("image.image")).toBeTruthy();
+  expect(screen.getByText("draft")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Start job" }));
+  await screen.findByText("queued");
+  expect(posts.at(-1)).toBe(`/api/v1/jobs/${id}/start`);
+  expect(composer.disabled).toBe(true);
+});
+
+it("shows guests the result in its pass card without requesting the conversation", async () => {
+  identity.canEdit = false;
+  const finished: JobChat["job"] = {
+    ...completed,
+    definition: {
+      schema_version: 1,
+      passes: [
+        {
+          id: "model",
+          type: "generate_3dgs",
+          input: { image: { asset_id: "input-image" } },
+        },
+      ],
+    },
+    execution: {
+      passes: { model: { status: "succeeded" } },
+      asset_bindings: { model: { model: [{ asset_id: asset.id }] } },
+    },
+  };
+  job = finished;
+  mount(id);
+  const list = await screen.findByRole("list", { name: "Job passes" });
+  expect(within(list).getByText("Parameters and result")).toBeTruthy();
+  expect(
+    within(list)
+      .getByRole("link", { name: /Generated cloud/ })
+      .getAttribute("href"),
+  ).toBe(`/library/${asset.id}`);
+  expect(screen.queryByRole("region", { name: "Job agent" })).toBeNull();
+  expect(requests.every((request) => !request.url.endsWith("/chat"))).toBe(
+    true,
+  );
+});
+
+it("refreshes pass borders from their individual results while the job is active", async () => {
+  const thread: JobChat = {
+    job: {
+      ...pending,
+      definition: {
+        schema_version: 1,
+        passes: [
+          {
+            id: "image",
+            type: "generate_image",
+            input: { prompt: "A chair" },
+          },
+          {
+            id: "edit",
+            type: "edit_image",
+            input: { image: { $ref: "image.image" }, prompt: "Make it red" },
+          },
+          {
+            id: "model",
+            type: "generate_3dgs",
+            input: { image: { $ref: "edit.image" } },
+          },
+        ],
+      },
+      execution: {
+        passes: {
+          image: { status: "succeeded" },
+          edit: { status: "running" },
+          model: { status: "pending" },
+        },
+      },
+    },
+    turns: [],
+  };
+  const read = vi.fn(async (url: string) =>
+    Response.json(url.endsWith("/chat") ? thread : thread.job),
+  );
+  vi.stubGlobal("fetch", read);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+  try {
+    mount(id);
+    const list = await screen.findByRole("list", { name: "Job passes" });
+    const [image, edit, model] = within(list).getAllByRole("listitem");
+    expect(image.classList.contains("border-emerald-500/70")).toBe(true);
+    expect(edit.classList.contains("border-border")).toBe(true);
+    expect(model.classList.contains("border-border")).toBe(true);
+
+    thread.job.status = "failed";
+    thread.job.execution.passes.edit = { status: "failed" };
+    await act(() => vi.advanceTimersByTimeAsync(JOBS_POLL_INTERVAL_MS));
+    await within(edit).findByText("failed");
+    expect(edit.classList.contains("border-destructive/70")).toBe(true);
+    expect(image.classList.contains("border-emerald-500/70")).toBe(true);
+    expect(model.classList.contains("border-border")).toBe(true);
+
+    const reads = read.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(JOBS_POLL_INTERVAL_MS));
+    expect(read).toHaveBeenCalledTimes(reads);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows saved name, explicit status, error, unknown type and direct library result links", async () => {

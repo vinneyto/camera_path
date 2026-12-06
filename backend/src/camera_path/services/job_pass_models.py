@@ -122,8 +122,8 @@ class Output:
     schema: type[LibraryAssetRef] | type[SceneObjectRef]
     multiple: bool = False
 
-    def openapi(self) -> dict:
-        value = {"$ref": f"#/components/schemas/{self.schema.__name__}"}
+    def openapi(self, prefix: str = "#/components/schemas/") -> dict:
+        value = {"$ref": f"{prefix}{self.schema.__name__}"}
         return {"type": "array", "items": value} if self.multiple else value
 
 

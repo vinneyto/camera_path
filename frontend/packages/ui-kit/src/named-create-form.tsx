@@ -1,38 +1,48 @@
 "use client";
 import { Plus } from "lucide-react";
-import { FormEvent, useState } from "react";
+import { type FormEvent, useState } from "react";
 
-import { Button, Input } from "@camera-path/ui-kit";
+import { Button } from "./button";
+import { Input } from "./input";
 
-interface ProjectCreateFormProps {
+interface NamedCreateFormProps {
+  label: string;
+  placeholder: string;
+  submitLabel?: string;
+  maxLength?: number;
   disabled?: boolean;
   onCreate: (name: string) => Promise<boolean>;
 }
 
-export function ProjectCreateForm({
+export function NamedCreateForm({
+  label,
+  placeholder,
+  submitLabel = "Create",
+  maxLength,
   disabled,
   onCreate,
-}: ProjectCreateFormProps) {
+}: NamedCreateFormProps) {
   const [name, setName] = useState("");
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (disabled || !trimmedName) return;
     if (await onCreate(trimmedName)) setName("");
   }
 
   return (
     <form className="flex gap-2" onSubmit={handleSubmit}>
       <Input
-        aria-label="Project name"
-        placeholder="New project name"
+        aria-label={label}
+        placeholder={placeholder}
+        maxLength={maxLength}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
       <Button disabled={disabled || !name.trim()} type="submit">
-        <Plus className="size-3.5" />
-        Create
+        <Plus className="size-3.5" aria-hidden />
+        {submitLabel}
       </Button>
     </form>
   );

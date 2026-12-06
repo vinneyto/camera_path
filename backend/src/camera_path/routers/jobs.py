@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from camera_path.models import ErrorResponse
 from camera_path.persistence.enums import JobStatus
 from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.services.job_chat import JobChat, JobChatMessage
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
     JobDefinition,
@@ -92,6 +93,35 @@ async def create_job(data: PassJobCreate | JobCreate, request: Request) -> Job:
 )
 async def get_job(job_id: str, request: Request) -> Job:
     return await request.app.state.job_service.get(job_id, request)
+
+
+@router.get(
+    "/{job_id}/chat",
+    operation_id="getJobChat",
+    description="Read an editor's job draft and its conversation history.",
+)
+@authenticated
+async def get_job_chat(job_id: UUID, request: Request) -> JobChat:
+    return await request.app.state.job_chat_service.get(job_id, request)
+
+
+@router.post(
+    "/{job_id}/chat",
+    operation_id="sendJobChatMessage",
+    description="Ask the job draft agent to revise a definition, then return the saved draft.",
+    responses={
+        409: {"model": ErrorResponse, "description": "The draft changed or has been started."},
+        422: {
+            "model": ErrorResponse,
+            "description": "The message or proposed definition is invalid.",
+        },
+        502: {"model": ErrorResponse, "description": "The draft agent request failed."},
+        503: {"model": ErrorResponse, "description": "The draft agent is unavailable."},
+    },
+)
+@authenticated
+async def send_job_chat_message(job_id: UUID, data: JobChatMessage, request: Request) -> JobChat:
+    return await request.app.state.job_chat_service.send(job_id, data, request)
 
 
 @router.put(

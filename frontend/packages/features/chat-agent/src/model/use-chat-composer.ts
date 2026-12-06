@@ -2,7 +2,7 @@
 import type { Anchor } from "@camera-path/types/project";
 import { useEditorActions } from "@camera-path/actions";
 import { useChatComposerState } from "@camera-path/store";
-import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { CHAT_MAX_IMAGES, CHAT_MAX_IMAGE_BYTES } from "../constants";
 
@@ -63,17 +63,6 @@ export function useChatComposer({ pending, onSend }: ChatComposerOptions) {
     changeChatMessage(nextMessage);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (
-      event.key === "Enter" &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
-      event.preventDefault();
-      void submit();
-    }
-  }
-
   function insertAnchor(anchor: Anchor) {
     referenceChatObject(anchor.label);
   }
@@ -105,7 +94,6 @@ export function useChatComposer({ pending, onSend }: ChatComposerOptions) {
     message,
     submit,
     changeMessage,
-    handleKeyDown,
     insertAnchor,
     files,
     addFiles,
