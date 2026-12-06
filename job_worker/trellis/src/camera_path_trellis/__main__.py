@@ -14,7 +14,8 @@ from .trellis_runner import TrellisRunner
 
 
 def main() -> None:
-    env_dir = Path("generation") if Path("generation/pyproject.toml").is_file() else Path.cwd()
+    source = Path("job_worker/trellis")
+    env_dir = source if (source / "pyproject.toml").is_file() else Path.cwd()
     load_dotenv(env_dir / ".env", override=False)
     local_port = env_dir / "trellis-mac-mps"
 
@@ -46,7 +47,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     if args.model_dir is None:
-        parser.error("Set GENERATION_MODEL_DIR in generation/.env or pass --model-dir")
+        parser.error("Set GENERATION_MODEL_DIR in job_worker/trellis/.env or pass --model-dir")
     model_dir = args.model_dir.expanduser().resolve()
     if not (model_dir / "pipeline.json").is_file():
         parser.error("The model directory must contain the Trellis pipeline.json")
@@ -54,7 +55,7 @@ def main() -> None:
     if image_model_dir and not (image_model_dir / "pipeline.json").is_file():
         parser.error(
             "Prepare GENERATION_IMAGE_MODEL_DIR with "
-            "job_worker/trellis/prepare_model.py --mode image"
+            "prepare_model.py --mode image"
         )
     if args.trellis_port_dir is not None:
         port_dir = args.trellis_port_dir.expanduser().resolve()

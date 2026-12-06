@@ -1,6 +1,6 @@
 # Painter: local 2D image jobs
 
-> Use the [Camera Path CLI](../README.md#local-development) for new local
+> Use the [Camera Path CLI](../../README.md#local-development) for new local
 > inference setups. Standalone RabbitMQ instructions below are for legacy
 > compatibility and draining an existing deployment only.
 
@@ -11,20 +11,20 @@ jobs, the library and command pipelines. Painter never calls the backend or the
 
 ## Development setup
 
-On an Apple Silicon Mac, run **Dev Setup** from the repository root and accept
-its separate Painter prompt. Setup creates `painter/.venv`, prepares missing
-weights, selects Painter in `backend/.env`, and aligns the per-clone queues and
-output directory. **Dev Start** starts it in a separate **Dev Painter** terminal.
-Individual tasks can be stopped or restarted independently. The first setup
-needs about 16 GB for FLUX weights, plus the Python environment and U²-Net.
+Project chat still uses Painter for legacy image generation and edits. On an
+Apple Silicon Mac, run `uv run --project cli camera-path download-weights` from
+the repository root, then start **Dev Local Inference** after device login.
+The first setup needs about 16 GB for FLUX weights, plus the Python environment
+and U²-Net. If you have a custom `.env` from an older checkout, copy it to
+`job_worker/painter/.env` before preparing the environment.
 
-For manual installation from the repository root:
+For a standalone RabbitMQ worker, run from the repository root.
 
 ```sh
-cp painter/.env.example painter/.env
-uv sync --frozen --project painter --extra inference --python 3.12
-painter/.venv/bin/python painter/scripts/prepare_model.py
-painter/.venv/bin/python -m camera_path_painter
+cp job_worker/painter/.env.example job_worker/painter/.env
+uv sync --frozen --project job_worker/painter --extra inference --python 3.12
+job_worker/painter/.venv/bin/python job_worker/painter/scripts/prepare_model.py
+job_worker/painter/.venv/bin/python -m camera_path_painter
 ```
 
 The preparation command downloads missing weights at the pinned revision and
@@ -33,8 +33,8 @@ Face cache; U²-Net uses the rembg cache. Keep those caches after setup. Normal
 inference uses local files only. Model execution defaults to MPS/BF16; this path
 has been tested on an M4 Mac with 48 GB unified memory.
 
-The worker reads `painter/.env` when launched from the repository root or from
-`painter/`; existing environment variables take precedence. Paths expand `~`.
+The worker reads `job_worker/painter/.env` when launched from the repository root or from
+`job_worker/painter/`; existing environment variables take precedence. Paths expand `~`.
 
 ```dotenv
 PAINTER_MODEL_DIR=~/.camera-path/models/flux2-klein-4b
@@ -56,7 +56,7 @@ through background removal and is validated as a nonempty transparent PNG.
 ## Backend connection
 
 Set these values in `backend/.env`, using the same queues and directory as the
-worker. Prefer **Dev Setup**, which assigns isolated queue names for each clone.
+standalone worker. Use separate queues and output directories for each clone.
 
 ```dotenv
 CAMERA_PATH_MESSAGE_QUEUE=rabbitmq
@@ -67,14 +67,14 @@ CAMERA_PATH_PAINTER_RESULT_QUEUE=camera-path.painter.results
 ```
 
 `CAMERA_PATH_RABBITMQ_URL` must address the same broker as `PAINTER_AMQP_URL`.
-Restart the backend after changing providers. Select **Text to 2D image** on
-`/jobs/new`, or ask the chat agent to generate or edit an image. Provider choice,
+Restart the backend after changing providers, then ask the chat agent to generate
+or edit an image. Provider choice,
 model revision, seed and inference settings are captured in each job. Existing
 jobs keep that choice when the configuration changes.
 
 To use OpenAI instead, set `CAMERA_PATH_IMAGE_GENERATION_PROVIDER=openai`,
 `OPENAI_API_KEY` and optionally `CAMERA_PATH_OPENAI_IMAGE_MODEL` in the backend.
-No Painter worker is needed for OpenAI jobs. A configured Dev Painter task
+No Painter worker is needed for OpenAI jobs. A configured standalone Painter worker
 keeps serving earlier Painter jobs even after switching the default provider.
 `none` disables new 2D generation.
 
@@ -87,18 +87,19 @@ finishing a 2D job does not start TRELLIS.
 
 Use **dedicated queues**, with a separate worker instance using those same names.
 Do not consume the backend's result queue with this example: consumers compete.
-Start RabbitMQ first (`./scripts/dev.sh infrastructure`). In terminal one:
+Start RabbitMQ with `docker compose -f backend/compose.yaml up -d --wait rabbitmq`.
+In terminal one, run the worker from the repository root.
 
 ```sh
 PAINTER_REQUEST_QUEUE=camera-path.painter.manual.requests \
 PAINTER_RESULT_QUEUE=camera-path.painter.manual.results \
-  painter/.venv/bin/python -m camera_path_painter
+  job_worker/painter/.venv/bin/python -m camera_path_painter
 ```
 
 In terminal two:
 
 ```sh
-painter/.venv/bin/python painter/examples/request.py "A small wooden chair" \
+job_worker/painter/.venv/bin/python job_worker/painter/examples/request.py "A small wooden chair" \
   --request-queue camera-path.painter.manual.requests \
   --result-queue camera-path.painter.manual.results
 ```
@@ -119,8 +120,8 @@ partial result directory.
 The normal tests need no model weights or ML dependencies:
 
 ```sh
-uv sync --frozen --project painter
-painter/.venv/bin/python -m unittest discover -s painter/tests -v
+uv sync --frozen --project job_worker/painter
+job_worker/painter/.venv/bin/python -m unittest discover -s job_worker/painter/tests -v
 ```
 
 Backend tests cover provider snapshots, PNG import, input deletion locks,

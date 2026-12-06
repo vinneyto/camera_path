@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from camera_path_generation.service import GenerationService, ImageGenerationInput
+from camera_path_trellis.service import GenerationService, ImageGenerationInput
 
 PLY = (
     b"ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\n"

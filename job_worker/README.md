@@ -39,8 +39,10 @@ and Trellis. The Trellis preparation pins the two model revisions, the CLIP
 checkpoint, the DINOv2 source and the Trellis MPS port. It applies the existing
 finite-opacity patch before running the port.
 
-For legacy project-chat image generation, keep the prepared Painter environment
-under `painter/` or run `uv run --project cli camera-path download-weights`.
+For legacy project-chat image generation, run
+`uv run --project cli camera-path download-weights` to prepare
+[Painter](painter/README.md). Its Python environment lives in `job_worker/painter/.venv`.
+If you have a custom Painter `.env`, copy it from the old source directory before setup.
 The worker advertises the available legacy capabilities alongside
 `pass_jobs: true` once both managed pass runners are ready.
 

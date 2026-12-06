@@ -370,10 +370,10 @@ the image in the library. The `publish_chat_image` pipeline command publishes it
 
 The agent reads scene/library data directly and submits every mutation as a persisted command
 pipeline, including one-command operations. `generate_image` creates an `image_generation` job for a transparent PNG. The
-backend selects Painter (local FLUX via RabbitMQ) or OpenAI using
-`CAMERA_PATH_IMAGE_GENERATION_PROVIDER=painter|openai|none` (default `openai`).
+backend selects Painter (local FLUX via the paired worker) or OpenAI using
+`CAMERA_PATH_IMAGE_GENERATION_PROVIDER=painter|openai|none` (default `painter`).
 OpenAI uses `OPENAI_API_KEY` and `CAMERA_PATH_OPENAI_IMAGE_MODEL` (default `gpt-image-1.5`).
-See [Painter setup](../painter/README.md) for local inference. The pipeline
+See [Painter setup](../job_worker/painter/README.md) for local inference. The pipeline
 executor submits and awaits jobs; it does not call an image SDK or worker directly.
 Generated versions remain staged chat attachments until selected and explicitly published.
 `generate_model` accepts a text prompt or a ready image asset and waits for generation and library

@@ -42,26 +42,9 @@ wheels = [
 ]
 
 [[package]]
-name = "camera-path-generation"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "aio-pika" },
-    { name = "camera-path-trellis" },
-    { name = "python-dotenv" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aio-pika", specifier = ">=10.1,<11" },
-    { name = "camera-path-trellis", editable = "../job_worker/trellis" },
-    { name = "python-dotenv", specifier = ">=1.1,<2" },
-]
-
-[[package]]
 name = "camera-path-trellis"
 version = "0.1.0"
-source = { editable = "../job_worker/trellis" }
+source = { editable = "." }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -69,12 +52,21 @@ dependencies = [
     { name = "pydantic" },
 ]
 
+[package.optional-dependencies]
+rabbitmq = [
+    { name = "aio-pika" },
+    { name = "python-dotenv" },
+]
+
 [package.metadata]
 requires-dist = [
+    { name = "aio-pika", marker = "extra == 'rabbitmq'", specifier = ">=10.1,<11" },
     { name = "numpy", specifier = ">=2,<3" },
     { name = "plyfile", specifier = ">=1.1,<2" },
     { name = "pydantic", specifier = ">=2.13.5,<3" },
+    { name = "python-dotenv", marker = "extra == 'rabbitmq'", specifier = ">=1.1,<2" },
 ]
+provides-extras = ["rabbitmq"]
 
 [[package]]
 name = "idna"

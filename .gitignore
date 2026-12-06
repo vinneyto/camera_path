@@ -21,8 +21,8 @@ frontend/public/sift/
 # Autonomous HTTP integration report
 api-coverage.json
 
-# Local Trellis checkout for the generation worker
-/generation/trellis-mac-mps/
+# Local Trellis checkout for the standalone RabbitMQ worker
+/job_worker/trellis/trellis-mac-mps/
 
 # Local models, tools and Python environments for the unified worker
 /.worker-cache/

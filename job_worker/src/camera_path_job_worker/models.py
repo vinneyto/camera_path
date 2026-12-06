@@ -23,7 +23,7 @@ class LocalModels:
         self.comfy = ComfyRunner(self.cache)
 
     async def _call(self, tool, action, *args, request=None, managed=True):
-        directory = self.root / ("painter" if tool == "painter" else "generation")
+        directory = self.root / "job_worker" / tool
         executable = python_for(directory / ".venv")
         env = os.environ.copy()
         trellis_env = self.cache / "trellis-env"

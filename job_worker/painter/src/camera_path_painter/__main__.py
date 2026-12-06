@@ -13,7 +13,8 @@ from .service import PainterService
 
 
 def main():
-    root = Path("painter") if Path("painter/pyproject.toml").is_file() else Path.cwd()
+    source = Path("job_worker/painter")
+    root = source if (source / "pyproject.toml").is_file() else Path.cwd()
     load_dotenv(root / ".env", override=False)
     parser = argparse.ArgumentParser(
         description="Run the standalone local image worker"
@@ -40,7 +41,7 @@ def main():
     model = args.model_dir.expanduser().resolve()
     if not (model / "painter.json").is_file():
         parser.error(
-            "Prepare PAINTER_MODEL_DIR with painter/scripts/prepare_model.py or Dev Setup"
+            "Prepare PAINTER_MODEL_DIR with job_worker/painter/scripts/prepare_model.py"
         )
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"

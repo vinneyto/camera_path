@@ -213,7 +213,7 @@ def initialize(root, *, legacy_only=False):
             ) from None
         setup_trellis(root, cache, env)
         if legacy_only:
-            painter = root / "painter"
+            painter = root / "job_worker/painter"
             checked(
                 "uv",
                 "sync",

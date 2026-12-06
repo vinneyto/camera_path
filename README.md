@@ -10,9 +10,7 @@ camera_path/
 ├── backend/     # FastAPI application, geometry compiler, agent and tests
 ├── frontend/    # Next.js camera-path editor
 ├── cli/         # Camera Path CLI and device login
-├── job_worker/  # Local pass worker, ComfyUI and Trellis
-├── generation/  # Legacy Trellis RabbitMQ adapter
-├── painter/     # FLUX 2D model runner
+├── job_worker/  # Local pass worker, ComfyUI, Trellis and legacy Painter
 ├── infra/       # AWS deployment
 ├── integration/ # HTTP integration and legacy compatibility tests
 └── rust/sift/   # SIFT detector, WASM module and native CLI
@@ -73,7 +71,8 @@ export CAMERA_PATH_DEV_BACKEND_PORT=8019 CAMERA_PATH_DEV_FRONTEND_PORT=3019
 Always pass `--profile dev` during development; the CLI otherwise targets
 production. After pulling a schema change, run `./scripts/dev.sh migrate`.
 See [backend](backend/README.md) and [frontend](frontend/README.md) setup docs
-and the [Trellis](generation/README.md) and [Painter](painter/README.md) runner docs.
+and the [Trellis](job_worker/trellis/README.md) and [Painter](job_worker/painter/README.md)
+runner docs.
 
 ## AWS infrastructure
 

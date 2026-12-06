@@ -10,8 +10,7 @@ from dotenv import load_dotenv
 
 
 def main():
-    root = Path("painter") if Path("painter/pyproject.toml").is_file() else Path.cwd()
-    load_dotenv(root / ".env", override=False)
+    load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--model-dir",

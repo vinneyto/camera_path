@@ -1,6 +1,6 @@
 # Trellis generation worker
 
-> Use the [Camera Path CLI](../README.md#local-development) for new local
+> Use the [Camera Path CLI](../../README.md#local-development) for new local
 > inference setups. Standalone RabbitMQ instructions below are for legacy
 > compatibility and draining an existing deployment only.
 
@@ -11,27 +11,29 @@ receives requests and publishes results for local development.
 ## Run on a Mac
 
 Set up the worker on Apple Silicon from the repository root. Its Python 3.12
-environment and Trellis checkout live under `generation/` and are ignored by
-Git. The patch keeps exported Gaussian opacity values finite.
+environment and Trellis checkout live under `job_worker/trellis/` and are ignored by
+Git. The patch keeps exported Gaussian opacity values finite. Copy your existing
+Trellis `.env` in place of the example if you have custom settings.
 
 ```bash
-cd generation
+cd job_worker/trellis
+cp .env.example .env
 git clone https://github.com/vinayapathak/trellis-mac-mps.git
 git -C trellis-mac-mps checkout --detach f7c175a8620c2c23923d5b6fca3bf7f53604335f
-git -C trellis-mac-mps apply ../../job_worker/trellis/trellis-finite-opacity.patch
+git -C trellis-mac-mps apply ../trellis-finite-opacity.patch
 uv venv --python 3.12 .venv
-uv sync --python 3.12
-uv pip install --python .venv/bin/python -r ../job_worker/trellis/requirements-trellis-mps.txt
+uv sync --frozen --python 3.12 --extra rabbitmq
+uv pip install --python .venv/bin/python -r requirements-trellis-mps.txt
 ```
 
 ### Download model weights
 
-From `generation/`, download the text model, its shared Gaussian decoders and
+From `job_worker/trellis/`, download the text model, its shared Gaussian decoders and
 the CLIP text encoder from Hugging Face.
 
 ```bash
-HF_HUB_OFFLINE=0 .venv/bin/python ../job_worker/trellis/prepare_model.py
-HF_HUB_OFFLINE=0 .venv/bin/python ../job_worker/trellis/prepare_model.py --mode image
+HF_HUB_OFFLINE=0 .venv/bin/python prepare_model.py
+HF_HUB_OFFLINE=0 .venv/bin/python prepare_model.py --mode image
 ```
 
 The text command downloads about 2.7 GB on an empty Hugging Face cache. The image
@@ -56,31 +58,31 @@ beside `.env`.
 
 ### Start the worker
 
-Start RabbitMQ and the worker from `generation/`.
+Start RabbitMQ and the worker from `job_worker/trellis/`.
 
 ```bash
-docker compose -f ../backend/compose.yaml up -d --wait rabbitmq
-.venv/bin/python -m camera_path_generation
+docker compose -f ../../backend/compose.yaml up -d --wait rabbitmq
+.venv/bin/python -m camera_path_trellis
 ```
 
 Command-line flags override environment variables, which override the file.
 The worker loads the required pipeline on its first request and releases the previous
 pipeline when switching between text and image jobs. Image encoder and background removal
 use prepared local files, so worker runs do not download dependencies. To run from the Jobs form,
-see the [backend configuration](../backend/README.md#queued-job-completion-and-multiple-representations).
+see the [backend configuration](../../backend/README.md#queued-job-completion-and-multiple-representations).
 
 ### Verify from the terminal
 
-For a standalone check, start a worker from `generation/` with dedicated queues.
+For a standalone check, start a worker from `job_worker/trellis/` with dedicated queues.
 Use queue names distinct from the backend's, so it cannot consume the test client's replies.
 
 ```bash
-.venv/bin/python -m camera_path_generation \
+.venv/bin/python -m camera_path_trellis \
   --request-queue camera-path.generation.smoke.requests \
   --result-queue camera-path.generation.smoke.results
 ```
 
-In another terminal, submit one request at a time from `generation/` using the same
+In another terminal, submit one request at a time from `job_worker/trellis/` using the same
 queue names. If the worker uses a custom broker URL, export the same
 `GENERATION_AMQP_URL` in the client terminal. The example client reads this variable
 from the shell environment.
