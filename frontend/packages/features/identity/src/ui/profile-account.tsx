@@ -9,12 +9,13 @@ export function ProfileAccount() {
   const auth = useAuth();
   const [showKeys, setShowKeys] = useState(false);
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <div className="rounded-lg bg-muted/60 px-3 py-2.5">
         <p className="break-all text-xs font-medium">{auth.username}</p>
         <p className="mt-1 text-[11px] text-muted-foreground">Editor account</p>
       </div>
       <Button
+        className="self-start"
         size="sm"
         variant="outline"
         aria-expanded={showKeys}
@@ -22,7 +23,9 @@ export function ProfileAccount() {
       >
         API keys
       </Button>
+      {showKeys && <ApiKeysPanel />}
       <Button
+        className="self-start"
         size="sm"
         variant="ghost"
         disabled={auth.pending}
@@ -31,7 +34,6 @@ export function ProfileAccount() {
         <LogOut className="size-3.5" />
         Sign out
       </Button>
-      {showKeys && <ApiKeysPanel />}
       {auth.error && (
         <p className="text-xs text-destructive" role="alert">
           {auth.error.message}
