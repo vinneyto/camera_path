@@ -34,7 +34,10 @@ export type DepthOfFieldKeyframe = Omit<
 > & { focus: DepthOfFieldFocus };
 export type DepthOfFieldKeyframeCreate = Api.DepthOfFieldKeyframeCreate;
 export type DepthOfFieldKeyframeUpdate = Api.DepthOfFieldKeyframeUpdate;
-export type ChatHistoryMessage = Required<Api.ChatHistoryMessage>;
+export type ChatHistoryMessage = Required<
+  Omit<Api.ChatHistoryMessage, "job_ids">
+> &
+  Pick<Api.ChatHistoryMessage, "job_ids">;
 export type AnchorCreate = Api.AnchorCreate;
 export type AnchorUpdate = Api.AnchorUpdate;
 

@@ -1,15 +1,16 @@
 """Deterministic scene/library operations available to the conversational agent."""
 
-import hashlib
 import json
+from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 
-from camera_path.persistence.records import JobRecord, LibraryAssetRecord
+from camera_path.persistence.records import LibraryAssetRecord
 from camera_path.services.anchor_asset_fit import fit_asset_to_anchor
 from camera_path.services.anchor_replacement import replace_anchor
 from camera_path.services.anchors import AnchorService
-from camera_path.services.jobs import JobCreate
+from camera_path.services.job_pass_models import PassJobCreate, ReplaceAnchorPass
+from camera_path.services.jobs import PassJob
 from camera_path.services.library_metadata import BoundingBox
 from camera_path.services.scene_objects import SceneObjectCreate, SceneObjectUpdate
 from camera_path.services.scene_primitives import ScenePrimitive
@@ -34,6 +35,19 @@ ID = {"type": "string"}
 OPTIONAL_ID = {"type": ["string", "null"]}
 VECTOR = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
 QUATERNION = {**VECTOR, "minItems": 4, "maxItems": 4}
+SUBMIT_JOB = tool(
+    "submit_job",
+    "Create an ordered pass job and link it to this chat message. "
+    "Set start=false when the user requests approval before it runs.",
+    {
+        "name": OPTIONAL_ID,
+        "definition": {"$ref": "#/$defs/JobDefinition"},
+        "start": {"type": "boolean"},
+    },
+)
+SUBMIT_JOB["strict"] = False
+SUBMIT_JOB["parameters"]["$defs"] = PassJobCreate.model_json_schema(by_alias=True)["$defs"]
+
 SCENE_TOOLS = [
     tool(
         "list_library_assets", "List ready library assets, names, bbox and placement defaults.", {}
@@ -46,13 +60,11 @@ SCENE_TOOLS = [
         ),
         {"attachment_id": ID},
     ),
+    SUBMIT_JOB,
     tool(
-        "start_image_generation",
-        (
-            "Start image-to-3D generation. Optionally replace the specified anchor after "
-            "success, without another agent call. Never promise immediate completion."
-        ),
-        {"image_asset_id": ID, "replace_anchor_id": OPTIONAL_ID, "name": OPTIONAL_ID},
+        "start_chat_job",
+        "Start an existing draft job linked to this project chat after user approval.",
+        {"job_id": ID},
     ),
     tool(
         "get_generation_job",
@@ -141,10 +153,11 @@ def describe_asset(asset):
 
 
 class SceneAgentTools:
-    def __init__(self, repository, library, jobs, scene_objects, attachments):
+    def __init__(self, repository, library, jobs, scene_objects, attachments, pass_jobs):
         self.repository, self.library, self.jobs = repository, library, jobs
         self.scene_objects, self.attachments = scene_objects, attachments
         self.sessions = repository.session_factory
+        self.pass_jobs = pass_jobs
 
     async def state(self, project_id):
         records, _ = await self.scene_objects.repository.list(project_id)
@@ -168,20 +181,6 @@ class SceneAgentTools:
             for r in records
         ]
 
-    async def job(self, job_id):
-        async with self.sessions() as session:
-            job = await session.get(JobRecord, job_id)
-            if job is None:
-                raise ValueError("Job not found")
-            return {
-                "id": job.id,
-                "name": job.name,
-                "status": job.status.value,
-                "error": job.error,
-                "scene_placement": job.scene_placement,
-                "assets": [describe_asset(a) for a in job.assets],
-            }
-
     async def execute(self, draft, message_id, name, args, request):
         if name == "list_library_assets":
             return {
@@ -194,43 +193,45 @@ class SceneAgentTools:
             asset = await self.attachments.publish(draft.id, args["attachment_id"], None, request)
             return {"id": asset.id, "name": asset.name, "format": asset.format}
         if name == "get_generation_job":
-            return await self.job(args["job_id"])
-        if name == "start_image_generation":
-            key = hashlib.sha256(
-                json.dumps([draft.id, message_id, args], sort_keys=True).encode()
-            ).hexdigest()
-            async with self.sessions() as session:
-                previous = await session.scalar(
-                    select(JobRecord.id).where(JobRecord.request_key == key)
-                )
-            if previous:
-                return await self.job(previous)
-            anchor_id = args["replace_anchor_id"]
-            anchor = draft.anchors.get(anchor_id) if anchor_id else None
-            if anchor_id and anchor is None:
-                raise ValueError("Replacement anchor not found")
-            if anchor and anchor.lift <= 0:
-                raise ValueError("Set a positive anchor height before generation")
-            intent = (
-                {
-                    "project_id": draft.id,
-                    "anchor": anchor.model_dump(mode="json"),
-                    "status": "pending",
-                }
-                if anchor
-                else None
-            )
-            job = await self.jobs.create(
-                JobCreate(
-                    type="generation",
-                    input={"image_asset_id": args["image_asset_id"]},
-                    start=True,
-                    name=args["name"],
+            job = await self.jobs.get(args["job_id"], request)
+            return {
+                "id": job.id,
+                "name": job.name,
+                "status": job.status,
+                "error": job.error.model_dump() if job.error else None,
+                "assets": [
+                    {"id": asset.id, "name": asset.name, "format": asset.format}
+                    for asset in job.assets
+                ],
+                **(
+                    {"execution": job.execution.model_dump(mode="json")}
+                    if isinstance(job, PassJob)
+                    else {"scene_placement": job.scene_placement}
                 ),
-                scene_placement=intent,
-                request_key=key,
+            }
+        if name == "submit_job":
+            data = PassJobCreate.model_validate(
+                {"name": args["name"], "definition": args["definition"]}
             )
-            return await self.job(job.id)
+            for item in data.definition.passes:
+                if isinstance(item, ReplaceAnchorPass):
+                    if str(item.input.project_id) != draft.id:
+                        raise ValueError("Replacement must target the current project")
+                    anchor = draft.anchors.get(str(item.input.anchor_id))
+                    if anchor is None or anchor.lift <= 0:
+                        raise ValueError(
+                            "Replacement requires an existing anchor with positive height"
+                        )
+            job = await self.pass_jobs.create(
+                data, request, chat_origin=(draft.id, message_id), start=args["start"]
+            )
+            return {"id": job.id, "name": job.name, "status": job.status}
+        if name == "start_chat_job":
+            job_id = args["job_id"]
+            if not any(job_id in message.job_ids for message in draft.chat_history):
+                raise ValueError("Job is not linked to this project chat")
+            job = await self.pass_jobs.start(UUID(job_id), request)
+            return {"id": job.id, "name": job.name, "status": job.status}
         if name in {"fit_library_asset_to_anchor", "replace_anchor_with_asset"}:
             asset = await self.library.get_record(args["library_asset_id"])
             if asset.status != "ready" or asset.format not in {"ply", "sog"}:

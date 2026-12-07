@@ -252,6 +252,7 @@ class ChatHistoryMessage(BaseModel):
     content: str
     selected_object: ChatSelection | None = None
     attachments: list[ChatAttachment] = Field(default_factory=list)
+    job_ids: list[str] = Field(default_factory=list, exclude_if=lambda ids: not ids)
 
 
 class Project(BaseModel):

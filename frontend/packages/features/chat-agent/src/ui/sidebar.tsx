@@ -1,18 +1,10 @@
 "use client";
-import { useState } from "react";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import {
-  useAnchors,
-  useChatHistory,
-  usePipelines,
-} from "@camera-path/api/resources";
+import { useAnchors, useChatHistory } from "@camera-path/api/resources";
 import { useProjectId } from "@camera-path/store";
 
-import {
-  useSendChatMessageMutation,
-  useConfirmPipeline,
-} from "@camera-path/actions";
-import type { ChatAttachment } from "@camera-path/types/api";
+import { useSendChatMessageMutation } from "@camera-path/actions";
+import type { ChatAttachment, LibraryAsset } from "@camera-path/types/api";
 import { useChatComposer } from "../model/use-chat-composer";
 import { ResponsiveChatPanel } from "./responsive-chat-panel";
 export function ChatSidebar() {
@@ -20,9 +12,6 @@ export function ChatSidebar() {
   const anchorQuery = useAnchors();
   const history = useChatHistory();
   const mutation = useSendChatMessageMutation(useProjectId());
-  const pipelines = usePipelines();
-  const confirmation = useConfirmPipeline();
-  const [imageError, setImageError] = useState<string | null>(null);
   const composer = useChatComposer({
     pending: mutation.isPending,
     onSend: async (id, message, onAccepted, files) => {
@@ -36,29 +25,22 @@ export function ChatSidebar() {
         .catch(() => undefined);
     },
   });
-  const error =
-    mutation.error ??
-    confirmation.error ??
-    pipelines.error ??
-    history.error ??
-    anchorQuery.error;
-  function continueImage(image: ChatAttachment, anchorId?: string | null) {
-    const anchor = anchorQuery.data?.data.find((a) => a.id === anchorId);
-    if (anchorId && !anchor) {
-      setImageError(
-        "The target anchor no longer exists. Choose another anchor in chat.",
-      );
-      return;
-    }
-    setImageError(null);
-    const message = anchor
-      ? `Continue with this image: generate a 3D model and replace @${anchor.label}, fitting its size.`
-      : "Continue with this image: generate a 3D model.";
+  const error = mutation.error ?? history.error ?? anchorQuery.error;
+  function continueImage(image: ChatAttachment) {
     void mutation
       .mutateAsync({
         id: crypto.randomUUID(),
-        message,
+        message: "Generate a 3D model from this image.",
         attachmentIds: [image.id],
+        onAccepted: () => undefined,
+      })
+      .catch(() => undefined);
+  }
+  function continueJobImage(asset: LibraryAsset) {
+    void mutation
+      .mutateAsync({
+        id: crypto.randomUUID(),
+        message: `Generate a 3D model from the library image "${asset.name}" (asset ID ${asset.id}).`,
         onAccepted: () => undefined,
       })
       .catch(() => undefined);
@@ -70,16 +52,14 @@ export function ChatSidebar() {
       messages={history.data?.data ?? []}
       composer={composer}
       pending={mutation.isPending}
-      pipelines={pipelines.data?.status === 200 ? pipelines.data.data : []}
-      onConfirm={(id) => confirmation.mutate(id)}
+      onUseJobImage={continueJobImage}
       onContinue={continueImage}
       error={
-        imageError ??
-        (error instanceof Error
+        error instanceof Error
           ? error.message
           : error
-            ? "Could not load pipelines"
-            : null)
+            ? "Could not load the project chat"
+            : null
       }
     />
   );

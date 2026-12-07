@@ -2,14 +2,23 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { LibraryAsset } from "@camera-path/types/api";
-import { Card } from "@camera-path/ui-kit";
-import { ImagePreview } from "@camera-path/ui-kit/image-preview";
+import { Card } from "./card";
+import { ImagePreview } from "./image-preview";
 
-export function JobImageResult({ asset }: { asset: LibraryAsset }) {
+export function JobImageResult({
+  asset,
+  size,
+  action,
+}: {
+  asset: LibraryAsset;
+  size: "default" | "compact";
+  action?: ReactNode;
+}) {
   const url = asset.download_url ?? asset.thumbnail_url;
   return (
-    <Card className="space-y-3 p-4">
+    <Card className={size === "compact" ? "space-y-2 p-2" : "space-y-3 p-4"}>
       {url && (
         <ImagePreview name={asset.name}>
           <Image
@@ -33,6 +42,7 @@ export function JobImageResult({ asset }: { asset: LibraryAsset }) {
             Chat version · not published yet
           </span>
         )}
+        {action}
         {url && (
           <a href={url} download={asset.name} className="hover:underline">
             Download PNG

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { ChatAttachment, Pipeline } from "@camera-path/types/api";
+import type { ChatAttachment, LibraryAsset } from "@camera-path/types/api";
 import type { Anchor, ChatHistoryMessage } from "@camera-path/types/project";
 import { ChatComposerForm } from "@camera-path/ui-kit/chat-composer-form";
 import { ChatPanelLayout } from "@camera-path/ui-kit/chat-panel-layout";
@@ -19,9 +19,8 @@ export interface ChatPanelProps {
   pending: boolean;
   composer: ReturnType<typeof useChatComposer>;
   headerAction?: ReactNode;
-  pipelines?: Pipeline[];
-  onConfirm?: (id: string) => void;
-  onContinue?: (image: ChatAttachment, anchorId?: string | null) => void;
+  onUseJobImage?: (asset: LibraryAsset) => void;
+  onContinue?: (image: ChatAttachment) => void;
 }
 
 export function ChatPanel({
@@ -31,8 +30,7 @@ export function ChatPanel({
   pending,
   composer,
   headerAction,
-  pipelines = [],
-  onConfirm,
+  onUseJobImage,
   onContinue,
 }: ChatPanelProps) {
   return (
@@ -95,8 +93,7 @@ export function ChatPanel({
         <ChatMessageGroup
           key={item.id}
           message={item}
-          pipelines={pipelines.filter((p) => p.message_id === item.id)}
-          onConfirm={onConfirm}
+          onUseJobImage={onUseJobImage}
           onContinue={onContinue}
           disabled={pending}
         />

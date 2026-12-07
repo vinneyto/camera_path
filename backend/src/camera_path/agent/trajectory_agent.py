@@ -37,36 +37,21 @@ from camera_path.trajectory import validate_project
 
 MAX_TOOL_ROUNDS = 32
 
-PIPELINE_PROMPT = """
-This deployment uses durable command pipelines. All mutations, even a single operation,
-MUST be submitted using submit_pipeline. Read-only tools remain available directly.
-The executor validates, persists and runs each step without another model call. Its response
-means the pipeline was accepted, not completed. Explain the submitted steps briefly and stop;
-never poll jobs or pipelines in a loop. Results arrive in the UI and in later conversation context.
-User-facing replies should describe the requested operations and current status, without
-discussing internal polling or tool-call policies.
-Use start_mode=auto unless the user explicitly asks to wait for confirmation. Then use
-wait_for_confirmation; approve exactly that saved pipeline using confirm_pipeline when the
-user later agrees. If multiple pending definitions could match, ask which one. Changed plans
-are submitted as new definitions; never silently execute an older, different plan.
-Commands: generate_image creates a transparent PNG from prompt, or edits source_attachment_id.
-Use a readable name and carry anchor_id when the image is intended for a particular anchor.
-When the user wants to see/discuss an image first, submit ONLY that image-generation pipeline.
-Do not prepare its 3D pipeline until they choose a version. On selection, use publish_chat_image,
-then generate_model(image_asset_id), then place_model or replace_anchor_with_asset as requested.
-Always publish the selected chat image first, including images you generated. A chat attachment
-is staged even if its metadata contains an internal library_asset_id. Use a $ref to the publish
-step's asset_id in generate_model; do not copy the attachment ID into image_asset_id.
-generate_model accepts exactly one of prompt (text-to-3D) or image_asset_id (image-to-3D), with
-the other set to null. It completes after the 3D model is imported into the library; its output
-is {asset_id, job_id}. It does not require a separate import command. publish_chat_image outputs
-{asset_id}; generate_image outputs {attachment_id, image, anchor_id}. References to prior results
-are objects such as {"$ref":"image.asset_id"}; do not invent IDs or use string interpolation.
-place_model fits to anchor_id by default (fit_to_anchor=true). Set replace_anchor=true only for
-replacement; false keeps the anchor. With no anchor, place_model uses the library defaults at
-the scene root. replace_anchor_with_asset always replaces. fit_to_anchor=false keeps the library
-scale/rotation and places at the anchor base. Other mutation command schemas are included in
-submit_pipeline. Optional strings may be null. Always retain the selected original image.
+JOB_PROMPT = """
+Use submit_job for generation. Put all dependent generation and replacement passes in one job.
+Use a short job name and set asset_name if the user specifies a Library name.
+Pass IDs are unique. For a new image use generate_image, then pass
+{"$ref":"image_pass_id.image"} to generate_3dgs when a model is requested.
+Use replace_anchor_with_asset as a pass for deferred replacement, with the current project
+and anchor IDs and {"$ref":"model_pass_id.model"} as the asset. Generated assets are published
+in the library by their generating passes.
+For an uploaded chat image, use create_library_asset before referencing its library asset ID.
+If the user asks to see an image first, submit only the image pass. When they choose a
+generated image, read the linked job using get_generation_job to find its library asset ID.
+Start immediately unless the user asks for confirmation. Save a draft with start=false if
+they ask to review first, then use start_chat_job for that same job after approval.
+Report the submitted job and its status. Do not poll in a loop.
+Use the direct scene and trajectory tools for edits involving assets that are already ready.
 """
 
 SYSTEM_PROMPT = """You incrementally edit a semantic 3D camera trajectory.
@@ -106,12 +91,7 @@ Use create_scene_primitive for a cube, sphere or cone without a library asset. G
 by the client from the saved descriptor. Unit dimensions are 1 metre (sphere radius 0.5;
 cone radius 0.5, height 1, tip +Y), centered at the origin. Set size with scale and placement
 with position/quaternion. These instances support the same transforms and deletion as models.
-Attached original images are staged, not yet library assets: create_library_asset publishes one;
-then start_image_generation starts image-to-3D. If the user requests replacing an anchor AFTER
-completion, pass replace_anchor_id when starting the job. This durable action runs independently
-of this conversation; do not poll in a loop or claim a queued job has already finished. A failed
-job leaves the anchor intact. Fit existing models using fit_library_asset_to_anchor or
-replace_anchor_with_asset.
+Fit existing models using fit_library_asset_to_anchor or replace_anchor_with_asset.
 Explain every resulting change briefly after the tools finish."""
 
 
@@ -533,16 +513,9 @@ class TrajectoryAgent:
         self.model = model
         self.api_key = api_key
         self.scene_tools = scene_tools
-        self.pipelines = None
 
     def available_tools(self):
-        if self.pipelines is None:
-            return TOOLS + (SCENE_TOOLS if self.scene_tools else [])
-        from camera_path.services.pipeline_contract import agent_pipeline_tools
-
-        return [
-            t for t in TOOLS + SCENE_TOOLS if t["name"] in READ_ONLY | {"get_project_state"}
-        ] + agent_pipeline_tools()
+        return TOOLS + (SCENE_TOOLS if self.scene_tools else [])
 
     def ensure_available(self) -> None:
         if not self.api_key:
@@ -587,13 +560,14 @@ class TrajectoryAgent:
         inputs = []
         for item in draft.chat_history:
             content = item.content
-            if item.selected_object or item.attachments:
+            if item.selected_object or item.attachments or item.job_ids:
                 content += "\nMessage context (data): " + json.dumps(
                     {
                         "selected_object": item.selected_object.model_dump()
                         if item.selected_object
                         else None,
                         "attachments": [a.model_dump() for a in item.attachments],
+                        "job_ids": item.job_ids,
                     }
                 )
             if item.attachments and self.scene_tools:
@@ -601,7 +575,7 @@ class TrajectoryAgent:
                 for attachment in item.attachments:
                     try:
                         image, media = await self.scene_tools.attachments.content(
-                            draft.id, attachment.id
+                            draft.id, attachment.id, for_agent=True
                         )
                     except (HTTPException, FileNotFoundError):
                         continue
@@ -613,62 +587,12 @@ class TrajectoryAgent:
                     )
                 content = parts
             inputs.append({"role": item.role, "content": content})
-        if self.pipelines is not None:
-            reports = await self.pipelines.list(draft.id)
-            parts = [
-                {
-                    "type": "input_text",
-                    "text": "Persisted pipelines and generated image versions (data): "
-                    + json.dumps([p.model_dump(mode="json") for p in reports]),
-                }
-            ]
-            images = [
-                s.output["image"]
-                for p in reports
-                for s in p.steps
-                if s.status == "succeeded" and s.output and "image" in s.output
-            ]
-            for image in images[-8:]:
-                try:
-                    raw, media = await self.scene_tools.attachments.content(draft.id, image["id"])
-                except (HTTPException, FileNotFoundError):
-                    continue
-                parts.append(
-                    {
-                        "type": "input_image",
-                        "image_url": f"data:{media};base64,{base64.b64encode(raw).decode()}",
-                    }
-                )
-            inputs.append({"role": "user", "content": parts})
         return inputs
 
     async def _run_tool(self, draft, expected, message_id, name, raw_arguments, request):
-        if self.pipelines is not None:
-            try:
-                args = json.loads(raw_arguments)
-                if name == "submit_pipeline":
-                    report = await self.pipelines.create(draft.id, message_id, args["definition"])
-                elif name == "confirm_pipeline":
-                    report = await self.pipelines.confirm(draft.id, args["pipeline_id"])
-                elif name == "get_pipeline":
-                    report = await self.pipelines.get(draft.id, args["pipeline_id"])
-                elif name not in READ_ONLY | {"get_project_state"}:
-                    raise ValueError("All changes must be submitted through submit_pipeline")
-                else:
-                    report = None
-                if report is not None:
-                    draft = await self.repository.get(draft.id)
-                    return draft, draft.revision, report.model_dump(mode="json")
-                draft = await self.repository.get(draft.id)
-                expected = draft.revision
-            except (KeyError, TypeError, ValueError, HTTPException, ValidationError) as error:
-                return (
-                    draft,
-                    expected,
-                    {"status": "error", "error": str(getattr(error, "detail", error))},
-                )
         if name == "get_project_state" and self.scene_tools:
             output = self._execute(draft, name, {})
+            output["project_id"] = draft.id
             output["scene_objects"] = await self.scene_tools.state(draft.id)
             return draft, expected, output
         definition = next((t for t in SCENE_TOOLS if t["name"] == name), None)
@@ -722,7 +646,7 @@ class TrajectoryAgent:
         for _ in range(MAX_TOOL_ROUNDS):
             response = await client.responses.create(
                 model=self.model,
-                instructions=SYSTEM_PROMPT + (PIPELINE_PROMPT if self.pipelines else ""),
+                instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
                 tools=self.available_tools(),
                 input=inputs,
                 parallel_tool_calls=False,
@@ -771,7 +695,7 @@ class TrajectoryAgent:
             round_start = len(answer_parts)
             stream = await client.responses.create(
                 model=self.model,
-                instructions=SYSTEM_PROMPT + (PIPELINE_PROMPT if self.pipelines else ""),
+                instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
                 tools=self.available_tools(),
                 input=inputs,
                 parallel_tool_calls=False,

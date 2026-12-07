@@ -67,6 +67,14 @@ def test_agent_submits_job_and_worker_claims_and_completes(editor, worker_mode):
         json={"schema_version": 1, "capabilities": [], "pass_jobs": True},
     )
     b.request("POST", JOBS, 401, auth=False, headers=worker_key, json={"definition": definition()})
+    b.request(
+        "POST",
+        JOBS,
+        422,
+        auth=False,
+        headers=agent,
+        json={"type": "generation", "input": {"prompt": "Chair"}, "start": True},
+    )
     b.request("PATCH", "/api/v1/profile/settings", 401, auth=False, headers=agent, json={})
     register_pass_worker(b, worker)
     register_pass_worker(b, other_worker)

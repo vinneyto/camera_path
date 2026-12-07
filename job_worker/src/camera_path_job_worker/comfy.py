@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import httpx
+from PIL import Image, ImageOps
 
 from .setup_models import (
     COMFY_REVISION,
@@ -20,6 +21,21 @@ from .setup_models import (
     missing_flux_files,
     python_for,
 )
+
+CAPTION_MAX_SIDE = 1024
+
+
+def caption_reference(source, directory):
+    with Image.open(source) as image:
+        if max(image.size) <= CAPTION_MAX_SIDE:
+            return source
+        reference = ImageOps.exif_transpose(image).convert("RGB")
+        reference.thumbnail(
+            (CAPTION_MAX_SIDE, CAPTION_MAX_SIDE), Image.Resampling.LANCZOS
+        )
+        path = directory / "caption-reference.png"
+        reference.save(path)
+        return path
 
 
 def available_port():
@@ -190,9 +206,15 @@ class ComfyRunner:
 
     async def run(self, kind, prompt, source, directory):
         caption, render = workflow(kind, prompt, source)
+        caption_source = None
+        if source is not None:
+            caption_source = await asyncio.to_thread(
+                caption_reference, source, directory
+            )
+            caption["image"]["inputs"]["image"] = caption_source.name
         # End the captioning process before loading the diffusion model. Moving
         # inactive weights to the CPU does not free unified memory on the Mac.
-        async with self.execute(caption, source, directory) as (outputs, _):
+        async with self.execute(caption, caption_source, directory) as (outputs, _):
             [expanded] = outputs["caption"]["text"]
         render["positive"]["inputs"]["text"] = expanded.strip() or prompt
         async with self.execute(render, source, directory) as (outputs, output_dir):

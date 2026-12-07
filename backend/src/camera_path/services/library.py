@@ -307,9 +307,13 @@ class LibraryService:
                 raise ValueError("Image exceeds 20 MB")
             with Image.open(BytesIO(data)) as image:
                 expected = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP"}
-                if image.format != expected[file_format] or image.width * image.height > 40_000_000:
+                # JPEG exports can carry auxiliary images in an MPO container.
+                jpeg_mpo = expected[file_format] == "JPEG" and image.format == "MPO"
+                if (
+                    image.format != expected[file_format] and not jpeg_mpo
+                ) or image.width * image.height > 40_000_000:
                     raise ValueError("Invalid image format or dimensions")
-                if getattr(image, "n_frames", 1) != 1:
+                if not jpeg_mpo and getattr(image, "n_frames", 1) != 1:
                     raise ValueError("Animated images are not supported")
                 image.verify()
             with Image.open(BytesIO(data)) as image:

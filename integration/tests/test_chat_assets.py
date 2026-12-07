@@ -1,106 +1,141 @@
-"""Chat -> library -> RabbitMQ -> model -> scene, using only local peers."""
+"""A project chat opens one global job and a worker completes its passes over REST."""
 
 import base64
 import json
-
-from test_generation import completion, configure
-from test_job_completion import wait_job
-from test_pipelines import wait_pipeline
+from uuid import uuid4
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAEUlEQVR4nGP8zwAFTDAGEgsAHVsBBeg3qMUAAAAASUVORK5CYII="
 )
 
 
-def test_chat_image_job_replaces_selected_anchor_after_restart(dev_backend):
-    b = dev_backend
+def test_project_chat_submits_one_pass_job_and_worker_replaces_anchor(editor):
+    from test_cli_inference import PLY, WORKERS, attempt_path, pair, worker_request
+    from test_pass_inference import manifest, register_pass_worker, stage
+    from test_pass_jobs import JOBS, definition, pass_, ref
+    from websockets.sync.client import connect
+
+    b = editor
+    p = b.project("Project chat jobs")
+    anchor = p.mutate(
+        "POST", "/anchors", 201, json={"label": "Chair", "surface_position": [0, 0, 0], "lift": 4}
+    ).json()
+    plan = definition(
+        pass_("image", "generate_image", prompt="A wooden chair"),
+        pass_("model", "generate_3dgs", image=ref("image.image")),
+        pass_(
+            "place",
+            "replace_anchor_with_asset",
+            project_id=p.id,
+            anchor_id=anchor["id"],
+            asset=ref("model.model"),
+        ),
+    )
+    b.llm.mode = "scene_tools"
+    b.llm.scene_tools = [("submit_job", {"name": "Chair", "definition": plan, "start": True})]
+    reply = p.mutate(
+        "POST",
+        "/chat/messages/stream",
+        json={"id": "generate-chair", "message": "Generate a chair and replace the anchor"},
+    )
+    assert "event: result" in reply.text
+    assert "event: error" not in reply.text
+    tools = {item["name"] for item in b.llm.requests[0]["tools"]}
+    assert "submit_job" in tools
+    assert "submit_pipeline" not in tools and "start_image_generation" not in tools
+    history = p.get("/chat/messages").json()
+    (job_id,) = history[0]["job_ids"]
+    assert [job["id"] for job in b.request("GET", JOBS).json()] == [job_id]
+    assert p.get("/generation-jobs").json() == []
+    assert b.request("GET", f"{JOBS}/{job_id}").json()["definition"] == plan
     b.stop()
-    configure(b, b.broker.url)
     b.start()
-    p = b.project("Chat image reconstruction")
-    anchor = p.anchor()
-    p.mutate("PATCH", f"/anchors/{anchor['id']}", json={"lift": 4})
-    image = p.mutate(
+    assert p.get("/chat/messages").json() == history
+
+    key = pair(b)
+    register_pass_worker(b, key)
+    path = attempt_path(job_id)
+    url = b.url.replace("http:", "ws:", 1) + WORKERS + "/commands"
+    with connect(url, additional_headers=key, open_timeout=5) as socket:
+        assert json.loads(socket.recv(timeout=5))["job_id"] == job_id
+        receipt = worker_request(
+            b,
+            key,
+            "POST",
+            path + "/claim",
+            json={"claim_id": str(uuid4())},
+        ).json()
+        attempt = {"attempt_id": receipt["attempt_id"]}
+        for pass_id, fmt, data, output in (
+            ("image", "png", PNG, "image"),
+            ("model", "ply", PLY, "model"),
+        ):
+            run = path + f"/passes/{pass_id}"
+            worker_request(b, key, "POST", run + "/start", json=attempt)
+            upload = stage(b, key, run, attempt, fmt, data)
+            metadata = {"bbox": {"min": [-1, -2, -1], "max": [1, 2, 1]}} if fmt == "ply" else {}
+            saved = worker_request(
+                b,
+                key,
+                "POST",
+                run + "/publish",
+                json=manifest(attempt, f"Chair.{fmt}", upload, **metadata),
+            ).json()
+            worker_request(
+                b,
+                key,
+                "POST",
+                run + "/complete",
+                json={**attempt, "outputs": {output: [{"asset_id": saved["id"]}]}},
+            )
+        worker_request(b, key, "POST", path + "/passes/place/start", json=attempt)
+        revision = worker_request(b, key, "GET", p.path).headers["etag"]
+        result = worker_request(
+            b,
+            {**key, "If-Match": revision},
+            "POST",
+            path + "/passes/place/replace-anchor",
+            json=attempt,
+        ).json()
+
+    assert result["status"] == "succeeded"
+    assert p.get("/anchors").json() == []
+    objects = p.get("/scene-objects").json()
+    assert len(objects) == 1 and objects[0]["library_asset_id"] == saved["id"]
+    assert (
+        result["execution"]["passes"]["place"]["outputs"]["scene_object"]["scene_object_id"]
+        == objects[0]["id"]
+    )
+    assert len(b.request("GET", "/api/v1/library").json()) == 2
+    assert p.get("/chat/messages").json() == history
+
+
+def test_agent_can_publish_an_uploaded_chat_image_without_creating_a_job(editor):
+    b = editor
+    project = b.project()
+    upload = project.mutate(
         "POST",
         "/chat/attachments",
         201,
-        json={"name": "chair.png", "format": "png", "size_bytes": len(PNG)},
+        json={"name": "Chair.png", "format": "png", "size_bytes": len(PNG)},
     ).json()
-    b.request("PUT", image["upload_url"], 204, content=PNG)
-    attachment = p.mutate("POST", f"/chat/attachments/{image['id']}/complete").json()
+    b.request("PUT", upload["upload_url"], 204, content=PNG)
+    attachment = project.mutate("POST", f"/chat/attachments/{upload['id']}/complete").json()
     assert b.request("GET", attachment["url"]).content == PNG
     assert b.request("GET", "/api/v1/library").json() == []
+
     b.llm.mode = "scene_tools"
-    b.llm.scene_tools = [
-        (
-            "submit_pipeline",
-            {
-                "definition": {
-                    "title": "Generate and replace",
-                    "steps": [
-                        {
-                            "id": "image",
-                            "command": "publish_chat_image",
-                            "input": {"attachment_id": image["id"]},
-                        },
-                        {
-                            "id": "model",
-                            "command": "generate_model",
-                            "input": {"image_asset_id": {"$ref": "image.asset_id"}},
-                        },
-                        {
-                            "id": "place",
-                            "command": "replace_anchor_with_asset",
-                            "input": {
-                                "anchor_id": anchor["id"],
-                                "library_asset_id": {"$ref": "model.asset_id"},
-                            },
-                        },
-                    ],
-                }
-            },
-        ),
-    ]
-    response = p.mutate(
+    b.llm.scene_tools = [("create_library_asset", {"attachment_id": attachment["id"]})]
+    project.mutate(
         "POST",
         "/chat/messages",
         json={
-            "id": "image-replacement",
-            "message": "Generate this image and replace it afterwards",
-            "selected_object_id": f"anchor:{anchor['id']}",
-            "attachment_ids": [image["id"]],
+            "id": "publish-original",
+            "message": "Save this image to the library",
+            "attachment_ids": [attachment["id"]],
         },
     )
-    assert response.json()["answer"] == "Fixture answer"
-    history = p.get("/chat/messages").json()
-    assert history[0]["selected_object"]["resource_id"] == anchor["id"]
-    assert history[0]["attachments"][0]["name"] == "chair.png"
+    (saved,) = b.request("GET", "/api/v1/library").json()
+    assert saved["name"] == "Chair.png"
     assert b.llm.requests[0]["input"][0]["content"][1]["type"] == "input_image"
-    pipeline = wait_pipeline(p, waiting=True)
-    jobs = p.get("/generation-jobs").json()
-    assert len(jobs) == 1 and jobs[0]["scene_placement"]["status"] == "pending"
-    job = jobs[0]
-    queue = b.env["CAMERA_PATH_GENERATION_REQUEST_QUEUE"]
-    b.broker.wait_queue(queue)
-    command = json.loads(b.broker.get_message(queue)["body"])
-    assert command["job_id"] == job["id"] and "image_path" in command["input"]
-    result = completion(b, {"id": job["id"], "input": command["input"]})
-    b.stop()
-    b.start()
-    b.broker.publish(b.env["CAMERA_PATH_GENERATION_RESULT_QUEUE"], result)
-    finished = wait_job(b, job["id"])
-    assert wait_pipeline(p, pipeline["id"])["status"] == "succeeded"
-    finished = b.request("GET", f"/api/v1/jobs/{job['id']}").json()
-    assert finished["status"] == "succeeded"
-    assert finished["scene_placement"]["status"] == "succeeded"
-    assert p.get("/anchors").json() == []
-    objects = p.get("/scene-objects").json()
-    assert len(objects) == 1 and objects[0]["scale"] == [1, 1, 1]
-    assert objects[0]["position"] == [0, 2, 0]
-    assert len(b.request("GET", "/api/v1/library").json()) == 2
-    # Preserve the uploaded original and only replace the placeholder in the scene.
-    assert b.request("GET", attachment["url"]).content == PNG
-    assert (
-        p.get("/generation-jobs").json()[0]["scene_placement"]["scene_object_id"]
-        == objects[0]["id"]
-    )
+    assert b.request("GET", "/api/v1/jobs").json() == []

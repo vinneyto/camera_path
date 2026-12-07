@@ -1,6 +1,6 @@
 # Queued job completion and library results
 
-The monolith reserves minimal jobs and consumes one versioned completion message containing
+The monolith consumes a versioned completion message for a reserved legacy job containing
 all result assets for a job. Queue and storage providers are selected independently. File
 production, queue provisioning and generator execution remain outside this handler. The message models live in [job_completion_models.py](../src/camera_path/services/job_completion_models.py); executable examples are covered by the backend tests.
 
@@ -34,18 +34,9 @@ Stop the broker with `docker compose down`; this keeps that volume.
 There are no `/api/v1/dev` routes in any mode. Producers use broker credentials rather than an
 editor JWT. An unavailable broker does not stop the ordinary HTTP API; the consumer reconnects.
 
-Reserve a legacy draft through HTTP using an editor token from the normal password and email-code
-sign-in flow. The job detail page will show the results after the completion message is processed.
-
-```sh
-export TOKEN='YOUR_EDITOR_ACCESS_TOKEN'
-JOB_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/jobs \
-  -H "Authorization: Bearer $TOKEN" \
-  -H 'Content-Type: application/json' \
-  -d '{"type":"generation","input":{"prompt":"External library import"}}' \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-echo "$JOB_ID"
-```
+Use an existing legacy job ID for a completion that was reserved before the migration.
+The jobs API now creates pass jobs. New external files can be published through the
+Library upload and completion endpoints.
 
 Put your completed files under the configured source root. For two PLY representations of the
 same asset, for example `/absolute/generated/cloud-full.ply` and

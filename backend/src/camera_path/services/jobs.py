@@ -12,7 +12,6 @@ from sqlalchemy.orm import selectinload
 from camera_path.models import Anchor
 from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.records import ChatAttachmentRecord, JobRecord, LibraryAssetRecord
-from camera_path.services.chat_attachments import ChatAttachments
 from camera_path.services.generation_models import GenerationRequest
 from camera_path.services.inference import Command, command_for
 from camera_path.services.io import blocking_io
@@ -369,67 +368,6 @@ class JobService:
                 }
             )
         return asset
-
-    async def by_request_key(self, key):
-        async with self.sessions() as session:
-            job_id = await session.scalar(select(JobRecord.id).where(JobRecord.request_key == key))
-        return await self.get(job_id) if job_id is not None else None
-
-    async def result(self, job_id):
-        job = await self.get(job_id)
-        if job.status in (JobStatus.FAILED, JobStatus.CANCELLED):
-            raise ValueError(job.error.message if job.error else "Generation did not succeed")
-        if job.status != JobStatus.SUCCEEDED:
-            return None
-        async with self.sessions() as session:
-            asset_id = await session.scalar(
-                select(LibraryAssetRecord.id).where(
-                    LibraryAssetRecord.job_id == job_id, LibraryAssetRecord.job_position == 0
-                )
-            )
-        if asset_id is None:
-            raise ValueError("Successful generation has no library asset")
-        return {"asset_id": asset_id, "job_id": job_id}
-
-    async def create_chat_image(self, project_id, attachment_id, parameters, key):
-        image_id = None
-        if source := parameters.get("source_attachment_id"):
-            async with self.sessions() as session:
-                image_id = await session.scalar(
-                    select(ChatAttachmentRecord.asset_id).where(
-                        ChatAttachmentRecord.id == source,
-                        ChatAttachmentRecord.project_id == project_id,
-                        ChatAttachmentRecord.ready.is_(True),
-                    )
-                )
-            if image_id is None:
-                raise ValueError("Source image is not available in this project")
-        return await self.create(
-            JobCreate(
-                type="image_generation",
-                input={
-                    "prompt": parameters["prompt"],
-                    **({"image_asset_id": image_id} if image_id else {}),
-                },
-                name=parameters.get("name"),
-                start=True,
-            ),
-            request_key=key,
-            chat_context={"project_id": project_id, "attachment_id": attachment_id},
-        )
-
-    async def chat_image(self, job_id):
-        async with self.sessions() as session:
-            job = await session.get(JobRecord, job_id)
-            context = (job.execution or {}).get("chat") if job else None
-            record = (
-                await session.get(ChatAttachmentRecord, context["attachment_id"])
-                if context
-                else None
-            )
-            if record is None or not record.ready or record.asset_id is None:
-                raise ValueError("Generated chat image is no longer available")
-            return ChatAttachments.model(record)
 
     async def image_content(self, job_id, *, source=False):
         job = await self.get(job_id)

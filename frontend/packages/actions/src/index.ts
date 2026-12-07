@@ -20,10 +20,6 @@ export { useDeleteLibraryAssets as useDeleteLibraryAssetsMutation } from "./muta
 export { useUploadLibraryFile as useUploadLibraryFileMutation } from "./mutations/library/use-upload-library-file";
 export { useLidarTimeline as useSetLidarTimelineMutation } from "./mutations/lidar/use-lidar-timeline";
 export { useCreateProject as useCreateProjectMutation } from "./mutations/projects/use-create-project";
-export { useCreateJob as useCreateJobMutation } from "./mutations/jobs/use-create-job";
-export { useCreateImageJob as useCreateImageJobMutation } from "./mutations/jobs/use-create-image-job";
-export { useEditJobThroughChat } from "./mutations/jobs/use-edit-job-through-chat";
-export { useStartJobDraft } from "./mutations/jobs/use-start-job-draft";
 export { useSceneObjectActions as useSceneObjectActionMutation } from "./mutations/scene-models/use-scene-object-actions";
 export * from "./use-cloud-placement";
 export * from "./use-seek-playback";
@@ -44,5 +40,4 @@ export { useDeleteOrientationTimeline as useDeleteOrientationTimelineMutation } 
 export { useSceneObjectTransform } from "./mutations/scene-models/use-scene-object-transform";
 export { useSceneObjectLifecycle } from "./mutations/scene-models/use-scene-object-lifecycle";
 export { useGenerationPlacementUpdates } from "./mutations/chat-agent/use-generation-placement-updates";
-export { usePipelineEvents } from "./mutations/chat-agent/use-pipeline-events";
-export { useConfirmPipeline } from "./mutations/chat-agent/use-confirm-pipeline";
+export { useChatJobResults } from "./mutations/chat-agent/use-chat-job-results";

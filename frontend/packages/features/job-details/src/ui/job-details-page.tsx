@@ -7,7 +7,7 @@ import { useJobResource } from "@camera-path/api/resources";
 import { useInferenceStatus } from "@camera-path/api/inference/use-inference-status";
 import { inferenceJobLabel } from "@camera-path/types/inference-job-label";
 import { Badge, Button } from "@camera-path/ui-kit";
-import { JobResultCard } from "./job-result-card";
+import { JobResultCard } from "@camera-path/ui-kit/job-result-card";
 import { JobSourceImage } from "./job-source-image";
 import { JOB_TYPE_LABELS } from "@camera-path/types/job-types";
 import { isPassJob } from "@camera-path/types/is-pass-job";
@@ -16,14 +16,13 @@ import { PassJobWorkspace } from "./pass-job-workspace";
 export function JobDetailsPage() {
   const resource = useJobResource();
   const job = resource.data?.status === 200 ? resource.data.data : undefined;
-  const { canEdit, status: worker } = useInferenceStatus(
+  const { status: worker } = useInferenceStatus(
     job?.status === "queued" && !!job.inference_command,
   );
   if (isPassJob(job)) {
     return (
       <PassJobWorkspace
         job={job}
-        canEdit={canEdit}
         refreshing={resource.isFetching}
         refreshError={resource.isError}
         onRefresh={() => void resource.refetch()}

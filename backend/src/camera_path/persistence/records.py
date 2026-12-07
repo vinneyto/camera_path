@@ -178,6 +178,7 @@ class JobRecord(Base):
     )
 
 
+# Retain the historical table for existing databases and migration tooling.
 class JobChatTurnRecord(Base):
     __tablename__ = "job_chat_turns"
     __table_args__ = (
@@ -603,6 +604,16 @@ class ChatAttachmentRecord(ProjectChildRecord, Base):
     ready: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
+class ChatJobRecord(Base):
+    __tablename__ = "chat_jobs"
+
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True
+    )
+
+
+# Retain the historical table for existing databases and migration tooling.
 class PipelineRecord(ProjectChildRecord, Base):
     __tablename__ = "command_pipelines"
     id: Mapped[str] = mapped_column(Text, primary_key=True)

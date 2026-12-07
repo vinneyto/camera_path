@@ -27,17 +27,12 @@
         "packages/actions/src/mutations/camera-orientation/use-delete-orientation-timeline.ts",
         "packages/actions/src/mutations/camera-orientation/use-update-camera-orientation-keyframe.ts",
         "packages/actions/src/mutations/camera-orientation/use-update-default-camera-orientation.ts",
-        "packages/actions/src/mutations/chat-agent/use-confirm-pipeline.ts",
+        "packages/actions/src/mutations/chat-agent/use-chat-job-results.ts",
         "packages/actions/src/mutations/chat-agent/use-generation-placement-updates.ts",
-        "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
         "packages/actions/src/mutations/chat-agent/use-send-chat-message.ts",
         "packages/actions/src/mutations/depth-of-field/use-add-depth-of-field-keyframe.ts",
         "packages/actions/src/mutations/depth-of-field/use-create-depth-of-field-timeline.ts",
         "packages/actions/src/mutations/depth-of-field/use-delete-depth-of-field-timeline.ts",
-        "packages/actions/src/mutations/jobs/use-create-image-job.ts",
-        "packages/actions/src/mutations/jobs/use-create-job.ts",
-        "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
-        "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
         "packages/actions/src/mutations/library/use-delete-library-assets.ts",
         "packages/actions/src/mutations/library/use-upload-library-file.ts",
         "packages/actions/src/mutations/lidar/use-lidar-timeline.ts",
@@ -502,30 +497,6 @@
           ]
         },
         {
-          "name": "merge",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-            "line": 32,
-            "column": 11
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-              "line": 53,
-              "column": 9,
-              "expression": "merge"
-            },
-            {
-              "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-              "line": 57,
-              "column": 9,
-              "expression": "merge"
-            }
-          ]
-        },
-        {
           "name": "onAccepted",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -624,30 +595,6 @@
               "line": 73,
               "column": 26,
               "expression": "readEditorSettings"
-            }
-          ]
-        },
-        {
-          "name": "refresh",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-            "line": 21,
-            "column": 11
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-              "line": 54,
-              "column": 9,
-              "expression": "refresh"
-            },
-            {
-              "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-              "line": 60,
-              "column": 11,
-              "expression": "refresh"
             }
           ]
         },
@@ -1074,20 +1021,14 @@
               "expression": "useProjectId(explicitProjectId)"
             },
             {
-              "file": "packages/actions/src/mutations/chat-agent/use-confirm-pipeline.ts",
-              "line": 10,
+              "file": "packages/actions/src/mutations/chat-agent/use-chat-job-results.ts",
+              "line": 15,
               "column": 21,
               "expression": "useProjectId()"
             },
             {
               "file": "packages/actions/src/mutations/chat-agent/use-generation-placement-updates.ts",
               "line": 14,
-              "column": 21,
-              "expression": "useProjectId()"
-            },
-            {
-              "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-              "line": 17,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -1199,7 +1140,6 @@
         "packages/api/src/index.ts",
         "packages/api/src/inference/decide-cli-authorization.ts",
         "packages/api/src/inference/use-inference-status.ts",
-        "packages/api/src/merge-pipeline-response.ts",
         "packages/api/src/project/index.ts",
         "packages/api/src/project/invalidate-project-resource.ts",
         "packages/api/src/project/project-api.ts",
@@ -1220,14 +1160,12 @@
         "packages/api/src/resources/use-library-catalog.ts",
         "packages/api/src/resources/use-lidar-timeline-resource.ts",
         "packages/api/src/resources/use-orientation-timeline.ts",
-        "packages/api/src/resources/use-pipelines.ts",
         "packages/api/src/resources/use-project-generation-jobs.ts",
         "packages/api/src/resources/use-projects-catalog.ts",
         "packages/api/src/resources/use-scene-models.ts",
         "packages/api/src/resources/use-scene-points.ts",
         "packages/api/src/resources/use-speed-timeline.ts",
         "packages/api/src/resources/use-trajectory-geometry.ts",
-        "packages/api/src/subscribe-pipelines.ts",
         "packages/api/src/upload-chat-image.ts",
         "packages/api/src/upload-library-file.ts"
       ],
@@ -1258,7 +1196,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7180,
+            "line": 6920,
             "column": 1
           },
           "usages": [
@@ -1282,7 +1220,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13769,
+            "line": 12923,
             "column": 1
           },
           "usages": [
@@ -1306,7 +1244,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7544,
+            "line": 7284,
             "column": 1
           },
           "usages": [
@@ -1330,7 +1268,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3453,
+            "line": 3448,
             "column": 1
           },
           "usages": [
@@ -1338,7 +1276,7 @@
               "file": "packages/api/src/resources/use-job-resource.ts",
               "line": 20,
               "column": 17,
-              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n      refetchInterval: ({ state: { data } }) =>\n        data?.status === 200 &&\n        isPassJob(data.data) &&\n        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)\n          ? JOBS_POLL_INTERVAL_MS\n          : false,\n    },\n  })"
+              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n      refetchInterval: ({ state: { data } }) =>\n        live &&\n        data?.status === 200 &&\n        isPassJob(data.data) &&\n        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)\n          ? JOBS_POLL_INTERVAL_MS\n          : false,\n    },\n  })"
             }
           ]
         },
@@ -1348,7 +1286,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5276,
+            "line": 5016,
             "column": 1
           },
           "usages": [
@@ -1366,7 +1304,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8645,
+            "line": 8385,
             "column": 1
           },
           "usages": [
@@ -1390,7 +1328,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9009,
+            "line": 8749,
             "column": 1
           },
           "usages": [
@@ -1414,7 +1352,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6188,
+            "line": 5928,
             "column": 1
           },
           "usages": [
@@ -1432,7 +1370,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10821,
+            "line": 10561,
             "column": 1
           },
           "usages": [
@@ -1456,7 +1394,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13638,
+            "line": 12792,
             "column": 1
           },
           "usages": [
@@ -1480,7 +1418,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6438,
+            "line": 6178,
             "column": 1
           },
           "usages": [
@@ -1504,7 +1442,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10093,
+            "line": 9833,
             "column": 1
           },
           "usages": [
@@ -1528,7 +1466,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3180,
+            "line": 3175,
             "column": 1
           },
           "usages": [
@@ -1546,7 +1484,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4830,
+            "line": 4570,
             "column": 1
           },
           "usages": [
@@ -1564,7 +1502,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10586,
+            "line": 10326,
             "column": 1
           },
           "usages": [
@@ -1577,30 +1515,12 @@
           ]
         },
         {
-          "name": "useListProjectPipelines",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/client/generated/client.ts",
-            "line": 11447,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/api/src/resources/use-pipelines.ts",
-              "line": 7,
-              "column": 10,
-              "expression": "useListProjectPipelines(useProjectId(), {\n    query: { structuralSharing: mergePipelineResponse },\n  })"
-            }
-          ]
-        },
-        {
           "name": "useListProjects",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5830,
+            "line": 5570,
             "column": 1
           },
           "usages": [
@@ -1624,7 +1544,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12147,
+            "line": 11301,
             "column": 1
           },
           "usages": [
@@ -1642,7 +1562,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12644,
+            "line": 11798,
             "column": 1
           },
           "usages": [
@@ -1750,12 +1670,6 @@
               "line": 5,
               "column": 43,
               "expression": "useProjectId(id)"
-            },
-            {
-              "file": "packages/api/src/resources/use-pipelines.ts",
-              "line": 7,
-              "column": 34,
-              "expression": "useProjectId()"
             },
             {
               "file": "packages/api/src/resources/use-project-generation-jobs.ts",
@@ -2688,8 +2602,9 @@
       "entrypoint": "packages/features/chat-agent/src/index.ts",
       "files": [
         "packages/features/chat-agent/src/constants.ts",
+        "packages/features/chat-agent/src/effects/chat-job-update.tsx",
+        "packages/features/chat-agent/src/effects/chat-jobs-effect.tsx",
         "packages/features/chat-agent/src/effects/generation-placement-effect.tsx",
-        "packages/features/chat-agent/src/effects/pipeline-events-effect.tsx",
         "packages/features/chat-agent/src/index.ts",
         "packages/features/chat-agent/src/model/use-chat-composer.ts",
         "packages/features/chat-agent/src/ports/editor-only.tsx",
@@ -2697,6 +2612,7 @@
         "packages/features/chat-agent/src/ui/chat-image-attachments.tsx",
         "packages/features/chat-agent/src/ui/chat-image-input.tsx",
         "packages/features/chat-agent/src/ui/chat-image.tsx",
+        "packages/features/chat-agent/src/ui/chat-job-card.tsx",
         "packages/features/chat-agent/src/ui/chat-markdown-code-block.tsx",
         "packages/features/chat-agent/src/ui/chat-markdown-link.tsx",
         "packages/features/chat-agent/src/ui/chat-markdown-table.tsx",
@@ -2704,8 +2620,6 @@
         "packages/features/chat-agent/src/ui/chat-message-group.tsx",
         "packages/features/chat-agent/src/ui/chat-message.tsx",
         "packages/features/chat-agent/src/ui/chat-panel.tsx",
-        "packages/features/chat-agent/src/ui/pipeline-card.tsx",
-        "packages/features/chat-agent/src/ui/pipeline-step.tsx",
         "packages/features/chat-agent/src/ui/responsive-chat-panel.tsx",
         "packages/features/chat-agent/src/ui/sidebar.tsx"
       ],
@@ -2719,9 +2633,9 @@
               "column": 1
             },
             {
-              "name": "PipelineEventsEffect",
-              "file": "packages/features/chat-agent/src/effects/pipeline-events-effect.tsx",
-              "line": 4,
+              "name": "ChatJobsEffect",
+              "file": "packages/features/chat-agent/src/effects/chat-jobs-effect.tsx",
+              "line": 7,
               "column": 1
             }
           ],
@@ -2729,7 +2643,7 @@
             {
               "name": "ChatSidebar",
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 18,
+              "line": 10,
               "column": 1
             }
           ]
@@ -2791,20 +2705,20 @@
           ]
         },
         {
-          "name": "useConfirmPipeline",
+          "name": "useChatJobResults",
           "kind": "hook",
           "package": "@camera-path/actions",
           "definition": {
-            "file": "packages/actions/src/mutations/chat-agent/use-confirm-pipeline.ts",
-            "line": 9,
+            "file": "packages/actions/src/mutations/chat-agent/use-chat-job-results.ts",
+            "line": 14,
             "column": 1
           },
           "usages": [
             {
-              "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 24,
-              "column": 24,
-              "expression": "useConfirmPipeline"
+              "file": "packages/features/chat-agent/src/effects/chat-job-update.tsx",
+              "line": 8,
+              "column": 3,
+              "expression": "useChatJobResults"
             }
           ]
         },
@@ -2845,24 +2759,6 @@
           ]
         },
         {
-          "name": "usePipelineEvents",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/chat-agent/use-pipeline-events.ts",
-            "line": 16,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/chat-agent/src/effects/pipeline-events-effect.tsx",
-              "line": 5,
-              "column": 3,
-              "expression": "usePipelineEvents"
-            }
-          ]
-        },
-        {
           "name": "useSendChatMessageMutation",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -2874,7 +2770,7 @@
           "usages": [
             {
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 22,
+              "line": 14,
               "column": 20,
               "expression": "useSendChatMessageMutation"
             }
@@ -2894,7 +2790,7 @@
           "usages": [
             {
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 20,
+              "line": 12,
               "column": 23,
               "expression": "useAnchors()"
             }
@@ -2911,6 +2807,12 @@
           },
           "usages": [
             {
+              "file": "packages/features/chat-agent/src/effects/chat-jobs-effect.tsx",
+              "line": 8,
+              "column": 23,
+              "expression": "useAuth()"
+            },
+            {
               "file": "packages/features/chat-agent/src/ports/editor-only.tsx",
               "line": 12,
               "column": 10,
@@ -2918,7 +2820,7 @@
             },
             {
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 19,
+              "line": 11,
               "column": 19,
               "expression": "useAuth()"
             }
@@ -2935,28 +2837,40 @@
           },
           "usages": [
             {
+              "file": "packages/features/chat-agent/src/effects/chat-jobs-effect.tsx",
+              "line": 9,
+              "column": 19,
+              "expression": "useChatHistory()"
+            },
+            {
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 21,
+              "line": 13,
               "column": 19,
               "expression": "useChatHistory()"
             }
           ]
         },
         {
-          "name": "usePipelines",
+          "name": "useJobResource",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
-            "file": "packages/api/src/resources/use-pipelines.ts",
-            "line": 6,
+            "file": "packages/api/src/resources/use-job-resource.ts",
+            "line": 18,
             "column": 1
           },
           "usages": [
             {
-              "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 23,
-              "column": 21,
-              "expression": "usePipelines()"
+              "file": "packages/features/chat-agent/src/effects/chat-job-update.tsx",
+              "line": 7,
+              "column": 20,
+              "expression": "useJobResource(id)"
+            },
+            {
+              "file": "packages/features/chat-agent/src/ui/chat-job-card.tsx",
+              "line": 20,
+              "column": 20,
+              "expression": "useJobResource(id, { live: false })"
             }
           ]
         },
@@ -2992,7 +2906,7 @@
           "usages": [
             {
               "file": "packages/features/chat-agent/src/ui/sidebar.tsx",
-              "line": 22,
+              "line": 14,
               "column": 47,
               "expression": "useProjectId()"
             }
@@ -3336,7 +3250,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 223,
+            "line": 218,
             "column": 1
           },
           "usages": [
@@ -3358,10 +3272,6 @@
       "files": [
         "packages/features/job-details/src/index.ts",
         "packages/features/job-details/src/ui/job-details-page.tsx",
-        "packages/features/job-details/src/ui/job-draft-error.ts",
-        "packages/features/job-details/src/ui/job-image-result.tsx",
-        "packages/features/job-details/src/ui/job-pass-list.tsx",
-        "packages/features/job-details/src/ui/job-result-card.tsx",
         "packages/features/job-details/src/ui/job-scene-placement.tsx",
         "packages/features/job-details/src/ui/job-source-image.tsx",
         "packages/features/job-details/src/ui/pass-job-workspace.tsx"
@@ -3378,63 +3288,8 @@
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useEditJobThroughChat",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-edit-job-through-chat.ts",
-            "line": 11,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
-              "line": 35,
-              "column": 16,
-              "expression": "useEditJobThroughChat"
-            }
-          ]
-        },
-        {
-          "name": "useStartJobDraft",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-start-job-draft.ts",
-            "line": 12,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
-              "line": 36,
-              "column": 17,
-              "expression": "useStartJobDraft"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useGetJobChat",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/client/generated/client.ts",
-            "line": 3579,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/job-details/src/ui/pass-job-workspace.tsx",
-              "line": 32,
-              "column": 18,
-              "expression": "useGetJobChat(job.id, {\n    query: { enabled: canEdit, retry: false },\n  })"
-            }
-          ]
-        },
         {
           "name": "useInferenceStatus",
           "kind": "api-hook",
@@ -3448,7 +3303,7 @@
             {
               "file": "packages/features/job-details/src/ui/job-details-page.tsx",
               "line": 19,
-              "column": 39,
+              "column": 30,
               "expression": "useInferenceStatus(\n    job?.status === \"queued\" && !!job.inference_command,\n  )"
             }
           ]
@@ -3481,15 +3336,12 @@
       "files": [
         "packages/features/jobs/src/index.ts",
         "packages/features/jobs/src/ui/image-file-preview.tsx",
-        "packages/features/jobs/src/ui/image-job-create-form.tsx",
-        "packages/features/jobs/src/ui/job-create-form.tsx",
         "packages/features/jobs/src/ui/job-input-editor.tsx",
         "packages/features/jobs/src/ui/job-list-item.tsx",
         "packages/features/jobs/src/ui/jobs-page.tsx",
         "packages/features/jobs/src/ui/optional-job-name.tsx",
         "packages/features/jobs/src/ui/parse-generation-input.ts",
-        "packages/features/jobs/src/ui/parse-image-generation-input.ts",
-        "packages/features/jobs/src/ui/text-job-create-form.tsx"
+        "packages/features/jobs/src/ui/parse-image-generation-input.ts"
       ],
       "slots": {
         "jobs": {
@@ -3497,75 +3349,14 @@
             {
               "name": "JobsPage",
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 12,
+              "line": 8,
               "column": 1
             }
           ]
         }
       },
-      "actions": [
-        {
-          "name": "useCreateImageJobMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-create-image-job.ts",
-            "line": 12,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/image-job-create-form.tsx",
-              "line": 18,
-              "column": 20,
-              "expression": "useCreateImageJobMutation"
-            }
-          ]
-        },
-        {
-          "name": "useCreateJobMutation",
-          "kind": "hook",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/mutations/jobs/use-create-job.ts",
-            "line": 10,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 15,
-              "column": 18,
-              "expression": "useCreateJobMutation"
-            },
-            {
-              "file": "packages/features/jobs/src/ui/text-job-create-form.tsx",
-              "line": 26,
-              "column": 20,
-              "expression": "useCreateJobMutation"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "selectors": [
-        {
-          "name": "useAuth",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 166,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 13,
-              "column": 23,
-              "expression": "useAuth()"
-            }
-          ]
-        },
         {
           "name": "useInferenceStatus",
           "kind": "api-hook",
@@ -3578,7 +3369,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 18,
+              "line": 11,
               "column": 30,
               "expression": "useInferenceStatus(\n    entries.some((job) => job.status === \"queued\" && job.inference_command),\n  )"
             }
@@ -3596,7 +3387,7 @@
           "usages": [
             {
               "file": "packages/features/jobs/src/ui/jobs-page.tsx",
-              "line": 16,
+              "line": 9,
               "column": 16,
               "expression": "useJobsCatalog()"
             }
@@ -6519,6 +6310,9 @@
         "packages/ui-kit/src/image-preview.tsx",
         "packages/ui-kit/src/index.ts",
         "packages/ui-kit/src/input.tsx",
+        "packages/ui-kit/src/job-image-result.tsx",
+        "packages/ui-kit/src/job-pass-list.tsx",
+        "packages/ui-kit/src/job-result-card.tsx",
         "packages/ui-kit/src/lib/cn.ts",
         "packages/ui-kit/src/lib/use-pointer-tap.ts",
         "packages/ui-kit/src/modal.tsx",

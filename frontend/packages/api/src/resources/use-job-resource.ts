@@ -15,7 +15,7 @@ const ACTIVE_PASS_JOB_STATUSES = new Set<JobStatus>([
   "stopping",
 ]);
 
-export function useJobResource(id?: string) {
+export function useJobResource(id?: string, { live = true } = {}) {
   const jobId = useJobId(id);
   const query = useGetJob(jobId, {
     query: {
@@ -23,6 +23,7 @@ export function useJobResource(id?: string) {
         !(error instanceof ApiError && [404, 422].includes(error.status)) &&
         attempt < 2,
       refetchInterval: ({ state: { data } }) =>
+        live &&
         data?.status === 200 &&
         isPassJob(data.data) &&
         ACTIVE_PASS_JOB_STATUSES.has(data.data.status)
@@ -32,6 +33,7 @@ export function useJobResource(id?: string) {
   });
   const job = query.data?.status === 200 ? query.data.data : undefined;
   const active =
+    live &&
     job &&
     !isPassJob(job) &&
     (job.status === "queued" || job.status === "running");

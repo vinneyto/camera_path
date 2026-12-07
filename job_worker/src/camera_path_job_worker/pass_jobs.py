@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid5
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageOps
 
 from .artifacts import file_metadata, save_json
 
@@ -33,17 +33,27 @@ def resolve_asset(reference, execution):
     return asset
 
 
-def verified_image(path):
+def verified_image(path, *, allow_mpo=False):
     if path.stat().st_size > MAX_IMAGE_BYTES:
         raise ValueError("Image exceeds the byte limit.")
     with Image.open(path) as image:
-        extension = IMAGE_SUFFIXES.get(image.format)
+        mpo = allow_mpo and image.format == "MPO"
+        extension = ".jpg" if mpo else IMAGE_SUFFIXES.get(image.format)
         if extension is None or image.width * image.height > MAX_IMAGE_PIXELS:
             raise ValueError("Unsupported image format or dimensions.")
         image.verify()
-    with Image.open(path) as image:
-        image.load()
     destination = path.with_suffix(extension)
+    with Image.open(path) as image:
+        if mpo:
+            primary = ImageOps.exif_transpose(image)
+            primary.save(
+                destination,
+                "JPEG",
+                quality=95,
+                icc_profile=primary.info.get("icc_profile"),
+            )
+            return destination
+        image.load()
     if destination != path:
         path.replace(destination)
     return destination
@@ -72,7 +82,7 @@ async def download_image(client, url, directory):
                     if size > MAX_IMAGE_BYTES:
                         raise ValueError("Image exceeds the byte limit.")
                     output.write(block)
-        return await asyncio.to_thread(verified_image, path)
+        return await asyncio.to_thread(verified_image, path, allow_mpo=True)
     finally:
         path.unlink(missing_ok=True)
 

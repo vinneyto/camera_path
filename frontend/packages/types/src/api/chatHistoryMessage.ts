@@ -13,6 +13,7 @@ export interface ChatHistoryMessage {
   attachments?: ChatAttachment[];
   content: string;
   id?: string;
+  job_ids?: string[];
   role: ChatHistoryMessageRole;
   selected_object?: ChatSelection | null;
 }
