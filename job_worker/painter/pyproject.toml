@@ -1,10 +1,9 @@
 [project]
 name = "camera-path-painter"
 version = "0.1.0"
-description = "Standalone RabbitMQ worker for local 2D image generation and editing"
+description = "Local 2D image generation and editing"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-    "aio-pika>=10.1,<11",
     "pydantic>=2.13,<3",
     "python-dotenv>=1,<2",
     "pillow>=12,<14",
@@ -20,9 +19,6 @@ inference = [
     "sentencepiece>=0.2,<1",
     "rembg[cpu]==2.0.87",
 ]
-
-[project.scripts]
-camera-path-painter = "camera_path_painter.__main__:main"
 
 [build-system]
 requires = ["hatchling"]

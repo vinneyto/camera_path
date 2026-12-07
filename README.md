@@ -50,15 +50,11 @@ Run the application from a terminal instead with `./scripts/dev.sh setup` and
 up. For separate terminals, run `./scripts/dev.sh infrastructure` once, then
 `./scripts/dev.sh frontend` and `./scripts/dev.sh backend`.
 
-New clones use SQLite and file storage under `backend/.dev/`. If you are
-switching an existing RabbitMQ dev clone, let its existing workers drain and
-stop them first, then run **Dev Setup** to change that clone to the CLI transport.
-Do not run old and new workers for the same jobs during cutover. The setup
-preserves an existing explicit image provider selection; set
+New clones use SQLite and file storage under `backend/.dev/`. The setup
+preserves an existing explicit image provider selection. Set
 `CAMERA_PATH_IMAGE_GENERATION_PROVIDER=painter` in `backend/.env` for local
-Painter, `openai` for explicit server-side image generation, or `none` to
-disable image jobs. This selection is separate from the chat model. Independent
-SQS library imports are not changed by the CLI.
+Painter, `openai` for server-side image generation, or `none` to
+disable image jobs. This selection is separate from the chat model.
 
 Choose unique ports if running dev clones simultaneously. Set the same
 environment for app start, CLI login and worker:

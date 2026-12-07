@@ -53,13 +53,9 @@ from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
 from camera_path.services.cli_auth import CliAuthService
-from camera_path.services.generation_integration import GenerationIntegration
-from camera_path.services.generation_models import GENERATION_SOURCE
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
-from camera_path.services.job_completion import JobCompletionService
-from camera_path.services.job_consumer import JobCompletionConsumer
 from camera_path.services.job_pass_models import PASS_OUTPUTS
 from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
@@ -153,30 +149,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     project_repository = dependencies.repository
     storage = dependencies.library_storage
     library_service = LibraryService(LibraryRepository(project_repository.session_factory), storage)
-    message_queue = dependencies.message_queue
-    generation_queue = dependencies.generation_queue
-    importer = consumer = None
-    generation = generation_consumer = None
-    if message_queue is not None:
-        importer = JobCompletionService(library_service, dependencies.import_sources)
-        consumer = JobCompletionConsumer(
-            message_queue,
-            importer,
-            configured.message_queue_max_attempts,
-        )
-        if generation_queue is not None:
-            generation = GenerationIntegration(
-                generation_queue,
-                importer,
-                dependencies.import_sources[GENERATION_SOURCE],
-                default_rotation_deg=configured.generation_default_rotation_deg,
-            )
-            generation_consumer = JobCompletionConsumer(
-                generation_queue,
-                generation,
-                configured.message_queue_max_attempts,
-                on_rejection=generation.on_rejection,
-            )
     scene_object_service = SceneObjectService(
         SceneObjectRepository(project_repository.session_factory),
         library_service.repository,
@@ -188,35 +160,16 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     trajectory_service = TrajectoryService(project_repository, configured.compile_tolerance)
     timeline_service = TimelineService(project_repository)
     chat_service = ChatService(project_repository, library_service)
-    cli_model = generation_queue is None
-    cli_image = dependencies.painter_queue is None
     job_service = JobService(
         library_service,
         generation_enabled=True,
         image_settings=dependencies.image_job_settings,
-        cli_image=cli_image,
-        cli_model=cli_model,
     )
     inference = InferenceService(job_service)
     inference_artifacts = InferenceArtifacts(
         job_service, default_rotation_deg=configured.generation_default_rotation_deg
     )
-    image_jobs = ImageJobs(
-        job_service,
-        dependencies.image_generate,
-        queue=dependencies.painter_queue,
-        source=dependencies.import_sources.get("painter"),
-    )
-    image_consumer = (
-        JobCompletionConsumer(
-            dependencies.painter_queue,
-            image_jobs,
-            configured.message_queue_max_attempts,
-            on_rejection=image_jobs.on_rejection,
-        )
-        if dependencies.painter_queue is not None
-        else None
-    )
+    image_jobs = ImageJobs(job_service, dependencies.image_generate)
     pass_job_service = PassJobService(job_service, inference)
     agent = TrajectoryAgent(
         project_repository,
@@ -239,22 +192,14 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         async with AsyncExitStack() as cleanup:
             if dependencies.owns_repository:
                 cleanup.push_async_callback(project_repository.close)
-            for queue in (message_queue, generation_queue, dependencies.painter_queue):
-                if queue is not None:
-                    cleanup.push_async_callback(queue.aclose)
             initialize = getattr(project_repository, "initialize", None)
             if initialize is not None:
                 await initialize()
-            await inference.activate(image=cli_image, model=cli_model)
+            await inference.activate()
             tasks = [
-                asyncio.create_task(worker.run())
-                for worker in (consumer, generation_consumer, image_consumer)
-                if worker is not None
+                asyncio.create_task(inference.run(inference_artifacts)),
+                asyncio.create_task(image_jobs.run()),
             ]
-            tasks.append(asyncio.create_task(inference.run(inference_artifacts)))
-            if generation is not None:
-                tasks.append(asyncio.create_task(generation.dispatch()))
-            tasks.append(asyncio.create_task(image_jobs.run()))
             try:
                 yield
             finally:
@@ -302,10 +247,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         ],
     )
     application.state.project_service = project_service
-    application.state.message_queue = message_queue
     application.state.image_jobs = image_jobs
-    application.state.job_completion_service = importer
-    application.state.job_completion_consumer = consumer
 
     @application.exception_handler(LibraryError)
     async def library_error(request: Request, error: LibraryError) -> JSONResponse:

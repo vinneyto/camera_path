@@ -2,7 +2,6 @@
 
 from collections.abc import Callable
 from functools import wraps
-from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -11,9 +10,7 @@ from camera_path.dev.library_storage import LocalLibraryStorage
 from camera_path.repositories import ProjectRepository
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth_email import AuthEmailSender
-from camera_path.services.generation_models import GENERATION_SOURCE
 from camera_path.services.library_storage import LibraryStorage
-from camera_path.services.message_queue import MessageQueue
 
 API_PREFIX = "/api/v1"
 
@@ -40,35 +37,6 @@ def _email_sender(configured: Settings) -> AuthEmailSender | None:
     )
 
 
-def _message_queue(configured: Settings) -> MessageQueue | None:
-    if configured.message_queue == "none":
-        return None
-    if configured.message_queue == "rabbitmq":
-        from camera_path.dev.message_queue import RabbitMQMessageQueue
-
-        return RabbitMQMessageQueue(
-            configured.rabbitmq_url.get_secret_value(), configured.rabbitmq_queue
-        )
-    from camera_path.aws.message_queue import SQSMessageQueue
-
-    return SQSMessageQueue.from_settings(configured)
-
-
-def _import_sources(configured: Settings) -> dict[str, LibraryStorage]:
-    sources: dict[str, LibraryStorage] = {}
-    for name, source in configured.library_import_sources.items():
-        if source.driver == "local":
-            sources[name] = LocalLibraryStorage(Path(source.root))
-        else:
-            from camera_path.aws.clients import aws_client
-            from camera_path.aws.library_storage import S3LibraryStorage
-
-            sources[name] = S3LibraryStorage(
-                aws_client(configured, "s3"), source.bucket, source.prefix
-            )
-    return sources
-
-
 def with_infrastructure(
     factory: Callable[[Settings, AppDependencies], FastAPI],
 ) -> Callable[..., FastAPI]:
@@ -82,30 +50,6 @@ def with_infrastructure(
         project_repository = (
             repository if repository is not None else ProjectRepository(configured.database_url)
         )
-        queue = _message_queue(configured)
-        import_sources = _import_sources(configured) if queue is not None else {}
-        generation_queue = None
-        painter_queue = None
-        if configured.generation_output_directory is not None:
-            from camera_path.dev.message_queue import RabbitMQGenerationQueue
-
-            import_sources[GENERATION_SOURCE] = LocalLibraryStorage(
-                configured.generation_output_directory
-            )
-            generation_queue = RabbitMQGenerationQueue(
-                configured.rabbitmq_url.get_secret_value(),
-                configured.generation_request_queue,
-                configured.generation_result_queue,
-            )
-        if configured.painter_output_directory is not None:
-            from camera_path.dev.message_queue import RabbitMQGenerationQueue
-
-            import_sources["painter"] = LocalLibraryStorage(configured.painter_output_directory)
-            painter_queue = RabbitMQGenerationQueue(
-                configured.rabbitmq_url.get_secret_value(),
-                configured.painter_request_queue,
-                configured.painter_result_queue,
-            )
         from camera_path.openai.image_generation import OpenAIImageGenerator
 
         image_key = (
@@ -136,10 +80,6 @@ def with_infrastructure(
                 library_storage if library_storage is not None else _library_storage(configured)
             ),
             email_sender=_email_sender(configured),
-            message_queue=queue,
-            import_sources=import_sources,
-            generation_queue=generation_queue,
-            painter_queue=painter_queue,
             image_generate=OpenAIImageGenerator(image_key).generate,
             image_job_settings=image_settings,
         )

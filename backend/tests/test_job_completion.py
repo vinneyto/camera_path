@@ -7,7 +7,6 @@ from uuid import uuid4
 import pytest
 from conftest import create_editor_app
 from httpx import ASGITransport, AsyncClient
-from queue_double import RecordingQueue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +15,8 @@ from camera_path.dev.library_storage import LocalLibraryStorage
 from camera_path.persistence.records import LibraryAssetFileRecord
 from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.job_completion_models import JobCompletionMessage
-from camera_path.services.job_consumer import JobCompletionConsumer
 from camera_path.services.jobs import JobCreate
+from camera_path.services.library_metadata import LibraryError
 
 PLY = b"ply\nformat ascii 1.0\nend_header\n"
 SOG = b"PK\x03\x04fixture"
@@ -30,19 +29,11 @@ async def setup(tmp_path):
             _env_file=None,
             database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
             library_directory=tmp_path / "library",
-            message_queue="none",
-            library_import_sources={
-                "incoming": {"driver": "local", "root": str(tmp_path / "incoming")}
-            },
         )
     )
     await app.state.project_repository.initialize()
-    app.state.message_queue = RecordingQueue()
     app.state.job_completion_service = JobCompletionService(
         app.state.library_service, {"incoming": LocalLibraryStorage(tmp_path / "incoming")}
-    )
-    app.state.job_completion_consumer = JobCompletionConsumer(
-        app.state.message_queue, app.state.job_completion_service
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield app, client, tmp_path
@@ -84,12 +75,9 @@ async def message(app, root, files=("sog", "ply"), storage="incoming"):
 
 
 async def process(app, payload):
-    queue = app.state.message_queue
-    await queue.enqueue(JobCompletionMessage.model_validate(payload))
-    delivery = await queue.receive()
-    assert delivery is not None
-    await app.state.job_completion_consumer.process(delivery)
-    return await queue.status(payload["message_id"])
+    return await app.state.job_completion_service.register(
+        JobCompletionMessage.model_validate(payload)
+    )
 
 
 async def first_asset(client, job_id):
@@ -101,9 +89,9 @@ async def first_asset(client, job_id):
 async def test_multiple_files_copy_primary_replay_delete_and_tombstone(setup):
     app, client, root = setup
     payload = await message(app, root)
-    status = await process(app, payload)
-    assert status.status == "succeeded"
-    asset = await first_asset(client, status.job_id)
+    job_id = await process(app, payload)
+    assert job_id == payload["job_id"]
+    asset = await first_asset(client, job_id)
     assert asset["name"] == "Tree" and asset["tags"] == ["tree", "Rock"]
     assert asset["primary_file_id"] == "sog" and asset["format"] == "sog"
     assert asset["size_bytes"] == len(SOG)
@@ -124,15 +112,15 @@ async def test_multiple_files_copy_primary_replay_delete_and_tombstone(setup):
         p.unlink()
     replay = copy.deepcopy(payload)
     replay["message_id"] = str(uuid4())
-    assert (await process(app, replay)).job_id == payload["job_id"]
+    assert await process(app, replay) == replay["job_id"]
     assert len((await client.get("/api/v1/library")).json()) == 1
     replay["message_id"] = str(uuid4())
     replay["assets"][0]["files"][0]["sha256"] = "0" * 64
-    assert (await process(app, replay)).status == "succeeded"
+    assert await process(app, replay) == replay["job_id"]
     assert (await client.delete(f"/api/v1/library/{asset['id']}")).status_code == 204
     assert all(not (root / "library" / key).exists() for key in copied_keys)
     payload["message_id"] = str(uuid4())
-    assert (await process(app, payload)).status == "succeeded"
+    assert await process(app, payload) == payload["job_id"]
     job = (await client.get(f"/api/v1/jobs/{payload['job_id']}")).json()
     assert job["completed_at"] is not None and job["assets"] == []
 
@@ -145,7 +133,7 @@ async def test_existing_library_files_are_adopted_with_original_keys(setup):
     payload["assets"][0]["files"][1]["source"]["storage"] = "incoming"
     result = await process(app, payload)
     record = await app.state.library_service.repository.get(
-        (await first_asset(client, result.job_id))["id"]
+        (await first_asset(client, result))["id"]
     )
     assert [f.object_key for f in record.files] == ["tree.sog", "tree.ply"]
     assert set(p.name for p in (root / "library").iterdir()) <= {"tree.ply", "tree.sog", "_imports"}
@@ -154,7 +142,8 @@ async def test_existing_library_files_are_adopted_with_original_keys(setup):
     other["job_id"] = (
         await app.state.job_service.create(JobCreate(type="generation", input={"prompt": "A tree"}))
     ).id
-    assert (await process(app, other)).error_code == "library_import_object_conflict"
+    with pytest.raises(LibraryError, match="library_import_object_conflict"):
+        await process(app, other)
     assert (root / "library/tree.sog").read_bytes() == SOG
 
 
@@ -175,7 +164,8 @@ async def test_failure_does_not_publish_partial_items_or_leave_copies(setup, bad
         (root / "incoming/tree.ply").unlink()
     else:
         file["source"]["storage"] = "unknown"
-    assert (await process(app, payload)).status == "failed"
+    with pytest.raises(LibraryError):
+        await process(app, payload)
     assert (await client.get("/api/v1/library")).json() == []
     assert not list((root / "library").glob("*.sog"))
     assert not list((root / "library/_imports").glob("*.json"))
@@ -191,7 +181,7 @@ async def test_thumbnails_and_source_namespace_validation(setup):
     image.write_bytes(b"\x89PNG\r\n\x1a\nfixture")
     payload["assets"][0]["thumbnail_key"] = key
     result = await process(app, payload)
-    asset = await first_asset(client, result.job_id)
+    asset = await first_asset(client, result)
     response = await client.get(asset["thumbnail_url"])
     assert (
         response.content == image.read_bytes() and response.headers["content-type"] == "image/png"
@@ -209,7 +199,8 @@ async def test_symlink_escape_is_rejected_without_touching_target(setup):
     source = root / "incoming/tree.ply"
     source.unlink()
     source.symlink_to(target)
-    assert (await process(app, payload)).error_code == "library_import_invalid_source"
+    with pytest.raises(LibraryError, match="library_import_invalid_source"):
+        await process(app, payload)
     assert target.read_bytes() == PLY
     assert (await client.get("/api/v1/library")).json() == []
 
@@ -224,7 +215,8 @@ async def test_duplicate_objects_through_aliases_are_rejected(setup):
     app.state.job_completion_service.sources["second"] = app.state.job_completion_service.sources[
         "incoming"
     ]
-    assert (await process(app, payload)).error_code == "library_import_invalid_source"
+    with pytest.raises(LibraryError, match="library_import_invalid_source"):
+        await process(app, payload)
 
 
 async def test_concurrent_equal_imports_converge_and_delete_rollback_restores_all(
@@ -250,32 +242,12 @@ async def test_concurrent_equal_imports_converge_and_delete_rollback_restores_al
         assert (await client.get(file["download_url"])).status_code == 200
 
 
-async def test_post_commit_ack_loss_redelivers_without_duplicate(setup, monkeypatch):
-    app, _, root = setup
-    queue = app.state.message_queue
-    payload = JobCompletionMessage.model_validate(await message(app, root))
-    await queue.enqueue(payload)
-    delivery = await queue.receive()
-    original = queue.ack
-
-    async def fail_ack(*args):
-        raise OSError("Queue unavailable after commit")
-
-    monkeypatch.setattr(queue, "ack", fail_ack)
-    with pytest.raises(OSError):
-        await app.state.job_completion_consumer.process(delivery)
-    monkeypatch.setattr(queue, "ack", original)
-    await app.state.job_completion_consumer.process(await queue.receive())
-    assert (await queue.status(payload.message_id)).status == "succeeded"
-    assert len(await app.state.library_service.repository.list_ready()) == 1
-
-
 async def test_expired_attempt_recovery_removes_only_uncommitted_copies(setup):
     app, client, root = setup
     payload = await message(app, root)
     ready = await process(app, payload)
     record = await app.state.library_service.repository.get(
-        (await first_asset(client, ready.job_id))["id"]
+        (await first_asset(client, ready))["id"]
     )
     orphan = root / "library" / f"{uuid4()}.ply"
     marker = root / "library/_imports/abandoned.json"
@@ -295,8 +267,6 @@ async def test_expired_attempt_recovery_removes_only_uncommitted_copies(setup):
 async def test_sql_failure_after_copies_is_retried_without_partial_publication(setup, monkeypatch):
     app, client, root = setup
     payload = await message(app, root)
-    queue = app.state.message_queue
-    await queue.enqueue(JobCompletionMessage.model_validate(payload))
     original = AsyncSession.flush
 
     async def fail_library_insert(self, *args, **kwargs):
@@ -305,25 +275,12 @@ async def test_sql_failure_after_copies_is_retried_without_partial_publication(s
         return await original(self, *args, **kwargs)
 
     monkeypatch.setattr(AsyncSession, "flush", fail_library_insert)
-    await app.state.job_completion_consumer.process(await queue.receive())
-    assert (await queue.status(payload["message_id"])).status == "queued"
+    with pytest.raises(RuntimeError, match="Simulated SQL failure after copy"):
+        await process(app, payload)
     assert (await client.get("/api/v1/library")).json() == []
     assert not list((root / "library").glob("*.sog"))
     monkeypatch.setattr(AsyncSession, "flush", original)
-    await app.state.job_completion_consumer.process(await queue.receive())
-    assert (await queue.status(payload["message_id"])).status == "succeeded"
-
-
-async def test_exhausted_temporary_failure_is_durable(setup, monkeypatch):
-    app, _, root = setup
-    app.state.job_completion_consumer.max_attempts = 1
-
-    async def unavailable(message):
-        raise OSError("Unavailable source provider")
-
-    monkeypatch.setattr(app.state.job_completion_service, "register", unavailable)
-    status = await process(app, await message(app, root))
-    assert status.status == "failed" and status.error_code == "library_import_unavailable"
+    assert await process(app, payload) == payload["job_id"]
 
 
 async def test_manual_uploads_are_fresh_ungrouped_assets(setup):
@@ -363,24 +320,6 @@ async def test_manual_metadata_validation_is_atomic(setup, mutation):
     )
     assert response.status_code == 422
     assert (await client.get("/api/v1/library")).json() == []
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"message_queue": "dev"},
-        {"message_queue": "rabbitmq", "rabbitmq_url": "https://invalid"},
-        {"rabbitmq_queue": "bad/name"},
-        {"message_queue": "sqs"},
-        {"message_queue_lease_seconds": 0},
-        {"library_import_sources": {"library": {"driver": "local", "root": "/tmp"}}},
-        {"library_import_sources": {"incoming": {"driver": "s3", "bucket": "b", "prefix": "../"}}},
-        {"library_import_sources": {"incoming": {"driver": "unknown"}}},
-    ],
-)
-def test_invalid_queue_configuration_fails_fast(kwargs):
-    with pytest.raises(ValueError):
-        Settings(_env_file=None, **kwargs)
 
 
 async def test_s3_destination_uses_the_same_import_handler_with_verified_bytes(setup):
@@ -446,8 +385,8 @@ async def test_uuid_collision_never_overwrites_or_cleans_up_foreign_bytes(setup,
     foreign = root / "library" / f"{fixed}.ply"
     foreign.write_bytes(b"producer-owned bytes")
     monkeypatch.setattr(module, "uuid4", lambda: fixed)
-    result = await process(app, payload)
-    assert result.status == "failed" and result.error_code == "library_import_object_conflict"
+    with pytest.raises(LibraryError, match="library_import_object_conflict"):
+        await process(app, payload)
     assert foreign.read_bytes() == b"producer-owned bytes"
     assert (await client.get("/api/v1/library")).json() == []
     assert not list((root / "library/_imports").glob("*.json"))
@@ -468,7 +407,7 @@ async def test_multi_asset_completion_is_ordered_and_first_success_wins(setup):
     app, client, root = setup
     payload = await message(app, root)
     payload["assets"].append(second_result(payload, root))
-    assert (await process(app, payload)).status == "succeeded"
+    assert await process(app, payload) == payload["job_id"]
     job = (await client.get(f"/api/v1/jobs/{payload['job_id']}")).json()
     assert job["completed_at"] is not None
     assert [a["name"] for a in job["assets"]] == ["Tree", "Second"]
@@ -480,14 +419,14 @@ async def test_multi_asset_completion_is_ordered_and_first_success_wins(setup):
     changed["assets"][0]["name"] = "Replacement"
     for source in (root / "incoming").iterdir():
         source.unlink()
-    assert (await process(app, changed)).status == "succeeded"
+    assert await process(app, changed) == changed["job_id"]
     assert (await client.get(f"/api/v1/jobs/{job['id']}")).json() == job
     assert (await client.delete(f"/api/v1/library/{job['assets'][0]['id']}")).status_code == 204
     remaining = (await client.get(f"/api/v1/jobs/{job['id']}")).json()
     assert remaining["completed_at"] == job["completed_at"]
     assert [a["id"] for a in remaining["assets"]] == [job["assets"][1]["id"]]
     changed["message_id"] = str(uuid4())
-    assert (await process(app, changed)).status == "succeeded"
+    assert await process(app, changed) == changed["job_id"]
     assert (await client.get(f"/api/v1/jobs/{job['id']}")).json() == remaining
 
 
@@ -496,7 +435,8 @@ async def test_bad_second_asset_rolls_back_entire_job_and_copies(setup):
     payload = await message(app, root)
     payload["assets"].append(second_result(payload, root))
     payload["assets"][1]["files"][1]["sha256"] = "0" * 64
-    assert (await process(app, payload)).status == "failed"
+    with pytest.raises(LibraryError):
+        await process(app, payload)
     job = (await client.get(f"/api/v1/jobs/{payload['job_id']}")).json()
     assert job["completed_at"] is None and job["assets"] == []
     assert (await client.get("/api/v1/library")).json() == []
@@ -505,7 +445,7 @@ async def test_bad_second_asset_rolls_back_entire_job_and_copies(setup):
     # A corrected completion may succeed after a failed attempt.
     payload["message_id"] = str(uuid4())
     payload["assets"][1]["files"][1]["sha256"] = hashlib.sha256(PLY).hexdigest()
-    assert (await process(app, payload)).status == "succeeded"
+    assert await process(app, payload) == payload["job_id"]
     assert len((await client.get(f"/api/v1/jobs/{job['id']}")).json()["assets"]) == 2
 
 
@@ -518,8 +458,8 @@ async def test_unknown_job_does_not_read_or_copy_sources(setup, monkeypatch):
         raise AssertionError("Unknown jobs must be rejected before reading files")
 
     monkeypatch.setattr(app.state.job_completion_service, "_verify", unexpected_read)
-    status = await process(app, payload)
-    assert status.status == "failed" and status.error_code == "job_not_found"
+    with pytest.raises(LibraryError, match="job_not_found"):
+        await process(app, payload)
     assert (await client.get(f"/api/v1/jobs/{payload['job_id']}")).status_code == 404
     assert not list((root / "library").glob("*.sog"))
 

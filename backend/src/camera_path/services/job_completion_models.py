@@ -14,7 +14,6 @@ from camera_path.services.library_metadata import (
 )
 
 FileId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-MAX_MESSAGE_BYTES = 256 * 1024
 
 
 class MessageModel(BaseModel):

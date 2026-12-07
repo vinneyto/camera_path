@@ -1,5 +1,6 @@
 """Real Uvicorn WebSocket/REST integration; model outputs are compact fixtures."""
 
+import base64
 import hashlib
 import json
 import time
@@ -7,8 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
 from conftest import Backend
-from test_painter import PNG
 from websockets.sync.client import connect
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP4z8AARAxgEswAACvmA/0Sp46gAAAAAElFTkSuQmCC"
+)
 
 PREFIX = "/api/v1"
 WORKERS = PREFIX + "/inference"

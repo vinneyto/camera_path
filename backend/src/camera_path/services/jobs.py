@@ -12,10 +12,8 @@ from sqlalchemy.orm import selectinload
 from camera_path.models import Anchor
 from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.records import ChatAttachmentRecord, JobRecord, LibraryAssetRecord
-from camera_path.services.generation_models import GenerationRequest
 from camera_path.services.inference import Command, command_for
 from camera_path.services.io import blocking_io
-from camera_path.services.job_completion_models import MAX_MESSAGE_BYTES
 from camera_path.services.job_inputs import JOB_INPUT_SCHEMAS, validate_job_input
 from camera_path.services.job_naming import text_generation_name
 from camera_path.services.job_pass_models import JobDefinition, PassExecution
@@ -26,6 +24,8 @@ from camera_path.services.library import (
     LibraryService,
 )
 from camera_path.services.library_metadata import LibraryError, canonical_uuid
+
+MAX_JOB_REQUEST_BYTES = 256 * 1024
 
 
 class JobCreate(BaseModel):
@@ -127,14 +127,11 @@ class JobService:
         generation_enabled: bool = False,
         *,
         image_settings: dict | None = None,
-        cli_image: bool = False,
-        cli_model: bool = False,
     ):
         self.library = library
         self.sessions = library.repository.sessions
         self.generation_enabled = generation_enabled
         self.image_settings = image_settings
-        self.cli_image, self.cli_model = cli_image, cli_model
 
     async def create(
         self,
@@ -155,17 +152,10 @@ class JobService:
             )
             if not enabled:
                 raise LibraryError("generation_unavailable", 503)
-            payload = (
-                GenerationRequest(job_id=job_id, input=data.input).model_dump_json()
-                if data.type == "generation" and "prompt" in data.input
-                else data.model_dump_json()
-            )
-            if len(payload.encode()) > MAX_MESSAGE_BYTES:
+            if len(data.model_dump_json().encode()) > MAX_JOB_REQUEST_BYTES:
                 raise LibraryError("generation_request_too_large", 422)
         local_transport = (
-            self.cli_model
-            if data.type == "generation"
-            else (self.cli_image and (self.image_settings or {}).get("provider") == "painter")
+            data.type == "generation" or (self.image_settings or {}).get("provider") == "painter"
         )
         job = JobRecord(
             id=job_id,
@@ -186,7 +176,6 @@ class JobService:
             if local_transport
             else None,
             status=JobStatus.QUEUED if data.start else JobStatus.DRAFT,
-            generation_dispatch_pending=data.start and not local_transport,
             error=None,
             created_at=datetime.now(UTC),
             started_at=None,

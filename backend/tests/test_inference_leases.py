@@ -5,7 +5,9 @@ from sqlalchemy import update
 
 from camera_path.api import create_app
 from camera_path.config import Settings
+from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.inference_attempt import InferenceAttemptRecord
+from camera_path.persistence.records import JobRecord
 from camera_path.services.inference import AttemptRequest, FailureRequest, WorkerAttempt
 from camera_path.services.job_pass_models import LibraryAssetRef, PassJobCreate
 from camera_path.services.jobs import JobCreate
@@ -27,6 +29,38 @@ async def cli_jobs(tmp_path):
         yield app.state.inference
     finally:
         await app.state.project_repository.close()
+
+
+async def test_startup_adopts_only_undispatched_legacy_inference_jobs(cli_jobs):
+    inference = cli_jobs
+    worker = str(uuid4())
+    inference.register(worker, ["generate_model"])
+    assert inference.attach(worker, object())
+
+    old_jobs = []
+    for pending, status in (
+        (True, JobStatus.QUEUED),
+        (False, JobStatus.QUEUED),
+        (False, JobStatus.RUNNING),
+    ):
+        job = await inference.jobs.create(
+            JobCreate(type="generation", start=True, input={"prompt": "A chair"})
+        )
+        old_jobs.append(job.id)
+        async with inference.sessions.begin() as session:
+            record = await session.get(JobRecord, job.id)
+            record.execution = None
+            record.generation_dispatch_pending = pending
+            record.status = status
+
+    await inference.activate()
+    await inference.activate()
+
+    assert await inference.next_for(worker) == (old_jobs[0], "generate_model")
+    for job_id in old_jobs[1:]:
+        job = await inference.jobs.get(job_id)
+        assert job.status == JobStatus.FAILED
+        assert job.error.code == "inference_transport_migration"
 
 
 async def test_expired_attempt_fenced_and_job_stops_after_three_claims(cli_jobs):

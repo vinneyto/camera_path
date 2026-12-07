@@ -12,22 +12,12 @@ import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
-from dotenv import dotenv_values, set_key, unset_key
+from dotenv import dotenv_values, set_key
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 BACKEND_ENV = BACKEND / ".env"
-LEGACY_AMQP_SETTINGS = {
-    "CAMERA_PATH_RABBITMQ_URL",
-    "CAMERA_PATH_RABBITMQ_QUEUE",
-    "CAMERA_PATH_GENERATION_OUTPUT_DIRECTORY",
-    "CAMERA_PATH_GENERATION_REQUEST_QUEUE",
-    "CAMERA_PATH_GENERATION_RESULT_QUEUE",
-    "CAMERA_PATH_PAINTER_OUTPUT_DIRECTORY",
-    "CAMERA_PATH_PAINTER_REQUEST_QUEUE",
-    "CAMERA_PATH_PAINTER_RESULT_QUEUE",
-}
 COMPOSE = ["docker", "compose", "-f", str(BACKEND / "compose.yaml")]
 
 
@@ -56,19 +46,16 @@ def create_env(path, example, extra=""):
     print(f"Created {path.relative_to(ROOT)}")
 
 
-def update_env(path, values, *, remove=()):
+def update_env(path, values):
     current = dotenv_values(path)
     changes = {key: value for key, value in values.items() if current.get(key) != value}
-    removed = current.keys() & set(remove)
-    if not changes and not removed:
+    if not changes:
         return
     with TemporaryDirectory(dir=path.parent) as temp:
         updated = Path(temp) / ".env"
         shutil.copy2(path, updated)
         for key, value in changes.items():
             set_key(updated, key, value)
-        for key in sorted(removed):
-            unset_key(updated, key)
         updated.replace(path)
 
 
@@ -82,19 +69,13 @@ def configure_env():
     if not effective_env(BACKEND_ENV).get("CAMERA_PATH_JWT_SECRET"):
         update_env(BACKEND_ENV, {"CAMERA_PATH_JWT_SECRET": secrets.token_urlsafe(48)})
     create_env(FRONTEND / ".env.local", FRONTEND / ".env.example")
-    # Keep explicit OpenAI/none, SQS and custom rotation on existing dev clones.
-    # Re-running setup is the opt-in cutover, after any old workers have drained.
-    current = dotenv_values(BACKEND_ENV)
     updates = {
         "CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG": effective_env(BACKEND_ENV).get(
             "CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG"
         )
         or "[180,0,0]",
     }
-    if current.get("CAMERA_PATH_MESSAGE_QUEUE") == "rabbitmq":
-        updates["CAMERA_PATH_MESSAGE_QUEUE"] = "none"
-        print("Migrating this clone from RabbitMQ to the Camera Path inference CLI.")
-    update_env(BACKEND_ENV, updates, remove=LEGACY_AMQP_SETTINGS)
+    update_env(BACKEND_ENV, updates)
 
 
 def migrate():
