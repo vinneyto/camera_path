@@ -7,14 +7,16 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from camera_path.config import Settings
-from camera_path.services.auth_email import AuthEmailError, code_message
+from camera_path.services.auth_email import AuthEmailError, CodePurpose, code_message
 
 
 class SesAuthEmailSender:
     def __init__(self, settings: Settings):
         self.settings = settings
 
-    async def send_code(self, recipient: str, code: str) -> None:
+    async def send_code(
+        self, recipient: str, code: str, *, purpose: CodePurpose = "sign-in"
+    ) -> None:
         def send():
             s = self.settings
             client = boto3.Session(
@@ -42,8 +44,8 @@ class SesAuthEmailSender:
                 Destination={"ToAddresses": [recipient]},
                 Content={
                     "Simple": {
-                        "Subject": {"Data": "Camera Path sign-in code", "Charset": "UTF-8"},
-                        "Body": {"Text": {"Data": code_message(code), "Charset": "UTF-8"}},
+                        "Subject": {"Data": f"Camera Path {purpose} code", "Charset": "UTF-8"},
+                        "Body": {"Text": {"Data": code_message(code, purpose), "Charset": "UTF-8"}},
                     }
                 },
             )

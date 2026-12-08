@@ -138,7 +138,7 @@ class Backend:
             base_url=self.url, timeout=15, trust_env=False, event_hooks={"response": [record]}
         )
 
-    def setup(self):
+    def setup(self, *, bootstrap_editor=False):
         subprocess.run(
             self.bootstrap,
             cwd=self.directory,
@@ -149,11 +149,12 @@ class Backend:
             timeout=30,
         )
         subprocess.run(
-            self.editor_command,
+            [*self.editor_command, "--bootstrap"] if bootstrap_editor else self.editor_command,
             cwd=self.directory,
             env=self.env,
             check=True,
-            input=f"{self.password}\n{self.password}\n",
+            stdin=subprocess.DEVNULL if bootstrap_editor else None,
+            input=None if bootstrap_editor else f"{self.password}\n{self.password}\n",
             text=True,
             stdout=self.log,
             stderr=self.log,
@@ -222,6 +223,16 @@ class Backend:
             expected,
         )
         return response
+
+    def complete_password_reset(self, payload):
+        # The fake inbox can observe delivery before the server commits its confirmation.
+        for _ in range(10):
+            response = self.client.post("/api/v1/auth/password-reset/complete", json=payload)
+            if response.status_code != 400:
+                break
+            time.sleep(0.1)
+        assert response.status_code == 204
+        assert response.content == b""
 
     def seed_legacy_job(
         self, prompt="A wooden chair", *, kind="generation", data=None, start=False, name=None

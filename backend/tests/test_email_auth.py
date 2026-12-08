@@ -11,7 +11,11 @@ from test_auth import PASSWORD, SECRET
 
 from camera_path.api import create_app
 from camera_path.config import Settings
-from camera_path.persistence.records import AuthChallengeRecord, EditorSessionRecord
+from camera_path.persistence.records import (
+    AuthChallengeRecord,
+    EditorSessionRecord,
+    PasswordResetRecord,
+)
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.auth import AuthRepository
 from camera_path.services.auth import AuthService
@@ -19,6 +23,7 @@ from camera_path.services.auth_email import AuthEmailError
 from camera_path.services.second_factor import EmailSecondFactor
 
 EMAIL = "leonid@example.com"
+RESET = "/api/v1/auth/password-reset"
 
 
 class Mailbox:
@@ -26,7 +31,7 @@ class Mailbox:
         self.messages = []
         self.fail = False
 
-    async def send_code(self, recipient, code):
+    async def send_code(self, recipient, code, *, purpose="sign-in"):
         if self.fail:
             raise AuthEmailError("not delivered")
         self.messages.append((recipient, code))
@@ -91,6 +96,107 @@ async def test_password_is_only_a_challenge_and_code_is_single_use(email_app):
         ).status_code == 401
         assert (await client.post("/api/v1/auth/logout", headers=headers)).status_code == 204
         assert (await client.get("/api/v1/auth/session", headers=headers)).status_code == 401
+
+
+async def test_password_reset_budget_and_cooldown_survive_service_restart(email_app):
+    app, service, mailbox, settings = email_app
+    clock = [service.now()]
+    service.now = lambda: clock[0]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for _ in range(5):
+            unknown = await client.post(
+                f"{RESET}/request", json={"username": "unknown@example.com"}
+            )
+            assert unknown.status_code == 202 and unknown.json().keys() == {"challenge_id"}
+        restarted = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
+        restarted.now = service.now
+        app.state.auth_service = restarted
+        limited = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        assert limited.status_code == 202 and limited.json().keys() == unknown.json().keys()
+        assert mailbox.messages == []
+
+        clock[0] += 61
+        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        challenge_id = accepted.json()["challenge_id"]
+        assert len(mailbox.messages) == 1
+        recipient, code = mailbox.messages[0]
+        assert recipient == EMAIL
+        app.state.auth_service = service
+        assert (await client.post(f"{RESET}/request", json={"username": EMAIL})).status_code == 202
+        assert len(mailbox.messages) == 1
+        async with service.repository.sessions() as session:
+            record = (await session.scalars(select(PasswordResetRecord))).one()
+            assert len(record.challenge_digest) == len(record.code_digest) == 64
+            assert record.challenge_digest != challenge_id and record.code_digest != code
+        # Restarts preserve the wrong-code attempt budget as well as the sending budget.
+        payload = {
+            "challenge_id": challenge_id,
+            "code": "00000000" if code != "00000000" else "11111111",
+            "new_password": "A new fixture password",
+        }
+        for _ in range(5):
+            assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
+        app.state.auth_service = restarted
+        payload["code"] = code
+        assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
+
+
+async def test_password_reset_rejects_expired_old_and_undelivered_codes(email_app):
+    app, service, mailbox, _ = email_app
+    clock = [service.now()]
+    service.now = lambda: clock[0]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        payload = {
+            **accepted.json(),
+            "code": mailbox.messages[-1][1],
+            "new_password": "A new fixture password",
+        }
+        clock[0] += 300
+        assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
+
+        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        payload.update(accepted.json(), code=mailbox.messages[-1][1])
+        await service.create_editor(EMAIL, PASSWORD)
+        assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
+
+        mailbox.fail = True
+        assert (await client.post(f"{RESET}/request", json={"username": EMAIL})).status_code == 202
+        async with service.repository.sessions() as session:
+            record = (await session.scalars(select(PasswordResetRecord))).one()
+            assert not record.delivered
+
+
+async def test_password_reset_is_purpose_bound_and_single_use_under_concurrency(email_app):
+    app, service, mailbox, _ = email_app
+    sign_in = await service.login(EMAIL, PASSWORD)
+    sign_in_code = mailbox.messages[-1][1]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        requested = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        payload = {
+            **requested.json(),
+            "code": mailbox.messages[-1][1],
+            "new_password": "A new fixture password",
+        }
+        assert (
+            await client.post(f"{RESET}/complete", json={**payload, "code": sign_in_code})
+        ).status_code == 422
+        assert (
+            await client.post(
+                f"{RESET}/complete", json={**payload, "challenge_id": sign_in["challenge_id"]}
+            )
+        ).status_code == 400
+        assert (
+            await client.post(
+                "/api/v1/auth/verify",
+                json={**requested.json(), "code": sign_in_code},
+            )
+        ).status_code == 401
+        responses = await asyncio.gather(
+            client.post(f"{RESET}/complete", json=payload),
+            client.post(f"{RESET}/complete", json=payload),
+        )
+        assert sorted(response.status_code for response in responses) == [204, 400]
 
 
 async def test_resend_replaces_code_preserves_attempts_and_survives_restart(email_app):

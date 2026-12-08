@@ -15,6 +15,7 @@ interface AuthContextValue {
   verify: (code: string) => Promise<void>;
   resend: () => Promise<void>;
   cancelLogin: () => void;
+  finishPasswordReset: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -125,6 +126,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
   }
 
+  async function finishPasswordReset() {
+    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
+    queryClient.setQueryData(SESSION_KEY, null);
+    cancelLogin();
+  }
+
   async function logout() {
     setPending(true);
     setError(null);
@@ -155,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verify,
         resend,
         cancelLogin,
+        finishPasswordReset,
         logout,
       }}
     >

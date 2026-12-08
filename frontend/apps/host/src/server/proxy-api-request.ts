@@ -43,7 +43,9 @@ export async function proxyApiRequest(
     if (value) headers.set(name, value);
   }
   const token = request.cookies.get(COOKIE)?.value;
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (token && !path.startsWith("/api/v1/auth/password-reset/")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   // Stream PLY uploads and SSE without buffering. Forward only to the configured origin.
   let upstream: Response;
   try {
@@ -154,7 +156,10 @@ export async function proxyApiRequest(
   }
   if (
     upstream.status === 401 ||
-    (path === "/api/v1/auth/logout" && upstream.ok)
+    (["/api/v1/auth/logout", "/api/v1/auth/password-reset/complete"].includes(
+      path,
+    ) &&
+      upstream.ok)
   ) {
     response.cookies.set(COOKIE, "", { ...cookieOptions, maxAge: 0 });
   }

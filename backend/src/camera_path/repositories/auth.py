@@ -8,6 +8,7 @@ from camera_path.persistence.records import (
     EditorRecord,
     EditorSessionRecord,
     LinkedIdentityRecord,
+    PasswordResetRecord,
     TelegramEnrollmentRecord,
 )
 
@@ -64,11 +65,29 @@ class AuthRepository:
             delete(EditorSessionRecord).where(EditorSessionRecord.id == session_id)
         )
 
+    async def clear_challenges(self, session: AsyncSession) -> None:
+        for record in (AuthChallengeRecord, PasswordResetRecord, TelegramEnrollmentRecord):
+            await session.execute(delete(record))
+
+    async def revoke_credentials(self, session: AsyncSession) -> None:
+        # Callers rotate the credential version. CLI grants, sessions and API
+        # keys are already scoped to that version.
+        await self.clear_challenges(session)
+        await session.execute(delete(EditorSessionRecord))
+
     async def replace_editor(
-        self, session: AsyncSession, username: str, password_hash: str, version: str
-    ) -> None:
+        self,
+        session: AsyncSession,
+        username: str,
+        password_hash: str,
+        version: str,
+        *,
+        create_only: bool = False,
+    ) -> bool:
         await self.lock_editor(session)
         editor = await self.editor(session)
+        if editor is not None and create_only:
+            return False
         if editor is None:
             session.add(
                 EditorRecord(
@@ -82,9 +101,8 @@ class AuthRepository:
             editor.username = username
             editor.password_hash = password_hash
             editor.credential_version = version
-        await session.execute(delete(EditorSessionRecord))
-        await session.execute(delete(AuthChallengeRecord))
-        await session.execute(delete(TelegramEnrollmentRecord))
+        await self.revoke_credentials(session)
         await session.execute(
             delete(LinkedIdentityRecord).where(LinkedIdentityRecord.editor_id == EDITOR_ID)
         )
+        return True

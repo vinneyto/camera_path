@@ -13,6 +13,13 @@ vi.mock("@host/composition/feature-pages", () => ({
       icon: () => <svg data-testid="demo-icon" />,
       component: () => null,
     },
+    {
+      path: "/password-recovery",
+      label: "Set or reset your password",
+      icon: () => null,
+      component: () => null,
+      showInNavigation: false,
+    },
   ],
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/tools/demo" }));
@@ -31,6 +38,9 @@ it("shows a second feature's icon, link and active state without a host button",
   expect(link.getAttribute("href")).toBe("/tools/demo");
   expect(link.getAttribute("aria-current")).toBe("page");
   expect(screen.getByTestId("demo-icon")).toBeTruthy();
+  expect(
+    screen.queryByRole("link", { name: /reset your password/ }),
+  ).toBeNull();
 });
 
 it("uses the same declaration in mobile navigation and closes on selection", async () => {

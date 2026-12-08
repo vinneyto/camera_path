@@ -29,6 +29,15 @@ The autonomous suite runs against local filesystem storage and SMTP. To also run
 Use the explicit Python path shown above. Verbose output names each running test.
 CI also runs this suite under a pseudo-terminal to cover interactive-terminal startup.
 
+The frontend CI workflow also exercises password setup through the Next.js proxy,
+using a disposable backend and a fake Telegram inbox. After `npm ci` in
+`frontend/` and the two `uv sync` commands above, run from the repository root:
+
+```sh
+CP_TEST_AUTH_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pyproject.toml \
+  integration/tests/test_telegram_auth.py -k test_password_setup_through_next_proxy
+```
+
 For a focused run, omit `--require-api-coverage` and select a test or module normally.
 The full run creates a JSON operation/status inventory; it deliberately never records request
 bodies, tokens, passwords or email codes. Do not infer complete semantic coverage from merely

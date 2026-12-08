@@ -121,6 +121,36 @@ def test_smtp_failure_does_not_issue_session(backend):
     b.request("POST", "/api/v1/projects", 401, json={})
 
 
+def test_password_recovery_through_email_and_normal_sign_in(backend):
+    b = backend
+    old_session = b.login()
+    pending = challenge(b)
+    login_code = b.mail.code(b.email)
+    new_password = b.password + "-new"
+    requested = b.request(
+        "POST", "/api/v1/auth/password-reset/request", 202, json={"username": b.email}, auth=False
+    )
+    assert requested.headers["cache-control"] == "no-store"
+    reset_id = requested.json()["challenge_id"]
+    reset_code = b.mail.code(b.email, purpose="password reset", digits=8)
+    payload = {"challenge_id": reset_id, "code": reset_code, "new_password": new_password}
+    b.complete_password_reset(payload)
+    b.request("POST", "/api/v1/auth/password-reset/complete", 400, json=payload)
+    b.request(
+        "GET", "/api/v1/auth/session", 401, headers={"Authorization": f"Bearer {old_session}"}
+    )
+    b.request(
+        "POST",
+        "/api/v1/auth/verify",
+        401,
+        json={"challenge_id": pending["challenge_id"], "code": login_code},
+    )
+    b.request("POST", "/api/v1/auth/login", 401, json={"username": b.email, "password": b.password})
+    b.password = new_password
+    b.login()
+    assert b.request("GET", "/api/v1/auth/session").json() == {"username": b.email}
+
+
 @pytest.mark.skipif(not os.environ.get("CP_TEST_SLOW_AUTH"), reason="real cooldown/expiry; opt-in")
 def test_real_resend_and_expiry_without_clock_override(backend):
     b = backend

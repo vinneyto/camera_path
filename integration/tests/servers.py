@@ -53,13 +53,13 @@ class Mailbox(socketserver.ThreadingTCPServer):
         self.thread = threading.Thread(target=self.serve_forever, daemon=True)
         self.thread.start()
 
-    def code(self, recipient):
+    def code(self, recipient, *, purpose="sign-in", digits=6):
         recipients, message = self.messages.get(timeout=5)
         assert recipients == [recipient]
         assert message["To"] == recipient
-        assert "sign-in code" in message["Subject"]
-        match = re.search(r"\b(\d{6})\b", message.get_body().get_content())
-        assert match, "SMTP message did not contain a six-digit code"
+        assert f"{purpose} code" in message["Subject"]
+        match = re.search(rf"\b(\d{{{digits}}})\b", message.get_body().get_content())
+        assert match, f"SMTP message did not contain a {digits}-digit code"
         return match[1]
 
     def close(self):

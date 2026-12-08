@@ -505,13 +505,14 @@ CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN=<token-from-BotFather>
 CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=<random-secret>
 ```
 
-1. Back up SQLite and run `uv run alembic upgrade head`. On a fresh install, create
-   the editor with `uv run editor-create you@example.com`. For S3 storage, install
-   with `uv sync --frozen --extra aws` and use credentials scoped to the library
-   bucket and prefix.
+1. Back up any existing SQLite database and run `uv run alembic upgrade head`.
+   For S3 storage, install with `uv sync --frozen --extra aws` and use credentials
+   scoped to the library bucket and prefix.
 2. On an existing deployment, keep the current email factor and restart with the
    bot settings. On a fresh VPS, start with `CAMERA_PATH_ENVIRONMENT=production`
-   and `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Login requires a verified link.
+   and `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Initialize an empty editor database
+   from the trusted host with `uv run editor-create --bootstrap you@example.com`.
+   This sets an undisclosed random password and refuses an existing editor.
 3. From `backend/`, using the same environment as the server, register the webhook.
 
    ```bash
@@ -530,10 +531,24 @@ CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=<random-secret>
    sessions, CLI sessions, API keys and pending sign-ins. Reissue the credentials
    you still use. The `editor-create` command replaces the editor and clears
    existing social links.
-6. In a new browser session, sign in with the editor email and password, confirm
-   the Telegram code, and upload and read a test library asset. Signing in through
-   Telegram requires no SES permissions. In Telegram mode, use **Replace Telegram**
-   from the profile to move to a new chat while you still control the old one.
+6. On a fresh VPS, open **Forgot password or need to set one?** in the sign-in
+   dialog after enrollment. Use the eight-digit reset code from the verified
+   Telegram chat and enter the new password twice in the browser. Complete this
+   password setup before handing over access.
+7. Before making the VPS the production backend, verify password recovery and
+   normal sign-in in a fresh browser session, confirm the Telegram sign-in code,
+   and upload and read a test library asset. In Telegram mode, use **Replace
+   Telegram** from the profile to move to a new chat while you still control the
+   old one.
+
+### Editor password recovery
+
+The sign-in dialog links to `/password-recovery`. The configured second factor
+sends the reset code to the editor's registered email or verified Telegram chat.
+Codes expire after five minutes. A new code can be requested after one minute.
+The reset revokes web sessions, CLI credentials, API keys and pending sign-ins.
+The verified Telegram link is retained. Sign in again with the new password and
+the normal second factor.
 
 The bot initially needs a private chat started by the editor. It sends sign-in codes to
 the verified chat. Enter codes in Camera Path and keep the bot token, webhook secret,

@@ -48,6 +48,16 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.3"
+      - name: Password setup through the Next.js proxy and real backend
+        env:
+          CP_TEST_AUTH_PROXY: "1"
+        run: |
+          uv sync --frozen --project backend
+          uv sync --frozen --project integration
+          integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_telegram_auth.py -k test_password_setup_through_next_proxy
       - run: npm run build
         working-directory: frontend
 

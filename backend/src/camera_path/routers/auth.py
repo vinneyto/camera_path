@@ -1,12 +1,17 @@
 from collections.abc import Callable
 from typing import Annotated, Any, TypeVar
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from camera_path.services.auth import AuthService
+from camera_path.services.auth import (
+    MAX_EDITOR_PASSWORD_LENGTH,
+    MIN_EDITOR_PASSWORD_LENGTH,
+    AuthService,
+)
+from camera_path.services.password_reset import PASSWORD_RESET_CODE_LENGTH, PasswordResetService
 from camera_path.services.second_factor import SecondFactorChannel
 
 bearer = HTTPBearer(auto_error=False)
@@ -77,6 +82,27 @@ class VerifyRequest(ChallengeRequest):
     code: SecretStr = Field(min_length=6, max_length=6)
 
 
+class PasswordResetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=128)
+
+
+class PasswordResetResponse(BaseModel):
+    challenge_id: str = Field(repr=False)
+
+
+class PasswordResetConfirmation(ChallengeRequest):
+    model_config = ConfigDict(extra="forbid")
+
+    code: SecretStr = Field(
+        min_length=PASSWORD_RESET_CODE_LENGTH, max_length=PASSWORD_RESET_CODE_LENGTH
+    )
+    new_password: SecretStr = Field(
+        min_length=MIN_EDITOR_PASSWORD_LENGTH, max_length=MAX_EDITOR_PASSWORD_LENGTH
+    )
+
+
 def request_source(request: Request) -> str:
     # Use the immediate peer, never client-supplied X-Forwarded-For.
     # Behind Next/Nginx this deliberately shares a conservative proxy budget.
@@ -88,6 +114,51 @@ class SessionResponse(BaseModel):
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
+
+
+@router.post(
+    "/password-reset/request",
+    status_code=202,
+    response_model=PasswordResetResponse,
+    operation_id="requestEditorPasswordReset",
+    summary="Request a password reset code",
+    description="Always acknowledge the request. Deliver a code only to an eligible editor.",
+)
+async def request_password_reset(
+    data: PasswordResetRequest,
+    service: AuthServiceDep,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+) -> PasswordResetResponse:
+    reset = PasswordResetService(service)
+    challenge_id, may_send = await reset.request(request_source(request))
+    if may_send:
+        background.add_task(reset.deliver, data.username, challenge_id)
+    response.headers["Cache-Control"] = "no-store"
+    return PasswordResetResponse(challenge_id=challenge_id)
+
+
+@router.post(
+    "/password-reset/complete",
+    status_code=204,
+    operation_id="completeEditorPasswordReset",
+    summary="Set the editor password using a password reset code",
+    description="Consume the reset code, change the password and revoke existing credentials.",
+    responses={
+        400: {"description": "Invalid, exhausted, or expired reset challenge."},
+        429: {"description": "Too many password reset attempts."},
+    },
+)
+async def complete_password_reset(
+    data: PasswordResetConfirmation, service: AuthServiceDep, request: Request
+) -> None:
+    await PasswordResetService(service).complete(
+        data.challenge_id,
+        data.code.get_secret_value(),
+        data.new_password.get_secret_value(),
+        request_source(request),
+    )
 
 
 @router.post(

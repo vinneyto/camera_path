@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.config import Settings
 from camera_path.persistence.records import EditorRecord, LinkedIdentityRecord
-from camera_path.services.auth_email import code_message
+from camera_path.services.auth_email import CodePurpose, code_message
 from camera_path.services.second_factor import SecondFactorDeliveryError
 
 
@@ -83,5 +83,7 @@ class TelegramSecondFactor:
         identity = await session.get(LinkedIdentityRecord, (editor.id, self.channel))
         return identity.private_chat_id if identity else None
 
-    async def send_code(self, recipient: str, code: str) -> None:
-        await self.bot.send_message(recipient, code_message(code))
+    async def send_code(
+        self, recipient: str, code: str, *, purpose: CodePurpose = "sign-in"
+    ) -> None:
+        await self.bot.send_message(recipient, code_message(code, purpose))

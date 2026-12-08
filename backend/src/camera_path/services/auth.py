@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 PASSWORD_HASH = PasswordHash.recommended()
 DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
+MIN_EDITOR_PASSWORD_LENGTH = 6
+MAX_EDITOR_PASSWORD_LENGTH = 1024
 
 
 class AuthService:
@@ -52,7 +54,7 @@ class AuthService:
     def digest(self, value: str) -> str:
         return hmac.new(self.signing_secret().encode(), value.encode(), hashlib.sha256).hexdigest()
 
-    async def throttle(self, operation: str, source: str, *, sending: bool = False) -> None:
+    async def rate_limited(self, operation: str, source: str, *, sending: bool = False) -> bool:
         now = self.now()
         limit = 5 if sending else (10 if operation == "login" else 30)
         keys = [
@@ -60,8 +62,11 @@ class AuthService:
             (f"{operation}:source:{self.digest(source)}:{now // 60}", limit, now + 120),
         ]
         if sending:
-            keys.append((f"send:hour:{now // 3600}", 20, now + 7200))
-        if await self.repository.throttle(keys, now):
+            keys.append((f"{operation}:hour:{now // 3600}", 20, now + 7200))
+        return await self.repository.throttle(keys, now)
+
+    async def throttle(self, operation: str, source: str, *, sending: bool = False) -> None:
+        if await self.rate_limited(operation, source, sending=sending):
             raise HTTPException(
                 429, "Too many sign-in attempts; retry later", headers={"Retry-After": "60"}
             )
@@ -305,9 +310,18 @@ class AuthService:
         async with self.repository.sessions.begin() as session:
             await self.repository.revoke_session(session, session_id)
 
-    async def create_editor(self, username: str, password: str) -> None:
+    async def create_editor(self, username: str, password: str | None) -> None:
         self.signing_secret()
         username = normalize_email(username)
-        password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
+        bootstrap = password is None
+        if bootstrap and self.second_factor == "off":
+            raise HTTPException(409, "Configure a second factor before bootstrapping the editor")
+        password_hash = await asyncio.to_thread(
+            PASSWORD_HASH.hash, secrets.token_urlsafe(32) if password is None else password
+        )
         async with self.repository.sessions.begin() as session:
-            await self.repository.replace_editor(session, username, password_hash, str(uuid4()))
+            created = await self.repository.replace_editor(
+                session, username, password_hash, str(uuid4()), create_only=bootstrap
+            )
+            if not created:
+                raise HTTPException(409, "An editor already exists")
