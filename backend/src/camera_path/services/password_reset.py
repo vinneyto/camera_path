@@ -5,12 +5,19 @@ import secrets
 from uuid import uuid4
 
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from camera_path.persistence.records import PasswordResetRecord
+from camera_path.persistence.records import (
+    EditorPasswordSetupRecord,
+    EditorRecord,
+    LinkedIdentityRecord,
+    PasswordResetRecord,
+)
 from camera_path.repositories.auth import EDITOR_ID
 from camera_path.services.auth import PASSWORD_HASH, AuthService
 from camera_path.services.auth_email import normalize_email
 from camera_path.services.second_factor import SecondFactorDeliveryError
+from camera_path.services.telegram_bot import TelegramSecondFactor
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +35,31 @@ class PasswordResetService:
     def _challenge_digest(self, challenge_id: str) -> str:
         return self.auth.digest(f"password-reset:challenge:{challenge_id}")
 
-    def _code_digest(self, challenge_id: str, code: str) -> str:
-        return self.auth.digest(f"password-reset:code:{challenge_id}:{code}")
+    def _code_digest(
+        self, challenge_id: str, code: str, setup: EditorPasswordSetupRecord | None
+    ) -> str:
+        payload = f"password-reset:code:{challenge_id}:{code}"
+        if setup is not None:
+            payload += (
+                f":telegram-setup:{setup.editor_id}:{setup.credential_version}"
+                f":{setup.telegram_bot_id}:{setup.telegram_user_id}"
+            )
+        return self.auth.digest(payload)
+
+    async def _telegram_setup(
+        self, session: AsyncSession, editor: EditorRecord
+    ) -> EditorPasswordSetupRecord | None:
+        setup = await session.get(EditorPasswordSetupRecord, editor.id)
+        return setup if setup is not None and setup.telegram_user_id is not None else None
+
+    def _bound_to_telegram(self, setup: EditorPasswordSetupRecord, editor: EditorRecord) -> bool:
+        factor = self.auth.factor
+        return (
+            self.auth.second_factor == "telegram"
+            and isinstance(factor, TelegramSecondFactor)
+            and setup.credential_version == editor.credential_version
+            and setup.telegram_bot_id == factor.bot.id
+        )
 
     async def request(self, source: str) -> tuple[str, bool]:
         limited = await self.auth.rate_limited("password-reset-request", source, sending=True)
@@ -58,7 +88,13 @@ class PasswordResetService:
             record = await session.get(PasswordResetRecord, editor.id)
             if record is not None and record.resend_at > now:
                 return
-            recipient = await factor.recipient(session, editor)
+            setup = await self._telegram_setup(session, editor)
+            if setup is not None:
+                if not self._bound_to_telegram(setup, editor):
+                    return
+                recipient = setup.telegram_user_id
+            else:
+                recipient = await factor.recipient(session, editor)
             if recipient is None:
                 return
             if record is None:
@@ -67,12 +103,15 @@ class PasswordResetService:
             record.credential_version = editor.credential_version
             record.provider = factor.channel
             record.challenge_digest = challenge_digest
-            record.code_digest = self._code_digest(challenge_id, code)
+            record.code_digest = self._code_digest(challenge_id, code, setup)
             record.expires_at = now + RESET_TTL
             record.resend_at = now + RESET_COOLDOWN
             record.attempts = 0
             record.delivered = False
         try:
+            if setup is not None:
+                assert isinstance(factor, TelegramSecondFactor)
+                await factor.bot.require_private_chat(recipient)
             await factor.send_code(recipient, code, purpose="password reset")
         except SecondFactorDeliveryError:
             logger.warning("Password reset code delivery failed through %s", factor.channel)
@@ -106,7 +145,22 @@ class PasswordResetService:
                 and hmac.compare_digest(record.challenge_digest, challenge_digest)
             ):
                 record.attempts += 1
-                if hmac.compare_digest(record.code_digest, self._code_digest(challenge_id, code)):
+                setup = await self._telegram_setup(session, editor)
+                if (
+                    setup is None or self._bound_to_telegram(setup, editor)
+                ) and hmac.compare_digest(
+                    record.code_digest, self._code_digest(challenge_id, code, setup)
+                ):
+                    if setup is not None:
+                        session.add(
+                            LinkedIdentityRecord(
+                                editor_id=editor.id,
+                                provider="telegram",
+                                external_user_id=setup.telegram_user_id,
+                                private_chat_id=setup.telegram_user_id,
+                                verified_at=self.auth.now(),
+                            )
+                        )
                     editor.password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
                     editor.credential_version = str(uuid4())
                     await self.repository.revoke_credentials(session)

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import ssl
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -19,6 +20,12 @@ API_HOST = "api.telegram.org"
 TLS_CONTEXT = ssl.create_default_context()
 MAX_RESPONSE_BYTES = 2**20
 POLL_TIMEOUT = 20
+
+
+def validate_user_id(value: str) -> str:
+    if not re.fullmatch(r"[1-9][0-9]{0,15}", value) or int(value) >= 2**52:
+        raise ValueError("Provide a positive numeric Telegram user ID")
+    return value
 
 
 class TelegramApiError(SecondFactorDeliveryError):
@@ -112,6 +119,16 @@ class TelegramBot:
 
     async def send_message(self, chat_id: str, message: str) -> None:
         await self._post("sendMessage", {"chat_id": chat_id, "text": message})
+
+    async def require_private_chat(self, user_id: str) -> None:
+        chat = await self._post("getChat", {"chat_id": user_id})
+        if (
+            not isinstance(chat, dict)
+            or chat.get("type") != "private"
+            or type(chat.get("id")) is not int
+            or str(chat["id"]) != user_id
+        ):
+            raise TelegramApiError()
 
     async def get_updates(self, offset: int | None) -> list:
         payload: dict[str, Any] = {"timeout": POLL_TIMEOUT, "limit": 20}

@@ -519,23 +519,44 @@ Choose the incoming update transport with `CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT`.
    For S3 storage, install with `uv sync --frozen --extra aws` and use credentials
    scoped to the library bucket and prefix.
 2. For a fresh VPS, set `CAMERA_PATH_ENVIRONMENT=production` and
-   `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Start the API and the selected
-   update transport. In polling mode, wait for `Telegram poller started.`
-   In a trusted terminal using the same backend environment and database, run
-   `uv run editor-create --bootstrap you@example.com`. This sets an undisclosed
-   random password and refuses an existing editor.
-3. Run `uv run telegram-auth enroll` in that trusted terminal. Open the private
-   link there, press **Start** in Telegram, and enter the bot's linking code at
-   the terminal prompt. Keep the bot token, signing key, private link and codes
-   private. Enter codes only at the terminal or in the Camera Path flow that
-   requested them.
-4. On a fresh VPS, open **Forgot password or need to set one?** in the sign-in
-   dialog after enrollment. Use the eight-digit reset code from the verified
-   Telegram chat and enter the new password twice in the browser. Complete this
-   password setup before handing over access.
+   `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Set `CAMERA_PATH_CLI_WEB_URL` to
+   the public HTTPS frontend URL. Start the API and the selected update
+   transport. In polling mode, wait for `Telegram poller started.`
+3. Run the following in a trusted backend terminal with the API's settings and
+   database. An administrator or an agent with this deployment task supplies the
+   owner's email and numeric Telegram user ID.
+
+   ```sh
+   uv run editor-create --bootstrap --telegram-user-id 123456789 you@example.com
+   ```
+
+   With `CAMERA_PATH_CLI_WEB_URL=https://editor.example.com`, the command prints
+   `Set your password at https://editor.example.com/password-recovery`, along
+   with the configured bot's link. Give the owner both links.
+
+4. The owner opens the bot in Telegram and presses **Start**, then opens the
+   password setup URL and requests a code using the registered email. The bot
+   sends an eight-digit code to the selected private chat. The owner enters the
+   code and chooses a password in the browser. Completing this step verifies
+   the Telegram identity. The owner can then sign in with email and password
+   and receive the sign-in code in the same bot.
 5. Before making the VPS the production backend, verify password recovery and
    normal sign-in in a fresh browser session, confirm the Telegram sign-in code,
    and upload and read a test library asset.
+
+Rerun the same bootstrap command to reprint the links for a pending setup.
+A plain `--bootstrap` made with this version can also be resumed once with a
+Telegram user ID, provided the editor still has a pending password setup and
+has no verified Telegram identity. The command refuses a different destination
+for an existing setup and refuses initialized accounts. The existing interactive
+`editor-create EMAIL` command replaces the editor, so keep it out of an agent's
+bootstrap command allowlist.
+
+Older releases did not record whether the initial password had been set. For an
+older bootstrap with a verified Telegram identity, the owner can use
+`/password-recovery` directly. If there is no verified identity, use the
+existing trusted-host `telegram-auth enroll` recovery flow with the owner
+entering their own linking code, then send the owner to `/password-recovery`.
 
 For an existing email deployment, keep the current factor while starting the new
 transport. Sign in, choose **Link Telegram**, confirm the password and email code,
