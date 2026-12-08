@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from camera_path.persistence.enums import JobStatus, LibraryAssetStatus
 from camera_path.persistence.records import (
+    ChatAttachmentRecord,
     JobRecord,
     LibraryAssetFileRecord,
     LibraryAssetRecord,
@@ -258,12 +259,21 @@ class LibraryService:
                 session.add(record)
                 await session.flush()
                 # The insert acquires SQLite's write lock before the quota is checked.
+                completed_attachment = (
+                    select(ChatAttachmentRecord.id)
+                    .where(
+                        ChatAttachmentRecord.asset_id == LibraryAssetRecord.id,
+                        ChatAttachmentRecord.ready.is_(True),
+                    )
+                    .exists()
+                )
                 count, total = (
                     await session.execute(
                         select(func.count(), func.sum(LibraryAssetRecord.size_bytes)).where(
                             LibraryAssetRecord.status == LibraryAssetStatus.PENDING,
                             LibraryAssetRecord.created_at
                             >= datetime.now(UTC) - UPLOAD_RESERVATION_WINDOW,
+                            ~completed_attachment,
                         )
                     )
                 ).one()

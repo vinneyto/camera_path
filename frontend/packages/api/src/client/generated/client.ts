@@ -5096,6 +5096,11 @@ export type startJobResponse401 = {
   status: 401
 }
 
+export type startJobResponse403 = {
+  data: void
+  status: 403
+}
+
 export type startJobResponse422 = {
   data: HTTPValidationError
   status: 422
@@ -5104,7 +5109,7 @@ export type startJobResponse422 = {
 export type startJobResponseSuccess = (startJobResponse200) & {
   headers: Headers;
 };
-export type startJobResponseError = (startJobResponse401 | startJobResponse422) & {
+export type startJobResponseError = (startJobResponse401 | startJobResponse403 | startJobResponse422) & {
   headers: Headers;
 };
 
@@ -7412,6 +7417,11 @@ export type replaceAnchorWithAssetResponse401 = {
   status: 401
 }
 
+export type replaceAnchorWithAssetResponse403 = {
+  data: void
+  status: 403
+}
+
 export type replaceAnchorWithAssetResponse404 = {
   data: ErrorResponse
   status: 404
@@ -7435,7 +7445,7 @@ export type replaceAnchorWithAssetResponse428 = {
 export type replaceAnchorWithAssetResponseSuccess = (replaceAnchorWithAssetResponse201) & {
   headers: Headers;
 };
-export type replaceAnchorWithAssetResponseError = (replaceAnchorWithAssetResponse401 | replaceAnchorWithAssetResponse404 | replaceAnchorWithAssetResponse409 | replaceAnchorWithAssetResponse422 | replaceAnchorWithAssetResponse428) & {
+export type replaceAnchorWithAssetResponseError = (replaceAnchorWithAssetResponse401 | replaceAnchorWithAssetResponse403 | replaceAnchorWithAssetResponse404 | replaceAnchorWithAssetResponse409 | replaceAnchorWithAssetResponse422 | replaceAnchorWithAssetResponse428) & {
   headers: Headers;
 };
 

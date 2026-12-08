@@ -7937,6 +7937,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required to run anchor replacement."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9225,6 +9228,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {

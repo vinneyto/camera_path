@@ -1,4 +1,7 @@
+import json
 import time
+from copy import deepcopy
+from types import SimpleNamespace
 
 import jwt
 import pytest
@@ -8,6 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.dev import library_routes
+from camera_path.models import Anchor, Project, ScenePoint
 from camera_path.repositories import ProjectRepository
 from camera_path.routers import (
     anchors,
@@ -25,6 +29,7 @@ from camera_path.routers import (
     trajectory,
 )
 from camera_path.routers.auth import require_client, require_editor
+from camera_path.services.job_pass_models import JOB_DEFINITION_EXAMPLE
 
 SECRET = "test-secret-with-at-least-thirty-two-bytes"
 PASSWORD = "correct horse battery staple"
@@ -54,6 +59,119 @@ async def sign_in(client):
     )
     assert result.status_code == 200
     return result.json()["access_token"]
+
+
+async def agent_bearer(client, editor, *, allow_destructive=False):
+    response = await client.post(
+        "/api/v1/auth/api-keys",
+        headers=editor,
+        json={"name": "Test agent", "role": "agent", "allow_destructive": allow_destructive},
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": f"Bearer {response.json()['api_key']}"}
+
+
+@pytest.mark.parametrize("suffix", ["", "/stream"], ids=["json", "sse"])
+@pytest.mark.parametrize("role", ["standard-key", "destructive-key", "editor"])
+async def test_chat_enforces_tool_permissions(auth_app, monkeypatch, role, suffix):
+    point = ScenePoint(label="Point", position=(1, 2, 3))
+    anchor = Anchor(label="Anchor", surface_position=(0, 0, 0))
+    repository = auth_app.state.project_repository
+    project = await repository.create(
+        Project(scene_points={point.id: point}, anchors={anchor.id: anchor})
+    )
+    allowed = role != "standard-key"
+    calls = [
+        ("delete_scene_point", {"id": point.id, "cascade": False}),
+        ("delete_anchor", {"id": anchor.id}),
+        ("set_default_speed", {"speed": 2}),
+    ]
+    outputs = []
+
+    async def respond(*, input, tools, stream=False, **_):
+        if calls:
+            name, arguments = calls.pop(0)
+            assert (name in {tool["name"] for tool in tools}) == (
+                allowed or name == "set_default_speed"
+            )
+            response = SimpleNamespace(
+                output=[
+                    SimpleNamespace(
+                        type="function_call",
+                        name=name,
+                        arguments=json.dumps(arguments),
+                        call_id=name,
+                    )
+                ],
+                output_text="",
+            )
+        else:
+            outputs.extend(
+                json.loads(item["output"])
+                for item in input
+                if isinstance(item, dict) and item.get("type") == "function_call_output"
+            )
+            response = SimpleNamespace(output=[], output_text="Done")
+
+        async def events():
+            yield SimpleNamespace(type="response.completed", response=response)
+
+        return events() if stream else response
+
+    auth_app.state.trajectory_agent.api_key = "test-only"
+    monkeypatch.setattr(
+        "camera_path.agent.trajectory_agent.AsyncOpenAI",
+        lambda **_: SimpleNamespace(responses=SimpleNamespace(create=respond)),
+    )
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        headers = (
+            editor
+            if role == "editor"
+            else await agent_bearer(client, editor, allow_destructive=allowed)
+        )
+        response = await client.post(
+            f"/api/v1/projects/{project.id}/chat/messages{suffix}",
+            headers={**headers, "If-Match": f'"{project.revision}"'},
+            json={"id": "chat-permissions", "message": "Edit the scene"},
+        )
+    assert response.status_code == 200, response.text
+    assert "Done" in response.text
+    assert len(outputs) == 3
+    assert [output.get("status") == "error" for output in outputs] == [
+        not allowed,
+        not allowed,
+        False,
+    ]
+    if not allowed:
+        assert all("destructive operations" in output["error"] for output in outputs[:2])
+    saved = await repository.get(project.id)
+    assert (point.id in saved.scene_points) == (not allowed)
+    assert (anchor.id in saved.anchors) == (not allowed)
+    assert saved.motion_profile.default_speed == 2
+
+
+async def test_agent_needs_destructive_permission_to_start_anchor_replacement(auth_app):
+    anchor = Anchor(label="Anchor", surface_position=(0, 0, 0), lift=1)
+    project = await auth_app.state.project_repository.create(Project(anchors={anchor.id: anchor}))
+    definition = deepcopy(JOB_DEFINITION_EXAMPLE)
+    definition["passes"][-1]["input"].update(project_id=project.id, anchor_id=anchor.id)
+    base = "/api/v1/jobs"
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        agent = await agent_bearer(client, editor)
+        direct = await client.post(
+            f"/api/v1/projects/{project.id}/anchors/{anchor.id}/replace-with-asset",
+            headers={**agent, "If-Match": f'"{project.revision}"'},
+            json={"library_asset_id": "unneeded-for-auth-check"},
+        )
+        assert direct.status_code == 403
+        created = await client.post(base, headers=agent, json={"definition": definition})
+        assert created.status_code == 201, created.text
+        path = f"{base}/{created.json()['id']}"
+        assert (await client.post(f"{path}/start", headers=agent)).status_code == 403
+        assert (await client.get(path)).json()["status"] == "draft"
+        assert (await client.post(f"{path}/start", headers=editor)).json()["status"] == "queued"
 
 
 async def test_credentials_write_and_revocation(auth_app):

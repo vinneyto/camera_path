@@ -32,10 +32,16 @@ from camera_path.models import (
 from camera_path.repositories import ProjectRepository, RevisionConflictError
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services import ChatService, TrajectoryService
+from camera_path.services.api_keys import DESTRUCTIVE_PERMISSION_REQUIRED
 from camera_path.services.library_metadata import LibraryError
 from camera_path.trajectory import validate_project
 
 MAX_TOOL_ROUNDS = 32
+
+
+def is_destructive_tool(name: str) -> bool:
+    return name.startswith("delete_") or name == "replace_anchor_with_asset"
+
 
 JOB_PROMPT = """
 Use submit_job for generation. Put all dependent generation and replacement passes in one job.
@@ -514,8 +520,11 @@ class TrajectoryAgent:
         self.api_key = api_key
         self.scene_tools = scene_tools
 
-    def available_tools(self):
-        return TOOLS + (SCENE_TOOLS if self.scene_tools else [])
+    def available_tools(self, allow_destructive: bool):
+        tools = TOOLS + (SCENE_TOOLS if self.scene_tools else [])
+        if allow_destructive:
+            return tools
+        return [tool for tool in tools if not is_destructive_tool(tool["name"])]
 
     def ensure_available(self) -> None:
         if not self.api_key:
@@ -589,7 +598,11 @@ class TrajectoryAgent:
             inputs.append({"role": item.role, "content": content})
         return inputs
 
-    async def _run_tool(self, draft, expected, message_id, name, raw_arguments, request):
+    async def _run_tool(
+        self, draft, expected, message_id, name, raw_arguments, request, *, allow_destructive: bool
+    ):
+        if not allow_destructive and is_destructive_tool(name):
+            return draft, expected, {"status": "error", "error": DESTRUCTIVE_PERMISSION_REQUIRED}
         if name == "get_project_state" and self.scene_tools:
             output = self._execute(draft, name, {})
             output["project_id"] = draft.id
@@ -609,7 +622,9 @@ class TrajectoryAgent:
                 draft = await self.trajectory_service.save_agent_draft(draft, expected)
                 expected = draft.revision
                 flushed = True
-            output = await self.scene_tools.execute(draft, message_id, name, args, request)
+            output = await self.scene_tools.execute(
+                draft, message_id, name, args, request, allow_destructive=allow_destructive
+            )
         except (
             KeyError,
             TypeError,
@@ -633,6 +648,8 @@ class TrajectoryAgent:
         selected_object_id=None,
         attachment_ids=None,
         request=None,
+        *,
+        allow_destructive: bool = True,
     ) -> ChatResult:
         draft = await self.chat_service.save_user_message(
             project_id, message_id, message, selected_object_id, attachment_ids
@@ -647,7 +664,7 @@ class TrajectoryAgent:
             response = await client.responses.create(
                 model=self.model,
                 instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
-                tools=self.available_tools(),
+                tools=self.available_tools(allow_destructive),
                 input=inputs,
                 parallel_tool_calls=False,
             )
@@ -659,7 +676,13 @@ class TrajectoryAgent:
             for call in calls:
                 previous_revision = expected_revision
                 draft, expected_revision, output = await self._run_tool(
-                    draft, expected_revision, message_id, call.name, call.arguments, request
+                    draft,
+                    expected_revision,
+                    message_id,
+                    call.name,
+                    call.arguments,
+                    request,
+                    allow_destructive=allow_destructive,
                 )
                 if expected_revision != previous_revision:
                     baseline = draft.model_copy(deep=True)
@@ -680,6 +703,8 @@ class TrajectoryAgent:
         selected_object_id=None,
         attachment_ids=None,
         request=None,
+        *,
+        allow_destructive: bool = True,
     ) -> AsyncIterator[dict[str, Any]]:
         draft = await self.chat_service.save_user_message(
             project_id, message_id, message, selected_object_id, attachment_ids
@@ -696,7 +721,7 @@ class TrajectoryAgent:
             stream = await client.responses.create(
                 model=self.model,
                 instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
-                tools=self.available_tools(),
+                tools=self.available_tools(allow_destructive),
                 input=inputs,
                 parallel_tool_calls=False,
                 stream=True,
@@ -726,7 +751,13 @@ class TrajectoryAgent:
             for call in calls:
                 previous_revision = expected_revision
                 draft, expected_revision, output = await self._run_tool(
-                    draft, expected_revision, message_id, call.name, call.arguments, request
+                    draft,
+                    expected_revision,
+                    message_id,
+                    call.name,
+                    call.arguments,
+                    request,
+                    allow_destructive=allow_destructive,
                 )
                 if expected_revision != previous_revision:
                     baseline = draft.model_copy(deep=True)

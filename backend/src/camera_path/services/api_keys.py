@@ -16,6 +16,7 @@ from camera_path.services.auth import AuthService
 
 API_KEY_PREFIX = "cpkey_"
 API_KEY_TTL = 30 * 86400
+DESTRUCTIVE_PERMISSION_REQUIRED = "This agent key cannot perform destructive operations"
 ApiKeyRole = Literal["agent", "worker"]
 
 
@@ -138,7 +139,13 @@ class ApiKeyService:
                 )
             )
 
-    async def principal(self, token: str, role: ApiKeyRole, *, destructive: bool = False) -> str:
+    async def principal(self, token: str, role: ApiKeyRole) -> str:
+        return (await self._authenticate(token, role)).id
+
+    async def agent_allows_destructive(self, token: str) -> bool:
+        return (await self._authenticate(token, "agent")).allow_destructive
+
+    async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:
             raise self.editor_auth.unauthorized()
         async with self.repository.sessions() as session:
@@ -151,6 +158,9 @@ class ApiKeyService:
             )
             if key is None:
                 raise self.editor_auth.unauthorized()
-            if destructive and not key.allow_destructive:
-                raise HTTPException(403, "This agent key cannot perform destructive operations")
-            return key.id
+            return key
+
+
+def require_destructive_permission(allow_destructive: bool) -> None:
+    if not allow_destructive:
+        raise HTTPException(403, DESTRUCTIVE_PERMISSION_REQUIRED)

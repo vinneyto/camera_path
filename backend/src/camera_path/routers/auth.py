@@ -6,7 +6,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from camera_path.services.api_keys import API_KEY_PREFIX
+from camera_path.services.api_keys import API_KEY_PREFIX, require_destructive_permission
 from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
@@ -33,15 +33,20 @@ async def require_editor(service: AuthServiceDep, credentials: Credentials) -> s
 
 async def require_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> None:
+) -> bool:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        endpoint = request.scope.get("endpoint")
-        destructive = request.method == "DELETE" or getattr(endpoint, "__destructive__", False)
-        await request.app.state.api_key_service.principal(
-            credentials.credentials, "agent", destructive=destructive
+        allow_destructive = await request.app.state.api_key_service.agent_allows_destructive(
+            credentials.credentials
         )
-    else:
-        await require_editor(service, credentials)
+        endpoint = request.scope.get("endpoint")
+        if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
+            require_destructive_permission(allow_destructive)
+        return allow_destructive
+    await require_editor(service, credentials)
+    return True
+
+
+ClientDestructivePermission = Annotated[bool, Depends(require_client)]
 
 
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])

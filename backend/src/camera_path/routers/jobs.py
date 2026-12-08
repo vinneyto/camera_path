@@ -3,10 +3,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
-from starlette.background import BackgroundTask
+from starlette.types import Receive, Scope, Send
 
 from camera_path.models import ErrorResponse
-from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    ClientDestructivePermission,
+    client_authenticated,
+)
+from camera_path.services.job_events import JobEventStreams, JobStream
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
     JobDefinition,
@@ -104,10 +109,15 @@ async def replace_job_definition(job_id: UUID, data: JobDefinition, request: Req
     "/{job_id}/start",
     operation_id="startJob",
     description="Queue a draft or resume a stopped job with its definition and completed passes.",
+    responses={403: {"description": "Destructive permission required to run anchor replacement."}},
 )
 @client_authenticated
-async def start_job(job_id: UUID, request: Request) -> PassJob:
-    return await request.app.state.pass_job_service.start(job_id, request)
+async def start_job(
+    job_id: UUID, request: Request, allow_destructive: ClientDestructivePermission
+) -> PassJob:
+    return await request.app.state.pass_job_service.start(
+        job_id, request, allow_destructive=allow_destructive
+    )
 
 
 @router.post(
@@ -180,6 +190,23 @@ async def get_job_source_image(job_id: str, request: Request):
     return Response(raw, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
+class JobStatusResponse(StreamingResponse):
+    def __init__(self, service: JobEventStreams, stream: JobStream) -> None:
+        super().__init__(
+            service.events(stream),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+        self.service = service
+        self.stream = stream
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.service.close(self.stream)
+
+
 @router.get(
     "/{job_id}/events",
     operation_id="streamJobStatus",
@@ -192,10 +219,4 @@ async def get_job_source_image(job_id: str, request: Request):
 )
 async def stream_job_status(job_id: str, request: Request) -> StreamingResponse:
     service = request.app.state.job_event_streams
-    stream = await service.subscribe(job_id)
-    return StreamingResponse(
-        service.events(stream),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        background=BackgroundTask(service.close, stream),
-    )
+    return JobStatusResponse(service, await service.subscribe(job_id))
