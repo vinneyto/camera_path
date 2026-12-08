@@ -62,6 +62,7 @@ jobs:
           version: "0.10.3"
       - run: uv sync --frozen --project backend --extra aws
       - run: uv sync --frozen --project integration
+      - run: uv sync --frozen --project cli --no-dev
       - run: backend/.venv/bin/ruff check integration
       - run: backend/.venv/bin/ruff format --check integration
       - name: Existing backend unit and in-process integration tests
@@ -70,6 +71,7 @@ jobs:
       - name: Autonomous HTTP contract tests in a real terminal
         env:
           CP_TEST_SLOW_AUTH: ${{ inputs.slow_auth && '1' || '' }}
+          CP_REQUIRE_AGENT_UNIX_SOCKET: "1"
         run: >-
           python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))'
           integration/.venv/bin/python -m pytest -c integration/pyproject.toml

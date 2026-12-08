@@ -11,6 +11,7 @@ is needed.
 ```sh
 uv sync --frozen --project backend
 uv sync --frozen --project integration
+uv sync --frozen --project cli --no-dev
 integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests \
   --require-api-coverage --api-report=integration/api-coverage.json
 ```
@@ -21,6 +22,7 @@ is already in `integration/`, use this equivalent sequence:
 ```sh
 uv sync --frozen --project ../backend
 uv sync --frozen
+uv sync --frozen --project ../cli --no-dev
 .venv/bin/python -m pytest tests --require-api-coverage --api-report=api-coverage.json
 ```
 
@@ -31,7 +33,7 @@ CI also runs this suite under a pseudo-terminal to cover interactive-terminal st
 
 The frontend CI workflow also exercises password setup through the Next.js proxy,
 using a disposable backend and a fake Telegram inbox. After `npm ci` in
-`frontend/` and the two `uv sync` commands above, run from the repository root:
+`frontend/` and the `uv sync` commands above, run from the repository root:
 
 ```sh
 CP_TEST_AUTH_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pyproject.toml \

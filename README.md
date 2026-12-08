@@ -9,7 +9,7 @@ OpenAPI and the generated frontend client describe the HTTP interface.
 camera_path/
 ├── backend/     # FastAPI application, geometry compiler, agent and tests
 ├── frontend/    # Next.js camera-path editor
-├── cli/         # Camera Path CLI and device login
+├── cli/         # Agent and inference worker CLIs
 ├── job_worker/  # Local pass worker, ComfyUI, Trellis and legacy Painter
 ├── infra/       # AWS deployment
 ├── integration/ # HTTP integration and legacy compatibility tests
@@ -69,6 +69,12 @@ production. After pulling a schema change, run `./scripts/dev.sh migrate`.
 See [backend](backend/README.md) and [frontend](frontend/README.md) setup docs
 and the [Trellis](job_worker/trellis/README.md) and [Painter](job_worker/painter/README.md)
 runner docs.
+
+## External agents
+
+Use `camera-path-agent` to create jobs from JSON, start them and read their status.
+The [agent setup guide](cli/README.md) covers remote use with
+an API key and local key issuance on the Linux backend host.
 
 ## AWS infrastructure
 

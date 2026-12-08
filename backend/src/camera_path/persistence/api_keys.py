@@ -1,6 +1,6 @@
 """Persist API key metadata and digests."""
 
-from sqlalchemy import CheckConstraint, Integer, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Integer, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from camera_path.persistence.records import Base
@@ -16,3 +16,12 @@ class ApiKeyRecord(Base):
     digest: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class LocalAgentKeyRecord(Base):
+    __tablename__ = "local_agent_keys"
+
+    uid: Mapped[int] = mapped_column(Integer, primary_key=True)
+    api_key_id: Mapped[str] = mapped_column(
+        ForeignKey("api_keys.id", ondelete="CASCADE"), nullable=False, unique=True
+    )

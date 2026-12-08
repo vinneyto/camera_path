@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 camera-path = "camera_path_cli.main:main"
+camera-path-agent = "camera_path_cli.agent:run"
 
 [build-system]
 requires = ["hatchling"]
