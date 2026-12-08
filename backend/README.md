@@ -494,52 +494,82 @@ See `infra/README.md` for the post-review deployment and delivery checks.
 
 ### Telegram second factor on a VPS
 
-Use a dedicated bot for each deployment. Telegram delivers updates to one registered
-HTTPS webhook per bot. Allow public HTTPS access to the backend webhook route and
-outbound HTTPS access to `api.telegram.org`. Set these values in the backend's private
-environment file. Generate the webhook secret with `secrets.token_urlsafe(32)`.
+Use a dedicated bot for each deployment and allow outbound HTTPS to
+`api.telegram.org`. Set these values in the backend's private environment file.
 
 ```dotenv
 CAMERA_PATH_AUTH_TELEGRAM_BOT_USERNAME=YourCameraPathBot
 CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN=<token-from-BotFather>
-CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=<random-secret>
 ```
+
+Choose the incoming update transport with `CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT`.
+
+- **Polling**. Set `CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT=polling` for the API, the
+  worker, and the enrollment CLI. Run `uv run telegram-auth poll` as a separate
+  supervised process from `backend/`. It uses outbound HTTPS and does not need a
+  webhook URL or webhook secret.
+- **Webhook**. This remains the default. Generate
+  `CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET` with `secrets.token_urlsafe(32)`,
+  make the backend's webhook path reachable over public HTTPS, and register it
+  with `uv run telegram-auth register-webhook https://api.example.com/api/v1/auth/telegram/webhook`.
+
+#### Initial setup and verification
 
 1. Back up any existing SQLite database and run `uv run alembic upgrade head`.
    For S3 storage, install with `uv sync --frozen --extra aws` and use credentials
    scoped to the library bucket and prefix.
-2. On an existing deployment, keep the current email factor and restart with the
-   bot settings. On a fresh VPS, start with `CAMERA_PATH_ENVIRONMENT=production`
-   and `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Initialize an empty editor database
-   from the trusted host with `uv run editor-create --bootstrap you@example.com`.
-   This sets an undisclosed random password and refuses an existing editor.
-3. From `backend/`, using the same environment as the server, register the webhook.
-
-   ```bash
-   uv run telegram-auth register-webhook https://api.example.com/api/v1/auth/telegram/webhook
-   ```
-
-4. On an existing deployment, sign in with email and choose **Link Telegram** in
-   your account. Confirm the password and email code, open the private bot link,
-   press **Start**, and enter the bot's linking code in the same browser session.
-   Set `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram` and restart after the profile
-   shows the verified link. The editor email remains the login identifier.
-5. For a fresh VPS or to recover when the current chat is unavailable, run
-   `uv run telegram-auth enroll` from a trusted host terminal with the backend's
-   environment and database access. Open the displayed private link and enter
-   the linking code at the terminal prompt. Recovery revokes existing editor
-   sessions, CLI sessions, API keys and pending sign-ins. Reissue the credentials
-   you still use. The `editor-create` command replaces the editor and clears
-   existing social links.
-6. On a fresh VPS, open **Forgot password or need to set one?** in the sign-in
+2. For a fresh VPS, set `CAMERA_PATH_ENVIRONMENT=production` and
+   `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Start the API and the selected
+   update transport. In polling mode, wait for `Telegram poller started.`
+   In a trusted terminal using the same backend environment and database, run
+   `uv run editor-create --bootstrap you@example.com`. This sets an undisclosed
+   random password and refuses an existing editor.
+3. Run `uv run telegram-auth enroll` in that trusted terminal. Open the private
+   link there, press **Start** in Telegram, and enter the bot's linking code at
+   the terminal prompt. Keep the bot token, signing key, private link and codes
+   private. Enter codes only at the terminal or in the Camera Path flow that
+   requested them.
+4. On a fresh VPS, open **Forgot password or need to set one?** in the sign-in
    dialog after enrollment. Use the eight-digit reset code from the verified
    Telegram chat and enter the new password twice in the browser. Complete this
    password setup before handing over access.
-7. Before making the VPS the production backend, verify password recovery and
+5. Before making the VPS the production backend, verify password recovery and
    normal sign-in in a fresh browser session, confirm the Telegram sign-in code,
-   and upload and read a test library asset. In Telegram mode, use **Replace
-   Telegram** from the profile to move to a new chat while you still control the
-   old one.
+   and upload and read a test library asset.
+
+For an existing email deployment, keep the current factor while starting the new
+transport. Sign in, choose **Link Telegram**, confirm the password and email code,
+and complete linking in the same browser session. Switch the factor to Telegram
+and restart the API and poller after the profile shows the verified link. The editor
+email remains the login identifier. Use **Replace Telegram** while you still
+control the current chat. Run trusted-host `telegram-auth enroll` if the current
+chat is unavailable. That recovery revokes editor sessions, CLI credentials,
+API keys and pending sign-ins. Interactive `editor-create` replaces the editor
+and clears social links.
+
+#### Switching transports and operating the poller
+
+Run one dedicated poller for the deployment, with the same environment and
+persistent SQLite directory as the API. The API workers never start their own
+pollers. Processes and containers sharing that directory also share the bot's
+file lock. Telegram rejects competing long polls for the same bot across
+deployments. The worker stops on conflicts or bad credentials. For systemd,
+use `RestartPreventExitStatus=78` to keep configuration errors from restarting
+the worker continuously.
+
+To switch from webhook to polling, stop the old webhook receiver for this bot.
+Set polling mode and run `uv run telegram-auth delete-webhook` once to remove
+the registered webhook and retain Telegram's pending queue. Without that
+explicit command, a registered webhook prevents polling from starting. To move
+back, stop the poller, set webhook mode and its secret, then start the receiver
+and run `register-webhook`. Registration also retains pending updates.
+
+The poller processes updates in ID order and acknowledges a batch on the next
+request. It starts from Telegram's unconfirmed queue after a restart. Already
+processed enrollment links are deduplicated in SQLite. It retries rate-limited
+sends and failures to connect, respecting Telegram's retry delay. If a send may
+have reached Telegram before an error or crash, the reservation prevents
+duplicate delivery. Request a new enrollment link after an unconfirmed send.
 
 ### Editor password recovery
 
@@ -549,11 +579,6 @@ Codes expire after five minutes. A new code can be requested after one minute.
 The reset revokes web sessions, CLI credentials, API keys and pending sign-ins.
 The verified Telegram link is retained. Sign in again with the new password and
 the normal second factor.
-
-The bot initially needs a private chat started by the editor. It sends sign-in codes to
-the verified chat. Enter codes in Camera Path and keep the bot token, webhook secret,
-and signing key private. A provider outage leaves login pending until delivery works
-or the operator restores access.
 
 ## Application composition
 

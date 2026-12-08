@@ -95,7 +95,7 @@ def telegram_code(backend, *, expected_chat_id=CHAT_ID, purpose=None, digits=6):
     return re.search(rf"\b\d{{{digits}}}\b", message)[0]
 
 
-def enroll_from_host(backend):
+def enroll_from_host(backend, deliver_start=start_chat):
     with subprocess.Popen(
         [str(ROOT / "backend/.venv/bin/telegram-auth"), "enroll"],
         cwd=backend.directory,
@@ -112,7 +112,7 @@ def enroll_from_host(backend):
             assert "Open this private link" in command.stdout.readline()
             link = command.stdout.readline().strip()
             token = link.split("?start=", 1)[1]
-            start_chat(backend, token)
+            deliver_start(backend, token)
             command.communicate(input=f"{telegram_code(backend)}\n", timeout=10)
             assert command.returncode == 0
         finally:

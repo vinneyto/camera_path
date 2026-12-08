@@ -8,6 +8,7 @@ dependencies = [
     "aiosqlite>=0.21,<1",
     "alembic>=1.16,<2",
     "fastapi>=0.116,<1",
+    "httpx>=0.28,<1",
     "numpy>=2.0,<3",
     "openai>=1.100,<3",
     "pydantic-settings>=2.10,<3",
@@ -23,7 +24,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28,<1",
     "pytest>=8.4,<9",
     "pytest-asyncio>=1.1,<2",
     "ruff>=0.12,<1",

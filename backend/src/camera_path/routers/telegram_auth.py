@@ -1,10 +1,10 @@
 import hmac
-import re
+import logging
 from json import JSONDecodeError
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr
 
 from camera_path.routers.auth import (
     AuthServiceDep,
@@ -13,12 +13,11 @@ from camera_path.routers.auth import (
     VerifyRequest,
     request_source,
 )
-from camera_path.services.telegram_enrollment import (
-    ENROLLMENT_TTL,
-    TOKEN_PATTERN,
-    PrivateStart,
-    TelegramEnrollment,
-)
+from camera_path.services.second_factor import SecondFactorDeliveryError
+from camera_path.services.telegram_enrollment import ENROLLMENT_TTL, TelegramEnrollment
+from camera_path.services.telegram_updates import process_telegram_update
+
+logger = logging.getLogger(__name__)
 
 
 def get_enrollment(request: Request) -> TelegramEnrollment:
@@ -60,27 +59,6 @@ class TelegramLinkResponse(BaseModel):
 class TelegramConfirmRequest(BaseModel):
     token: SecretStr = Field(min_length=43, max_length=43)
     code: SecretStr = Field(min_length=6, max_length=6)
-
-
-class TelegramUser(BaseModel):
-    id: int = Field(strict=True, gt=0, lt=2**63)
-    is_bot: Literal[False]
-    username: str | None = Field(default=None, max_length=32, pattern=r"^[A-Za-z0-9_]+$")
-
-
-class TelegramChat(BaseModel):
-    id: int = Field(strict=True, gt=0, lt=2**63)
-    type: Literal["private"]
-
-
-class TelegramMessage(BaseModel):
-    sender: TelegramUser = Field(alias="from")
-    chat: TelegramChat
-    text: str = Field(min_length=1, max_length=100)
-
-
-class TelegramUpdate(BaseModel):
-    message: TelegramMessage
 
 
 router = APIRouter(prefix="/auth/telegram", tags=["Auth"])
@@ -170,17 +148,19 @@ async def unlink(
 async def webhook(request: Request, enrollment: EnrollmentDep) -> None:
     bot = enrollment.bot
     secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if bot is None or not hmac.compare_digest(secret.encode(), bot.webhook_secret.encode()):
+    if (
+        bot is None
+        or bot.transport != "webhook"
+        or bot.webhook_secret is None
+        or not hmac.compare_digest(secret.encode(), bot.webhook_secret.encode())
+    ):
         raise HTTPException(403, "Invalid Telegram webhook credentials")
     try:
-        update = TelegramUpdate.model_validate(await request.json())
-    except (JSONDecodeError, UnicodeDecodeError, ValidationError):
+        raw = await request.json()
+    except (JSONDecodeError, UnicodeDecodeError):
         return
-    message = update.message
-    match = re.fullmatch(rf"/start ({TOKEN_PATTERN})", message.text)
-    if match:
-        await enrollment.receive_start(
-            PrivateStart(
-                match[1], str(message.sender.id), str(message.chat.id), message.sender.username
-            )
-        )
+    try:
+        await process_telegram_update(enrollment, raw)
+    except SecondFactorDeliveryError:
+        logger.warning("Telegram linking code delivery failed")
+        raise HTTPException(503, "Unable to deliver Telegram linking code") from None
