@@ -17,8 +17,7 @@ from camera_path.persistence.records import (
 )
 from camera_path.repositories.auth import EDITOR_ID
 from camera_path.services.auth import AuthService
-from camera_path.services.second_factor import SecondFactorDeliveryError
-from camera_path.services.telegram_bot import TelegramBot
+from camera_path.services.telegram_bot import TelegramApiError, TelegramBot
 
 logger = logging.getLogger(__name__)
 ENROLLMENT_TTL = 300
@@ -147,9 +146,18 @@ class TelegramEnrollment:
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             current = await self._current(session, token_digest, bot.id)
-            if current is None or current[0].code_digest is not None:
+            if current is None:
                 return
             record, _ = current
+            if record.code_digest is not None:
+                if not record.delivered and bot.transport == "polling":
+                    logger.warning("Previous Telegram delivery is unconfirmed. Open a new link.")
+                return
+            if record.external_user_id is not None and (
+                record.external_user_id != start.external_user_id
+                or record.private_chat_id != start.chat_id
+            ):
+                return
             code = f"{secrets.randbelow(1_000_000):06d}"
             record.code_digest = self.code_digest(token_digest, code)
             record.external_user_id = start.external_user_id
@@ -161,9 +169,16 @@ class TelegramEnrollment:
                 f"Your Camera Path Telegram linking code is {code}. "
                 "Enter it where you started linking. It expires with the link.",
             )
-        except SecondFactorDeliveryError:
-            logger.warning("Telegram linking code delivery failed")
-            raise HTTPException(503, "Unable to deliver Telegram linking code") from None
+        except TelegramApiError as error:
+            if error.can_retry_delivery:
+                # Telegram rejected the send, or no connection was made. Keep the
+                # destination bound and allow the same chat to try delivery again.
+                async with self.repository.sessions.begin() as session:
+                    await self.repository.lock_editor(session)
+                    current = await self._current(session, token_digest, bot.id)
+                    if current is not None:
+                        current[0].code_digest = None
+            raise
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             current = await self._current(session, token_digest, bot.id)

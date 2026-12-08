@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     auth_smtp_port: int = Field(default=1025, ge=1, le=65535)
     auth_telegram_bot_username: str | None = None
     auth_telegram_bot_token: SecretStr | None = None
+    auth_telegram_transport: Literal["webhook", "polling"] = "webhook"
     auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
 
@@ -97,7 +98,11 @@ class Settings(BaseSettings):
             self.auth_telegram_bot_token,
             self.auth_telegram_webhook_secret,
         )
-        if self.auth_second_factor == "telegram" or any(telegram_values):
+        if (
+            self.auth_second_factor == "telegram"
+            or self.auth_telegram_transport == "polling"
+            or any(telegram_values)
+        ):
             username, token, webhook_secret = telegram_values
             if (
                 not username
@@ -105,10 +110,13 @@ class Settings(BaseSettings):
                 or not username.lower().endswith("bot")
                 or not token
                 or not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{20,}", token.get_secret_value())
-                or not webhook_secret
+            ):
+                raise ValueError("Configure the Telegram bot username and token")
+            if self.auth_telegram_transport == "webhook" and (
+                not webhook_secret
                 or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", webhook_secret.get_secret_value())
             ):
-                raise ValueError("Configure the Telegram bot username, token and webhook secret")
+                raise ValueError("Configure the Telegram bot webhook secret")
         return self
 
     @property
