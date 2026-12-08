@@ -142,7 +142,7 @@ write route, including local library uploads, job creation and both agent endpoi
 writes return
 401 before revision checks or side effects. `AuthenticatedRoute` adds the standard FastAPI dependency
 when registering marked endpoints; the decorator leaves endpoint signatures unchanged. Data remains
-shared between guest and editor. Job-completion producers publish to the message broker.
+shared between guest and editor.
 
 Configure these routers with `APIRouter(route_class=AuthenticatedRoute)`. Decorators execute from
 bottom to top: `@authenticated` marks the function first, then `@router...` registers the protected
@@ -265,7 +265,7 @@ that load their own `.env` files depend on those values taking effect.
 
 ```bash
 cd backend
-uv sync --frozen --extra aws --extra rabbitmq
+uv sync --frozen --extra aws
 .venv/bin/python -m pytest
 .venv/bin/ruff check .
 ```
@@ -496,17 +496,16 @@ See `infra/README.md` for the post-review deployment and delivery checks.
 
 `api.create_app` builds the common application from `AppDependencies`. Its
 `@with_infrastructure` decorator in `composition.py` selects and injects local/AWS storage,
-queue/source adapters and SMTP/SES delivery, then adds filesystem byte-serving routes if needed.
-Storage overrides control the available content routes; queue selection is independent.
-The core factory and auth service do not select or import dev/AWS providers. Repository and
-consumer ownership are managed through the ordinary application lifespan.
+and SMTP/SES delivery, then adds filesystem byte-serving routes if needed.
+Storage overrides control the available content routes.
+The core factory and auth service do not select or import dev/AWS providers. The application
+lifespan manages the repository and background inference tasks.
 
 ## Autonomous API integration tests
 
 The standalone [HTTP contract suite](../integration/README.md) starts a disposable backend,
 SQLite database, SMTP inbox and OpenAI-compatible HTTP fixture. It exercises the real
-email-code login flow without an external email account or provider credentials. Queue scenarios
-require Docker and manage their own temporary RabbitMQ broker.
+email-code login flow without an external email account or provider credentials.
 See that guide for setup, API coverage, the optional real-time expiry test and CI.
 
 ## API keys
@@ -598,18 +597,12 @@ server keeps completed passes and returns the interrupted pass to `pending`. A s
 keeps the job stopped once the active pass finishes or its lease expires. The backend uses the
 same worker API with filesystem storage in dev and S3 on AWS.
 
-## Queued job completion and multiple representations
+## Library results and historical jobs
 
-Library items can contain multiple SOG/PLY representations with one primary file. External
-producers complete a previously reserved job with a version-2 JSON message containing all result
-assets. The monolith verifies every file, registers all assets and completes the job atomically.
-The first successful completion wins, including after assets are deleted. Development uses
-RabbitMQ over AMQP; AWS uses SQS. The common consumer knows neither provider. Files already
-inside library storage are adopted; external files are copied under UUIDs.
+Library items can contain multiple SOG/PLY representations with one primary file.
 The Jobs page includes historical jobs and their surviving results. Read them through
-`GET /api/v1/jobs` and `GET /api/v1/jobs/{id}`. Existing single-operation jobs can
-continue receiving completion messages. New results can be uploaded directly to the
-Library or published by a pass job. See the [Library import reference](docs/library-import.md).
+`GET /api/v1/jobs` and `GET /api/v1/jobs/{id}`. New results can be uploaded directly
+to the Library or published by a pass job.
 
 The command for generation is announced by the backend over a WebSocket to a paired
 `camera-path worker`. The queue and its attempts live in SQLite, not on the device.
@@ -629,14 +622,9 @@ Apply `alembic upgrade head` before running against an existing database. The
 standalone backend command is `camera-path-server` (or `python -m camera_path.main`);
 `camera-path` belongs to the worker CLI.
 
-**Existing deployments:** stop producers, drain the legacy RabbitMQ generation and
-Painter queues, and back up SQLite before switching. Remove legacy output-directory
-and broker settings from the active backend environment. CLI-mode startup adopts
-previously undispatched queued jobs; previously dispatched or running jobs with an
-unknown outcome fail rather than silently submitting them twice. Explicit OpenAI
-jobs, drafts and terminal history are preserved. The deprecated broker adapters
-are available only with explicit legacy configuration for migration/compatibility.
-See the [queued Library import notes](docs/library-import.md) when upgrading producers.
+At startup, the backend makes older queued jobs that were never dispatched available to the CLI.
+For older active jobs whose dispatch outcome is unknown, it records a failure. Published assets
+and terminal job history remain available.
 
 Dev Setup writes an active `CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG=[180,0,0]` in
 `backend/.env` when no value is configured, and preserves custom values. You can also set it manually

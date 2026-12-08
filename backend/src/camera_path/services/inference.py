@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, select, text
 
 from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.inference_attempt import InferenceAttemptRecord as Attempt
@@ -111,24 +111,17 @@ class InferenceService:
         self.pass_workers: set[str] = set()
         self.sockets: dict[str, object] = {}
 
-    async def activate(self, *, image: bool, model: bool):
-        # One-time transport adoption on first CLI-mode startup; stop/drain the
-        # previous deployment first. Never re-queue an already-dispatched job.
-        predicates = []
-        if image:
-            predicates.append(
-                (JobRecord.type == "image_generation")
-                & (JobRecord.execution["provider"].as_string() == "painter")
-            )
-        if model:
-            predicates.append(JobRecord.type == "generation")
-        if not predicates:
-            return
+    async def activate(self):
+        # Adopt undispatched legacy jobs. An existing execution may have side effects.
+        old_worker_job = (JobRecord.type == "generation") | (
+            (JobRecord.type == "image_generation")
+            & (JobRecord.execution["provider"].as_string() == "painter")
+        )
         async with self.sessions.begin() as session:
             await session.execute(text("BEGIN IMMEDIATE"))
             jobs = await session.scalars(
                 select(JobRecord).where(
-                    or_(*predicates),
+                    old_worker_job,
                     JobRecord.execution["transport"].as_string().is_(None),
                     JobRecord.status.in_((JobStatus.QUEUED, JobStatus.RUNNING)),
                 )

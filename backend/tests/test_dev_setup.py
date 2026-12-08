@@ -31,12 +31,7 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
     monkeypatch.setattr(dev, "BACKEND_ENV", tmp_path / "backend/.env")
     backend_example = tmp_path / "backend/.env.example"
     with backend_example.open("a") as stream:
-        stream.write(
-            "CAMERA_PATH_MESSAGE_QUEUE=rabbitmq\n"
-            "CAMERA_PATH_RABBITMQ_QUEUE=old-clone-queue\n"
-            "CAMERA_PATH_PAINTER_OUTPUT_DIRECTORY=old-output\n"
-            "CAMERA_PATH_IMAGE_GENERATION_PROVIDER=openai\n"
-        )
+        stream.write("CAMERA_PATH_IMAGE_GENERATION_PROVIDER=openai\n")
     dev.configure_env()
     dev.configure_env()
     assert dotenv_values(dev.BACKEND_ENV)["CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG"] == expected
@@ -46,9 +41,7 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
     )
 
     backend = dotenv_values(dev.BACKEND_ENV)
-    assert backend["CAMERA_PATH_MESSAGE_QUEUE"] == "none"
     assert backend["CAMERA_PATH_IMAGE_GENERATION_PROVIDER"] == "openai"
-    assert backend.keys().isdisjoint(dev.LEGACY_AMQP_SETTINGS)
 
     monkeypatch.setattr(dev, "require", lambda *commands: None)
     monkeypatch.setenv("CAMERA_PATH_DEV_FRONTEND_PORT", "3019")

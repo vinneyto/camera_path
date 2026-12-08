@@ -43,10 +43,6 @@ credentials to the CLI; artifact transfer uses short-lived URLs issued for the
 active job attempt. The S3 lifecycle expires only orphaned attempt staging
 under `library/_inference/` after seven days; published assets are unaffected.
 
-Before cutting over a legacy installation, let its RabbitMQ workers finish
-accepted jobs and stop those workers. Do not deploy legacy and CLI consumers
-against the same jobs. The independent SQS library import path is unaffected.
-
 ## Prepare and deploy
 
 Run from `infra/` with Node.js 24 and AWS CLI credentials authorized to deploy CDK.

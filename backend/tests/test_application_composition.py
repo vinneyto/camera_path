@@ -19,8 +19,6 @@ from camera_path.services.app_dependencies import AppDependencies
 
 
 def configuration(tmp_path, **values):
-    if values.get("message_queue") == "rabbitmq":
-        pytest.importorskip("aio_pika")
     return Settings(
         _env_file=None,
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
@@ -41,41 +39,18 @@ def test_default_composition_has_only_filesystem_routes_and_smtp(tmp_path):
     app = create_app(configuration(tmp_path))
     assert isinstance(app.state.library_service.storage, LocalLibraryStorage)
     assert isinstance(app.state.auth_service.sender, SmtpAuthEmailSender)
-    assert app.state.message_queue is None
-    assert app.state.job_completion_service is None
-    assert app.state.job_completion_consumer is None
     assert has_route(app, "download_local_library_content", asset_id="asset")
     assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
     assert not (tmp_path / "db.sqlite3").exists()
 
 
-def test_rabbitmq_composition_injects_queue_and_sources(tmp_path):
-    app = create_app(
-        configuration(
-            tmp_path,
-            message_queue="rabbitmq",
-            library_import_sources={
-                "incoming": {"driver": "local", "root": str(tmp_path / "incoming")}
-            },
-        )
-    )
-    assert type(app.state.message_queue).__name__ == "RabbitMQMessageQueue"
-    sources = app.state.job_completion_service.sources
-    assert sources["incoming"].directory == tmp_path / "incoming"
-    assert sources["library"] is app.state.library_service.storage
-    assert app.state.job_completion_consumer.queue is app.state.message_queue
-    assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
-    assert has_route(app, "download_local_library_content", asset_id="asset")
-
-
-def test_storage_override_controls_routes_independently_of_queue(tmp_path):
+def test_storage_override_controls_local_routes(tmp_path):
     pytest.importorskip("boto3")
     from camera_path.aws.library_storage import S3LibraryStorage
 
     store = S3LibraryStorage(Mock(), "test-library")
-    app = create_app(configuration(tmp_path, message_queue="rabbitmq"), library_storage=store)
+    app = create_app(configuration(tmp_path), library_storage=store)
     assert app.state.library_service.storage is store
-    assert type(app.state.message_queue).__name__ == "RabbitMQMessageQueue"
     assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
     assert not has_route(app, "download_local_library_content", asset_id="asset")
     assert not has_route(app, "download_local_library_thumbnail", asset_id="asset")
@@ -100,40 +75,29 @@ def test_local_override_bypasses_configured_s3_construction(tmp_path, monkeypatc
     assert has_route(app, "download_local_library_content", asset_id="asset")
 
 
-def test_sqs_and_ses_selection_does_not_select_storage_or_mount_dev_queue(tmp_path, monkeypatch):
+def test_s3_and_ses_composition(tmp_path, monkeypatch):
     boto3 = pytest.importorskip("boto3")
     from camera_path.aws.auth_email import SesAuthEmailSender
-    from camera_path.aws.message_queue import SQSMessageQueue
+    from camera_path.aws.library_storage import S3LibraryStorage
 
-    client = Mock()
     session = Mock()
-    session.client.return_value = client
     monkeypatch.setattr(boto3, "Session", Mock(return_value=session))
     app = create_app(
         configuration(
             tmp_path,
             environment="production",
             auth_email_delivery="ses",
-            message_queue="sqs",
-            CAMERA_PATH_AWS_SQS_QUEUE_URL="https://sqs.us-east-1.amazonaws.com/123/jobs",
-            CAMERA_PATH_AWS_SQS_FAILURE_QUEUE_URL="https://sqs.us-east-1.amazonaws.com/123/failures",
-            library_import_sources={
-                "incoming": {"driver": "s3", "bucket": "producer", "prefix": "ready/"}
-            },
+            CAMERA_PATH_AWS_LIBRARY_STORAGE="s3",
+            CAMERA_PATH_AWS_S3_BUCKET="test-library",
         )
     )
-    assert isinstance(app.state.message_queue, SQSMessageQueue)
     assert isinstance(app.state.auth_service.sender, SesAuthEmailSender)
-    assert isinstance(app.state.library_service.storage, LocalLibraryStorage)
-    assert app.state.job_completion_service.sources["incoming"].client is client
-    assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
-    assert has_route(app, "download_local_library_content", asset_id="asset")
-    assert [call.args[0] for call in session.client.call_args_list] == ["sqs", "s3"]
-    client.assert_not_called()
-    assert client.method_calls == []
+    assert isinstance(app.state.library_service.storage, S3LibraryStorage)
+    assert not has_route(app, "download_local_library_content", asset_id="asset")
+    assert [call.args[0] for call in session.client.call_args_list] == ["s3"]
 
 
-def test_local_startup_with_disabled_queue_needs_no_aws_packages_or_sources(tmp_path):
+def test_local_startup_needs_no_aws_packages(tmp_path):
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -147,11 +111,8 @@ def test_local_startup_with_disabled_queue_needs_no_aws_packages_or_sources(tmp_
             "-c",
             "import sys; sys.modules['boto3'] = None; sys.modules['botocore'] = None; "
             "from camera_path.api import create_app; from camera_path.config import Settings; "
-            "app = create_app(Settings(_env_file=None, auth_second_factor='off', "
-            "library_import_sources={'incoming': {'driver': 's3', 'bucket': 'unused'}})); "
-            "assert app.state.message_queue is None; "
+            "app = create_app(Settings(_env_file=None, auth_second_factor='off')); "
             "assert app.state.auth_service.sender is None; "
-            "assert app.state.job_completion_consumer is None; "
             "app.openapi()",
         ],
         env=environment,
@@ -165,16 +126,15 @@ def test_local_startup_with_disabled_queue_needs_no_aws_packages_or_sources(tmp_
 
 
 def test_raw_factory_uses_only_injected_contracts_and_core_routes(tmp_path):
-    configured = configuration(tmp_path, message_queue="rabbitmq")
+    configured = configuration(tmp_path)
     repository = ProjectRepository(configured.database_url)
     store = LocalLibraryStorage(tmp_path / "injected")
     sender = Mock()
-    dependencies = AppDependencies(repository, False, store, sender, None, {})
+    dependencies = AppDependencies(repository, False, store, sender)
     app = create_app.__wrapped__(configured, dependencies)
     assert app.state.project_repository is repository
     assert app.state.library_service.storage is store
     assert app.state.auth_service.sender is sender
-    assert app.state.job_completion_consumer is None
     assert "/api/v1/jobs" in app.openapi()["paths"]
     assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
     assert not has_route(app, "download_local_library_content", asset_id="asset")
@@ -187,22 +147,21 @@ def test_adapter_routes_refresh_precomputed_openapi(tmp_path):
         app.openapi()
         return app
 
-    app = precomputed(configuration(tmp_path, message_queue="rabbitmq"))
-    assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
+    app = precomputed(configuration(tmp_path))
+    assert app.openapi_schema is None
+    assert has_route(app, "download_local_library_content", asset_id="asset")
 
 
 @pytest.mark.parametrize("owns_repository", [True, False])
-async def test_lifespan_cancels_consumer_and_closes_only_owned_repository(
+async def test_lifespan_cancels_runner_and_closes_only_owned_repository(
     tmp_path, monkeypatch, owns_repository
 ):
-    configured = configuration(tmp_path, message_queue="rabbitmq")
+    configured = configuration(tmp_path)
     injected = None if owns_repository else ProjectRepository(configured.database_url)
     app = create_app(configured, repository=injected)
     repository = app.state.project_repository
     close = AsyncMock(wraps=repository.close)
     monkeypatch.setattr(repository, "close", close)
-    queue_close = AsyncMock(wraps=app.state.message_queue.aclose)
-    monkeypatch.setattr(app.state.message_queue, "aclose", queue_close)
     started, stopped = asyncio.Event(), asyncio.Event()
 
     async def run():
@@ -212,8 +171,8 @@ async def test_lifespan_cancels_consumer_and_closes_only_owned_repository(
         finally:
             stopped.set()
 
-    consumer = AsyncMock(side_effect=run)
-    monkeypatch.setattr(app.state.job_completion_consumer, "run", consumer)
+    runner = AsyncMock(side_effect=run)
+    monkeypatch.setattr(app.state.image_jobs, "run", runner)
     try:
         with pytest.raises(RuntimeError, match="Serving failed"):
             async with app.router.lifespan_context(app):
@@ -221,8 +180,7 @@ async def test_lifespan_cancels_consumer_and_closes_only_owned_repository(
                 assert repository._initialized
                 raise RuntimeError("Serving failed")
         assert stopped.is_set()
-        consumer.assert_awaited_once()
-        queue_close.assert_awaited_once()
+        runner.assert_awaited_once()
         assert close.await_count == int(owns_repository)
     finally:
         if not owns_repository:
@@ -231,7 +189,13 @@ async def test_lifespan_cancels_consumer_and_closes_only_owned_repository(
 
 def test_core_application_and_auth_do_not_import_providers():
     root = Path(__file__).parents[1] / "src/camera_path"
-    for name in ("api.py", "services/auth.py", "services/app_dependencies.py"):
+    for name in (
+        "api.py",
+        "services/auth.py",
+        "services/app_dependencies.py",
+        "services/job_completion.py",
+        "services/job_completion_models.py",
+    ):
         tree = ast.parse((root / name).read_text())
         for node in ast.walk(tree):
             modules = []
@@ -246,24 +210,18 @@ def test_core_application_and_auth_do_not_import_providers():
                         "camera_path.dev",
                         "boto3",
                         "botocore",
-                        "aio_pika",
-                        "aiormq",
                     )
                 )
                 for module in modules
             ), name
 
 
-@pytest.mark.parametrize("failure", ["initialize", "consumer"])
-async def test_owned_repository_closes_when_startup_or_consumer_fails(
-    tmp_path, monkeypatch, failure
-):
-    app = create_app(configuration(tmp_path, message_queue="rabbitmq"))
+@pytest.mark.parametrize("failure", ["initialize", "runner"])
+async def test_owned_repository_closes_when_startup_or_runner_fails(tmp_path, monkeypatch, failure):
+    app = create_app(configuration(tmp_path))
     repository = app.state.project_repository
     close = AsyncMock(wraps=repository.close)
     monkeypatch.setattr(repository, "close", close)
-    queue_close = AsyncMock(wraps=app.state.message_queue.aclose)
-    monkeypatch.setattr(app.state.message_queue, "aclose", queue_close)
     started = asyncio.Event()
 
     async def fail():
@@ -273,12 +231,11 @@ async def test_owned_repository_closes_when_startup_or_consumer_fails(
     if failure == "initialize":
         monkeypatch.setattr(repository, "initialize", fail)
     else:
-        monkeypatch.setattr(app.state.job_completion_consumer, "run", fail)
+        monkeypatch.setattr(app.state.image_jobs, "run", fail)
     with pytest.raises(RuntimeError, match="Infrastructure failed"):
         async with app.router.lifespan_context(app):
             await asyncio.wait_for(started.wait(), timeout=2)
     close.assert_awaited_once()
-    queue_close.assert_awaited_once()
 
 
 async def test_production_has_no_dev_routes_or_openapi_entries(tmp_path, monkeypatch):

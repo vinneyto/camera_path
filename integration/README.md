@@ -3,13 +3,13 @@
 These tests exercise a **real backend subprocess over loopback HTTP**, including real SMTP
 code delivery. The test client has its own locked Python environment containing only pytest
 and httpx; it does not import `camera_path`, FastAPI, SQLAlchemy, JWT helpers or app fixtures.
-Queue scenarios require a running Docker engine for a disposable RabbitMQ broker. No AWS account,
-email account, OpenAI key, browser or running development app is needed.
+No Docker engine, AWS account, email account, OpenAI key, browser or running development app
+is needed.
 
 ## Run from the repository root
 
 ```sh
-uv sync --frozen --project backend --extra rabbitmq
+uv sync --frozen --project backend
 uv sync --frozen --project integration
 integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests \
   --require-api-coverage --api-report=integration/api-coverage.json
@@ -19,17 +19,13 @@ These paths assume the repository root, not the `integration/` directory. If you
 is already in `integration/`, use this equivalent sequence:
 
 ```sh
-uv sync --frozen --project ../backend --extra rabbitmq
+uv sync --frozen --project ../backend
 uv sync --frozen
 .venv/bin/python -m pytest tests --require-api-coverage --api-report=api-coverage.json
 ```
 
 The autonomous suite runs against local filesystem storage and SMTP. To also run the
-[backend unit suite](../backend/README.md#test), install its AWS and RabbitMQ extras as in CI.
-Dependencies and the `rabbitmq:4.2-management` image must be available (the first run pulls it
-through Docker). Test traffic uses loopback; the suite creates its own container with ephemeral
-ports and credentials, then removes it on teardown. It never uses your Compose broker or data.
-Override `CP_TEST_RABBITMQ_IMAGE` to use a compatible local image.
+[backend unit suite](../backend/README.md#test), install the AWS extra as in CI.
 Use the explicit Python path shown above. Verbose output names each running test.
 CI also runs this suite under a pseudo-terminal to cover interactive-terminal startup.
 
@@ -51,9 +47,9 @@ from that temporary directory. The checkout's `.env` is never read.
 The default administrative bootstrap is **Alembic upgrade + the existing `editor-create` CLI**.
 The CLI receives a generated password over stdin. The bootstrap CLI runs in a separate session
 so Python's `getpass` reads the supplied stdin. You should never be
-prompted to enter the test editor's password. The generation recovery scenario prepares a
-previously queued job directly in its temporary SQLite database. It verifies the resulting
-behavior through HTTP and RabbitMQ.
+prompted to enter the test editor's password. The inference scenarios that cover historical
+single-operation jobs seed them in their temporary SQLite database and use the public worker
+HTTP and WebSocket interfaces to exercise them.
 
 The suite exercises the production auth flow from password and persisted challenge through SMTP
 email, HTTP code verification and server-issued token. Codes are read from a test-owned SMTP socket,
@@ -129,20 +125,9 @@ coverage error about tests that never ran. The full successful run still enforce
 
 Task: https://docs.google.com/document/d/1CqaWyve6LW1tY7ra4lRSYRnQ8I9SzgVkSo-IgYPUaZM
 
-## Queue-driven job completion
+## Worker inference and job completion
 
-The suite starts disposable backends with the RabbitMQ adapter and a real broker. It publishes
-completion JSON using the broker's management API and test credentials, after reserving a job
-through the ordinary email-code login flow. The backend receives it over AMQP, imports multiple
-SOG/PLY representations, adopts existing library objects and copies external sources under UUIDs.
-It checks public job results, malformed descriptors and quarantined errors, process/broker
-restarts, and replay without duplicate assets. Deleted results stay deleted; unknown jobs fail
-before source reads. Default and RabbitMQ modes both check that debug routes are absent.
-Generation scenarios submit jobs with `start: true`, recover undispatched work after a backend
-restart, and observe status changes over SSE. The test acts as the worker through RabbitMQ and
-supplies result manifests and fixture files. It checks imports, bounding boxes, replay, error
-handling and the opt-in placement rotation for generated assets. Image scenarios also check
-original byte preservation, ID-to-path dispatch, input deletion locking and deleted-input history.
-
-The success gate covers the checked-in `backend/openapi.json` inventory. All files, queues and
-messages belong to the suite. Backend tests cover SQS SDK behavior.
+The suite runs the worker protocol over WebSocket and HTTP. It covers authorization, job claims,
+artifact staging, result publication, restart and idempotent completion. Pass-job scenarios
+exercise the public job API, including references between passes and placement into a project.
+The success gate checks the operations in the checked-in `backend/openapi.json`.

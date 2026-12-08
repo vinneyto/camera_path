@@ -1,10 +1,7 @@
 """Real job persistence and imports; only inference/provider calls are substituted."""
 
 import asyncio
-import hashlib
 import io
-import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -14,13 +11,9 @@ from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
 from camera_path.config import Settings
-from camera_path.dev.library_storage import LocalLibraryStorage
 from camera_path.models import ProjectCreate
 from camera_path.persistence.records import JobRecord
-from camera_path.services.generation_models import GenerationResult
-from camera_path.services.image_generation_models import PAINTER_MODEL, PAINTER_REVISION
 from camera_path.services.jobs import JobCreate
-from camera_path.services.library_metadata import LibraryError
 
 
 def png():
@@ -38,7 +31,6 @@ async def images(tmp_path):
             _env_file=None,
             database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
             library_directory=tmp_path / "library",
-            message_queue="none",
         ),
         legacy_jobs=True,
     )
@@ -147,56 +139,6 @@ async def test_pending_legacy_chat_result_remains_readable(images):
     assert result["assets"][0]["download_url"] == f"/api/v1/jobs/{job.id}/image"
     assert await app.state.library_service.repository.list_ready() == []
     assert (await client.get(f"/api/v1/jobs/{job.id}/image")).content == png()
-
-
-async def test_painter_dispatch_import_replay_and_manifest_validation(images, tmp_path):
-    app, client = images
-    jobs = app.state.job_service
-    # Exercise the retained legacy adapter explicitly; new Painter jobs use CLI.
-    jobs.cli_image = False
-    jobs.image_settings = {
-        "provider": "painter",
-        "model": PAINTER_MODEL,
-        "revision": PAINTER_REVISION,
-        "width": 1024,
-        "height": 1024,
-        "steps": 4,
-    }
-    worker = app.state.image_jobs
-    worker.queue = SimpleNamespace(publish=AsyncMock())
-    worker.source = LocalLibraryStorage(tmp_path / "painter")
-    job = await create(client)
-    assert await worker.dispatch_next()
-    assert not await worker.dispatch_next()
-    request = worker.queue.publish.call_args.args[0]
-    assert request.job_id == job["id"] and request.input.prompt == "A red chair"
-    event = dict(schema_version=1, job_id=job["id"])
-    await worker.register(GenerationResult(**event, status="running"))
-    assert (await jobs.get(job["id"])).status == "running"
-    raw = png()
-    image_path = f"{job['id']}/image.png"
-    manifest = {
-        **event,
-        "input": request.input.model_dump(),
-        "image_path": image_path,
-        "size_bytes": len(raw),
-        "sha256": hashlib.sha256(raw).hexdigest(),
-    }
-    worker.source.write_object(image_path, io.BytesIO(raw))
-    result_path = f"{job['id']}/result.json"
-    success = GenerationResult(**event, status="succeeded", result_path=result_path)
-    manifest["sha256"] = "0" * 64
-    worker.source.write_object(result_path, io.BytesIO(json.dumps(manifest).encode()))
-    with pytest.raises(LibraryError, match="invalid_image_result"):
-        await worker.register(success)
-    assert (await jobs.get(job["id"])).status == "running"
-    manifest["sha256"] = hashlib.sha256(raw).hexdigest()
-    worker.source.write_object(result_path, io.BytesIO(json.dumps(manifest).encode()), replace=True)
-    await worker.register(success)
-    await worker.register(success)
-    worker.generate.assert_not_awaited()
-    assert (await jobs.get(job["id"])).status == "succeeded"
-    assert len(await app.state.library_service.repository.list_ready()) == 1
 
 
 @pytest.mark.parametrize(

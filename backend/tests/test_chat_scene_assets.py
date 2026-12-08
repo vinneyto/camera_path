@@ -25,7 +25,6 @@ async def scene(tmp_path):
             _env_file=None,
             database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}",
             library_directory=tmp_path / "library",
-            message_queue="none",
         )
     )
     await app.state.project_repository.initialize()
