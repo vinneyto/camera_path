@@ -21,7 +21,48 @@ configured file through a trusted channel. The file belongs to the agent and
 has mode `0600`. Use the local bootstrap flow below if the backend is on the
 same Linux host. Keep the key out of command text, environment variables and logs.
 
-## Instructions for the agent
+## Client API commands
+
+Every client operation has a named command matching its OpenAPI `operationId`.
+Run `camera-path-agent operations` for the JSON catalogue, or
+`camera-path-agent COMMAND --help` for a command's arguments. The catalogue
+covers projects, scene objects and points, anchors, trajectories, timelines,
+chat, library assets, jobs and viewer settings. An Agent key authorizes their
+mutations, including deletion. Use the editor's account tools for login, MFA
+and API key management, and a Worker key for the inference protocol.
+
+Commands with a request body take `--json FILE` or `--json -` for stdin. JSON
+responses are written to stdout, including `null` for a 204 response. Use
+`--with-etag` to receive `{"etag": …, "data": …}` with the response. Errors go
+to stderr with a nonzero exit status. Binary responses and event streams are
+written as bytes to stdout.
+
+Project writes that require `If-Match` take `--if-match` with the revision or ETag
+from the snapshot you inspected. Fetch and inspect a fresh snapshot after a 409
+before deciding whether to retry. If a write times out, inspect its state before
+retrying because the backend may have accepted it.
+
+```sh
+camera-path-agent listProjects
+camera-path-agent listSceneObjects --project-id "$PROJECT_ID" --with-etag
+camera-path-agent uploadLibraryAsset --file chair.ply
+camera-path-agent createSceneObject --project-id "$PROJECT_ID" \
+  --if-match "$ETAG" --json scene-object.json --with-etag
+```
+
+Set `ETAG` from the listing above and supply the uploaded asset's `id` as
+`library_asset_id` in `scene-object.json`. Scene edits can also use
+`updateSceneObject`, `createScenePoint`, `createAnchor`, `createSplineSegment`
+or the named timeline commands. Upload commands accept optional metadata from
+`--json FILE`, including a name, format and tags. File commands include
+`uploadChatAttachment` and `downloadLibraryAsset --asset-id "$ASSET_ID" > asset.ply`. Other commands
+that return bytes include `getChatAttachmentContent`, `getJobImage` and
+`streamJobStatus`.
+
+When the OpenAPI contract changes, rebuild the catalogue from the repository
+root with `python cli/generate_agent_operations.py`.
+
+## Submit a job
 
 Create a job definition in a JSON file. The Job API execution skill and OpenAPI
 describe the pass types and named outputs. [Job execution skill][job-skill]
@@ -38,19 +79,16 @@ describe the pass types and named outputs. [Job execution skill][job-skill]
 }
 ```
 
-Run `create` first and set `JOB_ID` to the `id` returned in its JSON response.
+Run `createJob` first and set `JOB_ID` to the `id` returned in its response.
 
 ```sh
-camera-path-agent create job.json
-camera-path-agent start "$JOB_ID"
-camera-path-agent status "$JOB_ID"
+camera-path-agent createJob --json job.json
+camera-path-agent startJob --job-id "$JOB_ID"
+camera-path-agent getJob --job-id "$JOB_ID"
 ```
 
-`create -` reads the definition from stdin. Each successful command writes one
-JSON response to stdout. Errors go to stderr with a nonzero exit status.
-If a write times out, inspect job state before retrying. The server may have
-accepted it. The CLI requires a key file for every command. It uses the
-existing API permissions and job-status visibility.
+`create job.json`, `start "$JOB_ID"` and `status "$JOB_ID"` remain available
+as shortcuts.
 
 ## Local key issuance on Linux
 

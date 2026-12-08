@@ -29,6 +29,7 @@ jobs:
           version: "0.10.3"
       - name: Local CLI transport and model-runner tests (no weights)
         run: uv run --frozen --project cli pytest cli/tests
+      - run: python cli/generate_agent_operations.py --check
 
   painter:
     runs-on: ubuntu-latest

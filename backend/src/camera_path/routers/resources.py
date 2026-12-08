@@ -52,7 +52,7 @@ from camera_path.models import (
     Trajectory,
 )
 from camera_path.repositories import ProjectNotFoundError
-from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
 from camera_path.routers.contract import (
     ERROR_RESPONSES,
     MUTATION_ERROR_RESPONSES,
@@ -108,7 +108,7 @@ def _not_found(error: KeyError) -> HTTPException:
     description="Create an empty project and return only project metadata.",
     operation_id="createProject",
 )
-@authenticated
+@client_authenticated
 async def create_project(
     data: ProjectCreate, service: ProjectServiceDep, response: Response
 ) -> ProjectMetadata:
@@ -155,7 +155,7 @@ async def get_project(
     operation_id="updateProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_project(
     project_id: str,
     data: ProjectUpdate,
@@ -177,7 +177,7 @@ async def update_project(
     operation_id="deleteProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_project(
     project_id: str, service: ProjectServiceDep, _guard: MutationGuard
 ) -> Response:
@@ -195,7 +195,7 @@ async def delete_project(
     operation_id="resetProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def reset_project(
     project_id: str,
     service: ProjectServiceDep,
@@ -233,7 +233,7 @@ async def list_anchors(
     operation_id="createAnchor",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_anchor(
     project_id: str,
     data: AnchorCreate,
@@ -255,7 +255,7 @@ async def create_anchor(
     operation_id="updateAnchor",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_anchor(
     project_id: str,
     anchor_id: str,
@@ -281,7 +281,7 @@ async def update_anchor(
     operation_id="deleteAnchor",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_anchor(
     project_id: str,
     anchor_id: str,
@@ -306,7 +306,7 @@ async def delete_anchor(
     description="Fit a ready 3DGS asset to an unused anchor and atomically replace the anchor.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def replace_anchor_with_asset(
     project_id: str,
     anchor_id: str,
@@ -353,7 +353,7 @@ async def list_scene_points(
     operation_id="createScenePoint",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_scene_point(
     project_id: str,
     data: ScenePointCreate,
@@ -375,7 +375,7 @@ async def create_scene_point(
     operation_id="updateScenePoint",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_scene_point(
     project_id: str,
     point_id: str,
@@ -401,7 +401,7 @@ async def update_scene_point(
     operation_id="deleteScenePoint",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_scene_point(
     project_id: str,
     point_id: str,
@@ -443,7 +443,7 @@ async def get_trajectory(
     operation_id="clearTrajectory",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def clear_trajectory(
     project_id: str, service: TrajectoryServiceDep, _guard: MutationGuard
 ) -> Response:
@@ -460,7 +460,7 @@ async def clear_trajectory(
     operation_id="createSplineSegment",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_spline(
     project_id: str,
     data: SplineSegmentCreate,
@@ -483,7 +483,7 @@ async def create_spline(
     operation_id="createSpiralSegment",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_spiral(
     project_id: str,
     data: SpiralSegmentCreate,
@@ -505,7 +505,7 @@ async def create_spiral(
     operation_id="deleteTrajectorySegment",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_segment(
     project_id: str,
     segment_id: str,
@@ -560,7 +560,7 @@ async def get_speed_timeline(
     operation_id="deleteSpeedTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_speed_timeline(
     project_id: str, service: TimelineServiceDep, _guard: MutationGuard
 ) -> Response:
@@ -579,7 +579,7 @@ async def delete_speed_timeline(
     operation_id="updateMotionProfile",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_motion_profile(
     project_id: str,
     data: MotionProfileUpdate,
@@ -602,7 +602,7 @@ async def update_motion_profile(
     operation_id="createSpeedKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_speed_keyframe(
     project_id: str,
     data: SpeedKeyframeCreate,
@@ -624,7 +624,7 @@ async def create_speed_keyframe(
     operation_id="updateSpeedKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_speed_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -650,7 +650,7 @@ async def update_speed_keyframe(
     operation_id="deleteSpeedKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_speed_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -680,7 +680,7 @@ def _aim(project: Project) -> AimTimeline:
     operation_id="deleteAimTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_aim_timeline(
     project_id: str, service: TimelineServiceDep, _guard: MutationGuard
 ) -> Response:
@@ -715,7 +715,7 @@ async def get_aim_timeline(
     operation_id="updateCameraTrack",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_aim_timeline(
     project_id: str,
     data: CameraTrackUpdate,
@@ -740,7 +740,7 @@ async def update_aim_timeline(
     operation_id="createCameraAimKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_aim_keyframe(
     project_id: str,
     data: CameraKeyframeCreate,
@@ -762,7 +762,7 @@ async def create_aim_keyframe(
     operation_id="updateCameraAimKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_aim_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -788,7 +788,7 @@ async def update_aim_keyframe(
     operation_id="deleteCameraAimKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_aim_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -810,7 +810,7 @@ async def delete_aim_keyframe(
     operation_id="deleteOrientationTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_orientation_timeline(
     project_id: str, service: TimelineServiceDep, _guard: MutationGuard
 ) -> Response:
@@ -848,7 +848,7 @@ async def get_orientation_timeline(
     operation_id="updateCameraOrientation",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_orientation(
     project_id: str,
     data: CameraOrientation,
@@ -874,7 +874,7 @@ async def update_orientation(
     operation_id="createCameraOrientationKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_orientation_keyframe(
     project_id: str,
     data: CameraOrientationKeyframeCreate,
@@ -896,7 +896,7 @@ async def create_orientation_keyframe(
     operation_id="updateCameraOrientationKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_orientation_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -922,7 +922,7 @@ async def update_orientation_keyframe(
     operation_id="deleteCameraOrientationKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_orientation_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -961,7 +961,7 @@ async def get_depth_of_field_timeline(
     operation_id="createDepthOfFieldTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_depth_of_field_timeline(
     project_id: str,
     service: TimelineServiceDep,
@@ -984,7 +984,7 @@ async def create_depth_of_field_timeline(
     operation_id="deleteDepthOfFieldTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_depth_of_field_timeline(
     project_id: str,
     service: TimelineServiceDep,
@@ -1006,7 +1006,7 @@ async def delete_depth_of_field_timeline(
     operation_id="createDepthOfFieldKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_depth_of_field_keyframe(
     project_id: str,
     data: DepthOfFieldKeyframeCreate,
@@ -1028,7 +1028,7 @@ async def create_depth_of_field_keyframe(
     operation_id="updateDepthOfFieldKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_depth_of_field_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -1054,7 +1054,7 @@ async def update_depth_of_field_keyframe(
     operation_id="deleteDepthOfFieldKeyframe",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_depth_of_field_keyframe(
     project_id: str,
     keyframe_id: str,
@@ -1095,7 +1095,7 @@ async def get_lidar_timeline(
     operation_id="setLidarTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def set_lidar_timeline(
     project_id: str,
     data: LidarSettings,
@@ -1117,7 +1117,7 @@ async def set_lidar_timeline(
     operation_id="deleteLidarTimeline",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_lidar_timeline(
     project_id: str,
     service: TimelineServiceDep,
@@ -1152,7 +1152,7 @@ async def list_chat_messages(
     operation_id="saveUserChatMessage",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def save_user_message(
     project_id: str,
     data: ChatMessage,
@@ -1176,7 +1176,7 @@ async def save_user_message(
     operation_id="clearProjectChat",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def clear_chat(project_id: str, service: ChatServiceDep, _guard: MutationGuard) -> Response:
     return _deleted(await service.clear_chat(project_id))
 
@@ -1190,7 +1190,7 @@ async def clear_chat(project_id: str, service: ChatServiceDep, _guard: MutationG
     operation_id="createChatMessage",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_chat_message(
     project_id: str,
     request: Request,
@@ -1237,7 +1237,7 @@ def _sse(event: str, data: Any) -> str:
         }
     },
 )
-@authenticated
+@client_authenticated
 async def stream_chat_message(
     project_id: str,
     request: Request,

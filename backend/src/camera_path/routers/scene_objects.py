@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
-from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
 from camera_path.routers.dependencies import MutationGuard, parse_if_match
 from camera_path.services.scene_objects import (
@@ -50,7 +50,7 @@ async def list_scene_objects(
     description="Attach a ready library asset to the project.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def create_scene_object(
     project_id: str,
     data: SceneObjectCreate,
@@ -77,7 +77,7 @@ async def create_scene_object(
     description="Change local transform, parent, visibility or ordering of a scene object.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def update_scene_object(
     project_id: str,
     object_id: str,
@@ -102,7 +102,7 @@ async def update_scene_object(
     description="Detach an instance without deleting its library file.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@client_authenticated
 async def delete_scene_object(
     project_id: str, object_id: str, request: Request, service: Service, _guard: MutationGuard
 ) -> Response:

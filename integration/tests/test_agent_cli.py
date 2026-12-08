@@ -10,6 +10,8 @@ from contextlib import contextmanager
 import pytest
 from conftest import ROOT
 from test_api_keys import KEYS, issue
+from test_chat_assets import PNG
+from test_library import PLY
 from test_pass_jobs import JOBS, definition, pass_
 
 
@@ -66,7 +68,7 @@ def bootstrap(backend, path, key_file, *args):
     )
 
 
-def cli(backend, config, *args):
+def cli(backend, config, *args, binary=False):
     # Production uses /etc/camera-path/agent.toml. Use a disposable config here.
     return subprocess.run(
         [
@@ -80,7 +82,7 @@ def cli(backend, config, *args):
         cwd=backend.directory,
         env=backend.env,
         capture_output=True,
-        text=True,
+        text=not binary,
         timeout=15,
     )
 
@@ -116,6 +118,91 @@ def test_agent_cli_uses_a_preissued_key(editor, agent_files):
     key_file.write_text(token)
     key_file.chmod(0o600)
     submit_and_check(b, config, job, token)
+
+
+def test_agent_cli_edits_scene_and_transfers_assets(editor, agent_files):
+    b = editor
+    config, key_file, _ = agent_files
+    _, agent = issue(b, "agent")
+    _, worker = issue(b, "worker")
+    key_file.parent.mkdir(mode=0o700)
+    key_file.write_text(agent["Authorization"].removeprefix("Bearer "))
+    key_file.chmod(0o600)
+    body = b.directory / "request.json"
+
+    def run(*args, data=None):
+        if data is not None:
+            body.write_text(json.dumps(data))
+            args = (*args, "--json", str(body))
+        result = cli(b, config, *args)
+        assert result.returncode == 0, result.stderr
+        return json.loads(result.stdout)
+
+    b.request("POST", "/api/v1/projects", 401, headers=worker, json={"name": "Unauthorized"})
+    project = run("createProject", "--with-etag", data={"name": "Agent scene"})
+    project_arg = ("--project-id", project["data"]["id"])
+    initial_etag = project["etag"]
+    assert run("listSceneObjects", *project_arg, "--with-etag") == {
+        "etag": initial_etag,
+        "data": [],
+    }
+
+    model = b.directory / "chair.ply"
+    model.write_bytes(PLY)
+    asset = run("uploadLibraryAsset", "--file", str(model))
+    download = cli(b, config, "downloadLibraryAsset", "--asset-id", asset["id"], binary=True)
+    assert download.returncode == 0 and download.stdout == PLY
+    placed = run(
+        "createSceneObject",
+        *project_arg,
+        "--if-match",
+        initial_etag,
+        "--with-etag",
+        data={"library_asset_id": asset["id"], "position": [1, 2, 3]},
+    )
+    object_arg = ("--object-id", placed["data"]["id"])
+    body.write_text('{"visible":false}')
+    stale = cli(
+        b,
+        config,
+        "updateSceneObject",
+        *project_arg,
+        *object_arg,
+        "--if-match",
+        initial_etag,
+        "--json",
+        str(body),
+    )
+    assert stale.returncode != 0 and "HTTP 409" in stale.stderr
+    updated = run(
+        "updateSceneObject",
+        *project_arg,
+        *object_arg,
+        "--if-match",
+        placed["etag"],
+        "--with-etag",
+        data={"visible": False},
+    )
+    assert not updated["data"]["visible"]
+    assert run("listSceneObjects", *project_arg) == [updated["data"]]
+    assert (
+        run("deleteSceneObject", *project_arg, *object_arg, "--if-match", updated["etag"]) is None
+    )
+
+    image = b.directory / "chat.png"
+    image.write_bytes(PNG)
+    attachment = run("uploadChatAttachment", *project_arg, "--file", str(image))
+    content = cli(
+        b,
+        config,
+        "getChatAttachmentContent",
+        *project_arg,
+        "--attachment-id",
+        attachment["id"],
+        binary=True,
+    )
+    assert content.returncode == 0 and content.stdout == PNG
+    assert cli(b, config, "createApiKey").returncode != 0
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials")

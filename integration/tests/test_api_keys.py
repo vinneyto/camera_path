@@ -75,7 +75,10 @@ def test_agent_submits_job_and_worker_claims_and_completes(editor, worker_mode):
         headers=agent,
         json={"type": "generation", "input": {"prompt": "Chair"}, "start": True},
     )
-    b.request("PATCH", "/api/v1/profile/settings", 401, auth=False, headers=agent, json={})
+    settings = b.request(
+        "PATCH", "/api/v1/profile/settings", auth=False, headers=agent, json={"show_grid": False}
+    )
+    assert settings.json()["show_grid"] is False
     register_pass_worker(b, worker)
     register_pass_worker(b, other_worker)
 

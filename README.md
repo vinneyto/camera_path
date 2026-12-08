@@ -72,7 +72,8 @@ runner docs.
 
 ## External agents
 
-Use `camera-path-agent` to create jobs from JSON, start them and read their status.
+Use `camera-path-agent` to work with projects, scenes, trajectories, timelines,
+chat, library assets, jobs and viewer settings through the client API.
 The [agent setup guide](cli/README.md) covers remote use with
 an API key and local key issuance on the Linux backend host.
 
