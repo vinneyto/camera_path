@@ -52,7 +52,12 @@ from camera_path.models import (
     Trajectory,
 )
 from camera_path.repositories import ProjectNotFoundError
-from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    ClientDestructivePermission,
+    client_authenticated,
+    destructive_client_operation,
+)
 from camera_path.routers.contract import (
     ERROR_RESPONSES,
     MUTATION_ERROR_RESPONSES,
@@ -195,7 +200,7 @@ async def delete_project(
     operation_id="resetProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@client_authenticated
+@destructive_client_operation
 async def reset_project(
     project_id: str,
     service: ProjectServiceDep,
@@ -306,7 +311,7 @@ async def delete_anchor(
     description="Fit a ready 3DGS asset to an unused anchor and atomically replace the anchor.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@client_authenticated
+@destructive_client_operation
 async def replace_anchor_with_asset(
     project_id: str,
     anchor_id: str,
@@ -1197,6 +1202,7 @@ async def create_chat_message(
     data: ChatMessage,
     agent: Agent,
     response: Response,
+    allow_destructive: ClientDestructivePermission,
     _guard: MutationGuard,
 ) -> ChatResponse:
     try:
@@ -1207,6 +1213,7 @@ async def create_chat_message(
             data.selected_object_id,
             data.attachment_ids,
             request=request,
+            allow_destructive=allow_destructive,
         )
     except AgentUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
@@ -1244,6 +1251,7 @@ async def stream_chat_message(
     data: ChatMessage,
     agent: Agent,
     service: ChatServiceDep,
+    allow_destructive: ClientDestructivePermission,
     _guard: MutationGuard,
 ) -> StreamingResponse:
     await service.save_user_message(
@@ -1263,6 +1271,7 @@ async def stream_chat_message(
                 data.selected_object_id,
                 data.attachment_ids,
                 request=request,
+                allow_destructive=allow_destructive,
             ):
                 if event["type"] == "result":
                     result = event["result"]

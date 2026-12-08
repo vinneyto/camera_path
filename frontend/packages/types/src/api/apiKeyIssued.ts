@@ -8,8 +8,10 @@
 import type { ApiKeyIssuedRole } from './apiKeyIssuedRole';
 
 export interface ApiKeyIssued {
+  allow_destructive: boolean;
   api_key: string;
   created_at: number;
+  expires_at: number;
   id: string;
   name: string;
   role: ApiKeyIssuedRole;

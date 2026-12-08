@@ -2,10 +2,11 @@
 
 import secrets
 from contextlib import asynccontextmanager
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from sqlalchemy import delete, select
 
 from camera_path.persistence.api_keys import ApiKeyRecord, LocalAgentKeyRecord
@@ -14,6 +15,8 @@ from camera_path.repositories.auth import EDITOR_ID
 from camera_path.services.auth import AuthService
 
 API_KEY_PREFIX = "cpkey_"
+API_KEY_TTL = 30 * 86400
+DESTRUCTIVE_PERMISSION_REQUIRED = "This agent key cannot perform destructive operations"
 ApiKeyRole = Literal["agent", "worker"]
 
 
@@ -22,6 +25,13 @@ class ApiKeyCreate(BaseModel):
 
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     role: ApiKeyRole
+    allow_destructive: bool = False
+
+    @model_validator(mode="after")
+    def validate_permissions(self) -> Self:
+        if self.role == "worker" and self.allow_destructive:
+            raise ValueError("Destructive permissions apply to agent keys only")
+        return self
 
 
 class ApiKeySummary(BaseModel):
@@ -31,6 +41,8 @@ class ApiKeySummary(BaseModel):
     name: str
     role: ApiKeyRole
     created_at: int
+    expires_at: int
+    allow_destructive: bool
 
 
 class ApiKeyIssued(ApiKeySummary):
@@ -79,13 +91,16 @@ class ApiKeyService:
 
     def _new_key(self, editor: EditorRecord, data: ApiKeyCreate) -> tuple[ApiKeyRecord, str]:
         token = f"{API_KEY_PREFIX}{secrets.token_urlsafe(32)}"
+        now = self.editor_auth.now()
         key = ApiKeyRecord(
             id=str(uuid4()),
             name=data.name,
             role=data.role,
             digest=self._digest(token),
             credential_version=editor.credential_version,
-            created_at=self.editor_auth.now(),
+            created_at=now,
+            expires_at=now + API_KEY_TTL,
+            allow_destructive=data.allow_destructive,
         )
         return key, token
 
@@ -125,14 +140,27 @@ class ApiKeyService:
             )
 
     async def principal(self, token: str, role: ApiKeyRole) -> str:
+        return (await self._authenticate(token, role)).id
+
+    async def agent_allows_destructive(self, token: str) -> bool:
+        return (await self._authenticate(token, "agent")).allow_destructive
+
+    async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:
             raise self.editor_auth.unauthorized()
         async with self.repository.sessions() as session:
-            key_id = await session.scalar(
-                self._for_current_editor(ApiKeyRecord.id).where(
-                    ApiKeyRecord.digest == self._digest(token), ApiKeyRecord.role == role
+            key = await session.scalar(
+                self._for_current_editor(ApiKeyRecord).where(
+                    ApiKeyRecord.digest == self._digest(token),
+                    ApiKeyRecord.role == role,
+                    ApiKeyRecord.expires_at > self.editor_auth.now(),
                 )
             )
-        if key_id is None:
-            raise self.editor_auth.unauthorized()
-        return key_id
+            if key is None:
+                raise self.editor_auth.unauthorized()
+            return key
+
+
+def require_destructive_permission(allow_destructive: bool) -> None:
+    if not allow_destructive:
+        raise HTTPException(403, DESTRUCTIVE_PERMISSION_REQUIRED)

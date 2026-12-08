@@ -57,6 +57,7 @@ from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
+from camera_path.services.job_events import JobEventStreams
 from camera_path.services.job_pass_models import PASS_OUTPUTS
 from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
@@ -266,6 +267,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     application.state.job_service = job_service
+    application.state.job_event_streams = JobEventStreams(job_service.status)
     application.state.pass_job_service = pass_job_service
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service

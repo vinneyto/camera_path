@@ -40,8 +40,12 @@ changing EC2 bootstrap user data. Nginx upgrades
 `/api/v1/inference/commands` to WebSocket, separate from existing HTTP/SSE
 routes. API requests still use the normal HTTPS proxy. Do not attach AWS
 credentials to the CLI; artifact transfer uses short-lived URLs issued for the
-active job attempt. The S3 lifecycle expires only orphaned attempt staging
-under `library/_inference/` after seven days; published assets are unaffected.
+active job attempt. The S3 lifecycle expires attempt staging under
+`library/_inference/` after seven days and ordinary staging under
+`library/_uploads/` after one day. Bucket versioning retains previous published
+object versions for 30 days. Apply equivalent lifecycle and versioning rules
+when supplying an external bucket, and test a restore of both SQLite metadata and
+library objects together.
 
 ## Prepare and deploy
 

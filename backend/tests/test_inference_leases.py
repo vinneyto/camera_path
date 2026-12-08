@@ -147,7 +147,7 @@ async def test_expired_pass_attempt_preserves_outputs_and_observes_stop(cli_jobs
         None,
     )
     job_id = UUID(draft.id)
-    await service.start(job_id, None)
+    await service.start(job_id, None, allow_destructive=False)
     binding = {"image": [LibraryAssetRef(asset_id=uuid4())]}
     async with inference.sessions.begin() as session:
         job = await service.lock(session, job_id)
@@ -187,7 +187,7 @@ async def test_expired_pass_attempt_preserves_outputs_and_observes_stop(cli_jobs
     assert stopped.execution.passes["model"].status == "pending"
     assert stopped.execution.asset_bindings == {"image": binding}
 
-    await service.start(job_id, None)
+    await service.start(job_id, None, allow_destructive=False)
     restarted = await claim_and_start()
     await expire(restarted)
     failed = await inference.jobs.get_pass_job(draft.id, None)

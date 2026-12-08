@@ -19,7 +19,7 @@ dependencies = [
     "uvicorn[standard]>=0.35,<1",
     "pydantic>=2.13.5",
     "jsonschema>=4.25,<5",
-    "pillow>=12,<13",
+    "pillow>=13,<14",
 ]
 
 [dependency-groups]

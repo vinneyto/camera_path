@@ -15,6 +15,7 @@ export function ApiKeysPanel() {
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<"agent" | "worker">("agent");
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,11 +33,15 @@ export function ApiKeysPanel() {
     setCopied(false);
     setIssued(null);
     try {
-      const role = input.get("role") === "worker" ? "worker" : "agent";
-      const response = await createApiKey({ name, role });
+      const response = await createApiKey({
+        name,
+        role,
+        allow_destructive: role === "agent" && input.has("allow_destructive"),
+      });
       if (response.status === 201) {
         setIssued(response.data);
         form.reset();
+        setRole("agent");
         await keys.refetch();
       }
     } catch {
@@ -85,6 +90,10 @@ export function ApiKeysPanel() {
           <select
             aria-label="Key role"
             name="role"
+            value={role}
+            onChange={(event) =>
+              setRole(event.target.value === "worker" ? "worker" : "agent")
+            }
             className="h-8 rounded-md border bg-background px-2 text-xs"
           >
             <option value="agent">Agent</option>
@@ -94,6 +103,12 @@ export function ApiKeysPanel() {
             Create API key
           </Button>
         </div>
+        {role === "agent" && (
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" name="allow_destructive" />
+            Allow deletions and project resets
+          </label>
+        )}
       </form>
       {issued && (
         <div className="space-y-2 rounded-md border p-2">
@@ -124,6 +139,10 @@ export function ApiKeysPanel() {
             >
               <span className="min-w-0 break-words text-xs">
                 {key.name} · {key.role}
+                {key.allow_destructive && " · deletion enabled"}
+                <span className="block">
+                  Expires {new Date(key.expires_at * 1000).toLocaleDateString()}
+                </span>
               </span>
               <Button
                 type="button"

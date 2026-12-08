@@ -8,6 +8,7 @@
 import type { ApiKeyCreateRole } from './apiKeyCreateRole';
 
 export interface ApiKeyCreate {
+  allow_destructive?: boolean;
   /**
      * @minLength 1
      * @maxLength 100

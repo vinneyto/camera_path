@@ -145,7 +145,7 @@ if __name__ == "__main__":
     unittest.main()
 
 class AuthenticationEnvironmentTests(unittest.TestCase):
-    def test_release_requires_ses_and_disables_forwarded_ip_trust(self):
+    def test_release_requires_ses_and_trusts_only_the_loopback_proxy(self):
         secrets = Mock()
         secrets.get_secret_value.return_value = {"SecretString": "x" * 40}
         with patch.object(d.boto3, "client", return_value=secrets):
@@ -158,4 +158,4 @@ class AuthenticationEnvironmentTests(unittest.TestCase):
         self.assertEqual(env["CAMERA_PATH_AUTH_EMAIL_DELIVERY"], "ses")
         self.assertEqual(env["CAMERA_PATH_AUTH_EMAIL_FROM"], "noreply@example.com")
         self.assertEqual(env["CAMERA_PATH_CLI_WEB_URL"], "https://example.com")
-        self.assertEqual(env["FORWARDED_ALLOW_IPS"], "")
+        self.assertEqual(env["FORWARDED_ALLOW_IPS"], "127.0.0.1")

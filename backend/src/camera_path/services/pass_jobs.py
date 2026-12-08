@@ -20,6 +20,7 @@ from camera_path.persistence.records import (
     SceneObjectRecord,
 )
 from camera_path.services.anchor_replacement import replace_anchor
+from camera_path.services.api_keys import require_destructive_permission
 from camera_path.services.inference import InferenceService, WorkerAttempt, pass_asset_id
 from camera_path.services.job_pass_models import (
     PASS_OUTPUTS,
@@ -73,7 +74,10 @@ class PassJobService:
         *,
         chat_origin: tuple[str, str] | None = None,
         start: bool = False,
+        allow_destructive: bool = True,
     ) -> PassJob:
+        if start and any(isinstance(item, ReplaceAnchorPass) for item in data.definition.passes):
+            require_destructive_permission(allow_destructive)
         definition = data.definition.model_dump(mode="json", by_alias=True, exclude_none=True)
         key = (
             hashlib.sha256(
@@ -136,7 +140,7 @@ class PassJobService:
         job.execution = self._initial_execution(definition)
         job.save()
 
-    async def start(self, job_id: UUID, request: Request) -> PassJob:
+    async def start(self, job_id: UUID, request: Request, *, allow_destructive: bool) -> PassJob:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
             if job.row.status in (JobStatus.DRAFT, JobStatus.STOPPED):
@@ -149,6 +153,11 @@ class PassJobService:
                     for pass_id, state in job.execution.passes.items()
                     if state.status == "succeeded"
                 }
+                if any(
+                    isinstance(item, ReplaceAnchorPass) and item.id not in completed
+                    for item in job.definition.passes
+                ):
+                    require_destructive_permission(allow_destructive)
                 if all(item.id in completed for item in job.definition.passes):
                     raise LibraryError("job_not_startable", 409)
                 await self._validate_definition(

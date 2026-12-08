@@ -111,12 +111,8 @@ async def test_password_reset_budget_and_cooldown_survive_service_restart(email_
         restarted = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
         restarted.now = service.now
         app.state.auth_service = restarted
-        limited = await client.post(f"{RESET}/request", json={"username": EMAIL})
-        assert limited.status_code == 202 and limited.json().keys() == unknown.json().keys()
-        assert mailbox.messages == []
-
-        clock[0] += 61
         accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        assert accepted.status_code == 202 and accepted.json().keys() == unknown.json().keys()
         challenge_id = accepted.json()["challenge_id"]
         assert len(mailbox.messages) == 1
         recipient, code = mailbox.messages[0]
@@ -296,8 +292,14 @@ async def test_persistent_limits_and_email_validation(email_app):
     # Keep the fixture's frozen rate-limit window across service replacement.
     restarted.now = service.now
     with pytest.raises(HTTPException) as error:
-        await restarted.login(EMAIL, PASSWORD, "forged-different-peer")
+        await restarted.login(EMAIL, PASSWORD, "peer")
     assert error.value.status_code == 429
+    assert (await restarted.login(EMAIL, PASSWORD, "different-peer"))["delivery_channel"] == "email"
+    for _ in range(10):
+        with pytest.raises(HTTPException) as error:
+            await service.login("foreign@example.com", "wrong", "shared-proxy")
+        assert error.value.status_code == 401
+    assert (await service.login(EMAIL, PASSWORD, "shared-proxy"))["delivery_channel"] == "email"
     with pytest.raises(ValueError, match="email"):
         await service.create_editor("not-an-email", PASSWORD)
 

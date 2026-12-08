@@ -30,7 +30,12 @@ def wait_dns(domain, expected_ip):
 
 
 def nginx_config(domain):
-    return f'''server {{
+    return f'''map $uri $camera_path_auth_peer {{
+    default "";
+    ~^/api/v1/auth/(login|verify|resend|password-reset/(request|complete)|cli/(device|token))$ $binary_remote_addr;
+}}
+limit_req_zone $camera_path_auth_peer zone=camera_path_auth:10m rate=5r/s;
+server {{
     listen 80 default_server;
     server_name {domain};
     location /.well-known/acme-challenge/ {{ root {WEBROOT}; }}
@@ -49,16 +54,18 @@ server {{
         proxy_set_header Host $host;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_read_timeout 120s;
     }}
     location / {{
+        limit_req zone=camera_path_auth burst=20 nodelay;
+        limit_req_status 429;
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_read_timeout 300s;

@@ -6,7 +6,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from camera_path.services.api_keys import API_KEY_PREFIX
+from camera_path.services.api_keys import API_KEY_PREFIX, require_destructive_permission
 from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
@@ -33,11 +33,20 @@ async def require_editor(service: AuthServiceDep, credentials: Credentials) -> s
 
 async def require_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> None:
+) -> bool:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        await request.app.state.api_key_service.principal(credentials.credentials, "agent")
-    else:
-        await require_editor(service, credentials)
+        allow_destructive = await request.app.state.api_key_service.agent_allows_destructive(
+            credentials.credentials
+        )
+        endpoint = request.scope.get("endpoint")
+        if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
+            require_destructive_permission(allow_destructive)
+        return allow_destructive
+    await require_editor(service, credentials)
+    return True
+
+
+ClientDestructivePermission = Annotated[bool, Depends(require_client)]
 
 
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
@@ -53,6 +62,11 @@ def client_authenticated(endpoint: Endpoint) -> Endpoint:
     """Allow either an editor session or an agent key on a client API operation."""
     endpoint.__requires_client__ = True
     return endpoint
+
+
+def destructive_client_operation(endpoint: Endpoint) -> Endpoint:
+    endpoint.__destructive__ = True
+    return client_authenticated(endpoint)
 
 
 class AuthenticatedRoute(APIRoute):
@@ -76,6 +90,13 @@ class AuthenticatedRoute(APIRoute):
                 **(kwargs.get("responses") or {}),
                 401: {"description": description},
             }
+            if client and (
+                "DELETE" in (kwargs.get("methods") or ())
+                or getattr(endpoint, "__destructive__", False)
+            ):
+                kwargs["responses"][403] = {
+                    "description": "Destructive permission required for agent keys."
+                }
         super().__init__(path, endpoint, **kwargs)
 
 
@@ -127,8 +148,8 @@ class PasswordResetConfirmation(ChallengeRequest):
 
 
 def request_source(request: Request) -> str:
-    # Use the immediate peer, never client-supplied X-Forwarded-For.
-    # Behind Next/Nginx this deliberately shares a conservative proxy budget.
+    # Uvicorn may resolve this through an explicitly trusted proxy. Never use
+    # X-Forwarded-For directly because the public client can supply it.
     return request.client.host if request.client else "unknown"
 
 
@@ -155,9 +176,8 @@ async def request_password_reset(
     background: BackgroundTasks,
 ) -> PasswordResetResponse:
     reset = PasswordResetService(service)
-    challenge_id, may_send = await reset.request(request_source(request))
-    if may_send:
-        background.add_task(reset.deliver, data.username, challenge_id)
+    challenge_id = reset.request()
+    background.add_task(reset.deliver, data.username, challenge_id, request_source(request))
     response.headers["Cache-Control"] = "no-store"
     return PasswordResetResponse(challenge_id=challenge_id)
 

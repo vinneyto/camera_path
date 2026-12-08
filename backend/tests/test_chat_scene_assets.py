@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from conftest import create_editor_app
-from fastapi import Request
+from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
@@ -69,6 +69,35 @@ async def attach(scene, *, name="chair.png", raw=None):
     ready = await client.post(f"{url}/{pending['id']}/complete")
     assert ready.status_code == 200, ready.text
     return ready.json(), raw
+
+
+@pytest.mark.parametrize("quota", ["count", "bytes"])
+async def test_upload_quota_counts_only_unfinished_chat_attachments(scene, monkeypatch, quota):
+    app, client, project, _ = scene
+    image = io.BytesIO()
+    Image.new("RGB", (4, 5), "red").save(image, format="PNG")
+    raw = image.getvalue()
+    if quota == "count":
+        monkeypatch.setattr("camera_path.services.library.MAX_PENDING_UPLOADS", 1)
+    else:
+        monkeypatch.setattr("camera_path.services.library.MAX_PENDING_UPLOAD_BYTES", len(raw))
+    attachments = f"/api/v1/projects/{project['id']}/chat/attachments"
+    library = "/api/v1/library/uploads"
+    data = {"name": "photo.png", "format": "png", "size_bytes": len(raw)}
+
+    pending = await client.post(attachments, json=data)
+    assert pending.status_code == 201, pending.text
+    assert (await client.post(attachments, json=data)).status_code == 429
+    assert (await client.post(library, json=data)).status_code == 429
+    upload = pending.json()
+    assert (await client.put(upload["upload_url"], content=raw)).status_code == 204
+    completed = await client.post(f"{attachments}/{upload['id']}/complete")
+    assert completed.status_code == 200
+    assert (await client.get(completed.json()["url"])).content == raw
+    assert await app.state.library_service.repository.list_ready() == []
+
+    await attach(scene, raw=raw)
+    assert (await client.post(library, json=data)).status_code == 201
 
 
 async def test_staged_image_selection_and_message_retry(scene):
@@ -194,7 +223,12 @@ async def test_chat_pass_job_is_linked_and_idempotent(scene):
         ]
     }
     args = {"name": "Chair", "definition": definition, "start": False}
-    job = await tools.execute(draft, "m1", "submit_job", args, request)
+    with pytest.raises(HTTPException) as denied:
+        await tools.execute(
+            draft, "m1", "submit_job", {**args, "start": True}, request, allow_destructive=False
+        )
+    assert denied.value.status_code == 403
+    job = await tools.execute(draft, "m1", "submit_job", args, request, allow_destructive=False)
     assert job["status"] == "draft"
     assert await tools.execute(draft, "m1", "submit_job", args, request) == job
     assert len((await client.get("/api/v1/jobs")).json()) == 1
@@ -207,6 +241,11 @@ async def test_chat_pass_job_is_linked_and_idempotent(scene):
 
     draft = await app.state.project_repository.get(project_id)
     assert draft.chat_history[0].job_ids == [job["id"]]
+    with pytest.raises(HTTPException) as denied:
+        await tools.execute(
+            draft, "m1", "start_chat_job", {"job_id": job["id"]}, request, allow_destructive=False
+        )
+    assert denied.value.status_code == 403
     assert (await tools.execute(draft, "m1", "start_chat_job", {"job_id": job["id"]}, request))[
         "status"
     ] == "queued"
@@ -278,6 +317,7 @@ async def test_invalid_scene_tool_arguments_do_not_discard_pending_trajectory_ed
         "create_library_asset",
         '{"unknown":1}',
         request,
+        allow_destructive=True,
     )
     assert output["status"] == "error"
     assert revision == draft.revision and candidate.motion_profile.default_speed == 3

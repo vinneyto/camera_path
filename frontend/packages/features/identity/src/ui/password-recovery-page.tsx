@@ -107,7 +107,7 @@ export function PasswordRecoveryPage() {
                   type="password"
                   required
                   autoComplete="new-password"
-                  minLength={6}
+                  minLength={8}
                   maxLength={1024}
                   value={password}
                   disabled={pending}
@@ -120,7 +120,7 @@ export function PasswordRecoveryPage() {
                   type="password"
                   required
                   autoComplete="new-password"
-                  minLength={6}
+                  minLength={8}
                   maxLength={1024}
                   value={confirmation}
                   disabled={pending}

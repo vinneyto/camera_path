@@ -338,6 +338,11 @@
       "ApiKeyCreate": {
         "additionalProperties": false,
         "properties": {
+          "allow_destructive": {
+            "default": false,
+            "title": "Allow Destructive",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -362,12 +367,20 @@
       },
       "ApiKeyIssued": {
         "properties": {
+          "allow_destructive": {
+            "title": "Allow Destructive",
+            "type": "boolean"
+          },
           "api_key": {
             "title": "Api Key",
             "type": "string"
           },
           "created_at": {
             "title": "Created At",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
             "type": "integer"
           },
           "id": {
@@ -393,6 +406,8 @@
           "name",
           "role",
           "created_at",
+          "expires_at",
+          "allow_destructive",
           "api_key"
         ],
         "title": "ApiKeyIssued",
@@ -400,8 +415,16 @@
       },
       "ApiKeySummary": {
         "properties": {
+          "allow_destructive": {
+            "title": "Allow Destructive",
+            "type": "boolean"
+          },
           "created_at": {
             "title": "Created At",
+            "type": "integer"
+          },
+          "expires_at": {
+            "title": "Expires At",
             "type": "integer"
           },
           "id": {
@@ -426,7 +449,9 @@
           "id",
           "name",
           "role",
-          "created_at"
+          "created_at",
+          "expires_at",
+          "allow_destructive"
         ],
         "title": "ApiKeySummary",
         "type": "object"
@@ -3943,7 +3968,7 @@
           "new_password": {
             "format": "password",
             "maxLength": 1024,
-            "minLength": 6,
+            "minLength": 8,
             "title": "New Password",
             "type": "string",
             "writeOnly": true
@@ -7580,6 +7605,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many concurrent job status streams."
           }
         },
         "summary": "Stream Job Status",
@@ -7909,6 +7937,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required to run anchor replacement."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8030,6 +8061,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -8123,6 +8157,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "422": {
             "content": {
@@ -8486,6 +8523,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -8933,6 +8973,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -9186,6 +9229,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -9270,6 +9316,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -9518,6 +9567,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -9868,6 +9920,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -10206,6 +10261,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -10421,6 +10479,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -10680,6 +10741,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -11051,6 +11115,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -11266,6 +11333,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -11931,6 +12001,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -12301,6 +12374,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -12534,6 +12610,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -12797,6 +12876,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -13201,6 +13283,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {
@@ -13653,6 +13738,9 @@
           "401": {
             "description": "Valid editor session or agent API key required."
           },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -13748,6 +13836,9 @@
           },
           "401": {
             "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
           },
           "404": {
             "content": {

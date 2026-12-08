@@ -15,8 +15,13 @@ from websockets.sync.client import connect
 KEYS = "/api/v1/auth/api-keys"
 
 
-def issue(backend, role):
-    response = backend.request("POST", KEYS, 201, json={"name": f"Fixture {role}", "role": role})
+def issue(backend, role, *, allow_destructive=False):
+    response = backend.request(
+        "POST",
+        KEYS,
+        201,
+        json={"name": f"Fixture {role}", "role": role, "allow_destructive": allow_destructive},
+    )
     assert response.headers["cache-control"] == "no-store"
     payload = response.json()
     token = payload.pop("api_key")
@@ -47,6 +52,29 @@ def test_api_key_management_requires_editor_session_and_keeps_only_digests(edito
     b.request("DELETE", f"{KEYS}/{agent['id']}", 204)
     assert b.request("GET", KEYS).json() == [worker]
     b.request("POST", JOBS, 401, headers=bearer, auth=False, json={"definition": definition()})
+
+
+def test_agent_deletion_requires_explicit_permission_and_keys_expire(editor):
+    b = editor
+    project = b.project()
+    folder_headers = {"If-Match": project.get().headers["etag"]}
+    key, agent = issue(b, "agent")
+    assert not key["allow_destructive"] and key["expires_at"] > key["created_at"]
+    b.request("DELETE", project.path, 403, auth=False, headers={**agent, **folder_headers})
+    b.request("POST", project.path + "/reset", 403, auth=False, headers={**agent, **folder_headers})
+    b.request(
+        "POST",
+        "/api/v1/library/bulk-delete",
+        403,
+        auth=False,
+        headers=agent,
+        json={"asset_ids": [str(uuid4())]},
+    )
+    _, administrator = issue(b, "agent", allow_destructive=True)
+    b.request("DELETE", project.path, 204, auth=False, headers={**administrator, **folder_headers})
+    with sqlite3.connect(b.directory / "db.sqlite3") as database:
+        database.execute("UPDATE api_keys SET expires_at=0 WHERE id=?", (key["id"],))
+    b.request("POST", JOBS, 401, auth=False, headers=agent, json={"definition": definition()})
 
 
 @pytest.mark.parametrize("worker_mode", ["api_key", "device"])

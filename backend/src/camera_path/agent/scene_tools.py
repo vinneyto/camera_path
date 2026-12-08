@@ -181,7 +181,7 @@ class SceneAgentTools:
             for r in records
         ]
 
-    async def execute(self, draft, message_id, name, args, request):
+    async def execute(self, draft, message_id, name, args, request, *, allow_destructive=True):
         if name == "list_library_assets":
             return {
                 "assets": [describe_asset(a) for a in await self.library.repository.list_ready()]
@@ -223,14 +223,20 @@ class SceneAgentTools:
                             "Replacement requires an existing anchor with positive height"
                         )
             job = await self.pass_jobs.create(
-                data, request, chat_origin=(draft.id, message_id), start=args["start"]
+                data,
+                request,
+                chat_origin=(draft.id, message_id),
+                start=args["start"],
+                allow_destructive=allow_destructive,
             )
             return {"id": job.id, "name": job.name, "status": job.status}
         if name == "start_chat_job":
             job_id = args["job_id"]
             if not any(job_id in message.job_ids for message in draft.chat_history):
                 raise ValueError("Job is not linked to this project chat")
-            job = await self.pass_jobs.start(UUID(job_id), request)
+            job = await self.pass_jobs.start(
+                UUID(job_id), request, allow_destructive=allow_destructive
+            )
             return {"id": job.id, "name": job.name, "status": job.status}
         if name in {"fit_library_asset_to_anchor", "replace_anchor_with_asset"}:
             asset = await self.library.get_record(args["library_asset_id"])

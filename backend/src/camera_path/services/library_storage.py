@@ -86,7 +86,9 @@ class LibraryStorage(ABC):
         )
 
     @abstractmethod
-    async def upload_url(self, asset_id: str, key: str, request: Request) -> str: ...
+    async def upload_url(
+        self, asset_id: str, key: str, size_bytes: int, request: Request
+    ) -> str: ...
 
     @abstractmethod
     async def download_url(self, asset_id: str, key: str, request: Request) -> str: ...

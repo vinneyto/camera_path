@@ -61,12 +61,12 @@ class PasswordResetService:
             and setup.telegram_bot_id == factor.bot.id
         )
 
-    async def request(self, source: str) -> tuple[str, bool]:
-        limited = await self.auth.rate_limited("password-reset-request", source, sending=True)
+    def request(self) -> str:
+        self.auth.signing_secret()
         # Every request gets a fresh opaque ID, even when it will not send anything.
-        return secrets.token_urlsafe(32), not limited
+        return secrets.token_urlsafe(32)
 
-    async def deliver(self, username: str, challenge_id: str) -> None:
+    async def deliver(self, username: str, challenge_id: str, source: str) -> None:
         """Resolve eligibility and contact the provider only after the HTTP response."""
         try:
             email = normalize_email(username)
@@ -75,6 +75,10 @@ class PasswordResetService:
         factor = self.auth.factor
         if factor is None or factor.channel != self.auth.second_factor:
             return
+        async with self.repository.sessions() as session:
+            editor = await self.repository.editor(session)
+            if editor is None or editor.username != email:
+                return
         code = str(secrets.randbelow(10**PASSWORD_RESET_CODE_LENGTH)).zfill(
             PASSWORD_RESET_CODE_LENGTH
         )
@@ -96,6 +100,8 @@ class PasswordResetService:
             else:
                 recipient = await factor.recipient(session, editor)
             if recipient is None:
+                return
+            if await self.auth.delivery_limited(session, "password-reset", source):
                 return
             if record is None:
                 record = PasswordResetRecord(editor_id=editor.id)
