@@ -13,10 +13,15 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.config import Settings
-from camera_path.persistence.records import AuthChallengeRecord
+from camera_path.persistence.records import (
+    AuthChallengeRecord,
+    EditorPasswordSetupRecord,
+    LinkedIdentityRecord,
+)
 from camera_path.repositories.auth import EDITOR_ID, AuthRepository
 from camera_path.services.auth_email import normalize_email
 from camera_path.services.second_factor import SecondFactorDeliveryError, SecondFactorProvider
+from camera_path.services.telegram_bot import TelegramBot, validate_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +43,7 @@ class AuthService:
         self.ttl = settings.jwt_ttl_seconds
         self.second_factor = settings.auth_second_factor
         self.factor = factor
+        self.settings = settings
 
     def signing_secret(self) -> str:
         if self.secret is None or len(self.secret.encode()) < 32:
@@ -310,18 +316,61 @@ class AuthService:
         async with self.repository.sessions.begin() as session:
             await self.repository.revoke_session(session, session_id)
 
-    async def create_editor(self, username: str, password: str | None) -> None:
+    async def create_editor(
+        self, username: str, password: str | None, *, telegram_user_id: str | None = None
+    ) -> None:
         self.signing_secret()
         username = normalize_email(username)
         bootstrap = password is None
         if bootstrap and self.second_factor == "off":
             raise HTTPException(409, "Configure a second factor before bootstrapping the editor")
+        bot_id = None
+        if telegram_user_id is not None:
+            validate_user_id(telegram_user_id)
+            bot = TelegramBot.from_settings(self.settings)
+            if not bootstrap or self.second_factor != "telegram" or bot is None:
+                raise HTTPException(409, "Telegram setup requires bootstrap with Telegram MFA")
+            bot_id = bot.id
+        version = str(uuid4())
         password_hash = await asyncio.to_thread(
             PASSWORD_HASH.hash, secrets.token_urlsafe(32) if password is None else password
         )
         async with self.repository.sessions.begin() as session:
             created = await self.repository.replace_editor(
-                session, username, password_hash, str(uuid4()), create_only=bootstrap
+                session, username, password_hash, version, create_only=bootstrap
             )
-            if not created:
+            if created:
+                if bootstrap:
+                    await session.flush()
+                    session.add(
+                        EditorPasswordSetupRecord(
+                            editor_id=EDITOR_ID,
+                            credential_version=version,
+                            telegram_bot_id=bot_id,
+                            telegram_user_id=telegram_user_id,
+                        )
+                    )
+                return
+            if telegram_user_id is None:
                 raise HTTPException(409, "An editor already exists")
+            editor = await self.repository.editor(session)
+            setup = await session.get(EditorPasswordSetupRecord, EDITOR_ID)
+            identity = await session.get(LinkedIdentityRecord, (EDITOR_ID, "telegram"))
+            if (
+                editor is None
+                or editor.username != username
+                or setup is None
+                or setup.credential_version != editor.credential_version
+                or identity is not None
+            ):
+                raise HTTPException(
+                    409, "An editor already exists without a matching pending setup"
+                )
+            if setup.telegram_user_id is None:
+                await self.repository.clear_challenges(session)
+                setup.telegram_user_id = telegram_user_id
+                setup.telegram_bot_id = bot_id
+            elif (setup.telegram_bot_id, setup.telegram_user_id) != (bot_id, telegram_user_id):
+                raise HTTPException(
+                    409, "The existing setup is bound to a different bot or user ID"
+                )

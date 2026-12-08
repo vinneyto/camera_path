@@ -145,6 +145,7 @@ def test_polling_vps_enrollment_password_setup_recovery_and_login(tmp_path):
             CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT="polling",
             CAMERA_PATH_AUTH_TELEGRAM_BOT_USERNAME="CameraPathTestBot",
             CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN="123456:synthetic_token_used_for_testing",
+            CAMERA_PATH_CLI_WEB_URL="https://frontend.example.test",
             CP_TEST_TELEGRAM_API=f"http://127.0.0.1:{api.server_port}",
         )
         backend.command = [

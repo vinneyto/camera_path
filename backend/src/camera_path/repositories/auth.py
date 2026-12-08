@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from camera_path.persistence.records import (
     AuthChallengeRecord,
     AuthRateLimitRecord,
+    EditorPasswordSetupRecord,
     EditorRecord,
     EditorSessionRecord,
     LinkedIdentityRecord,
@@ -73,6 +74,7 @@ class AuthRepository:
         # Callers rotate the credential version. CLI grants, sessions and API
         # keys are already scoped to that version.
         await self.clear_challenges(session)
+        await session.execute(delete(EditorPasswordSetupRecord))
         await session.execute(delete(EditorSessionRecord))
 
     async def replace_editor(

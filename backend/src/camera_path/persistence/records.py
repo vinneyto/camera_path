@@ -587,6 +587,17 @@ class LinkedIdentityRecord(Base):
     verified_at: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class EditorPasswordSetupRecord(Base):
+    __tablename__ = "editor_password_setups"
+
+    editor_id: Mapped[str] = mapped_column(
+        ForeignKey("editors.id", ondelete="CASCADE"), primary_key=True
+    )
+    credential_version: Mapped[str] = mapped_column(Text, nullable=False)
+    telegram_bot_id: Mapped[str | None] = mapped_column(Text)
+    telegram_user_id: Mapped[str | None] = mapped_column(Text)
+
+
 class TelegramEnrollmentRecord(Base):
     __tablename__ = "telegram_enrollments"
     token_digest: Mapped[str] = mapped_column(Text, primary_key=True)

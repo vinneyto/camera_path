@@ -25,10 +25,15 @@ import uvicorn
 
 from camera_path.services.telegram_bot import TelegramBot
 
+async def post(self, method, payload):
+    assert method == "getChat"
+    return {"type": "private", "id": int(payload["chat_id"])}
+
 async def send_message(self, chat_id, message):
     with Path("telegram.jsonl").open("a") as inbox:
         inbox.write(json.dumps([chat_id, message]) + "\\n")
 
+TelegramBot._post = post
 TelegramBot.send_message = send_message
 uvicorn.run("camera_path.api:app", host="127.0.0.1", port=int(sys.argv[1]))
 """
@@ -47,12 +52,15 @@ def telegram_backend(tmp_path, request):
         CAMERA_PATH_AUTH_TELEGRAM_BOT_USERNAME="CameraPathTestBot",
         CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN="123456:synthetic_token_used_for_testing",
         CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=WEBHOOK_SECRET,
+        CAMERA_PATH_CLI_WEB_URL="https://frontend.example.test",
     )
     fresh = getattr(request, "param", False)
     if fresh:
         backend.env.update(
             CAMERA_PATH_ENVIRONMENT="production", CAMERA_PATH_AUTH_SECOND_FACTOR="telegram"
         )
+    if fresh == "browser-setup":
+        backend.editor_command += ["--telegram-user-id", str(USER_ID)]
     try:
         backend.setup(bootstrap_editor=fresh)
         yield backend
@@ -120,10 +128,13 @@ def enroll_from_host(backend, deliver_start=start_chat):
                 command.kill()
 
 
-def telegram_sign_in(backend):
+def telegram_sign_in(backend, *, expected_chat_id=CHAT_ID):
     challenge = password_challenge(backend)
     assert challenge["delivery_channel"] == "telegram" and "access_token" not in challenge
-    proof = {"challenge_id": challenge["challenge_id"], "code": telegram_code(backend)}
+    proof = {
+        "challenge_id": challenge["challenge_id"],
+        "code": telegram_code(backend, expected_chat_id=expected_chat_id),
+    }
     backend.token = backend.request("POST", f"{AUTH}/verify", json=proof).json()["access_token"]
     return proof
 
@@ -233,20 +244,50 @@ def request_password_reset(backend, username):
     return response.json()["challenge_id"]
 
 
-def reset_password(backend):
+def reset_password(backend, *, expected_chat_id=CHAT_ID):
     inbox = backend.directory / "telegram.jsonl"
-    previous = len(inbox.read_text().splitlines())
+    previous = len(inbox.read_text().splitlines()) if inbox.exists() else 0
     challenge_id = request_password_reset(backend, backend.email)
     deadline = time.monotonic() + 5
-    while len(inbox.read_text().splitlines()) <= previous:
+    while not inbox.exists() or len(inbox.read_text().splitlines()) <= previous:
         assert time.monotonic() < deadline, "No Telegram password reset message arrived"
         time.sleep(0.02)
     password = secrets.token_urlsafe(24)
-    code = telegram_code(backend, purpose="password reset", digits=8)
+    code = telegram_code(
+        backend, expected_chat_id=expected_chat_id, purpose="password reset", digits=8
+    )
     backend.complete_password_reset(
         {"challenge_id": challenge_id, "code": code, "new_password": password}
     )
     backend.password = password
+
+
+@pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
+def test_bootstrap_completes_password_and_telegram_in_browser(telegram_backend):
+    b = telegram_backend
+    output = (b.directory / "backend.log").read_text()
+    assert "https://frontend.example.test/password-recovery" in output
+    assert "https://t.me/CameraPathTestBot" in output and str(USER_ID) not in output
+    password_challenge(b, expected=401)
+    assert not (b.directory / "telegram.jsonl").exists()
+
+    reset_password(b, expected_chat_id=USER_ID)
+    telegram_sign_in(b, expected_chat_id=USER_ID)
+    identity = b.request("GET", TELEGRAM).json()["identity"]
+    assert identity["external_user_id"] == str(USER_ID)
+    assert identity["verified_at"] > 0
+
+    resume = subprocess.run(
+        [*b.editor_command, "--bootstrap"],
+        cwd=b.directory,
+        env=b.env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert resume.returncode == 1 and "An editor already exists" in resume.stderr
+    assert b.request("GET", TELEGRAM).json()["identity"] == identity
 
 
 @pytest.mark.parametrize("telegram_backend", [True], indirect=True)
@@ -328,10 +369,9 @@ def test_first_password_and_credential_revocation_with_telegram(telegram_backend
 
 
 @pytest.mark.skipif(not os.environ.get("CP_TEST_AUTH_PROXY"), reason="requires frontend npm ci")
-@pytest.mark.parametrize("telegram_backend", [True], indirect=True)
+@pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
 def test_password_setup_through_next_proxy(telegram_backend):
     b = telegram_backend
-    enroll_from_host(b)
     subprocess.run(
         [
             "node",
