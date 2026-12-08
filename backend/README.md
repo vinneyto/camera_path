@@ -598,12 +598,14 @@ See that guide for setup, API coverage, the optional real-time expiry test and C
 
 ## API keys
 
-Open **Profile & settings → API keys** as an editor. Issue an **Agent** key
-for job creation, draft edits, start and stop, or a **Worker** key for
-inference registration, the notification WebSocket, and claim-scoped execution.
-Use `Authorization: Bearer <api-key>` against the backend API origin. Agents
-can read job state from `GET /api/v1/jobs/{job_id}`. Worker keys use the same
-lease and attempt ownership checks as browser-issued device sessions.
+Open **Profile & settings → API keys** as an editor. An **Agent** key grants
+read and write access to the client API for projects, scene objects and points,
+anchors, trajectories, timelines, chat, library assets, jobs and viewer settings.
+This includes deletion where the client API permits it. Use
+`Authorization: Bearer <api-key>` against the backend API origin or install
+the [agent CLI](../cli/README.md). Account and key management require an
+editor session. A **Worker** key grants inference registration, the notification
+WebSocket and claim-scoped execution with the existing lease ownership checks.
 
 The profile lists key metadata and provides revocation. The key value is
 returned at issuance, and the backend stores a digest tied to the current editor
@@ -621,7 +623,7 @@ The Jobs operations in `/api/v1/openapi.json` include an example and describe th
 inputs and named outputs. Read the execution skill at
 `/skills/camera-path-job-execution/v1/SKILL.md` on the API origin.
 
-In dev, use the existing editor authorization to post `start` followed by `complete` or `fail`
+In dev, use an editor session or agent key to post `start` followed by `complete` or `fail`
 under `/api/v1/jobs/{id}/passes/{pass_id}`. Publish fixture files through the Library API first.
 Pass completion records their IDs under `execution.asset_bindings` in the same transaction as the
 pass status. Read the job back to verify its locked definition, statuses, and outputs. A stop request

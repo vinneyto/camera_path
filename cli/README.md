@@ -1,0 +1,129 @@
+# External agent CLI
+
+On Linux or macOS, install the CLI with `uv sync --frozen --project cli --no-dev` from the
+repository root. Use `cli/.venv/bin/camera-path-agent`. For command allowlists,
+use the absolute executable path from an administrator-owned installation and
+authorize individual subcommands. Keep the executable's Python environment under
+the same administrator control.
+
+The administrator sets the destination and key path in
+`/etc/camera-path/agent.toml`. Keep the CLI installation and this file outside
+the agent's write access. Remote connections use HTTPS. A backend on the same
+host can use a literal HTTP loopback address.
+
+```toml
+api_url = "https://api.camerapath.dev"
+key_file = "/home/camera-agent/.config/camera-path/agent.key"
+```
+
+On a remote host, have the editor issue an **Agent** key and place it in the
+configured file through a trusted channel. The file belongs to the agent and
+has mode `0600`. Use the local bootstrap flow below if the backend is on the
+same Linux host. Keep the key out of command text, environment variables and logs.
+
+## Client API commands
+
+Every client operation has a named command matching its OpenAPI `operationId`.
+Run `camera-path-agent operations` for the JSON catalogue, or
+`camera-path-agent COMMAND --help` for a command's arguments. The catalogue
+covers projects, scene objects and points, anchors, trajectories, timelines,
+chat, library assets, jobs and viewer settings. An Agent key authorizes their
+mutations, including deletion. Use the editor's account tools for login, MFA
+and API key management, and a Worker key for the inference protocol.
+
+Commands with a request body take `--json FILE` or `--json -` for stdin. JSON
+responses are written to stdout, including `null` for a 204 response. Use
+`--with-etag` to receive `{"etag": …, "data": …}` with the response. Errors go
+to stderr with a nonzero exit status. Binary responses and event streams are
+written as bytes to stdout.
+
+Project writes that require `If-Match` take `--if-match` with the revision or ETag
+from the snapshot you inspected. Fetch and inspect a fresh snapshot after a 409
+before deciding whether to retry. If a write times out, inspect its state before
+retrying because the backend may have accepted it.
+
+```sh
+camera-path-agent listProjects
+camera-path-agent listSceneObjects --project-id "$PROJECT_ID" --with-etag
+camera-path-agent uploadLibraryAsset --file chair.ply
+camera-path-agent createSceneObject --project-id "$PROJECT_ID" \
+  --if-match "$ETAG" --json scene-object.json --with-etag
+```
+
+Set `ETAG` from the listing above and supply the uploaded asset's `id` as
+`library_asset_id` in `scene-object.json`. Scene edits can also use
+`updateSceneObject`, `createScenePoint`, `createAnchor`, `createSplineSegment`
+or the named timeline commands. Upload commands accept optional metadata from
+`--json FILE`, including a name, format and tags. File commands include
+`uploadChatAttachment` and `downloadLibraryAsset --asset-id "$ASSET_ID" > asset.ply`. Other commands
+that return bytes include `getChatAttachmentContent`, `getJobImage` and
+`streamJobStatus`.
+
+When the OpenAPI contract changes, rebuild the catalogue from the repository
+root with `python cli/generate_agent_operations.py`.
+
+## Submit a job
+
+Create a job definition in a JSON file. The Job API execution skill and OpenAPI
+describe the pass types and named outputs. [Job execution skill][job-skill]
+
+```json
+{
+  "name": "Generate a chair image",
+  "definition": {
+    "schema_version": 1,
+    "passes": [
+      {"type": "generate_image", "id": "image", "input": {"prompt": "A wooden chair"}}
+    ]
+  }
+}
+```
+
+Run `createJob` first and set `JOB_ID` to the `id` returned in its response.
+
+```sh
+camera-path-agent createJob --json job.json
+camera-path-agent startJob --job-id "$JOB_ID"
+camera-path-agent getJob --job-id "$JOB_ID"
+```
+
+`create job.json`, `start "$JOB_ID"` and `status "$JOB_ID"` remain available
+as shortcuts.
+
+## Local key issuance on Linux
+
+Use separate Linux users for the backend services and the agent. Apply
+`uv run alembic upgrade head` and initialize the editor before provisioning.
+Start `camera-path-agent-issuer` as a separate backend service with the same
+private settings and database as the API. Pass the agent's non-root numeric UID.
+
+Create a socket directory such as `/run/camera-path`, owned by the issuer's
+service user with mode `2750` and a group shared with the agent. The set-group-ID
+bit gives the socket the directory's group. The issuer creates a `0660` socket
+and checks the connected process's UID. Only the backend service account needs
+access to the database and signing secret.
+
+```sh
+camera-path-agent-issuer --agent-uid "$(id -u camera-agent)" \
+  --socket /run/camera-path/agent-keys.sock
+```
+
+Run the following separate bootstrap tool as the authorized agent user on the
+backend host. It uses the Unix socket and needs no Camera Path login or existing key.
+It saves the newly issued key at the given path without printing it. The parent
+directory belongs to the agent and has mode `0700`.
+
+```sh
+camera-path-agent-bootstrap --socket /run/camera-path/agent-keys.sock \
+  --key-file /home/camera-agent/.config/camera-path/agent.key
+```
+
+Repeated bootstrap calls keep an existing valid-format file. Use `--rotate`
+after editor credential changes, key loss or a failed rotation. A successful
+issuance replaces the prior managed key for that UID. The editor can revoke the
+managed key in **Profile & settings → API keys**. To cut off the agent's access,
+stop its issuer or remove the UID from the deployment first, then revoke the key.
+If an issuer was killed and its socket file remains, confirm the service has
+stopped before removing the stale socket and restarting it.
+
+[job-skill]: https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md

@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 
 from camera_path.models import ErrorResponse
-from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
 from camera_path.services.user_settings import (
     UserSettings,
     UserSettingsService,
@@ -14,7 +14,7 @@ router = APIRouter(route_class=AuthenticatedRoute, prefix="/profile", tags=["Pro
 
 
 def get_current_user_id(request: Request) -> str:
-    """Shared published viewer profile; writes are restricted to the editor.
+    """Shared published viewer profile for editor and agent clients.
 
     Preserve the existing profile key so M2 preferences survive the migration.
     Editor localStorage restoration is independent of this backend fallback.
@@ -47,7 +47,7 @@ async def get_user_settings(user_id: CurrentUser, service: UserSettingsServiceDe
     description="Save only supplied preferences for the current user, independently of projects.",
     responses={422: {"model": ErrorResponse, "description": "Invalid profile settings."}},
 )
-@authenticated
+@client_authenticated
 async def update_user_settings(
     data: UserSettingsUpdate, user_id: CurrentUser, service: UserSettingsServiceDep
 ) -> UserSettings:

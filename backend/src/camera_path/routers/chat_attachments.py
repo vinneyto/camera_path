@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request, Response
 
 from camera_path.models import ChatAttachment
-from camera_path.routers.auth import AuthenticatedRoute, authenticated
+from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
 from camera_path.services.jobs import JobSummary
 from camera_path.services.library import LibraryUpload, LibraryUploadCreate
 
@@ -15,7 +15,7 @@ router = APIRouter(route_class=AuthenticatedRoute, tags=["Chat"])
     operation_id="createChatAttachmentUpload",
     description="Stage an original chat image without publishing it in the library.",
 )
-@authenticated
+@client_authenticated
 async def create_attachment(project_id: str, data: LibraryUploadCreate, request: Request):
     return await request.app.state.chat_service.attachments.create(project_id, data, request)
 
@@ -26,7 +26,7 @@ async def create_attachment(project_id: str, data: LibraryUploadCreate, request:
     operation_id="completeChatAttachmentUpload",
     description="Validate a staged image and make it available to this project conversation.",
 )
-@authenticated
+@client_authenticated
 async def complete_attachment(project_id: str, attachment_id: str, request: Request):
     return await request.app.state.chat_service.attachments.complete(project_id, attachment_id)
 

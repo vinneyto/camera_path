@@ -35,6 +35,8 @@ db-populate = "camera_path.seed:run"
 openapi-export = "camera_path.export_openapi:run"
 editor-create = "camera_path.auth_cli:run"
 telegram-auth = "camera_path.telegram_auth_cli:run"
+camera-path-agent-issuer = "camera_path.agent_key_issuer:run"
+camera-path-agent-bootstrap = "camera_path.agent_key_bootstrap:run"
 
 [project.optional-dependencies]
 aws = [

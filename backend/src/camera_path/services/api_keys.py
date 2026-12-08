@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import delete, select
 
-from camera_path.persistence.api_keys import ApiKeyRecord
+from camera_path.persistence.api_keys import ApiKeyRecord, LocalAgentKeyRecord
 from camera_path.persistence.records import EditorRecord
 from camera_path.repositories.auth import EDITOR_ID
 from camera_path.services.auth import AuthService
@@ -35,6 +35,10 @@ class ApiKeySummary(BaseModel):
 
 class ApiKeyIssued(ApiKeySummary):
     api_key: str = Field(repr=False)
+
+
+class LocalAgentEditorRequired(Exception):
+    pass
 
 
 class ApiKeyService:
@@ -73,19 +77,43 @@ class ApiKeyService:
                 raise self.editor_auth.unauthorized()
             yield session, editor
 
-    async def issue(self, editor_token: str | None, data: ApiKeyCreate) -> ApiKeyIssued:
+    def _new_key(self, editor: EditorRecord, data: ApiKeyCreate) -> tuple[ApiKeyRecord, str]:
         token = f"{API_KEY_PREFIX}{secrets.token_urlsafe(32)}"
+        key = ApiKeyRecord(
+            id=str(uuid4()),
+            name=data.name,
+            role=data.role,
+            digest=self._digest(token),
+            credential_version=editor.credential_version,
+            created_at=self.editor_auth.now(),
+        )
+        return key, token
+
+    async def issue(self, editor_token: str | None, data: ApiKeyCreate) -> ApiKeyIssued:
         async with self._editor_mutation(editor_token) as (session, editor):
-            key = ApiKeyRecord(
-                id=str(uuid4()),
-                name=data.name,
-                role=data.role,
-                digest=self._digest(token),
-                credential_version=editor.credential_version,
-                created_at=self.editor_auth.now(),
-            )
+            key, token = self._new_key(editor, data)
             session.add(key)
         return ApiKeyIssued(**ApiKeySummary.model_validate(key).model_dump(), api_key=token)
+
+    async def issue_local_agent(self, uid: int) -> str:
+        """Rotate the key for a UID already verified by the local issuer."""
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            editor = await self.repository.editor(session)
+            if editor is None:
+                raise LocalAgentEditorRequired
+            previous_key = select(LocalAgentKeyRecord.api_key_id).where(
+                LocalAgentKeyRecord.uid == uid
+            )
+            # Deleting the old key removes its local association via the foreign key.
+            await session.execute(delete(ApiKeyRecord).where(ApiKeyRecord.id.in_(previous_key)))
+            key, token = self._new_key(
+                editor, ApiKeyCreate(name=f"Local agent (UID {uid})", role="agent")
+            )
+            session.add(key)
+            await session.flush()
+            session.add(LocalAgentKeyRecord(uid=uid, api_key_id=key.id))
+        return token
 
     async def revoke(self, editor_token: str | None, key_id: UUID) -> None:
         async with self._editor_mutation(editor_token) as (session, editor):
