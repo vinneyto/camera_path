@@ -88,6 +88,9 @@ import type {
   PassJobClaim,
   PassJobCreate,
   PassPublication,
+  PasswordResetConfirmation,
+  PasswordResetRequest,
+  PasswordResetResponse,
   ProjectCreate,
   ProjectMetadata,
   ProjectUpdate,
@@ -1078,6 +1081,232 @@ export const useLogoutEditor = <TError = void,
         TContext
       > => {
       return useMutation(getLogoutEditorMutationOptions(options), queryClient);
+    }
+
+export type completeEditorPasswordResetResponse204 = {
+  data: void
+  status: 204
+}
+
+export type completeEditorPasswordResetResponse400 = {
+  data: void
+  status: 400
+}
+
+export type completeEditorPasswordResetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type completeEditorPasswordResetResponse429 = {
+  data: void
+  status: 429
+}
+
+export type completeEditorPasswordResetResponseSuccess = (completeEditorPasswordResetResponse204) & {
+  headers: Headers;
+};
+export type completeEditorPasswordResetResponseError = (completeEditorPasswordResetResponse400 | completeEditorPasswordResetResponse422 | completeEditorPasswordResetResponse429) & {
+  headers: Headers;
+};
+
+export type completeEditorPasswordResetResponse = (completeEditorPasswordResetResponseSuccess | completeEditorPasswordResetResponseError)
+
+export const getCompleteEditorPasswordResetUrl = () => {
+
+
+
+
+  return `/api/v1/auth/password-reset/complete`
+}
+
+/**
+ * Consume the reset code, change the password and revoke existing credentials.
+ * @summary Set the editor password using a password reset code
+ */
+export const completeEditorPasswordReset = async (passwordResetConfirmation: PasswordResetConfirmation, options?: Parameters<typeof orvalFetch>[1]): Promise<completeEditorPasswordResetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<completeEditorPasswordResetResponse>(getCompleteEditorPasswordResetUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(passwordResetConfirmation)
+  }
+);}
+
+
+
+
+
+export const getCompleteEditorPasswordResetMutationKey = () => ['completeEditorPasswordReset'] as const;
+
+export const getCompleteEditorPasswordResetMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeEditorPasswordReset>>, TError,CompleteEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeEditorPasswordReset>>, TError,CompleteEditorPasswordResetMutationVariables, TContext> => {
+
+const mutationKey = getCompleteEditorPasswordResetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeEditorPasswordReset>>, CompleteEditorPasswordResetMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  completeEditorPasswordReset(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteEditorPasswordResetMutationResult = NonNullable<Awaited<ReturnType<typeof completeEditorPasswordReset>>>
+    export type CompleteEditorPasswordResetMutationBody = PasswordResetConfirmation
+    export type CompleteEditorPasswordResetMutationError = void | HTTPValidationError
+    export type CompleteEditorPasswordResetMutationVariables = {data: PasswordResetConfirmation}
+
+    /**
+ * @summary Set the editor password using a password reset code
+ */
+export const useCompleteEditorPasswordReset = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeEditorPasswordReset>>, TError,CompleteEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof completeEditorPasswordReset>>,
+        TError,
+        CompleteEditorPasswordResetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCompleteEditorPasswordResetMutationOptions(options), queryClient);
+    }
+
+export type requestEditorPasswordResetResponse202 = {
+  data: PasswordResetResponse
+  status: 202
+}
+
+export type requestEditorPasswordResetResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type requestEditorPasswordResetResponseSuccess = (requestEditorPasswordResetResponse202) & {
+  headers: Headers;
+};
+export type requestEditorPasswordResetResponseError = (requestEditorPasswordResetResponse422) & {
+  headers: Headers;
+};
+
+export type requestEditorPasswordResetResponse = (requestEditorPasswordResetResponseSuccess | requestEditorPasswordResetResponseError)
+
+export const getRequestEditorPasswordResetUrl = () => {
+
+
+
+
+  return `/api/v1/auth/password-reset/request`
+}
+
+/**
+ * Always acknowledge the request. Deliver a code only to an eligible editor.
+ * @summary Request a password reset code
+ */
+export const requestEditorPasswordReset = async (passwordResetRequest: PasswordResetRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<requestEditorPasswordResetResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<requestEditorPasswordResetResponse>(getRequestEditorPasswordResetUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(passwordResetRequest)
+  }
+);}
+
+
+
+
+
+export const getRequestEditorPasswordResetMutationKey = () => ['requestEditorPasswordReset'] as const;
+
+export const getRequestEditorPasswordResetMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestEditorPasswordReset>>, TError,RequestEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof requestEditorPasswordReset>>, TError,RequestEditorPasswordResetMutationVariables, TContext> => {
+
+const mutationKey = getRequestEditorPasswordResetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof requestEditorPasswordReset>>, RequestEditorPasswordResetMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  requestEditorPasswordReset(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RequestEditorPasswordResetMutationResult = NonNullable<Awaited<ReturnType<typeof requestEditorPasswordReset>>>
+    export type RequestEditorPasswordResetMutationBody = PasswordResetRequest
+    export type RequestEditorPasswordResetMutationError = HTTPValidationError
+    export type RequestEditorPasswordResetMutationVariables = {data: PasswordResetRequest}
+
+    /**
+ * @summary Request a password reset code
+ */
+export const useRequestEditorPasswordReset = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestEditorPasswordReset>>, TError,RequestEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof requestEditorPasswordReset>>,
+        TError,
+        RequestEditorPasswordResetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRequestEditorPasswordResetMutationOptions(options), queryClient);
     }
 
 export type resendEditorCodeResponse200 = {

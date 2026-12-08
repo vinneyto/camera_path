@@ -10,7 +10,6 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.records import (
-    AuthChallengeRecord,
     EditorRecord,
     EditorSessionRecord,
     LinkedIdentityRecord,
@@ -200,14 +199,14 @@ class TelegramEnrollment:
                 identity.private_chat_id = record.private_chat_id
                 identity.verified_at = self.auth.now()
                 # A new destination invalidates every pending challenge for the singleton editor.
-                await session.execute(delete(TelegramEnrollmentRecord))
-                await session.execute(delete(AuthChallengeRecord))
                 if session_id is None:
                     editor.credential_version = str(uuid4())
-                    await session.execute(delete(EditorSessionRecord))
-                elif self.auth.second_factor == "telegram":
-                    await session.execute(
-                        delete(EditorSessionRecord).where(EditorSessionRecord.id != session_id)
-                    )
+                    await self.repository.revoke_credentials(session)
+                else:
+                    await self.repository.clear_challenges(session)
+                    if self.auth.second_factor == "telegram":
+                        await session.execute(
+                            delete(EditorSessionRecord).where(EditorSessionRecord.id != session_id)
+                        )
                 return identity
         raise HTTPException(400, "Invalid Telegram linking code")

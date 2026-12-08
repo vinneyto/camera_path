@@ -680,6 +680,22 @@ class AuthChallengeRecord(Base):
     delivered: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
+class PasswordResetRecord(Base):
+    __tablename__ = "password_resets"
+
+    editor_id: Mapped[str] = mapped_column(
+        ForeignKey("editors.id", ondelete="CASCADE"), primary_key=True
+    )
+    credential_version: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
+    challenge_digest: Mapped[str] = mapped_column(Text, nullable=False)
+    code_digest: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False)
+    resend_at: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
 class AuthRateLimitRecord(Base):
     __tablename__ = "auth_rate_limits"
     key: Mapped[str] = mapped_column(Text, primary_key=True)

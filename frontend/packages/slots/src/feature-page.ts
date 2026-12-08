@@ -6,4 +6,5 @@ export interface FeaturePage {
   readonly label: string;
   readonly icon: ComponentType<SVGProps<SVGSVGElement>>;
   readonly component: ComponentType;
+  readonly showInNavigation?: boolean;
 }

@@ -1,6 +1,10 @@
 import json
+import os
 import re
+import secrets
+import select
 import subprocess
+import time
 
 import pytest
 from conftest import ROOT, Backend
@@ -31,7 +35,7 @@ uvicorn.run("camera_path.api:app", host="127.0.0.1", port=int(sys.argv[1]))
 
 
 @pytest.fixture
-def telegram_backend(tmp_path):
+def telegram_backend(tmp_path, request):
     backend = Backend(tmp_path)
     backend.command = [
         str(ROOT / "backend/.venv/bin/python"),
@@ -44,8 +48,13 @@ def telegram_backend(tmp_path):
         CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN="123456:synthetic_token_used_for_testing",
         CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=WEBHOOK_SECRET,
     )
+    fresh = getattr(request, "param", False)
+    if fresh:
+        backend.env.update(
+            CAMERA_PATH_ENVIRONMENT="production", CAMERA_PATH_AUTH_SECOND_FACTOR="telegram"
+        )
     try:
-        backend.setup()
+        backend.setup(bootstrap_editor=fresh)
         yield backend
     finally:
         backend.close()
@@ -77,11 +86,46 @@ def start_chat(
     )
 
 
-def telegram_code(backend, *, expected_chat_id=CHAT_ID):
+def telegram_code(backend, *, expected_chat_id=CHAT_ID, purpose=None, digits=6):
     lines = (backend.directory / "telegram.jsonl").read_text().splitlines()
     chat_id, message = json.loads(lines[-1])
     assert chat_id == str(expected_chat_id)
-    return re.search(r"\b\d{6}\b", message)[0]
+    if purpose:
+        assert f"{purpose} code" in message
+    return re.search(rf"\b\d{{{digits}}}\b", message)[0]
+
+
+def enroll_from_host(backend):
+    with subprocess.Popen(
+        [str(ROOT / "backend/.venv/bin/telegram-auth"), "enroll"],
+        cwd=backend.directory,
+        env=backend.env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=backend.log,
+        text=True,
+        start_new_session=True,
+    ) as command:
+        try:
+            readable, _, _ = select.select([command.stdout], [], [], 10)
+            assert readable, "No CLI enrollment prompt"
+            assert "Open this private link" in command.stdout.readline()
+            link = command.stdout.readline().strip()
+            token = link.split("?start=", 1)[1]
+            start_chat(backend, token)
+            command.communicate(input=f"{telegram_code(backend)}\n", timeout=10)
+            assert command.returncode == 0
+        finally:
+            if command.poll() is None:
+                command.kill()
+
+
+def telegram_sign_in(backend):
+    challenge = password_challenge(backend)
+    assert challenge["delivery_channel"] == "telegram" and "access_token" not in challenge
+    proof = {"challenge_id": challenge["challenge_id"], "code": telegram_code(backend)}
+    backend.token = backend.request("POST", f"{AUTH}/verify", json=proof).json()["access_token"]
+    return proof
 
 
 def password_challenge(backend, *, endpoint=f"{AUTH}/login", auth=False, expected=200):
@@ -148,46 +192,9 @@ def test_production_telegram_login_after_host_recovery(telegram_backend):
     b.request("GET", f"{AUTH}/session", 401)
     password_challenge(b, expected=503)
 
-    # Exercise the host-admin recovery service used by the interactive command.
-    # The raw enrollment token is test input scoped to this isolated database.
-    script = """
-import asyncio
-import sys
-from camera_path.api import create_app
-
-async def main():
-    app = create_app()
-    try:
-        enrollment = app.state.telegram_enrollment
-        if len(sys.argv) == 1:
-            print(await enrollment.begin_recovery())
-        else:
-            await enrollment.complete(sys.argv[1], sys.argv[2], None)
-    finally:
-        await app.state.project_repository.close()
-
-asyncio.run(main())
-"""
-    command = [str(ROOT / "backend/.venv/bin/python"), "-c", script]
-    token = subprocess.check_output(
-        command, cwd=b.directory, env=b.env, text=True, stderr=b.log, timeout=10
-    ).strip()
-    start_chat(b, token)
-    subprocess.run(
-        [*command, token, telegram_code(b)],
-        cwd=b.directory,
-        env=b.env,
-        stdout=b.log,
-        stderr=b.log,
-        timeout=10,
-        check=True,
-    )
+    enroll_from_host(b)
     b.token = None
-    challenge = password_challenge(b)
-    assert challenge["delivery_channel"] == "telegram"
-    assert "access_token" not in challenge
-    proof = {"challenge_id": challenge["challenge_id"], "code": telegram_code(b)}
-    b.token = b.request("POST", f"{AUTH}/verify", json=proof).json()["access_token"]
+    proof = telegram_sign_in(b)
     b.request("POST", f"{AUTH}/verify", 401, json=proof, auth=False)
     assert b.request("GET", TELEGRAM).json()["can_unlink"] is False
     b.request("POST", f"{TELEGRAM}/unlink", 409, json=proof)
@@ -215,3 +222,130 @@ asyncio.run(main())
         json={"challenge_id": pending["challenge_id"], "code": old_code},
     )
     b.request("GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {old_session}"})
+
+
+def request_password_reset(backend, username):
+    response = backend.request(
+        "POST", f"{AUTH}/password-reset/request", 202, json={"username": username}, auth=False
+    )
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json().keys() == {"challenge_id"}
+    return response.json()["challenge_id"]
+
+
+def reset_password(backend):
+    inbox = backend.directory / "telegram.jsonl"
+    previous = len(inbox.read_text().splitlines())
+    challenge_id = request_password_reset(backend, backend.email)
+    deadline = time.monotonic() + 5
+    while len(inbox.read_text().splitlines()) <= previous:
+        assert time.monotonic() < deadline, "No Telegram password reset message arrived"
+        time.sleep(0.02)
+    password = secrets.token_urlsafe(24)
+    code = telegram_code(backend, purpose="password reset", digits=8)
+    backend.complete_password_reset(
+        {"challenge_id": challenge_id, "code": code, "new_password": password}
+    )
+    backend.password = password
+
+
+@pytest.mark.parametrize("telegram_backend", [True], indirect=True)
+def test_first_password_and_credential_revocation_with_telegram(telegram_backend):
+    b = telegram_backend
+    assert (
+        "Editor initialized for browser password setup."
+        in (b.directory / "backend.log").read_text()
+    )
+    password_challenge(b, expected=401)
+    denied = request_password_reset(b, b.email)
+    request_password_reset(b, "unknown@example.test")
+    b.request(
+        "POST",
+        f"{AUTH}/password-reset/request",
+        422,
+        json={"username": b.email, "chat_id": CHAT_ID},
+    )
+    b.request(
+        "POST",
+        f"{AUTH}/password-reset/complete",
+        400,
+        json={"challenge_id": denied, "code": "00000000", "new_password": b.password},
+    )
+    assert not (b.directory / "telegram.jsonl").exists()
+    enroll_from_host(b)
+
+    reset_password(b)
+    telegram_sign_in(b)
+    old_session, old_password = b.token, b.password
+    identity = b.request("GET", TELEGRAM).json()["identity"]
+    assert identity["external_user_id"] == str(USER_ID)
+    bootstrap = subprocess.run(
+        [*b.editor_command, "--bootstrap"],
+        cwd=b.directory,
+        env=b.env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert bootstrap.returncode == 1 and "An editor already exists" in bootstrap.stderr
+
+    device = b.request("POST", f"{AUTH}/cli/device").json()
+    b.request(
+        "POST",
+        f"{AUTH}/cli/decision",
+        204,
+        json={"user_code": device["user_code"], "approve": True},
+    )
+    worker = b.request(
+        "POST", f"{AUTH}/cli/token", json={"device_code": device["device_code"]}
+    ).json()["access_token"]
+    api_key = b.request(
+        "POST", f"{AUTH}/api-keys", 201, json={"role": "worker", "name": "Worker test"}
+    ).json()["api_key"]
+    pending = password_challenge(b)
+    pending_code = telegram_code(b)
+
+    reset_password(b)
+    b.request("GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {old_session}"})
+    b.request(
+        "POST",
+        f"{AUTH}/verify",
+        401,
+        json={"challenge_id": pending["challenge_id"], "code": pending_code},
+    )
+    b.request("POST", f"{AUTH}/login", 401, json={"username": b.email, "password": old_password})
+    for token in (worker, api_key):
+        b.request(
+            "POST",
+            "/api/v1/inference/jobs/00000000-0000-0000-0000-000000000000/claim",
+            401,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    telegram_sign_in(b)
+    assert b.request("GET", TELEGRAM).json()["identity"] == identity
+    assert b.request("GET", f"{AUTH}/api-keys").json() == []
+
+
+@pytest.mark.skipif(not os.environ.get("CP_TEST_AUTH_PROXY"), reason="requires frontend npm ci")
+@pytest.mark.parametrize("telegram_backend", [True], indirect=True)
+def test_password_setup_through_next_proxy(telegram_backend):
+    b = telegram_backend
+    enroll_from_host(b)
+    subprocess.run(
+        [
+            "node",
+            "node_modules/vitest/vitest.mjs",
+            "run",
+            "apps/host/src/server/password-reset.integration.test.ts",
+        ],
+        cwd=ROOT / "frontend",
+        env={
+            **b.env,
+            "CP_TEST_PROXY_BACKEND": b.url,
+            "CP_TEST_PROXY_EMAIL": b.email,
+            "CP_TEST_PROXY_MAILBOX": str(b.directory / "telegram.jsonl"),
+        },
+        check=True,
+        timeout=40,
+    )

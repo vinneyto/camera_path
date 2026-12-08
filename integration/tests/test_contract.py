@@ -3,11 +3,13 @@ import re
 import pytest
 from conftest import CONTRACT, OPERATIONS
 
-# Both login flows start before an editor or worker session has been issued.
+# Sign-in, password recovery and device pairing start without an authenticated session.
 PUBLIC_AUTH_WRITES = {
     "/api/v1/auth/login",
     "/api/v1/auth/verify",
     "/api/v1/auth/resend",
+    "/api/v1/auth/password-reset/request",
+    "/api/v1/auth/password-reset/complete",
     "/api/v1/auth/cli/device",
     "/api/v1/auth/cli/token",
 }

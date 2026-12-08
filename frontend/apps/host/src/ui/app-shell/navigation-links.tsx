@@ -41,17 +41,19 @@ export function NavigationLinks({
         variant={variant}
         onNavigate={onNavigate}
       />
-      {featurePages.map((page) => (
-        <NavigationLink
-          key={page.path}
-          href={page.path}
-          label={page.label}
-          icon={page.icon}
-          active={pathname === page.path}
-          variant={variant}
-          onNavigate={onNavigate}
-        />
-      ))}
+      {featurePages
+        .filter((page) => page.showInNavigation !== false)
+        .map((page) => (
+          <NavigationLink
+            key={page.path}
+            href={page.path}
+            label={page.label}
+            icon={page.icon}
+            active={pathname === page.path}
+            variant={variant}
+            onNavigate={onNavigate}
+          />
+        ))}
     </nav>
   );
 }
