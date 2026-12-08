@@ -572,6 +572,13 @@ class EditorRecord(Base):
     username: Mapped[str] = mapped_column(Text, nullable=False)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
+    temporary_password_expires_at: Mapped[int | None] = mapped_column(Integer)
+
+
+class EditorRecreationRecord(Base):
+    __tablename__ = "editor_recreations"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
 
 
 class LinkedIdentityRecord(Base):

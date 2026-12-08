@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import getpass
+from contextlib import asynccontextmanager, suppress
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
@@ -16,48 +17,61 @@ from camera_path.services.auth import (
 from camera_path.services.auth_email import normalize_email
 
 
+@asynccontextmanager
+async def editor_service():
+    engine, sessions = create_engine_and_session_factory(settings.database_url)
+    try:
+        yield AuthService(AuthRepository(sessions), settings)
+    finally:
+        await engine.dispose()
+
+
+def password_change_url() -> str:
+    url = urlsplit(settings.cli_web_url)
+    if (
+        url.scheme not in {"http", "https"}
+        or (settings.environment == "production" and url.scheme != "https")
+        or not url.hostname
+        or url.port == 0
+        or url.username is not None
+        or url.password is not None
+        or url.query
+        or url.fragment
+        or any(character.isspace() for character in settings.cli_web_url)
+    ):
+        raise ValueError("Set CAMERA_PATH_CLI_WEB_URL to the frontend URL (HTTPS in production)")
+    return f"{url.geturl().rstrip('/')}/password-recovery"
+
+
 def run() -> None:
-    parser = argparse.ArgumentParser(
-        description="Create/replace the single editor and revoke sessions"
-    )
-    parser.add_argument("username")
+    parser = argparse.ArgumentParser(description="Create the single editor")
+    parser.add_argument("username", metavar="EMAIL")
     parser.add_argument(
+        "--generate-temporary-password",
         "--bootstrap",
         action="store_true",
-        help="Create the first editor for browser password setup",
+        dest="temporary",
+        help="Generate a one-day password for browser setup with MFA",
+    )
+    parser.add_argument(
+        "--recover",
+        action="store_true",
+        help="Replace the specified existing editor's password with a temporary password",
     )
     parser.add_argument(
         "--telegram-user-id",
         metavar="ID",
-        help="With --bootstrap, set the numeric Telegram user ID for browser setup codes",
+        help="Select the pending recipient for Telegram setup codes",
     )
     args = parser.parse_args()
+    if not args.temporary and (args.recover or args.telegram_user_id is not None):
+        parser.error("--recover and --telegram-user-id require --generate-temporary-password")
     try:
-        args.username = normalize_email(args.username)
+        username = normalize_email(args.username)
+        url = password_change_url() if args.temporary else None
     except ValueError as error:
         parser.error(str(error))
-    password = None
-    if args.telegram_user_id is not None and not args.bootstrap:
-        parser.error("--telegram-user-id requires --bootstrap")
-    if args.bootstrap:
-        try:
-            web_url = urlsplit(settings.cli_web_url)
-            if (
-                web_url.scheme not in {"http", "https"}
-                or (settings.environment == "production" and web_url.scheme != "https")
-                or not web_url.hostname
-                or web_url.port == 0
-                or web_url.username is not None
-                or web_url.password is not None
-                or web_url.query
-                or web_url.fragment
-                or any(character.isspace() for character in settings.cli_web_url)
-            ):
-                raise ValueError
-            recovery_url = f"{web_url.geturl().rstrip('/')}/password-recovery"
-        except ValueError:
-            parser.error("Set CAMERA_PATH_CLI_WEB_URL to the frontend URL (HTTPS in production)")
-    if not args.bootstrap:
+    if not args.temporary:
         password = getpass.getpass("Password: ")
         if not MIN_EDITOR_PASSWORD_LENGTH <= len(password) <= MAX_EDITOR_PASSWORD_LENGTH:
             parser.error(
@@ -67,25 +81,51 @@ def run() -> None:
         if password != getpass.getpass("Repeat password: "):
             parser.error("Passwords do not match")
 
-    async def create() -> None:
-        engine, sessions = create_engine_and_session_factory(settings.database_url)
-        try:
-            await AuthService(AuthRepository(sessions), settings).create_editor(
-                args.username, password, telegram_user_id=args.telegram_user_id
-            )
-        finally:
-            await engine.dispose()
+    async def create() -> str | None:
+        async with editor_service() as service:
+            if args.temporary:
+                return await service.issue_temporary_password(
+                    username, telegram_user_id=args.telegram_user_id, recover=args.recover
+                )
+            await service.create_editor(username, password)
+            return None
 
     try:
-        asyncio.run(create())
+        generated = asyncio.run(create())
     except HTTPException as error:
         parser.exit(1, f"{error.detail}\n")
     except ValueError as error:
         parser.error(str(error))
-    if args.bootstrap:
-        print("Editor initialized for browser password setup.")
-        print(f"Set your password at {recovery_url}")
-        if args.telegram_user_id is not None:
-            print(f"Open https://t.me/{settings.auth_telegram_bot_username} and press Start first.")
-    else:
-        print("Editor saved; existing sessions revoked.")
+
+    if generated is None:
+        print("Editor created.")
+        return
+    print(f"Temporary password: {generated}")
+    print(f"Change it within 24 hours at {url}. Share it privately with the editor.")
+    if args.telegram_user_id is not None:
+        print(f"Open https://t.me/{settings.auth_telegram_bot_username} and press Start first.")
+
+
+def run_delete() -> None:
+    parser = argparse.ArgumentParser(description="Delete an editor's authentication data")
+    parser.add_argument("username", metavar="EMAIL_OR_LEGACY_NAME")
+    parser.add_argument("--yes", action="store_true", help="Confirm deletion without prompting")
+    args = parser.parse_args()
+    username = args.username
+    if not 1 <= len(username) <= 128 or not username.isprintable():
+        parser.error("Enter the editor's exact email or legacy username")
+    with suppress(ValueError):
+        username = normalize_email(username)
+
+    if not args.yes and input(f"Type {username} to confirm editor deletion: ").strip() != username:
+        parser.exit(1, "Editor deletion cancelled.\n")
+
+    async def delete() -> None:
+        async with editor_service() as service:
+            await service.delete_editor(username)
+
+    try:
+        asyncio.run(delete())
+    except HTTPException as error:
+        parser.exit(1, f"{error.detail}\n")
+    print("Editor authentication data deleted. Projects and Library assets were preserved.")

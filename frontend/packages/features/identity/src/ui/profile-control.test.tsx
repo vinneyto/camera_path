@@ -152,7 +152,9 @@ it("keeps the sign-in modal open until a correct email code, then shows the edit
   fireEvent.click(profile);
   await screen.findByLabelText("Email");
   expect(
-    screen.getByRole("link", { name: /Forgot password/ }).getAttribute("href"),
+    screen
+      .getByRole("link", { name: /Change or set your password/ })
+      .getAttribute("href"),
   ).toBe("/password-recovery");
   fireEvent.change(screen.getByLabelText("Email"), {
     target: { value: "leo@example.com" },

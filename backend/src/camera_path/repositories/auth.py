@@ -2,13 +2,14 @@ from sqlalchemy import delete, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from camera_path.persistence.api_keys import ApiKeyRecord
+from camera_path.persistence.cli_auth import CliDeviceRecord, CliSessionRecord
 from camera_path.persistence.records import (
     AuthChallengeRecord,
     AuthRateLimitRecord,
     EditorPasswordSetupRecord,
     EditorRecord,
     EditorSessionRecord,
-    LinkedIdentityRecord,
     PasswordResetRecord,
     TelegramEnrollmentRecord,
 )
@@ -75,40 +76,13 @@ class AuthRepository:
             await session.execute(delete(record))
 
     async def revoke_credentials(self, session: AsyncSession) -> None:
-        # Callers rotate the credential version. CLI grants, sessions and API
-        # keys are already scoped to that version.
+        # Callers also rotate the credential version or remove the editor.
         await self.clear_challenges(session)
-        await session.execute(delete(EditorPasswordSetupRecord))
-        await session.execute(delete(EditorSessionRecord))
-
-    async def replace_editor(
-        self,
-        session: AsyncSession,
-        username: str,
-        password_hash: str,
-        version: str,
-        *,
-        create_only: bool = False,
-    ) -> bool:
-        await self.lock_editor(session)
-        editor = await self.editor(session)
-        if editor is not None and create_only:
-            return False
-        if editor is None:
-            session.add(
-                EditorRecord(
-                    id=EDITOR_ID,
-                    username=username,
-                    password_hash=password_hash,
-                    credential_version=version,
-                )
-            )
-        else:
-            editor.username = username
-            editor.password_hash = password_hash
-            editor.credential_version = version
-        await self.revoke_credentials(session)
-        await session.execute(
-            delete(LinkedIdentityRecord).where(LinkedIdentityRecord.editor_id == EDITOR_ID)
-        )
-        return True
+        for model in (
+            EditorPasswordSetupRecord,
+            EditorSessionRecord,
+            CliDeviceRecord,
+            CliSessionRecord,
+            ApiKeyRecord,
+        ):
+            await session.execute(delete(model))

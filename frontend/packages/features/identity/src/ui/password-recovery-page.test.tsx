@@ -22,7 +22,10 @@ it("requests a code anonymously, confirms the password and returns to normal sig
       return new Response(null, { status: 401 });
     const data = JSON.parse(String(init?.body));
     if (path === "/api/v1/auth/password-reset/request") {
-      expect(data).toEqual({ username: "editor@example.test" });
+      expect(data).toEqual({
+        username: "editor@example.test",
+        current_password: "fixture current password",
+      });
       return Response.json({ challenge_id: challenge }, { status: 202 });
     }
     if (path === "/api/v1/auth/password-reset/complete")
@@ -43,11 +46,14 @@ it("requests a code anonymously, confirms the password and returns to normal sig
   fireEvent.change(screen.getByLabelText("Editor email"), {
     target: { value: "editor@example.test" },
   });
+  fireEvent.change(screen.getByLabelText("Current or temporary password"), {
+    target: { value: "fixture current password" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Request code" }));
   expect((await screen.findByRole("status")).textContent).toContain(
-    "If the editor account can be recovered",
+    "If the email and password match",
   );
-  fireEvent.change(screen.getByLabelText("Recovery code"), {
+  fireEvent.change(screen.getByLabelText("Verification code"), {
     target: { value: "12345678" },
   });
   fireEvent.change(screen.getByLabelText("New password"), {
@@ -66,15 +72,16 @@ it("requests a code anonymously, confirms the password and returns to normal sig
   });
   fireEvent.click(screen.getByRole("button", { name: "Save password" }));
   expect((await screen.findByRole("alert")).textContent).toContain(
-    "invalid or expired",
+    "incorrect or expired",
   );
-  fireEvent.change(screen.getByLabelText("Recovery code"), {
+  fireEvent.change(screen.getByLabelText("Verification code"), {
     target: { value: "87654321" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save password" }));
   await screen.findByText("Password saved. Sign in with your new password.");
   expect(confirmation).toHaveBeenLastCalledWith({
     challenge_id: challenge,
+    current_password: "fixture current password",
     new_password: "new fixture password",
     code: "87654321",
   });

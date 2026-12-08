@@ -15,6 +15,7 @@ export function PasswordRecoveryPage() {
   const { finishPasswordReset } = useAuth();
   const [email, setEmail] = useState("");
   const [challenge, setChallenge] = useState<string | null>(null);
+  const [currentPassword, setCurrentPassword] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -23,6 +24,7 @@ export function PasswordRecoveryPage() {
   const [error, setError] = useState("");
 
   function clearProof() {
+    setCurrentPassword("");
     setCode("");
     setPassword("");
     setConfirmation("");
@@ -36,6 +38,10 @@ export function PasswordRecoveryPage() {
       setError("Passwords do not match.");
       return;
     }
+    if (challenge && password === currentPassword) {
+      setError("Choose a new password different from your current password.");
+      return;
+    }
 
     setPending(true);
     try {
@@ -43,6 +49,7 @@ export function PasswordRecoveryPage() {
         await completeEditorPasswordReset({
           challenge_id: challenge,
           code,
+          current_password: currentPassword,
           new_password: password,
         });
         clearProof();
@@ -53,13 +60,14 @@ export function PasswordRecoveryPage() {
       } else {
         const response = await requestEditorPasswordReset({
           username: email.trim(),
+          current_password: currentPassword,
         });
         if (response.status === 202) setChallenge(response.data.challenge_id);
       }
     } catch (reason) {
       setError(
         reason instanceof ApiError && reason.status === 400
-          ? "This code is invalid or expired. Try again or request a new code."
+          ? "The password or code is incorrect or expired. Try again or request a new code."
           : reason instanceof ApiError && reason.status === 429
             ? "Too many attempts. Wait a minute and try again."
             : "Could not complete the request. Try again.",
@@ -71,7 +79,7 @@ export function PasswordRecoveryPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-12">
-      <h1 className="text-xl font-semibold">Set or reset your password</h1>
+      <h1 className="text-xl font-semibold">Change your password</h1>
       {complete ? (
         <>
           <p role="status">Password saved. Sign in with your new password.</p>
@@ -84,12 +92,11 @@ export function PasswordRecoveryPage() {
           {challenge ? (
             <>
               <p role="status" className="text-sm text-muted-foreground">
-                If the editor account can be recovered, a code will arrive
-                through its usual Telegram or email channel. The code expires in
-                5 minutes. You can request another code after one minute.
+                If the email and password match, you’ll receive a code through
+                the configured second factor. The code expires in 5 minutes.
               </p>
               <label className="block space-y-2 text-sm">
-                <span>Recovery code</span>
+                <span>Verification code</span>
                 <Input
                   required
                   autoComplete="one-time-code"
@@ -129,18 +136,36 @@ export function PasswordRecoveryPage() {
               </label>
             </>
           ) : (
-            <label className="block space-y-2 text-sm">
-              <span>Editor email</span>
-              <Input
-                type="email"
-                autoComplete="username"
-                required
-                maxLength={128}
-                value={email}
-                disabled={pending}
-                onChange={(event) => setEmail(event.target.value)}
-              />
-            </label>
+            <>
+              <label className="block space-y-2 text-sm">
+                <span>Editor email</span>
+                <Input
+                  type="email"
+                  autoComplete="username"
+                  required
+                  maxLength={128}
+                  value={email}
+                  disabled={pending}
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </label>
+              <label className="block space-y-2 text-sm">
+                <span>Current or temporary password</span>
+                <Input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  maxLength={1024}
+                  value={currentPassword}
+                  disabled={pending}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                />
+              </label>
+              <p className="text-sm text-muted-foreground">
+                If you lost your password, ask your administrator for a
+                temporary password.
+              </p>
+            </>
           )}
           {error && (
             <p role="alert" className="text-sm text-destructive">

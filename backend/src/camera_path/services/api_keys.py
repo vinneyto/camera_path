@@ -66,7 +66,9 @@ class ApiKeyService:
         return (
             select(column)
             .join(EditorRecord, EditorRecord.credential_version == ApiKeyRecord.credential_version)
-            .where(EditorRecord.id == EDITOR_ID)
+            .where(
+                EditorRecord.id == EDITOR_ID, EditorRecord.temporary_password_expires_at.is_(None)
+            )
         )
 
     async def list(self) -> list[ApiKeySummary]:
@@ -115,7 +117,7 @@ class ApiKeyService:
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
-            if editor is None:
+            if editor is None or editor.temporary_password_expires_at is not None:
                 raise LocalAgentEditorRequired
             previous_key = select(LocalAgentKeyRecord.api_key_id).where(
                 LocalAgentKeyRecord.uid == uid

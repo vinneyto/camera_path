@@ -110,7 +110,7 @@ async def test_uncertain_send_is_deduplicated_after_restart(tmp_path, monkeypatc
         )
         delivery = AsyncMock(side_effect=TelegramApiError(502))
         monkeypatch.setattr(bot, "send_message", delivery)
-        await auth.create_editor("editor@example.test", None)
+        await auth.issue_temporary_password("editor@example.test")
         enrollment = TelegramEnrollment(auth, bot)
         token = await enrollment.begin_recovery()
         start = PrivateStart(token, "47", "48", None)

@@ -1121,8 +1121,8 @@ export const getCompleteEditorPasswordResetUrl = () => {
 }
 
 /**
- * Consume the reset code, change the password and revoke existing credentials.
- * @summary Set the editor password using a password reset code
+ * Verify the current password and code before replacing the password.
+ * @summary Change the editor password
  */
 export const completeEditorPasswordReset = async (passwordResetConfirmation: PasswordResetConfirmation, options?: Parameters<typeof orvalFetch>[1]): Promise<completeEditorPasswordResetResponse> => {
 
@@ -1188,7 +1188,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CompleteEditorPasswordResetMutationVariables = {data: PasswordResetConfirmation}
 
     /**
- * @summary Set the editor password using a password reset code
+ * @summary Change the editor password
  */
 export const useCompleteEditorPasswordReset = <TError = void | HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeEditorPasswordReset>>, TError,CompleteEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -1229,8 +1229,8 @@ export const getRequestEditorPasswordResetUrl = () => {
 }
 
 /**
- * Always acknowledge the request. Deliver a code only to an eligible editor.
- * @summary Request a password reset code
+ * Acknowledge every request. Deliver a code after verifying the current password.
+ * @summary Request a password change code
  */
 export const requestEditorPasswordReset = async (passwordResetRequest: PasswordResetRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<requestEditorPasswordResetResponse> => {
 
@@ -1296,7 +1296,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RequestEditorPasswordResetMutationVariables = {data: PasswordResetRequest}
 
     /**
- * @summary Request a password reset code
+ * @summary Request a password change code
  */
 export const useRequestEditorPasswordReset = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof requestEditorPasswordReset>>, TError,RequestEditorPasswordResetMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}

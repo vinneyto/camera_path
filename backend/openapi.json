@@ -3965,6 +3965,14 @@
             "type": "string",
             "writeOnly": true
           },
+          "current_password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
           "new_password": {
             "format": "password",
             "maxLength": 1024,
@@ -3977,6 +3985,7 @@
         "required": [
           "challenge_id",
           "code",
+          "current_password",
           "new_password"
         ],
         "title": "PasswordResetConfirmation",
@@ -3985,6 +3994,14 @@
       "PasswordResetRequest": {
         "additionalProperties": false,
         "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
           "username": {
             "maxLength": 128,
             "minLength": 1,
@@ -3993,7 +4010,8 @@
           }
         },
         "required": [
-          "username"
+          "username",
+          "current_password"
         ],
         "title": "PasswordResetRequest",
         "type": "object"
@@ -6005,7 +6023,7 @@
     },
     "/api/v1/auth/password-reset/complete": {
       "post": {
-        "description": "Consume the reset code, change the password and revoke existing credentials.",
+        "description": "Verify the current password and code before replacing the password.",
         "operationId": "completeEditorPasswordReset",
         "requestBody": {
           "content": {
@@ -6038,7 +6056,7 @@
             "description": "Too many password reset attempts."
           }
         },
-        "summary": "Set the editor password using a password reset code",
+        "summary": "Change the editor password",
         "tags": [
           "Auth"
         ]
@@ -6046,7 +6064,7 @@
     },
     "/api/v1/auth/password-reset/request": {
       "post": {
-        "description": "Always acknowledge the request. Deliver a code only to an eligible editor.",
+        "description": "Acknowledge every request. Deliver a code after verifying the current password.",
         "operationId": "requestEditorPasswordReset",
         "requestBody": {
           "content": {
@@ -6080,7 +6098,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Request a password reset code",
+        "summary": "Request a password change code",
         "tags": [
           "Auth"
         ]

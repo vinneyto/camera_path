@@ -373,3 +373,40 @@ def test_job_migration_round_trip_preserves_original_schema_and_assets(tmp_path,
             None,
         )
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_password_policy_migration_invalidates_otp_only_setup(tmp_path, monkeypatch, pending):
+    database_path = tmp_path / "editor-policy.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{database_path}")
+    config = Config("alembic.ini")
+    command.upgrade(config, "20261208_0038")
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO editors VALUES ('editor', 'editor@example.test', 'hash', 'old-version')"
+        )
+        if pending:
+            connection.execute(
+                "INSERT INTO editor_password_setups VALUES ('editor', 'old-version', 'bot', 'id')"
+            )
+        connection.execute(
+            "INSERT INTO password_resets "
+            "(editor_id, credential_version, provider, challenge_digest, code_digest, "
+            "expires_at, resend_at, attempts, delivered) "
+            "VALUES ('editor', 'old-version', 'telegram', 'challenge', 'code', 0, 0, 0, 1)"
+        )
+    command.upgrade(config, "head")
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM password_resets").fetchone() == (0,)
+        assert connection.execute(
+            "SELECT temporary_password_expires_at FROM editors"
+        ).fetchone() == (0 if pending else None,)
+        assert connection.execute("SELECT COUNT(*) FROM editor_password_setups").fetchone() == (
+            int(pending),
+        )
+    if not pending:
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("DELETE FROM editors")
+            connection.execute("INSERT INTO editor_recreations VALUES ('editor')")
+    with pytest.raises(RuntimeError, match="pending temporary editor setup"):
+        command.downgrade(config, "20261208_0038")

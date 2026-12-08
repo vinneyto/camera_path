@@ -3260,7 +3260,7 @@
             },
             {
               "file": "packages/features/identity/src/ui/profile-account.tsx",
-              "line": 10,
+              "line": 11,
               "column": 16,
               "expression": "useAuth()"
             },

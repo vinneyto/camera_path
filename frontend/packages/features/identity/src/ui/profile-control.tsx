@@ -156,7 +156,7 @@ export function ProfileControl({
                   auth.cancelLogin();
                 }}
               >
-                Forgot password or need to set one?
+                Change or set your password
               </Link>
             )}
           </>

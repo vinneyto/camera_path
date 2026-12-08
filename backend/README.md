@@ -161,9 +161,10 @@ uv run alembic upgrade head
 uv run editor-create you@example.com
 ```
 
-The command asks for a password twice (6–1024 characters, with any character combination),
-stores a salted Argon2 hash and
-revokes all previous sessions when replacing credentials. There is no public registration API.
+The command creates an editor with a password entered twice (8–1024 characters)
+and stores a salted Argon2 hash. Creating an editor requires an empty account slot.
+Use the [password change and local recovery commands](#editor-password-change-and-local-recovery)
+for an existing editor.
 The new migration `20261006_0011` preserves project/library/profile data and adds editor sessions.
 Missing/short signing secrets disable login and authenticated requests; public reads still work.
 
@@ -456,7 +457,7 @@ CAMERA_PATH_JWT_SECRET=<your-random-secret-at-least-32-bytes>
 Use a fresh trial database to keep your normal local projects separate. To use an
 existing database instead, back it up and keep its configured URL. The new migration
 revokes existing editor sessions, but preserves the editor record and project data.
-A legacy non-email login will no longer work; explicitly replace it with your email:
+For a fresh trial, create the editor with an email address:
 
 ```bash
 uv sync --frozen
@@ -465,9 +466,9 @@ uv run editor-create you@example.com
 uv run uvicorn camera_path.api:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 ```
 
-The CLI asks for the password interactively (minimum 6 characters). It revokes
-existing sessions and unfinished sign-ins when replacing credentials. No placeholder
-email is assigned during migration.
+The CLI asks for a password of at least eight characters. To retire a legacy
+non-email login, use the explicit account deletion command with its exact old
+username, then create the editor with its email address.
 
 Run the frontend with `CAMERA_PATH_BACKEND_URL=http://127.0.0.1:8000` and `npm run dev`.
 Open its Profile dialog, enter email/password, then read the code at
@@ -526,41 +527,28 @@ Choose the incoming update transport with `CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT`.
    `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Set `CAMERA_PATH_CLI_WEB_URL` to
    the public HTTPS frontend URL. Start the API and the selected update
    transport. In polling mode, wait for `Telegram poller started.`
-3. Run the following in a trusted backend terminal with the API's settings and
-   database. An administrator or an agent with this deployment task supplies the
-   owner's email and numeric Telegram user ID.
+3. Run the following from a trusted terminal with the API's settings and
+   database. Supply the owner's email and numeric Telegram user ID.
 
    ```sh
-   uv run editor-create --bootstrap --telegram-user-id 123456789 you@example.com
+   uv run editor-create --generate-temporary-password --telegram-user-id 123456789 you@example.com
    ```
 
-   With `CAMERA_PATH_CLI_WEB_URL=https://editor.example.com`, the command prints
-   `Set your password at https://editor.example.com/password-recovery`, along
-   with the configured bot's link. Give the owner both links.
+   The command prints a temporary password, the browser password-change URL and
+   the configured bot link. Give the owner the links and deliver the password privately.
+4. The owner opens the bot and presses **Start**. At the browser URL the owner
+   enters the editor email and temporary password, then enters the eight-digit
+   Telegram code and a new password. This verifies the Telegram identity.
+   Sign in again with that password and the normal sign-in code.
+5. Before opening the deployment to users, verify password change and sign-in
+   in a fresh browser session, then upload and read a test Library asset.
 
-4. The owner opens the bot in Telegram and presses **Start**, then opens the
-   password setup URL and requests a code using the registered email. The bot
-   sends an eight-digit code to the selected private chat. The owner enters the
-   code and chooses a password in the browser. Completing this step verifies
-   the Telegram identity. The owner can then sign in with email and password
-   and receive the sign-in code in the same bot.
-5. Before making the VPS the production backend, verify password recovery and
-   normal sign-in in a fresh browser session, confirm the Telegram sign-in code,
-   and upload and read a test library asset.
-
-Rerun the same bootstrap command to reprint the links for a pending setup.
-A plain `--bootstrap` made with this version can also be resumed once with a
-Telegram user ID, provided the editor still has a pending password setup and
-has no verified Telegram identity. The command refuses a different destination
-for an existing setup and refuses initialized accounts. The existing interactive
-`editor-create EMAIL` command replaces the editor, so keep it out of an agent's
-bootstrap command allowlist.
-
-Older releases did not record whether the initial password had been set. For an
-older bootstrap with a verified Telegram identity, the owner can use
-`/password-recovery` directly. If there is no verified identity, use the
-existing trusted-host `telegram-auth enroll` recovery flow with the owner
-entering their own linking code, then send the owner to `/password-recovery`.
+A pending setup can receive a new temporary password through the explicit
+`--recover` flag. It keeps the existing pending recipient and rejects a different
+recipient. An upgraded setup from an OTP-only release needs a temporary password
+issued this way. If a recipient was never selected, supply a Telegram user ID
+with the recovery command or establish the factor with trusted-host
+`telegram-auth enroll` and proof from the owner's chat.
 
 For an existing email deployment, keep the current factor while starting the new
 transport. Sign in, choose **Link Telegram**, confirm the password and email code,
@@ -569,8 +557,7 @@ and restart the API and poller after the profile shows the verified link. The ed
 email remains the login identifier. Use **Replace Telegram** while you still
 control the current chat. Run trusted-host `telegram-auth enroll` if the current
 chat is unavailable. That recovery revokes editor sessions, CLI credentials,
-API keys and pending sign-ins. Interactive `editor-create` replaces the editor
-and clears social links.
+API keys and pending sign-ins.
 
 #### Switching transports and operating the poller
 
@@ -596,14 +583,39 @@ sends and failures to connect, respecting Telegram's retry delay. If a send may
 have reached Telegram before an error or crash, the reservation prevents
 duplicate delivery. Request a new enrollment link after an unconfirmed send.
 
-### Editor password recovery
+### Editor password change and local recovery
 
-The sign-in dialog links to `/password-recovery`. The configured second factor
-sends the reset code to the editor's registered email or verified Telegram chat.
-Codes expire after five minutes. A new code can be requested after one minute.
-The reset revokes web sessions, CLI credentials, API keys and pending sign-ins.
-The verified Telegram link is retained. Sign in again with the new password and
-the normal second factor.
+Open **Change password** or visit `/password-recovery`. Enter the editor email
+and current password to request a code from the configured second factor. Then
+confirm the code and choose a different password. Codes expire after five minutes
+and have a one-minute resend cooldown.
+
+The password change revokes editor sessions, CLI credentials, API keys and
+pending challenges. It retains the verified Telegram identity. Sign in again
+with the new password and the configured second factor.
+
+For a lost or expired password, run this from a trusted backend terminal using
+the same settings and database as the API:
+
+```sh
+uv run editor-create --generate-temporary-password --recover you@example.com
+```
+
+The command prints the temporary password once with the password-change URL.
+Deliver it to the owner privately. It expires after 24 hours and grants access
+only to password change with the configured second factor. Recovery revokes the
+old sessions and keys immediately and preserves any verified identity.
+
+For explicit account removal, run `uv run editor-delete you@example.com` and type
+the email to confirm. Pass `--yes` for deliberate non-interactive confirmation.
+The command removes credentials, pending authentications and identity links in
+one transaction. Projects, trajectories and Library assets remain available for
+public reads. The CLI requires temporary-password mode to recreate the account. Run
+`editor-create --generate-temporary-password`
+with the email and, for Telegram onboarding, the pending recipient as shown above.
+Recreating the same email requires the new temporary password and fresh MFA.
+If creation fails, the instance stays read-only until an administrator completes
+setup. Account creation and removal are local CLI operations.
 
 ## Application composition
 

@@ -14,6 +14,7 @@ it.runIf(!!backend)(
     vi.stubEnv("CAMERA_PATH_BACKEND_URL", backend);
     vi.stubEnv("NODE_ENV", "production");
     const email = process.env.CP_TEST_PROXY_EMAIL!;
+    const temporary = process.env.CP_TEST_PROXY_TEMPORARY_PASSWORD!;
     const mailbox = process.env.CP_TEST_PROXY_MAILBOX!;
     const password = "A new fixture password";
     const auth = `${origin}/api/v1/auth`;
@@ -48,13 +49,15 @@ it.runIf(!!backend)(
 
     const requested = await post("/password-reset/request", {
       username: email,
+      current_password: temporary,
     });
     expect(requested.status).toBe(202);
     expect(requested.headers.get("set-cookie")).toBeNull();
     const { challenge_id } = await requested.json();
     const reset = {
       challenge_id,
-      code: await deliveredCode("password reset", 8),
+      code: await deliveredCode("password change", 8),
+      current_password: temporary,
       new_password: password,
     };
     const saved = await vi.waitFor(async () => {

@@ -150,22 +150,40 @@ class Backend:
             stderr=self.log,
             timeout=30,
         )
-        subprocess.run(
-            [*self.editor_command, "--bootstrap"] if bootstrap_editor else self.editor_command,
+        if bootstrap_editor:
+            self.issue_temporary_editor()
+        else:
+            subprocess.run(
+                self.editor_command,
+                cwd=self.directory,
+                env=self.env,
+                check=True,
+                input=f"{self.password}\n{self.password}\n",
+                text=True,
+                stdout=self.log,
+                stderr=self.log,
+                timeout=30,
+                # Detach from the parent's terminal so getpass reads the fixture from stdin.
+                start_new_session=True,
+            )
+        self.start()
+
+    def issue_temporary_editor(self, *flags):
+        result = subprocess.run(
+            [*self.editor_command, "--generate-temporary-password", *flags],
             cwd=self.directory,
             env=self.env,
             check=True,
-            stdin=subprocess.DEVNULL if bootstrap_editor else None,
-            input=None if bootstrap_editor else f"{self.password}\n{self.password}\n",
-            text=True,
-            stdout=self.log,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=self.log,
+            text=True,
             timeout=30,
-            # getpass opens /dev/tty even with piped stdin. Detach from the parent's
-            # terminal so the real CLI reads the generated password from stdin.
-            start_new_session=True,
         )
-        self.start()
+        match = re.search(r"^Temporary password: ([A-Za-z0-9_-]{43})$", result.stdout, re.M)
+        assert match is not None, "CLI did not print a valid temporary password"
+        self.password = match[1]
+        self.setup_instructions = result.stdout.replace(match[0], "").strip()
 
     def start(self):
         self.process = subprocess.Popen(

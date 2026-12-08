@@ -284,8 +284,8 @@ async def test_invalid_expired_and_wrong_algorithm_tokens_are_rejected(auth_app)
                 headers={"Authorization": f"Bearer {invalid}"},
             )
             assert response.status_code == 401
-        # Resetting the editor password revokes tokens issued with old credentials.
-        await auth_app.state.auth_service.create_editor("leonid@example.com", PASSWORD)
+        # Removing the editor revokes sessions issued with its old credentials.
+        await auth_app.state.auth_service.delete_editor("leonid@example.com")
         assert (
             await client.get("/api/v1/auth/session", headers={"Authorization": f"Bearer {token}"})
         ).status_code == 401
