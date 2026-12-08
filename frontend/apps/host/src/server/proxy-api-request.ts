@@ -43,7 +43,7 @@ export async function proxyApiRequest(
     if (value) headers.set(name, value);
   }
   const token = request.cookies.get(COOKIE)?.value;
-  if (token && !path.startsWith("/api/v1/auth/password-reset/")) {
+  if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
   // Stream PLY uploads and SSE without buffering. Forward only to the configured origin.
@@ -91,7 +91,11 @@ export async function proxyApiRequest(
       headers: responseHeaders,
     });
   } else if (
-    ["/api/v1/auth/login", "/api/v1/auth/verify"].includes(path) &&
+    [
+      "/api/v1/auth/login",
+      "/api/v1/auth/verify",
+      "/api/v1/auth/change-password",
+    ].includes(path) &&
     upstream.ok
   ) {
     const result = (await upstream.json()) as {
@@ -156,10 +160,7 @@ export async function proxyApiRequest(
   }
   if (
     upstream.status === 401 ||
-    (["/api/v1/auth/logout", "/api/v1/auth/password-reset/complete"].includes(
-      path,
-    ) &&
-      upstream.ok)
+    (path === "/api/v1/auth/logout" && upstream.ok)
   ) {
     response.cookies.set(COOKIE, "", { ...cookieOptions, maxAge: 0 });
   }

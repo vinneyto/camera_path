@@ -10,7 +10,6 @@ from camera_path.persistence.records import (
     EditorPasswordSetupRecord,
     EditorRecord,
     EditorSessionRecord,
-    PasswordResetRecord,
     TelegramEnrollmentRecord,
 )
 
@@ -72,7 +71,7 @@ class AuthRepository:
         )
 
     async def clear_challenges(self, session: AsyncSession) -> None:
-        for record in (AuthChallengeRecord, PasswordResetRecord, TelegramEnrollmentRecord):
+        for record in (AuthChallengeRecord, TelegramEnrollmentRecord):
             await session.execute(delete(record))
 
     async def revoke_credentials(self, session: AsyncSession) -> None:

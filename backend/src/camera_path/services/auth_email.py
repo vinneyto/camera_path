@@ -3,7 +3,7 @@
 import re
 from typing import Literal, Protocol
 
-CodePurpose = Literal["sign-in", "password reset"]
+CodePurpose = Literal["sign-in"]
 
 
 def normalize_email(value: str) -> str:

@@ -1,6 +1,9 @@
 "use client";
 import { ApiError, orvalFetch } from "@camera-path/api/client/orval-fetch";
-import type { ChallengeResponse } from "@camera-path/types/api";
+import type {
+  ChallengeResponse,
+  ChangePasswordRequest,
+} from "@camera-path/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState } from "react";
 
@@ -15,7 +18,7 @@ interface AuthContextValue {
   verify: (code: string) => Promise<void>;
   resend: () => Promise<void>;
   cancelLogin: () => void;
-  finishPasswordReset: () => Promise<void>;
+  changePassword: (data: ChangePasswordRequest) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -126,10 +129,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setError(null);
   }
 
-  async function finishPasswordReset() {
+  async function changePassword(data: ChangePasswordRequest) {
+    setPending(true);
     await queryClient.cancelQueries({ queryKey: SESSION_KEY });
-    queryClient.setQueryData(SESSION_KEY, null);
-    cancelLogin();
+    try {
+      await orvalFetch("/api/v1/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify(data),
+      });
+    } finally {
+      setPending(false);
+    }
+    await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
   }
 
   async function logout() {
@@ -162,7 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         verify,
         resend,
         cancelLogin,
-        finishPasswordReset,
+        changePassword,
         logout,
       }}
     >

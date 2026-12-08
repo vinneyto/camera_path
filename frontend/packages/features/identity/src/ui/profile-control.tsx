@@ -1,15 +1,12 @@
 "use client";
 import { ProfileAccount } from "./profile-account";
 import { UserRound } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { Button, Input, Modal } from "@camera-path/ui-kit";
 
-export function ProfileControl({
-  showPasswordRecovery = true,
-}: { showPasswordRecovery?: boolean } = {}) {
+export function ProfileControl() {
   const auth = useAuth();
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState("");
@@ -146,19 +143,6 @@ export function ProfileControl({
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-            {showPasswordRecovery && (
-              <Link
-                href="/password-recovery"
-                className="inline-flex text-sm text-primary underline underline-offset-4"
-                onClick={() => {
-                  setOpen(false);
-                  setPassword("");
-                  auth.cancelLogin();
-                }}
-              >
-                Change or set your password
-              </Link>
-            )}
           </>
         )}
         <div className="flex gap-2">

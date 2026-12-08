@@ -419,7 +419,7 @@ Login permits 10 password attempts per minute per source and submitted email,
 with an aggregate cap of 60 per minute per source. Code checks have a per-source
 limit and a separate attempt counter on each challenge. The editor's delivery
 budget applies only to eligible deliveries, with separate windows for sign-in
-and password reset. New passwords require at least eight characters.
+and password changes. New passwords require at least eight characters.
 Source budgets use the peer resolved by Uvicorn. The AWS template overwrites
 the forwarded address in Nginx and trusts only that loopback proxy. It also
 rate-limits public authentication routes at the edge. A deployment with a
@@ -534,21 +534,20 @@ Choose the incoming update transport with `CAMERA_PATH_AUTH_TELEGRAM_TRANSPORT`.
    uv run editor-create --generate-temporary-password --telegram-user-id 123456789 you@example.com
    ```
 
-   The command prints a temporary password, the browser password-change URL and
-   the configured bot link. Give the owner the links and deliver the password privately.
-4. The owner opens the bot and presses **Start**. At the browser URL the owner
-   enters the editor email and temporary password, then enters the eight-digit
-   Telegram code and a new password. This verifies the Telegram identity.
-   Sign in again with that password and the normal sign-in code.
-5. Before opening the deployment to users, verify password change and sign-in
-   in a fresh browser session, then upload and read a test Library asset.
+   The command prints a temporary password, the sign-in URL and the bot link.
+   Give the owner the links and deliver the password privately.
+4. The owner opens the bot and presses **Start**, then signs in with the editor
+   email and temporary password. The six-digit sign-in code confirms the
+   Telegram identity and opens the editor. The owner can choose a new password
+   afterward under **Change password**.
+5. Before opening the deployment to users, verify sign-in, password change and
+   uploading and reading a test Library asset.
 
-A pending setup can receive a new temporary password through the explicit
-`--recover` flag. It keeps the existing pending recipient and rejects a different
-recipient. An upgraded setup from an OTP-only release needs a temporary password
-issued this way. If a recipient was never selected, supply a Telegram user ID
-with the recovery command or establish the factor with trusted-host
-`telegram-auth enroll` and proof from the owner's chat.
+The temporary password lasts 24 hours. An administrator can replace an expired
+password with the explicit `--recover` flag, which keeps any previously
+selected or verified Telegram recipient. Supply the owner's numeric Telegram
+user ID when creating a temporary Telegram account or recovering one without
+a selected recipient.
 
 For an existing email deployment, keep the current factor while starting the new
 transport. Sign in, choose **Link Telegram**, confirm the password and email code,
@@ -585,14 +584,11 @@ duplicate delivery. Request a new enrollment link after an unconfirmed send.
 
 ### Editor password change and local recovery
 
-Open **Change password** or visit `/password-recovery`. Enter the editor email
-and current password to request a code from the configured second factor. Then
-confirm the code and choose a different password. Codes expire after five minutes
-and have a one-minute resend cooldown.
-
-The password change revokes editor sessions, CLI credentials, API keys and
-pending challenges. It retains the verified Telegram identity. Sign in again
-with the new password and the configured second factor.
+MFA is part of sign-in. Once signed in, open **Change password** or visit
+`/change-password`. Enter the current and new passwords. The change completes
+in that request and keeps this browser signed in with a replacement session.
+Other editor sessions, CLI credentials, API keys and pending challenges are
+revoked. The verified Telegram identity is retained.
 
 For a lost or expired password, run this from a trusted backend terminal using
 the same settings and database as the API:
@@ -601,10 +597,10 @@ the same settings and database as the API:
 uv run editor-create --generate-temporary-password --recover you@example.com
 ```
 
-The command prints the temporary password once with the password-change URL.
-Deliver it to the owner privately. It expires after 24 hours and grants access
-only to password change with the configured second factor. Recovery revokes the
-old sessions and keys immediately and preserves any verified identity.
+The command prints the temporary password once with the sign-in URL. Deliver it
+to the owner privately. The owner signs in with that password and the configured
+second factor, then can choose to change it. Recovery revokes prior sessions and
+keys immediately and preserves any verified identity.
 
 For explicit account removal, run `uv run editor-delete you@example.com` and type
 the email to confirm. Pass `--yes` for deliberate non-interactive confirmation.
