@@ -16,6 +16,7 @@ from camera_path.repositories import ProjectRepository
 from camera_path.repositories.auth import AuthRepository
 from camera_path.services.auth import AuthService
 from camera_path.services.auth_email import AuthEmailError
+from camera_path.services.second_factor import EmailSecondFactor
 
 EMAIL = "leonid@example.com"
 
@@ -38,7 +39,9 @@ async def email_app(tmp_path):
     settings = Settings(_env_file=None, jwt_secret=SECRET, library_directory=tmp_path / "library")
     app = create_app(settings, repo)
     mailbox = Mailbox()
-    service = AuthService(AuthRepository(repo.session_factory), settings, mailbox)
+    service = AuthService(
+        AuthRepository(repo.session_factory), settings, EmailSecondFactor(mailbox)
+    )
     app.state.auth_service = service
     fixed_now = int(time.time())
     service.now = lambda: fixed_now
@@ -108,7 +111,7 @@ async def test_resend_replaces_code_preserves_attempts_and_survives_restart(emai
     await service.resend(result["challenge_id"], "peer")
     second = mailbox.messages[-1][1]
     # A new service/process sees the same persisted attempt count and replaced HMAC.
-    restarted = AuthService(service.repository, settings, mailbox)
+    restarted = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
     restarted.now = service.now
     with pytest.raises(HTTPException):
         await restarted.verify(result["challenge_id"], first, "peer")
@@ -126,7 +129,7 @@ async def test_lockout_cannot_be_reset_by_resend_or_process_restart(email_app):
     for _ in range(5):
         with pytest.raises(HTTPException):
             await service.verify(result["challenge_id"], wrong, "peer")
-    service = AuthService(service.repository, settings, mailbox)
+    service = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
     for operation in [
         service.verify(result["challenge_id"], code, "peer"),
         service.resend(result["challenge_id"], "peer"),
@@ -163,7 +166,7 @@ async def test_expiry_delivery_failure_and_credential_replacement(email_app):
 async def test_concurrent_confirmation_only_issues_one_session_across_services(email_app):
     _, service, mailbox, settings = email_app
     result = await service.login(EMAIL, PASSWORD)
-    other = AuthService(service.repository, settings, mailbox)
+    other = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
     outcomes = await asyncio.gather(
         *[
             s.verify(result["challenge_id"], mailbox.messages[-1][1], "peer")
@@ -183,7 +186,7 @@ async def test_persistent_limits_and_email_validation(email_app):
         with pytest.raises(HTTPException) as error:
             await service.login(EMAIL, "wrong", "peer")
         assert error.value.status_code == 401
-    restarted = AuthService(service.repository, settings, mailbox)
+    restarted = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
     # Keep the fixture's frozen rate-limit window across service replacement.
     restarted.now = service.now
     with pytest.raises(HTTPException) as error:
@@ -197,7 +200,7 @@ async def test_off_is_explicit_and_password_only_tokens_fail_in_email_mode(email
     _, service, mailbox, settings = email_app
     off = AuthService(service.repository, settings.model_copy(update={"auth_second_factor": "off"}))
     token = (await off.login(EMAIL, PASSWORD))["access_token"]
-    assert mailbox.messages == [] and off.sender is None
+    assert mailbox.messages == [] and off.factor is None
     assert (
         jwt.decode(token, SECRET, algorithms=["HS256"], audience="camera-path-api")["amr"] == "off"
     )
@@ -236,7 +239,7 @@ async def test_parallel_resends_reserve_cooldown_once(email_app):
     _, service, mailbox, settings = email_app
     challenge = await service.login(EMAIL, PASSWORD)
     now = service.now() + 61
-    other = AuthService(service.repository, settings, mailbox)
+    other = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
     service.now = other.now = lambda: now
     outcomes = await asyncio.gather(
         *[s.resend(challenge["challenge_id"], "peer") for s in (service, other)],

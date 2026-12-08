@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -14,7 +15,9 @@ DEFAULT_DATABASE_URL = f"sqlite+aiosqlite:///{Path.home() / '.camera-path' / 'ca
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_prefix="CAMERA_PATH_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_prefix="CAMERA_PATH_", extra="ignore", hide_input_in_errors=True
+    )
 
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     openai_model: str = "gpt-5.6-luna"
@@ -56,11 +59,14 @@ class Settings(BaseSettings):
     dev_user_id: str = Field(default="dev-user", min_length=1, max_length=128)
     jwt_secret: SecretStr | None = None
     environment: Literal["development", "production"] = "development"
-    auth_second_factor: Literal["email", "off"] = "email"
+    auth_second_factor: Literal["email", "telegram", "off"] = "email"
     auth_email_delivery: Literal["smtp", "ses"] = "smtp"
     auth_email_from: str = "noreply@camerapath.dev"
     auth_smtp_host: Literal["localhost", "127.0.0.1", "::1"] = "127.0.0.1"
     auth_smtp_port: int = Field(default=1025, ge=1, le=65535)
+    auth_telegram_bot_username: str | None = None
+    auth_telegram_bot_token: SecretStr | None = None
+    auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
 
     @model_validator(mode="after")
@@ -79,11 +85,30 @@ class Settings(BaseSettings):
     def validate_auth(self) -> "Settings":
         from camera_path.services.auth_email import normalize_email
 
-        self.auth_email_from = normalize_email(self.auth_email_from)
+        if self.auth_second_factor == "email":
+            self.auth_email_from = normalize_email(self.auth_email_from)
         if self.environment == "production" and (
-            self.auth_second_factor != "email" or self.auth_email_delivery != "ses"
+            self.auth_second_factor == "off"
+            or (self.auth_second_factor == "email" and self.auth_email_delivery != "ses")
         ):
-            raise ValueError("Production requires email second factor with SES delivery")
+            raise ValueError("Production requires email with SES or Telegram as a second factor")
+        telegram_values = (
+            self.auth_telegram_bot_username,
+            self.auth_telegram_bot_token,
+            self.auth_telegram_webhook_secret,
+        )
+        if self.auth_second_factor == "telegram" or any(telegram_values):
+            username, token, webhook_secret = telegram_values
+            if (
+                not username
+                or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username)
+                or not username.lower().endswith("bot")
+                or not token
+                or not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]{20,}", token.get_secret_value())
+                or not webhook_secret
+                or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", webhook_secret.get_secret_value())
+            ):
+                raise ValueError("Configure the Telegram bot username, token and webhook secret")
         return self
 
     @property

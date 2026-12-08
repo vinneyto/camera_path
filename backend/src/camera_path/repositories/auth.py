@@ -7,6 +7,8 @@ from camera_path.persistence.records import (
     AuthRateLimitRecord,
     EditorRecord,
     EditorSessionRecord,
+    LinkedIdentityRecord,
+    TelegramEnrollmentRecord,
 )
 
 EDITOR_ID = "editor"
@@ -82,3 +84,7 @@ class AuthRepository:
             editor.credential_version = version
         await session.execute(delete(EditorSessionRecord))
         await session.execute(delete(AuthChallengeRecord))
+        await session.execute(delete(TelegramEnrollmentRecord))
+        await session.execute(
+            delete(LinkedIdentityRecord).where(LinkedIdentityRecord.editor_id == EDITOR_ID)
+        )

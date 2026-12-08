@@ -11,6 +11,8 @@ from camera_path.repositories import ProjectRepository
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth_email import AuthEmailSender
 from camera_path.services.library_storage import LibraryStorage
+from camera_path.services.second_factor import EmailSecondFactor, SecondFactorProvider
+from camera_path.services.telegram_bot import TelegramBot, TelegramSecondFactor
 
 API_PREFIX = "/api/v1"
 
@@ -23,9 +25,7 @@ def _library_storage(configured: Settings) -> LibraryStorage:
     return LocalLibraryStorage(configured.library_directory)
 
 
-def _email_sender(configured: Settings) -> AuthEmailSender | None:
-    if configured.auth_second_factor == "off":
-        return None
+def _email_sender(configured: Settings) -> AuthEmailSender:
     if configured.auth_email_delivery == "ses":
         from camera_path.aws.auth_email import SesAuthEmailSender
 
@@ -35,6 +35,18 @@ def _email_sender(configured: Settings) -> AuthEmailSender | None:
     return SmtpAuthEmailSender(
         configured.auth_email_from, configured.auth_smtp_host, configured.auth_smtp_port
     )
+
+
+def _second_factor(configured: Settings, bot: TelegramBot | None) -> SecondFactorProvider | None:
+    match configured.auth_second_factor:
+        case "email":
+            return EmailSecondFactor(_email_sender(configured))
+        case "telegram":
+            if bot is None:
+                raise ValueError("Telegram second factor requires a configured bot")
+            return TelegramSecondFactor(bot)
+        case "off":
+            return None
 
 
 def with_infrastructure(
@@ -73,13 +85,15 @@ def with_infrastructure(
             if image_enabled
             else None
         )
+        telegram_bot = TelegramBot.from_settings(configured)
         dependencies = AppDependencies(
             repository=project_repository,
             owns_repository=repository is None,
             library_storage=(
                 library_storage if library_storage is not None else _library_storage(configured)
             ),
-            email_sender=_email_sender(configured),
+            second_factor=_second_factor(configured, telegram_bot),
+            telegram_bot=telegram_bot,
             image_generate=OpenAIImageGenerator(image_key).generate,
             image_job_settings=image_settings,
         )

@@ -108,6 +108,11 @@ import type {
   SpiralSegmentCreate,
   SplineSegment,
   SplineSegmentCreate,
+  TelegramConfirmRequest,
+  TelegramLinkProfile,
+  TelegramLinkResponse,
+  TelegramLinkStatus,
+  TelegramPasswordRequest,
   TokenResponse,
   Trajectory,
   TransportStatus,
@@ -1104,7 +1109,7 @@ export const getResendEditorCodeUrl = () => {
 
 /**
  * Replace the code after cooldown; preserve failed-attempt and sending budgets.
- * @summary Replace and resend the email code
+ * @summary Replace and resend the sign-in code
  */
 export const resendEditorCode = async (challengeRequest: ChallengeRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<resendEditorCodeResponse> => {
 
@@ -1170,7 +1175,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ResendEditorCodeMutationVariables = {data: ChallengeRequest}
 
     /**
- * @summary Replace and resend the email code
+ * @summary Replace and resend the sign-in code
  */
 export const useResendEditorCode = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resendEditorCode>>, TError,ResendEditorCodeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -1297,6 +1302,552 @@ export function useGetEditorSession<TData = Awaited<ReturnType<typeof getEditorS
 
 
 
+export type getTelegramLinkResponse200 = {
+  data: TelegramLinkStatus
+  status: 200
+}
+
+export type getTelegramLinkResponseSuccess = (getTelegramLinkResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getTelegramLinkResponse = (getTelegramLinkResponseSuccess)
+
+export const getGetTelegramLinkUrl = () => {
+
+
+
+
+  return `/api/v1/auth/telegram`
+}
+
+/**
+ * Read whether the authenticated editor has linked Telegram and can manage it.
+ * @summary Get Link
+ */
+export const getTelegramLink = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getTelegramLinkResponse> => {
+
+  return orvalFetch<getTelegramLinkResponse>(getGetTelegramLinkUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetTelegramLinkQueryKey = () => {
+    return [
+    `/api/v1/auth/telegram`
+    ] as const;
+    }
+
+
+export const getGetTelegramLinkQueryOptions = <TData = Awaited<ReturnType<typeof getTelegramLink>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTelegramLinkQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTelegramLink>>> = ({ signal }) => getTelegramLink({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTelegramLinkQueryResult = NonNullable<Awaited<ReturnType<typeof getTelegramLink>>>
+export type GetTelegramLinkQueryError = unknown
+
+
+export function useGetTelegramLink<TData = Awaited<ReturnType<typeof getTelegramLink>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTelegramLink>>,
+          TError,
+          Awaited<ReturnType<typeof getTelegramLink>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTelegramLink<TData = Awaited<ReturnType<typeof getTelegramLink>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTelegramLink>>,
+          TError,
+          Awaited<ReturnType<typeof getTelegramLink>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTelegramLink<TData = Awaited<ReturnType<typeof getTelegramLink>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get Link
+ */
+
+export function useGetTelegramLink<TData = Awaited<ReturnType<typeof getTelegramLink>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTelegramLink>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTelegramLinkQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type challengeTelegramChangeResponse200 = {
+  data: ChallengeResponse
+  status: 200
+}
+
+export type challengeTelegramChangeResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type challengeTelegramChangeResponseSuccess = (challengeTelegramChangeResponse200) & {
+  headers: Headers;
+};
+export type challengeTelegramChangeResponseError = (challengeTelegramChangeResponse422) & {
+  headers: Headers;
+};
+
+export type challengeTelegramChangeResponse = (challengeTelegramChangeResponseSuccess | challengeTelegramChangeResponseError)
+
+export const getChallengeTelegramChangeUrl = () => {
+
+
+
+
+  return `/api/v1/auth/telegram/challenge`
+}
+
+/**
+ * Confirm the editor password and send a session-bound second-factor challenge.
+ * @summary Challenge
+ */
+export const challengeTelegramChange = async (telegramPasswordRequest: TelegramPasswordRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<challengeTelegramChangeResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<challengeTelegramChangeResponse>(getChallengeTelegramChangeUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(telegramPasswordRequest)
+  }
+);}
+
+
+
+
+
+export const getChallengeTelegramChangeMutationKey = () => ['challengeTelegramChange'] as const;
+
+export const getChallengeTelegramChangeMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof challengeTelegramChange>>, TError,ChallengeTelegramChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof challengeTelegramChange>>, TError,ChallengeTelegramChangeMutationVariables, TContext> => {
+
+const mutationKey = getChallengeTelegramChangeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof challengeTelegramChange>>, ChallengeTelegramChangeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  challengeTelegramChange(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChallengeTelegramChangeMutationResult = NonNullable<Awaited<ReturnType<typeof challengeTelegramChange>>>
+    export type ChallengeTelegramChangeMutationBody = TelegramPasswordRequest
+    export type ChallengeTelegramChangeMutationError = HTTPValidationError
+    export type ChallengeTelegramChangeMutationVariables = {data: TelegramPasswordRequest}
+
+    /**
+ * @summary Challenge
+ */
+export const useChallengeTelegramChange = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof challengeTelegramChange>>, TError,ChallengeTelegramChangeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof challengeTelegramChange>>,
+        TError,
+        ChallengeTelegramChangeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChallengeTelegramChangeMutationOptions(options), queryClient);
+    }
+
+export type confirmTelegramLinkResponse200 = {
+  data: TelegramLinkProfile
+  status: 200
+}
+
+export type confirmTelegramLinkResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type confirmTelegramLinkResponseSuccess = (confirmTelegramLinkResponse200) & {
+  headers: Headers;
+};
+export type confirmTelegramLinkResponseError = (confirmTelegramLinkResponse422) & {
+  headers: Headers;
+};
+
+export type confirmTelegramLinkResponse = (confirmTelegramLinkResponseSuccess | confirmTelegramLinkResponseError)
+
+export const getConfirmTelegramLinkUrl = () => {
+
+
+
+
+  return `/api/v1/auth/telegram/confirm`
+}
+
+/**
+ * Confirm the linking code from Telegram in the session that started enrollment.
+ * @summary Confirm
+ */
+export const confirmTelegramLink = async (telegramConfirmRequest: TelegramConfirmRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<confirmTelegramLinkResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<confirmTelegramLinkResponse>(getConfirmTelegramLinkUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(telegramConfirmRequest)
+  }
+);}
+
+
+
+
+
+export const getConfirmTelegramLinkMutationKey = () => ['confirmTelegramLink'] as const;
+
+export const getConfirmTelegramLinkMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTelegramLink>>, TError,ConfirmTelegramLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmTelegramLink>>, TError,ConfirmTelegramLinkMutationVariables, TContext> => {
+
+const mutationKey = getConfirmTelegramLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmTelegramLink>>, ConfirmTelegramLinkMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  confirmTelegramLink(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmTelegramLinkMutationResult = NonNullable<Awaited<ReturnType<typeof confirmTelegramLink>>>
+    export type ConfirmTelegramLinkMutationBody = TelegramConfirmRequest
+    export type ConfirmTelegramLinkMutationError = HTTPValidationError
+    export type ConfirmTelegramLinkMutationVariables = {data: TelegramConfirmRequest}
+
+    /**
+ * @summary Confirm
+ */
+export const useConfirmTelegramLink = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmTelegramLink>>, TError,ConfirmTelegramLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmTelegramLink>>,
+        TError,
+        ConfirmTelegramLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmTelegramLinkMutationOptions(options), queryClient);
+    }
+
+export type beginTelegramLinkResponse200 = {
+  data: TelegramLinkResponse
+  status: 200
+}
+
+export type beginTelegramLinkResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type beginTelegramLinkResponseSuccess = (beginTelegramLinkResponse200) & {
+  headers: Headers;
+};
+export type beginTelegramLinkResponseError = (beginTelegramLinkResponse422) & {
+  headers: Headers;
+};
+
+export type beginTelegramLinkResponse = (beginTelegramLinkResponseSuccess | beginTelegramLinkResponseError)
+
+export const getBeginTelegramLinkUrl = () => {
+
+
+
+
+  return `/api/v1/auth/telegram/link`
+}
+
+/**
+ * Verify the current factor and start linking a private Telegram chat.
+ * @summary Begin Link
+ */
+export const beginTelegramLink = async (verifyRequest: VerifyRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<beginTelegramLinkResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<beginTelegramLinkResponse>(getBeginTelegramLinkUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(verifyRequest)
+  }
+);}
+
+
+
+
+
+export const getBeginTelegramLinkMutationKey = () => ['beginTelegramLink'] as const;
+
+export const getBeginTelegramLinkMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof beginTelegramLink>>, TError,BeginTelegramLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof beginTelegramLink>>, TError,BeginTelegramLinkMutationVariables, TContext> => {
+
+const mutationKey = getBeginTelegramLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof beginTelegramLink>>, BeginTelegramLinkMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  beginTelegramLink(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BeginTelegramLinkMutationResult = NonNullable<Awaited<ReturnType<typeof beginTelegramLink>>>
+    export type BeginTelegramLinkMutationBody = VerifyRequest
+    export type BeginTelegramLinkMutationError = HTTPValidationError
+    export type BeginTelegramLinkMutationVariables = {data: VerifyRequest}
+
+    /**
+ * @summary Begin Link
+ */
+export const useBeginTelegramLink = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof beginTelegramLink>>, TError,BeginTelegramLinkMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof beginTelegramLink>>,
+        TError,
+        BeginTelegramLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getBeginTelegramLinkMutationOptions(options), queryClient);
+    }
+
+export type unlinkTelegramResponse204 = {
+  data: void
+  status: 204
+}
+
+export type unlinkTelegramResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type unlinkTelegramResponseSuccess = (unlinkTelegramResponse204) & {
+  headers: Headers;
+};
+export type unlinkTelegramResponseError = (unlinkTelegramResponse422) & {
+  headers: Headers;
+};
+
+export type unlinkTelegramResponse = (unlinkTelegramResponseSuccess | unlinkTelegramResponseError)
+
+export const getUnlinkTelegramUrl = () => {
+
+
+
+
+  return `/api/v1/auth/telegram/unlink`
+}
+
+/**
+ * Remove the Telegram link after current-factor confirmation in email mode.
+ * @summary Unlink
+ */
+export const unlinkTelegram = async (verifyRequest: VerifyRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<unlinkTelegramResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<unlinkTelegramResponse>(getUnlinkTelegramUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(verifyRequest)
+  }
+);}
+
+
+
+
+
+export const getUnlinkTelegramMutationKey = () => ['unlinkTelegram'] as const;
+
+export const getUnlinkTelegramMutationOptions = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkTelegram>>, TError,UnlinkTelegramMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unlinkTelegram>>, TError,UnlinkTelegramMutationVariables, TContext> => {
+
+const mutationKey = getUnlinkTelegramMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlinkTelegram>>, UnlinkTelegramMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  unlinkTelegram(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlinkTelegramMutationResult = NonNullable<Awaited<ReturnType<typeof unlinkTelegram>>>
+    export type UnlinkTelegramMutationBody = VerifyRequest
+    export type UnlinkTelegramMutationError = HTTPValidationError
+    export type UnlinkTelegramMutationVariables = {data: VerifyRequest}
+
+    /**
+ * @summary Unlink
+ */
+export const useUnlinkTelegram = <TError = HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkTelegram>>, TError,UnlinkTelegramMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlinkTelegram>>,
+        TError,
+        UnlinkTelegramMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnlinkTelegramMutationOptions(options), queryClient);
+    }
+
 export type verifyEditorCodeResponse200 = {
   data: TokenResponse
   status: 200
@@ -1325,8 +1876,8 @@ export const getVerifyEditorCodeUrl = () => {
 }
 
 /**
- * Consume an unexpired one-time email code and issue the editor JWT.
- * @summary Confirm the one-time email code
+ * Consume an unexpired one-time sign-in code and issue the editor JWT.
+ * @summary Confirm the one-time sign-in code
  */
 export const verifyEditorCode = async (verifyRequest: VerifyRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<verifyEditorCodeResponse> => {
 
@@ -1392,7 +1943,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type VerifyEditorCodeMutationVariables = {data: VerifyRequest}
 
     /**
- * @summary Confirm the one-time email code
+ * @summary Confirm the one-time sign-in code
  */
 export const useVerifyEditorCode = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyEditorCode>>, TError,VerifyEditorCodeMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}

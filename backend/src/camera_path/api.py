@@ -40,6 +40,7 @@ from camera_path.routers.pass_inference import router as pass_inference_router
 from camera_path.routers.profile import router as profile_router
 from camera_path.routers.resources import router as resource_router
 from camera_path.routers.scene_objects import router as scene_object_router
+from camera_path.routers.telegram_auth import router as telegram_auth_router
 from camera_path.services import (
     AnchorService,
     ChatMessageConflictError,
@@ -63,6 +64,7 @@ from camera_path.services.library_metadata import LibraryError
 from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.scene_objects import SceneObjectService
+from camera_path.services.telegram_enrollment import TelegramEnrollment
 from camera_path.services.user_settings import UserSettingsService
 from camera_path.trajectory import GeometryError
 
@@ -269,7 +271,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.scene_object_service = scene_object_service
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
-        AuthRepository(project_repository.session_factory), configured, dependencies.email_sender
+        AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
+    )
+    application.state.telegram_enrollment = TelegramEnrollment(
+        application.state.auth_service, dependencies.telegram_bot
     )
     application.state.api_key_service = ApiKeyService(application.state.auth_service)
     application.state.cli_auth_service = CliAuthService(
@@ -398,6 +403,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     application.include_router(resource_router, prefix=API_PREFIX)
     application.include_router(auth_router, prefix=API_PREFIX)
+    application.include_router(telegram_auth_router, prefix=API_PREFIX)
     application.include_router(api_key_router, prefix=API_PREFIX)
     application.include_router(cli_auth_router, prefix=API_PREFIX)
     application.include_router(inference_router, prefix=API_PREFIX)

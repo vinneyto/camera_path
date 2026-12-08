@@ -168,7 +168,7 @@ The new migration `20261006_0011` preserves project/library/profile data and add
 Missing/short signing secrets disable login and authenticated requests; public reads still work.
 
 `POST /api/v1/auth/login` accepts JSON `{ "username": "you@example.com", "password": "..." }`
-and returns an email challenge. `/api/v1/auth/verify` consumes the emailed code and returns
+and returns a challenge with a delivery channel. `/api/v1/auth/verify` consumes the code and returns
 `access_token`, `token_type` and `expires_in` to direct API clients. In explicit development
 off mode, login returns the token directly. Use `Authorization: Bearer ...`
 for writes and `GET /api/v1/auth/session`. JWT validation fixes HS256 and checks signature, issuer,
@@ -476,9 +476,9 @@ AWS IAM, DNS verification, production delivery or inbox spam placement.
 For ordinary development without a code, explicitly set
 `CAMERA_PATH_AUTH_SECOND_FACTOR=off` with `CAMERA_PATH_ENVIRONMENT=development`.
 Email/password remain required; SMTP and SES are not called. Off-mode tokens are
-rejected when the backend runs with the email second factor. Production requires
-`email` and `ses`; using `off` or the SMTP sink in production fails configuration
-validation. Switching storage or browser hostnames does not select these modes.
+rejected when the backend requires a second factor. Production accepts email through
+SES or a configured Telegram bot. Switching storage or browser hostnames is independent
+of the selected sign-in channel.
 
 ### Optional real SES test from a local backend
 
@@ -492,11 +492,59 @@ If no identity is verified yet, local SMTP checks can proceed immediately; real
 SES requires creating/verifying the identity and DNS separately or with CDK.
 See `infra/README.md` for the post-review deployment and delivery checks.
 
+### Telegram second factor on a VPS
+
+Use a dedicated bot for each deployment. Telegram delivers updates to one registered
+HTTPS webhook per bot. Allow public HTTPS access to the backend webhook route and
+outbound HTTPS access to `api.telegram.org`. Set these values in the backend's private
+environment file. Generate the webhook secret with `secrets.token_urlsafe(32)`.
+
+```dotenv
+CAMERA_PATH_AUTH_TELEGRAM_BOT_USERNAME=YourCameraPathBot
+CAMERA_PATH_AUTH_TELEGRAM_BOT_TOKEN=<token-from-BotFather>
+CAMERA_PATH_AUTH_TELEGRAM_WEBHOOK_SECRET=<random-secret>
+```
+
+1. Back up SQLite and run `uv run alembic upgrade head`. On a fresh install, create
+   the editor with `uv run editor-create you@example.com`. For S3 storage, install
+   with `uv sync --frozen --extra aws` and use credentials scoped to the library
+   bucket and prefix.
+2. On an existing deployment, keep the current email factor and restart with the
+   bot settings. On a fresh VPS, start with `CAMERA_PATH_ENVIRONMENT=production`
+   and `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram`. Login requires a verified link.
+3. From `backend/`, using the same environment as the server, register the webhook.
+
+   ```bash
+   uv run telegram-auth register-webhook https://api.example.com/api/v1/auth/telegram/webhook
+   ```
+
+4. On an existing deployment, sign in with email and choose **Link Telegram** in
+   your account. Confirm the password and email code, open the private bot link,
+   press **Start**, and enter the bot's linking code in the same browser session.
+   Set `CAMERA_PATH_AUTH_SECOND_FACTOR=telegram` and restart after the profile
+   shows the verified link. The editor email remains the login identifier.
+5. For a fresh VPS or to recover when the current chat is unavailable, run
+   `uv run telegram-auth enroll` from a trusted host terminal with the backend's
+   environment and database access. Open the displayed private link and enter
+   the linking code at the terminal prompt. Recovery revokes existing editor
+   sessions, CLI sessions, API keys and pending sign-ins. Reissue the credentials
+   you still use. The `editor-create` command replaces the editor and clears
+   existing social links.
+6. In a new browser session, sign in with the editor email and password, confirm
+   the Telegram code, and upload and read a test library asset. Signing in through
+   Telegram requires no SES permissions. In Telegram mode, use **Replace Telegram**
+   from the profile to move to a new chat while you still control the old one.
+
+The bot initially needs a private chat started by the editor. It sends sign-in codes to
+the verified chat. Enter codes in Camera Path and keep the bot token, webhook secret,
+and signing key private. A provider outage leaves login pending until delivery works
+or the operator restores access.
+
 ## Application composition
 
 `api.create_app` builds the common application from `AppDependencies`. Its
 `@with_infrastructure` decorator in `composition.py` selects and injects local/AWS storage,
-and SMTP/SES delivery, then adds filesystem byte-serving routes if needed.
+and the email or Telegram second factor, then adds filesystem byte-serving routes if needed.
 Storage overrides control the available content routes.
 The core factory and auth service do not select or import dev/AWS providers. The application
 lifespan manages the repository and background inference tasks.

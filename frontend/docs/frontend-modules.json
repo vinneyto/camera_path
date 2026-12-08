@@ -1196,7 +1196,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6920,
+            "line": 7471,
             "column": 1
           },
           "usages": [
@@ -1220,7 +1220,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12923,
+            "line": 13474,
             "column": 1
           },
           "usages": [
@@ -1244,7 +1244,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7284,
+            "line": 7835,
             "column": 1
           },
           "usages": [
@@ -1268,7 +1268,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3448,
+            "line": 3999,
             "column": 1
           },
           "usages": [
@@ -1286,7 +1286,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5016,
+            "line": 5567,
             "column": 1
           },
           "usages": [
@@ -1304,7 +1304,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8385,
+            "line": 8936,
             "column": 1
           },
           "usages": [
@@ -1328,7 +1328,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8749,
+            "line": 9300,
             "column": 1
           },
           "usages": [
@@ -1352,7 +1352,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5928,
+            "line": 6479,
             "column": 1
           },
           "usages": [
@@ -1370,7 +1370,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10561,
+            "line": 11112,
             "column": 1
           },
           "usages": [
@@ -1394,7 +1394,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12792,
+            "line": 13343,
             "column": 1
           },
           "usages": [
@@ -1418,7 +1418,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6178,
+            "line": 6729,
             "column": 1
           },
           "usages": [
@@ -1442,7 +1442,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9833,
+            "line": 10384,
             "column": 1
           },
           "usages": [
@@ -1466,7 +1466,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3175,
+            "line": 3726,
             "column": 1
           },
           "usages": [
@@ -1484,7 +1484,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4570,
+            "line": 5121,
             "column": 1
           },
           "usages": [
@@ -1502,7 +1502,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10326,
+            "line": 10877,
             "column": 1
           },
           "usages": [
@@ -1520,7 +1520,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5570,
+            "line": 6121,
             "column": 1
           },
           "usages": [
@@ -1544,7 +1544,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11301,
+            "line": 11852,
             "column": 1
           },
           "usages": [
@@ -1562,7 +1562,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11798,
+            "line": 12349,
             "column": 1
           },
           "usages": [
@@ -3204,7 +3204,8 @@
         "packages/features/identity/src/index.ts",
         "packages/features/identity/src/ui/api-keys-panel.tsx",
         "packages/features/identity/src/ui/profile-account.tsx",
-        "packages/features/identity/src/ui/profile-control.tsx"
+        "packages/features/identity/src/ui/profile-control.tsx",
+        "packages/features/identity/src/ui/telegram-link-panel.tsx"
       ],
       "slots": {
         "profile": {
@@ -3232,7 +3233,7 @@
           "usages": [
             {
               "file": "packages/features/identity/src/ui/profile-account.tsx",
-              "line": 9,
+              "line": 10,
               "column": 16,
               "expression": "useAuth()"
             },
@@ -3245,12 +3246,30 @@
           ]
         },
         {
+          "name": "useGetTelegramLink",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 1373,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/identity/src/ui/telegram-link-panel.tsx",
+              "line": 24,
+              "column": 18,
+              "expression": "useGetTelegramLink({ query: { gcTime: 0, retry: false } })"
+            }
+          ]
+        },
+        {
           "name": "useListApiKeys",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 218,
+            "line": 223,
             "column": 1
           },
           "usages": [
