@@ -6,6 +6,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
+from camera_path.services.api_keys import API_KEY_PREFIX
 from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
@@ -30,6 +31,15 @@ async def require_editor(service: AuthServiceDep, credentials: Credentials) -> s
     return username
 
 
+async def require_client(
+    request: Request, service: AuthServiceDep, credentials: Credentials
+) -> None:
+    if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
+        await request.app.state.api_key_service.principal(credentials.credentials, "agent")
+    else:
+        await require_editor(service, credentials)
+
+
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
 
 
@@ -39,19 +49,32 @@ def authenticated(endpoint: Endpoint) -> Endpoint:
     return endpoint
 
 
+def client_authenticated(endpoint: Endpoint) -> Endpoint:
+    """Allow either an editor session or an agent key on a client API operation."""
+    endpoint.__requires_client__ = True
+    return endpoint
+
+
 class AuthenticatedRoute(APIRoute):
-    """Translate @authenticated into a normal FastAPI dependency at registration."""
+    """Attach the endpoint's authentication dependency at registration."""
 
     def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
-        if getattr(endpoint, "__requires_editor__", False):
+        client = getattr(endpoint, "__requires_client__", False)
+        if client or getattr(endpoint, "__requires_editor__", False):
+            auth = require_client if client else require_editor
             dependencies = kwargs.get("dependencies") or []
             kwargs["dependencies"] = [
-                Depends(require_editor),
-                *(dep for dep in dependencies if dep.dependency is not require_editor),
+                Depends(auth),
+                *(d for d in dependencies if d.dependency is not auth),
             ]
+            description = (
+                "Valid editor session or agent API key required."
+                if client
+                else "Valid editor JWT required."
+            )
             kwargs["responses"] = {
                 **(kwargs.get("responses") or {}),
-                401: {"description": "Valid editor JWT required."},
+                401: {"description": description},
             }
         super().__init__(path, endpoint, **kwargs)
 

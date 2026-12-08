@@ -82,7 +82,7 @@ def test_project_name_validation_has_no_side_effects(editor, name):
     assert b.request("GET", "/api/v1/projects").json() == []
 
 
-def test_user_settings_persist_with_public_reads_and_editor_only_writes(editor):
+def test_user_settings_persist_with_public_reads_and_authenticated_writes(editor):
     b = editor
     url = "/api/v1/profile/settings"
     original = b.request("GET", url).json()

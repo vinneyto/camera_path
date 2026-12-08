@@ -13,6 +13,8 @@ from camera_path.routers import (
     anchors,
     auth,
     chat,
+    chat_attachments,
+    jobs,
     library,
     profile,
     projects,
@@ -22,7 +24,7 @@ from camera_path.routers import (
     timelines,
     trajectory,
 )
-from camera_path.routers.auth import require_editor
+from camera_path.routers.auth import require_client, require_editor
 
 SECRET = "test-secret-with-at-least-thirty-two-bytes"
 PASSWORD = "correct horse battery staple"
@@ -98,15 +100,27 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
     async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
         count = 0
         routers = [
-            ("/api/v1", module.router)
-            for module in (resources, library, profile, scene_objects, auth, library_routes)
+            ("/api/v1", module.router, require_client)
+            for module in (
+                resources,
+                library,
+                profile,
+                scene_objects,
+                library_routes,
+                jobs,
+                chat_attachments,
+            )
         ]
-        routers += [
-            ("", module.router)
+        routers += [("/api/v1", auth.router, require_editor)] + [
+            ("", module.router, require_editor)
             for module in (projects, anchors, scene_points, trajectory, timelines, chat)
         ]
-        routes = [(prefix, route) for prefix, router in routers for route in router.routes]
-        for prefix, route in routes:
+        routes = [
+            (prefix, route, dependency)
+            for prefix, router, dependency in routers
+            for route in router.routes
+        ]
+        for prefix, route, dependency in routes:
             if not isinstance(route, APIRoute) or route.path in {
                 "/auth/login",
                 "/auth/verify",
@@ -116,7 +130,7 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
             }:
                 continue
             for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}:
-                assert any(dep.call is require_editor for dep in route.dependant.dependencies), (
+                assert any(dep.call is dependency for dep in route.dependant.dependencies), (
                     route.path
                 )
                 path = prefix + route.path
