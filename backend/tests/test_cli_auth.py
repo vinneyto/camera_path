@@ -118,21 +118,22 @@ async def test_deny_expire_and_editor_reset(auth_client):
     token = (await cli.post(f"{CLI}/token", json={"device_code": second["device_code"]})).json()
     assert await service.principal(token["access_token"]) == token["worker_id"]
 
-    third = (await cli.post(f"{CLI}/device")).json()
-    await service.editor_auth.create_editor("editor@example.com", PASSWORD)
-    assert (await cli.post(f"{CLI}/token", json={"device_code": third["device_code"]})).json() == {
-        "error": "expired_token"
-    }
+    expired = (await cli.post(f"{CLI}/device")).json()
+    clock[0] += DEVICE_TTL_SECONDS
+    assert (
+        await cli.post(f"{CLI}/token", json={"device_code": expired["device_code"]})
+    ).json() == {"error": "expired_token"}
+
+    pending = (await cli.post(f"{CLI}/device")).json()
+    await service.editor_auth.delete_editor("editor@example.com")
+    assert (
+        await cli.post(f"{CLI}/token", json={"device_code": pending["device_code"]})
+    ).json() == {"error": "invalid_grant"}
     assert (
         await cli.post(
             f"{CLI}/logout", headers={"Authorization": f"Bearer {token['access_token']}"}
         )
     ).status_code == 401
-    fourth = (await cli.post(f"{CLI}/device")).json()
-    clock[0] += DEVICE_TTL_SECONDS
-    assert (await cli.post(f"{CLI}/token", json={"device_code": fourth["device_code"]})).json() == {
-        "error": "expired_token"
-    }
 
 
 async def test_worker_session_expires_and_device_rate_limit_is_shared(auth_client):

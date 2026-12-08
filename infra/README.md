@@ -97,8 +97,9 @@ mode 0600, and refreshes the service if the environment changed. Secret values a
 not in the CloudFormation template, outputs or SSM command arguments. The plaintext
 environment file is accessible to the application user and root.
 
-Create/reset the single editor interactively through Session Manager, after the
-first deployment (do not pass the password via CDK/SSM command arguments):
+Create the single editor interactively through Session Manager after the first deployment.
+See [local password recovery](../backend/README.md#editor-password-change-and-local-recovery)
+for an existing account.
 
 ```bash
 aws ssm start-session --region us-east-1 --target '<InstanceId>'
@@ -377,8 +378,9 @@ one-time SES account/region request, reviewed by AWS; do not submit it on every
 CDK deployment. Request it through the SES console when unverified recipients are
 needed. See https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html.
 
-After successful deploy, use SSM Session Manager to replace a legacy editor login
-with an email. Keep the password interactive (never in command arguments/outputs):
+After a fresh deploy, create the initial editor through SSM Session Manager.
+For a legacy login or existing editor, follow the
+[local account instructions](../backend/README.md#editor-password-change-and-local-recovery).
 
 ```bash
 sudo -u camera-path sh -c 'set -a; . /etc/camera-path/backend.env; set +a; cd /opt/camera-path/current/backend; .venv/bin/editor-create you@example.com'

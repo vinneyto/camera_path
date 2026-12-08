@@ -128,12 +128,21 @@ def test_password_recovery_through_email_and_normal_sign_in(backend):
     login_code = b.mail.code(b.email)
     new_password = b.password + "-new"
     requested = b.request(
-        "POST", "/api/v1/auth/password-reset/request", 202, json={"username": b.email}, auth=False
+        "POST",
+        "/api/v1/auth/password-reset/request",
+        202,
+        json={"username": b.email, "current_password": b.password},
+        auth=False,
     )
     assert requested.headers["cache-control"] == "no-store"
     reset_id = requested.json()["challenge_id"]
-    reset_code = b.mail.code(b.email, purpose="password reset", digits=8)
-    payload = {"challenge_id": reset_id, "code": reset_code, "new_password": new_password}
+    reset_code = b.mail.code(b.email, purpose="password change", digits=8)
+    payload = {
+        "challenge_id": reset_id,
+        "code": reset_code,
+        "current_password": b.password,
+        "new_password": new_password,
+    }
     b.complete_password_reset(payload)
     b.request("POST", "/api/v1/auth/password-reset/complete", 400, json=payload)
     b.request(

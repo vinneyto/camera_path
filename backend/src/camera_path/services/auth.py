@@ -16,6 +16,8 @@ from camera_path.config import Settings
 from camera_path.persistence.records import (
     AuthChallengeRecord,
     EditorPasswordSetupRecord,
+    EditorRecord,
+    EditorRecreationRecord,
     LinkedIdentityRecord,
 )
 from camera_path.repositories.auth import EDITOR_ID, AuthRepository
@@ -29,6 +31,7 @@ PASSWORD_HASH = PasswordHash.recommended()
 DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
 MIN_EDITOR_PASSWORD_LENGTH = 8
 MAX_EDITOR_PASSWORD_LENGTH = 1024
+TEMPORARY_PASSWORD_TTL = 24 * 60 * 60
 
 
 class AuthService:
@@ -152,6 +155,7 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
+                or editor.temporary_password_expires_at is not None
                 or challenge.provider != self.second_factor
                 or challenge.code_digest != digest
                 or challenge.credential_version != editor.credential_version
@@ -183,7 +187,7 @@ class AuthService:
         async with self.repository.sessions() as session:
             editor = await self.repository.editor(session)
         valid = await asyncio.to_thread(
-            PASSWORD_HASH.verify, password, editor.password_hash if editor else DUMMY_HASH
+            PASSWORD_HASH.verify, password, self.password_hash_for_verification(editor)
         )
         if editor is None or editor.username != email or not valid:
             if session_id is not None:
@@ -193,7 +197,11 @@ class AuthService:
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
-            if editor is None or editor.credential_version != version:
+            if (
+                editor is None
+                or editor.temporary_password_expires_at is not None
+                or editor.credential_version != version
+            ):
                 raise self.unauthorized()
             now = self.now()
             await self.repository.prune_sessions(session, now)
@@ -241,6 +249,7 @@ class AuthService:
         if (
             challenge is None
             or editor is None
+            or editor.temporary_password_expires_at is not None
             or not challenge.delivered
             or challenge.expires_at <= self.now()
             or challenge.attempts >= 5
@@ -281,6 +290,7 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
+                or editor.temporary_password_expires_at is not None
                 or challenge.session_id is not None
                 or challenge.provider != self.second_factor
                 or challenge.expires_at <= now
@@ -329,6 +339,7 @@ class AuthService:
             if (
                 active is None
                 or editor is None
+                or editor.temporary_password_expires_at is not None
                 or editor.credential_version != claims["ver"]
                 or active.expires_at <= datetime.now(UTC).timestamp()
             ):
@@ -340,61 +351,109 @@ class AuthService:
         async with self.repository.sessions.begin() as session:
             await self.repository.revoke_session(session, session_id)
 
-    async def create_editor(
-        self, username: str, password: str | None, *, telegram_user_id: str | None = None
-    ) -> None:
+    @staticmethod
+    def password_hash_for_verification(editor: EditorRecord | None) -> str:
+        return editor.password_hash if editor else DUMMY_HASH
+
+    def password_usable(self, editor: EditorRecord) -> bool:
+        expires = editor.temporary_password_expires_at
+        return expires is None or expires > self.now()
+
+    async def create_editor(self, username: str, password: str) -> None:
         self.signing_secret()
         username = normalize_email(username)
-        bootstrap = password is None
-        if bootstrap and self.second_factor == "off":
-            raise HTTPException(409, "Configure a second factor before bootstrapping the editor")
+        if not MIN_EDITOR_PASSWORD_LENGTH <= len(password) <= MAX_EDITOR_PASSWORD_LENGTH:
+            raise ValueError("Invalid editor password length")
+        password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            if await self.repository.editor(session) is not None:
+                raise HTTPException(409, "An editor already exists")
+            if await session.get(EditorRecreationRecord, EDITOR_ID) is not None:
+                raise HTTPException(409, "Recreating the editor requires a temporary password")
+            session.add(
+                EditorRecord(
+                    id=EDITOR_ID,
+                    username=username,
+                    password_hash=password_hash,
+                    credential_version=str(uuid4()),
+                )
+            )
+            await self.repository.revoke_credentials(session)
+
+    async def issue_temporary_password(
+        self, username: str, *, telegram_user_id: str | None = None, recover: bool = False
+    ) -> str:
+        self.signing_secret()
+        username = normalize_email(username)
+        if self.second_factor == "off":
+            raise HTTPException(
+                409, "Configure a second factor before issuing a temporary password"
+            )
         bot_id = None
         if telegram_user_id is not None:
             validate_user_id(telegram_user_id)
             bot = TelegramBot.from_settings(self.settings)
-            if not bootstrap or self.second_factor != "telegram" or bot is None:
-                raise HTTPException(409, "Telegram setup requires bootstrap with Telegram MFA")
+            if self.second_factor != "telegram" or bot is None:
+                raise HTTPException(409, "A Telegram recipient requires Telegram MFA")
             bot_id = bot.id
+
+        password = secrets.token_urlsafe(32)
+        password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
         version = str(uuid4())
-        password_hash = await asyncio.to_thread(
-            PASSWORD_HASH.hash, secrets.token_urlsafe(32) if password is None else password
-        )
         async with self.repository.sessions.begin() as session:
-            created = await self.repository.replace_editor(
-                session, username, password_hash, version, create_only=bootstrap
-            )
-            if created:
-                if bootstrap:
-                    await session.flush()
-                    session.add(
-                        EditorPasswordSetupRecord(
-                            editor_id=EDITOR_ID,
-                            credential_version=version,
-                            telegram_bot_id=bot_id,
-                            telegram_user_id=telegram_user_id,
-                        )
-                    )
-                return
-            if telegram_user_id is None:
-                raise HTTPException(409, "An editor already exists")
+            await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
+            if recover:
+                if editor is None or editor.username != username:
+                    raise HTTPException(404, "The specified editor does not exist")
+            elif editor is not None:
+                raise HTTPException(409, "An editor already exists")
+
             setup = await session.get(EditorPasswordSetupRecord, EDITOR_ID)
             identity = await session.get(LinkedIdentityRecord, (EDITOR_ID, "telegram"))
-            if (
-                editor is None
-                or editor.username != username
-                or setup is None
-                or setup.credential_version != editor.credential_version
-                or identity is not None
-            ):
-                raise HTTPException(
-                    409, "An editor already exists without a matching pending setup"
+            if identity is not None and telegram_user_id is not None:
+                raise HTTPException(409, "The editor already has a verified Telegram identity")
+            if setup is not None and setup.telegram_user_id is not None:
+                if telegram_user_id is not None and (
+                    setup.telegram_bot_id,
+                    setup.telegram_user_id,
+                ) != (bot_id, telegram_user_id):
+                    raise HTTPException(409, "The existing setup uses a different bot or recipient")
+                bot_id, telegram_user_id = setup.telegram_bot_id, setup.telegram_user_id
+
+            await self.repository.revoke_credentials(session)
+            if editor is None:
+                await session.execute(
+                    delete(EditorRecreationRecord).where(EditorRecreationRecord.id == EDITOR_ID)
                 )
-            if setup.telegram_user_id is None:
-                await self.repository.clear_challenges(session)
-                setup.telegram_user_id = telegram_user_id
-                setup.telegram_bot_id = bot_id
-            elif (setup.telegram_bot_id, setup.telegram_user_id) != (bot_id, telegram_user_id):
-                raise HTTPException(
-                    409, "The existing setup is bound to a different bot or user ID"
+                editor = EditorRecord(id=EDITOR_ID, username=username)
+                session.add(editor)
+            editor.password_hash = password_hash
+            editor.credential_version = version
+            editor.temporary_password_expires_at = self.now() + TEMPORARY_PASSWORD_TTL
+            if identity is None:
+                await session.flush()
+                session.add(
+                    EditorPasswordSetupRecord(
+                        editor_id=EDITOR_ID,
+                        credential_version=version,
+                        telegram_bot_id=bot_id,
+                        telegram_user_id=telegram_user_id,
+                    )
                 )
+        return password
+
+    async def delete_editor(self, username: str) -> None:
+        # The caller may also target a legacy non-email record by its exact name.
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            editor = await self.repository.editor(session)
+            if editor is None or editor.username != username:
+                raise HTTPException(404, "The specified editor does not exist")
+            await self.repository.revoke_credentials(session)
+            await session.execute(
+                delete(LinkedIdentityRecord).where(LinkedIdentityRecord.editor_id == EDITOR_ID)
+            )
+            await session.delete(editor)
+            session.add(EditorRecreationRecord(id=EDITOR_ID))

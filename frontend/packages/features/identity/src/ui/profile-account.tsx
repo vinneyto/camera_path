@@ -2,6 +2,7 @@
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { Button } from "@camera-path/ui-kit";
 import { LogOut } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 import { ApiKeysPanel } from "./api-keys-panel";
 import { TelegramLinkPanel } from "./telegram-link-panel";
@@ -26,6 +27,12 @@ export function ProfileAccount() {
       </Button>
       {showKeys && <ApiKeysPanel />}
       <TelegramLinkPanel />
+      <Link
+        href="/password-recovery"
+        className="self-start text-sm text-primary underline underline-offset-4"
+      >
+        Change password
+      </Link>
       <Button
         className="self-start"
         size="sm"

@@ -25,6 +25,7 @@ PASSWORD_RESET_CODE_LENGTH = 8
 RESET_TTL = 300
 RESET_COOLDOWN = 60
 RESET_ATTEMPTS = 5
+INVALID_PROOF = "Invalid credentials or expired code; request a new code"
 
 
 class PasswordResetService:
@@ -66,19 +67,32 @@ class PasswordResetService:
         # Every request gets a fresh opaque ID, even when it will not send anything.
         return secrets.token_urlsafe(32)
 
-    async def deliver(self, username: str, challenge_id: str, source: str) -> None:
+    async def deliver(
+        self, username: str, current_password: str, challenge_id: str, source: str
+    ) -> None:
         """Resolve eligibility and contact the provider only after the HTTP response."""
         try:
             email = normalize_email(username)
         except ValueError:
+            return
+        if await self.auth.rate_limited("password-reset-request", source, identifier=email):
             return
         factor = self.auth.factor
         if factor is None or factor.channel != self.auth.second_factor:
             return
         async with self.repository.sessions() as session:
             editor = await self.repository.editor(session)
-            if editor is None or editor.username != email:
-                return
+        valid = await asyncio.to_thread(
+            PASSWORD_HASH.verify, current_password, self.auth.password_hash_for_verification(editor)
+        )
+        if (
+            editor is None
+            or editor.username != email
+            or not valid
+            or not self.auth.password_usable(editor)
+        ):
+            return
+        version = editor.credential_version
         code = str(secrets.randbelow(10**PASSWORD_RESET_CODE_LENGTH)).zfill(
             PASSWORD_RESET_CODE_LENGTH
         )
@@ -86,7 +100,11 @@ class PasswordResetService:
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
-            if editor is None or editor.username != email:
+            if (
+                editor is None
+                or editor.credential_version != version
+                or not self.auth.password_usable(editor)
+            ):
                 return
             now = self.auth.now()
             record = await session.get(PasswordResetRecord, editor.id)
@@ -118,7 +136,7 @@ class PasswordResetService:
             if setup is not None:
                 assert isinstance(factor, TelegramSecondFactor)
                 await factor.bot.require_private_chat(recipient)
-            await factor.send_code(recipient, code, purpose="password reset")
+            await factor.send_code(recipient, code, purpose="password change")
         except SecondFactorDeliveryError:
             logger.warning("Password reset code delivery failed through %s", factor.channel)
             return
@@ -130,11 +148,15 @@ class PasswordResetService:
             ):
                 record.delivered = True
 
-    async def complete(self, challenge_id: str, code: str, password: str, source: str) -> None:
+    async def complete(
+        self, challenge_id: str, code: str, current_password: str, password: str, source: str
+    ) -> None:
         if await self.auth.rate_limited("password-reset-complete", source):
             raise HTTPException(
                 429, "Too many password reset attempts; retry later", headers={"Retry-After": "60"}
             )
+        if hmac.compare_digest(current_password.encode(), password.encode()):
+            raise HTTPException(400, "Choose a new password different from the current password")
         challenge_digest = self._challenge_digest(challenge_id)
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
@@ -142,6 +164,7 @@ class PasswordResetService:
             record = await session.get(PasswordResetRecord, EDITOR_ID)
             if (
                 editor is not None
+                and self.auth.password_usable(editor)
                 and record is not None
                 and record.delivered
                 and record.attempts < RESET_ATTEMPTS
@@ -153,10 +176,19 @@ class PasswordResetService:
                 record.attempts += 1
                 setup = await self._telegram_setup(session, editor)
                 if (
-                    setup is None or self._bound_to_telegram(setup, editor)
-                ) and hmac.compare_digest(
-                    record.code_digest, self._code_digest(challenge_id, code, setup)
+                    (setup is None or self._bound_to_telegram(setup, editor))
+                    and hmac.compare_digest(
+                        record.code_digest, self._code_digest(challenge_id, code, setup)
+                    )
+                    and await asyncio.to_thread(
+                        PASSWORD_HASH.verify, current_password, editor.password_hash
+                    )
                 ):
+                    password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
+                    if record.expires_at <= self.auth.now() or not self.auth.password_usable(
+                        editor
+                    ):
+                        raise HTTPException(400, INVALID_PROOF)
                     if setup is not None:
                         session.add(
                             LinkedIdentityRecord(
@@ -167,9 +199,10 @@ class PasswordResetService:
                                 verified_at=self.auth.now(),
                             )
                         )
-                    editor.password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, password)
+                    editor.password_hash = password_hash
                     editor.credential_version = str(uuid4())
+                    editor.temporary_password_expires_at = None
                     await self.repository.revoke_credentials(session)
                     return
         # An incorrect code still commits the attempt counter.
-        raise HTTPException(400, "Invalid or expired password reset code; request a new code")
+        raise HTTPException(400, INVALID_PROOF)

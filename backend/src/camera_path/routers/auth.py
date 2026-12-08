@@ -130,6 +130,7 @@ class PasswordResetRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     username: str = Field(min_length=1, max_length=128)
+    current_password: SecretStr = Field(min_length=1, max_length=MAX_EDITOR_PASSWORD_LENGTH)
 
 
 class PasswordResetResponse(BaseModel):
@@ -142,6 +143,7 @@ class PasswordResetConfirmation(ChallengeRequest):
     code: SecretStr = Field(
         min_length=PASSWORD_RESET_CODE_LENGTH, max_length=PASSWORD_RESET_CODE_LENGTH
     )
+    current_password: SecretStr = Field(min_length=1, max_length=MAX_EDITOR_PASSWORD_LENGTH)
     new_password: SecretStr = Field(
         min_length=MIN_EDITOR_PASSWORD_LENGTH, max_length=MAX_EDITOR_PASSWORD_LENGTH
     )
@@ -165,8 +167,8 @@ router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute
     status_code=202,
     response_model=PasswordResetResponse,
     operation_id="requestEditorPasswordReset",
-    summary="Request a password reset code",
-    description="Always acknowledge the request. Deliver a code only to an eligible editor.",
+    summary="Request a password change code",
+    description="Acknowledge every request. Deliver a code after verifying the current password.",
 )
 async def request_password_reset(
     data: PasswordResetRequest,
@@ -177,7 +179,13 @@ async def request_password_reset(
 ) -> PasswordResetResponse:
     reset = PasswordResetService(service)
     challenge_id = reset.request()
-    background.add_task(reset.deliver, data.username, challenge_id, request_source(request))
+    background.add_task(
+        reset.deliver,
+        data.username,
+        data.current_password.get_secret_value(),
+        challenge_id,
+        request_source(request),
+    )
     response.headers["Cache-Control"] = "no-store"
     return PasswordResetResponse(challenge_id=challenge_id)
 
@@ -186,8 +194,8 @@ async def request_password_reset(
     "/password-reset/complete",
     status_code=204,
     operation_id="completeEditorPasswordReset",
-    summary="Set the editor password using a password reset code",
-    description="Consume the reset code, change the password and revoke existing credentials.",
+    summary="Change the editor password",
+    description="Verify the current password and code before replacing the password.",
     responses={
         400: {"description": "Invalid, exhausted, or expired reset challenge."},
         429: {"description": "Too many password reset attempts."},
@@ -199,6 +207,7 @@ async def complete_password_reset(
     await PasswordResetService(service).complete(
         data.challenge_id,
         data.code.get_secret_value(),
+        data.current_password.get_secret_value(),
         data.new_password.get_secret_value(),
         request_source(request),
     )

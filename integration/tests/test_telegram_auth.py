@@ -8,6 +8,7 @@ import time
 
 import pytest
 from conftest import ROOT, Backend
+from test_chat_assets import PNG
 
 AUTH = "/api/v1/auth"
 TELEGRAM = f"{AUTH}/telegram"
@@ -237,7 +238,11 @@ def test_production_telegram_login_after_host_recovery(telegram_backend):
 
 def request_password_reset(backend, username):
     response = backend.request(
-        "POST", f"{AUTH}/password-reset/request", 202, json={"username": username}, auth=False
+        "POST",
+        f"{AUTH}/password-reset/request",
+        202,
+        json={"username": username, "current_password": backend.password},
+        auth=False,
     )
     assert response.headers["cache-control"] == "no-store"
     assert response.json().keys() == {"challenge_id"}
@@ -254,10 +259,15 @@ def reset_password(backend, *, expected_chat_id=CHAT_ID):
         time.sleep(0.02)
     password = secrets.token_urlsafe(24)
     code = telegram_code(
-        backend, expected_chat_id=expected_chat_id, purpose="password reset", digits=8
+        backend, expected_chat_id=expected_chat_id, purpose="password change", digits=8
     )
     backend.complete_password_reset(
-        {"challenge_id": challenge_id, "code": code, "new_password": password}
+        {
+            "challenge_id": challenge_id,
+            "code": code,
+            "current_password": backend.password,
+            "new_password": password,
+        }
     )
     backend.password = password
 
@@ -265,7 +275,7 @@ def reset_password(backend, *, expected_chat_id=CHAT_ID):
 @pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
 def test_bootstrap_completes_password_and_telegram_in_browser(telegram_backend):
     b = telegram_backend
-    output = (b.directory / "backend.log").read_text()
+    output = b.setup_instructions
     assert "https://frontend.example.test/password-recovery" in output
     assert "https://t.me/CameraPathTestBot" in output and str(USER_ID) not in output
     password_challenge(b, expected=401)
@@ -293,10 +303,7 @@ def test_bootstrap_completes_password_and_telegram_in_browser(telegram_backend):
 @pytest.mark.parametrize("telegram_backend", [True], indirect=True)
 def test_first_password_and_credential_revocation_with_telegram(telegram_backend):
     b = telegram_backend
-    assert (
-        "Editor initialized for browser password setup."
-        in (b.directory / "backend.log").read_text()
-    )
+    assert "Change it within 24 hours" in b.setup_instructions
     password_challenge(b, expected=401)
     denied = request_password_reset(b, b.email)
     request_password_reset(b, "unknown@example.test")
@@ -304,13 +311,18 @@ def test_first_password_and_credential_revocation_with_telegram(telegram_backend
         "POST",
         f"{AUTH}/password-reset/request",
         422,
-        json={"username": b.email, "chat_id": CHAT_ID},
+        json={"username": b.email, "current_password": b.password, "chat_id": CHAT_ID},
     )
     b.request(
         "POST",
         f"{AUTH}/password-reset/complete",
         400,
-        json={"challenge_id": denied, "code": "00000000", "new_password": b.password},
+        json={
+            "challenge_id": denied,
+            "code": "00000000",
+            "current_password": b.password,
+            "new_password": "different fixture password",
+        },
     )
     assert not (b.directory / "telegram.jsonl").exists()
     enroll_from_host(b)
@@ -368,6 +380,106 @@ def test_first_password_and_credential_revocation_with_telegram(telegram_backend
     assert b.request("GET", f"{AUTH}/api-keys").json() == []
 
 
+@pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
+def test_delete_recreate_revokes_auth_and_preserves_content(telegram_backend):
+    b = telegram_backend
+    original_temporary = b.password
+    reset_password(b, expected_chat_id=USER_ID)
+    original_password = b.password
+    telegram_sign_in(b, expected_chat_id=USER_ID)
+    original_session = b.token
+    project = b.project()
+    anchor = project.anchor("Keep")
+    pending = b.request(
+        "POST",
+        "/api/v1/library/uploads",
+        201,
+        json={"name": "Keep", "format": "png", "size_bytes": len(PNG)},
+    ).json()
+    b.request("PUT", pending["upload_url"], 204, content=PNG)
+    asset = b.request("POST", f"/api/v1/library/{pending['id']}/complete").json()
+    key = b.request(
+        "POST", f"{AUTH}/api-keys", 201, json={"role": "worker", "name": "Worker test"}
+    ).json()["api_key"]
+    device = b.request("POST", f"{AUTH}/cli/device").json()
+    b.request(
+        "POST",
+        f"{AUTH}/cli/decision",
+        204,
+        json={"user_code": device["user_code"], "approve": True},
+    )
+    worker = b.request(
+        "POST", f"{AUTH}/cli/token", json={"device_code": device["device_code"]}
+    ).json()
+    unused = b.request("POST", f"{AUTH}/cli/device").json()
+    challenge = password_challenge(b)
+    code = telegram_code(b, expected_chat_id=USER_ID)
+
+    delete_editor = str(ROOT / "backend/.venv/bin/editor-delete")
+    cancelled = subprocess.run(
+        [delete_editor, b.email],
+        cwd=b.directory,
+        env=b.env,
+        input="wrong email\n",
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert cancelled.returncode == 1
+    b.request("GET", f"{AUTH}/session")
+    b.request("GET", "/api/v1/projects", auth=False)
+    subprocess.run(
+        [delete_editor, b.email, "--yes"],
+        cwd=b.directory,
+        env=b.env,
+        capture_output=True,
+        check=True,
+        timeout=10,
+    )
+    b.request("GET", f"{AUTH}/session", 401)
+    assert project.get("/anchors").json()[0]["id"] == anchor["id"]
+    assert b.request("GET", asset["download_url"], auth=False).content == PNG
+
+    direct = subprocess.run(
+        [b.editor_command[0], b.email],
+        cwd=b.directory,
+        env=b.env,
+        input=f"{original_password}\n{original_password}\n",
+        text=True,
+        capture_output=True,
+        timeout=10,
+        start_new_session=True,
+    )
+    assert direct.returncode == 1 and "requires a temporary password" in direct.stderr
+    b.issue_temporary_editor()
+    assert b.password not in (original_temporary, original_password)
+    b.request(
+        "POST", f"{AUTH}/login", 401, json={"username": b.email, "password": original_password}
+    )
+    password_challenge(b, expected=401)
+    b.request(
+        "GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {original_session}"}
+    )
+    b.request(
+        "POST",
+        f"{AUTH}/verify",
+        401,
+        json={"challenge_id": challenge["challenge_id"], "code": code},
+    )
+    b.request("POST", f"{AUTH}/cli/token", 400, json={"device_code": unused["device_code"]})
+    for token in (worker["access_token"], key):
+        b.request(
+            "POST",
+            "/api/v1/inference/jobs/00000000-0000-0000-0000-000000000000/claim",
+            401,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    reset_password(b, expected_chat_id=USER_ID)
+    telegram_sign_in(b, expected_chat_id=USER_ID)
+    assert b.request("GET", f"{AUTH}/api-keys").json() == []
+    assert b.request("GET", TELEGRAM).json()["identity"]["external_user_id"] == str(USER_ID)
+
+
 @pytest.mark.skipif(not os.environ.get("CP_TEST_AUTH_PROXY"), reason="requires frontend npm ci")
 @pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
 def test_password_setup_through_next_proxy(telegram_backend):
@@ -384,6 +496,7 @@ def test_password_setup_through_next_proxy(telegram_backend):
             **b.env,
             "CP_TEST_PROXY_BACKEND": b.url,
             "CP_TEST_PROXY_EMAIL": b.email,
+            "CP_TEST_PROXY_TEMPORARY_PASSWORD": b.password,
             "CP_TEST_PROXY_MAILBOX": str(b.directory / "telegram.jsonl"),
         },
         check=True,

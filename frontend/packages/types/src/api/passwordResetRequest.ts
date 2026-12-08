@@ -9,6 +9,11 @@
 export interface PasswordResetRequest {
   /**
      * @minLength 1
+     * @maxLength 1024
+     */
+  current_password: string;
+  /**
+     * @minLength 1
      * @maxLength 128
      */
   username: string;

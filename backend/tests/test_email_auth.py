@@ -105,20 +105,32 @@ async def test_password_reset_budget_and_cooldown_survive_service_restart(email_
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for _ in range(5):
             unknown = await client.post(
-                f"{RESET}/request", json={"username": "unknown@example.com"}
+                f"{RESET}/request",
+                json={"username": "unknown@example.com", "current_password": PASSWORD},
             )
             assert unknown.status_code == 202 and unknown.json().keys() == {"challenge_id"}
+        wrong = await client.post(
+            f"{RESET}/request", json={"username": EMAIL, "current_password": "wrong"}
+        )
+        assert wrong.status_code == 202 and wrong.json().keys() == unknown.json().keys()
+        assert mailbox.messages == []
         restarted = AuthService(service.repository, settings, EmailSecondFactor(mailbox))
         restarted.now = service.now
         app.state.auth_service = restarted
-        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        accepted = await client.post(
+            f"{RESET}/request", json={"username": EMAIL, "current_password": PASSWORD}
+        )
         assert accepted.status_code == 202 and accepted.json().keys() == unknown.json().keys()
         challenge_id = accepted.json()["challenge_id"]
         assert len(mailbox.messages) == 1
         recipient, code = mailbox.messages[0]
         assert recipient == EMAIL
         app.state.auth_service = service
-        assert (await client.post(f"{RESET}/request", json={"username": EMAIL})).status_code == 202
+        assert (
+            await client.post(
+                f"{RESET}/request", json={"username": EMAIL, "current_password": PASSWORD}
+            )
+        ).status_code == 202
         assert len(mailbox.messages) == 1
         async with service.repository.sessions() as session:
             record = (await session.scalars(select(PasswordResetRecord))).one()
@@ -128,6 +140,7 @@ async def test_password_reset_budget_and_cooldown_survive_service_restart(email_
         payload = {
             "challenge_id": challenge_id,
             "code": "00000000" if code != "00000000" else "11111111",
+            "current_password": PASSWORD,
             "new_password": "A new fixture password",
         }
         for _ in range(5):
@@ -142,22 +155,31 @@ async def test_password_reset_rejects_expired_old_and_undelivered_codes(email_ap
     clock = [service.now()]
     service.now = lambda: clock[0]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        accepted = await client.post(
+            f"{RESET}/request", json={"username": EMAIL, "current_password": PASSWORD}
+        )
         payload = {
             **accepted.json(),
             "code": mailbox.messages[-1][1],
+            "current_password": PASSWORD,
             "new_password": "A new fixture password",
         }
         clock[0] += 300
         assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
 
-        accepted = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        accepted = await client.post(
+            f"{RESET}/request", json={"username": EMAIL, "current_password": PASSWORD}
+        )
         payload.update(accepted.json(), code=mailbox.messages[-1][1])
-        await service.create_editor(EMAIL, PASSWORD)
+        temporary = await service.issue_temporary_password(EMAIL, recover=True)
         assert (await client.post(f"{RESET}/complete", json=payload)).status_code == 400
 
         mailbox.fail = True
-        assert (await client.post(f"{RESET}/request", json={"username": EMAIL})).status_code == 202
+        assert (
+            await client.post(
+                f"{RESET}/request", json={"username": EMAIL, "current_password": temporary}
+            )
+        ).status_code == 202
         async with service.repository.sessions() as session:
             record = (await session.scalars(select(PasswordResetRecord))).one()
             assert not record.delivered
@@ -168,10 +190,13 @@ async def test_password_reset_is_purpose_bound_and_single_use_under_concurrency(
     sign_in = await service.login(EMAIL, PASSWORD)
     sign_in_code = mailbox.messages[-1][1]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        requested = await client.post(f"{RESET}/request", json={"username": EMAIL})
+        requested = await client.post(
+            f"{RESET}/request", json={"username": EMAIL, "current_password": PASSWORD}
+        )
         payload = {
             **requested.json(),
             "code": mailbox.messages[-1][1],
+            "current_password": PASSWORD,
             "new_password": "A new fixture password",
         }
         assert (
@@ -188,6 +213,14 @@ async def test_password_reset_is_purpose_bound_and_single_use_under_concurrency(
                 json={**requested.json(), "code": sign_in_code},
             )
         ).status_code == 401
+        missing = {key: value for key, value in payload.items() if key != "current_password"}
+        assert (await client.post(f"{RESET}/complete", json=missing)).status_code == 422
+        assert (
+            await client.post(f"{RESET}/complete", json={**payload, "current_password": "wrong"})
+        ).status_code == 400
+        assert (
+            await client.post(f"{RESET}/complete", json={**payload, "new_password": PASSWORD})
+        ).status_code == 400
         responses = await asyncio.gather(
             client.post(f"{RESET}/complete", json=payload),
             client.post(f"{RESET}/complete", json=payload),
@@ -260,7 +293,7 @@ async def test_expiry_delivery_failure_and_credential_replacement(email_app):
     mailbox.fail = False
     result = await service.login(EMAIL, PASSWORD)
     code = mailbox.messages[-1][1]
-    await service.create_editor(EMAIL, PASSWORD)
+    await service.issue_temporary_password(EMAIL, recover=True)
     with pytest.raises(HTTPException):
         await service.verify(result["challenge_id"], code, "peer")
 
