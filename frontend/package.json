@@ -61,6 +61,9 @@
     "vitest": "^4.1.12",
     "wgsl_reflect": "^1.6.0"
   },
+  "overrides": {
+    "cross-spawn": "^7.1.1"
+  },
   "workspaces": [
     "apps/*",
     "packages/*",

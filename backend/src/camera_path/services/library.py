@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from camera_path.persistence.enums import JobStatus, LibraryAssetStatus
@@ -27,6 +27,9 @@ from camera_path.services.library_metadata import (
 from camera_path.services.library_storage import LibraryStorage
 
 MAX_LIBRARY_FILE_BYTES = 2 * 1024**3
+MAX_PENDING_UPLOADS = 64
+MAX_PENDING_UPLOAD_BYTES = 16 * 1024**3
+UPLOAD_RESERVATION_WINDOW = timedelta(days=2)
 MAX_IMAGE_BYTES = 20 * 1024**2
 IMAGE_FORMATS = {"png", "jpg", "jpeg", "webp"}
 LibraryFormat = Literal["ply", "sog", "png", "jpg", "jpeg", "webp"]
@@ -254,10 +257,24 @@ class LibraryService:
             async with self.repository.sessions.begin() as session:
                 session.add(record)
                 await session.flush()
+                # The insert acquires SQLite's write lock before the quota is checked.
+                count, total = (
+                    await session.execute(
+                        select(func.count(), func.sum(LibraryAssetRecord.size_bytes)).where(
+                            LibraryAssetRecord.status == LibraryAssetStatus.PENDING,
+                            LibraryAssetRecord.created_at
+                            >= datetime.now(UTC) - UPLOAD_RESERVATION_WINDOW,
+                        )
+                    )
+                ).one()
+                if count > MAX_PENDING_UPLOADS or total > MAX_PENDING_UPLOAD_BYTES:
+                    raise HTTPException(429, "Library upload staging quota exceeded")
         except IntegrityError as error:
             raise LibraryError("library_import_object_conflict") from error
         model = await self._model(record, request)
-        url = await self.storage.upload_url(record.id, record.object_key, request)
+        url = await self.storage.upload_url(
+            record.id, record.object_key, record.size_bytes, request
+        )
         return LibraryUpload(**model.model_dump(), upload_url=url)
 
     async def check_thumbnail(self, key: str | None) -> None:

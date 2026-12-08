@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 PASSWORD_HASH = PasswordHash.recommended()
 DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
-MIN_EDITOR_PASSWORD_LENGTH = 6
+MIN_EDITOR_PASSWORD_LENGTH = 8
 MAX_EDITOR_PASSWORD_LENGTH = 1024
 
 
@@ -60,22 +60,44 @@ class AuthService:
     def digest(self, value: str) -> str:
         return hmac.new(self.signing_secret().encode(), value.encode(), hashlib.sha256).hexdigest()
 
-    async def rate_limited(self, operation: str, source: str, *, sending: bool = False) -> bool:
+    async def rate_limited(
+        self, operation: str, source: str, *, identifier: str | None = None
+    ) -> bool:
         now = self.now()
-        limit = 5 if sending else (10 if operation == "login" else 30)
+        peer = self.digest(source)
         keys = [
-            (f"{operation}:account:{now // 60}", limit, now + 120),
-            (f"{operation}:source:{self.digest(source)}:{now // 60}", limit, now + 120),
+            (
+                f"{operation}:source:{peer}:{now // 60}",
+                60 if identifier is not None else 30,
+                now + 120,
+            )
         ]
-        if sending:
-            keys.append((f"{operation}:hour:{now // 3600}", 20, now + 7200))
+        if identifier is not None:
+            # A shared proxy can carry attempts for several different addresses.
+            keys.append(
+                (f"{operation}:source:{peer}:{self.digest(identifier)}:{now // 60}", 10, now + 120)
+            )
         return await self.repository.throttle(keys, now)
 
-    async def throttle(self, operation: str, source: str, *, sending: bool = False) -> None:
-        if await self.rate_limited(operation, source, sending=sending):
-            raise HTTPException(
-                429, "Too many sign-in attempts; retry later", headers={"Retry-After": "60"}
-            )
+    @staticmethod
+    def throttled() -> HTTPException:
+        return HTTPException(
+            429, "Too many sign-in attempts; retry later", headers={"Retry-After": "60"}
+        )
+
+    async def throttle(self, operation: str, source: str, *, identifier: str | None = None) -> None:
+        if await self.rate_limited(operation, source, identifier=identifier):
+            raise self.throttled()
+
+    async def delivery_limited(self, session: AsyncSession, operation: str, source: str) -> bool:
+        # Call only after validating the credentials or the recovery destination.
+        now = self.now()
+        keys = [
+            (f"{operation}:delivery-source:{self.digest(source)}:{now // 60}", 5, now + 120),
+            (f"{operation}:delivery-account:{now // 60}", 5, now + 120),
+            (f"{operation}:delivery-hour:{now // 3600}", 20, now + 7200),
+        ]
+        return await self.repository.throttle_in(session, keys, now)
 
     def issue_token(self, session, editor) -> dict:
         now = self.now()
@@ -152,21 +174,26 @@ class AuthService:
         session_id: str | None = None,
     ) -> dict:
         self.signing_secret()
-        await self.throttle("login", source)
         # Legacy non-email editor records cannot authenticate; replace them explicitly via CLI.
         try:
             email = normalize_email(username)
         except ValueError:
             email = ""
+        await self.throttle("login", source, identifier=email)
+        async with self.repository.sessions() as session:
+            editor = await self.repository.editor(session)
+        valid = await asyncio.to_thread(
+            PASSWORD_HASH.verify, password, editor.password_hash if editor else DUMMY_HASH
+        )
+        if editor is None or editor.username != email or not valid:
+            if session_id is not None:
+                raise HTTPException(400, "Password did not match")
+            raise self.unauthorized()
+        version = editor.credential_version
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
-            valid = await asyncio.to_thread(
-                PASSWORD_HASH.verify, password, editor.password_hash if editor else DUMMY_HASH
-            )
-            if editor is None or editor.username != email or not valid:
-                if session_id is not None:
-                    raise HTTPException(400, "Password did not match")
+            if editor is None or editor.credential_version != version:
                 raise self.unauthorized()
             now = self.now()
             await self.repository.prune_sessions(session, now)
@@ -174,19 +201,14 @@ class AuthService:
                 if session_id is not None:
                     raise HTTPException(409, "Set up a second factor to manage linked accounts")
                 return self.issue_token(session, editor)
-            version = editor.credential_version
-        await self.throttle("send", source, sending=True)
-        code = f"{secrets.randbelow(1_000_000):06d}"
-        challenge_id = secrets.token_urlsafe(32)
-        digest = self.digest(f"{challenge_id}:{code}")
-        async with self.repository.sessions.begin() as session:
-            await self.repository.lock_editor(session)
-            editor = await self.repository.editor(session)
-            if editor is None or editor.credential_version != version:
-                raise self.unauthorized()
             if session_id is not None and not await self.session_is_active(session, session_id):
                 raise self.unauthorized()
             recipient = await self.delivery_recipient(session, editor)
+            if await self.delivery_limited(session, "sign-in", source):
+                raise self.throttled()
+            code = f"{secrets.randbelow(1_000_000):06d}"
+            challenge_id = secrets.token_urlsafe(32)
+            digest = self.digest(f"{challenge_id}:{code}")
             await session.execute(
                 delete(AuthChallengeRecord).where(AuthChallengeRecord.expires_at <= now)
             )
@@ -248,7 +270,7 @@ class AuthService:
 
     async def resend(self, challenge_id: str, source: str) -> dict:
         self.signing_secret()
-        await self.throttle("send", source, sending=True)
+        await self.throttle("resend", source)
         now = self.now()
         code = f"{secrets.randbelow(1_000_000):06d}"
         digest = self.digest(f"{challenge_id}:{code}")
@@ -271,12 +293,14 @@ class AuthService:
                 raise HTTPException(
                     429, f"Retry in {wait} seconds", headers={"Retry-After": str(wait)}
                 )
+            recipient = await self.delivery_recipient(session, editor)
+            if await self.delivery_limited(session, "sign-in", source):
+                raise self.throttled()
             # Replace before delivery: the previous code is immediately invalidated.
             # Neither retries nor successful delivery reset verification attempts.
             challenge.code_digest = digest
             challenge.expires_at, challenge.resend_at = now + 300, now + 60
             challenge.delivered = False
-            recipient = await self.delivery_recipient(session, editor)
         return await self.deliver(challenge_id, recipient, code, digest)
 
     async def principal(self, token: str | None) -> tuple[str, str]:

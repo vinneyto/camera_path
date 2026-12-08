@@ -58,7 +58,8 @@ Copy it when issued and set `CAMERA_PATH_WORKER_API_KEY` in
 `camera-path --profile dev worker` or `camera-path --profile prod worker`
 command. The key authenticates both WebSocket notifications and REST calls.
 With the key unset, the worker uses its browser-issued session from Keychain.
-Revoke the key from the same profile panel when it is retired.
+API keys expire after 30 days. Replace the configured key before expiry and
+revoke the old key from the same profile panel.
 
 ## Execution
 

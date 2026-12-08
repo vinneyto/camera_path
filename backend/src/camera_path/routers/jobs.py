@@ -1,12 +1,11 @@
-import asyncio
 import json
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 from camera_path.models import ErrorResponse
-from camera_path.persistence.enums import JobStatus
 from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
@@ -186,30 +185,17 @@ async def get_job_source_image(job_id: str, request: Request):
     operation_id="streamJobStatus",
     description="Stream job status changes until the job leaves the active queue.",
     response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+    responses={
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        429: {"description": "Too many concurrent job status streams."},
+    },
 )
 async def stream_job_status(job_id: str, request: Request) -> StreamingResponse:
-    service = request.app.state.job_service
-    job = await service.get(job_id, request)
-
-    async def events():
-        status, previous = job.status, None
-        idle = 0
-        while status is not None:
-            if status != previous:
-                yield f"event: job-status\ndata: {json.dumps({'status': status})}\n\n"
-                previous, idle = status, 0
-            elif idle >= 15:
-                yield ": keepalive\n\n"
-                idle = 0
-            if status not in (JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.STOPPING):
-                return
-            await asyncio.sleep(1)
-            status = await service.status(job.id)
-            idle += 1
-
+    service = request.app.state.job_event_streams
+    stream = await service.subscribe(job_id)
     return StreamingResponse(
-        events(),
+        service.events(stream),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        background=BackgroundTask(service.close, stream),
     )

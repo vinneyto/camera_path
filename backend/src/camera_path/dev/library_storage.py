@@ -132,7 +132,7 @@ class LocalLibraryStorage(LibraryStorage):
     def import_markers(self) -> list[str]:
         return [f"_imports/{p.name}" for p in (self.directory / "_imports").glob("*.json")]
 
-    async def upload_url(self, asset_id: str, key: str, request: Request) -> str:
+    async def upload_url(self, asset_id: str, key: str, size_bytes: int, request: Request) -> str:
         return str(request.url_for("upload_local_library_content", asset_id=asset_id))
 
     async def download_url(self, asset_id: str, key: str, request: Request) -> str:

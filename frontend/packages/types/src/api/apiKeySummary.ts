@@ -8,7 +8,9 @@
 import type { ApiKeySummaryRole } from './apiKeySummaryRole';
 
 export interface ApiKeySummary {
+  allow_destructive: boolean;
   created_at: number;
+  expires_at: number;
   id: string;
   name: string;
   role: ApiKeySummaryRole;

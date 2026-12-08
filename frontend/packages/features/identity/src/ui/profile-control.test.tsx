@@ -46,6 +46,8 @@ it("issues a scoped API key, copies it, and revokes it from the editor profile",
     name: "Local Mac",
     role: "worker",
     created_at: 0,
+    expires_at: 30 * 86400,
+    allow_destructive: false,
   };
   const secret = "fixture-worker-key";
   let active = false;
@@ -62,6 +64,7 @@ it("issues a scoped API key, copies it, and revokes it from the editor profile",
         expect(JSON.parse(String(options.body))).toEqual({
           name: key.name,
           role: key.role,
+          allow_destructive: false,
         });
         active = true;
         return Response.json({ ...key, api_key: secret }, { status: 201 });

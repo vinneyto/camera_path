@@ -65,9 +65,8 @@ async def setup(tmp_path, monkeypatch):
 
 
 async def deliver(reset):
-    challenge, allowed = await reset.request("test")
-    assert allowed
-    await reset.deliver(EMAIL, challenge)
+    challenge = reset.request()
+    await reset.deliver(EMAIL, challenge, "test")
     return challenge
 
 

@@ -28,22 +28,26 @@ class AuthRepository:
         )
 
     async def throttle(self, keys: list[tuple[str, int, int]], now: int) -> bool:
-        limited = False
         async with self.sessions.begin() as session:
-            await session.execute(
-                delete(AuthRateLimitRecord).where(AuthRateLimitRecord.expires_at <= now)
+            return await self.throttle_in(session, keys, now)
+
+    async def throttle_in(
+        self, session: AsyncSession, keys: list[tuple[str, int, int]], now: int
+    ) -> bool:
+        await session.execute(
+            delete(AuthRateLimitRecord).where(AuthRateLimitRecord.expires_at <= now)
+        )
+        for key, limit, expires in keys:
+            stmt = insert(AuthRateLimitRecord).values(key=key, count=1, expires_at=expires)
+            count = await session.scalar(
+                stmt.on_conflict_do_update(
+                    index_elements=[AuthRateLimitRecord.key],
+                    set_={"count": AuthRateLimitRecord.count + 1},
+                ).returning(AuthRateLimitRecord.count)
             )
-            for key, limit, expires in keys:
-                stmt = insert(AuthRateLimitRecord).values(key=key, count=1, expires_at=expires)
-                count = await session.scalar(
-                    stmt.on_conflict_do_update(
-                        index_elements=[AuthRateLimitRecord.key],
-                        set_={"count": AuthRateLimitRecord.count + 1},
-                    ).returning(AuthRateLimitRecord.count)
-                )
-                limited |= count > limit
-        # Commit counters even for failed or throttled requests.
-        return limited
+            if count > limit:
+                return True
+        return False
 
     async def editor(self, session: AsyncSession) -> EditorRecord | None:
         return await session.get(EditorRecord, EDITOR_ID)

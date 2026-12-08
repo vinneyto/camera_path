@@ -8,7 +8,7 @@
     "test": "node --import tsx --test tests/*.test.ts && python3 -m unittest discover -s tests -p 'test_*.py'"
   },
   "dependencies": {
-    "aws-cdk-lib": "2.273.0",
+    "aws-cdk-lib": "2.278.0",
     "constructs": "10.5.0"
   },
   "devDependencies": {

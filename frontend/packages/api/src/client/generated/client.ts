@@ -4395,10 +4395,15 @@ export type streamJobStatusResponse422 = {
   status: 422
 }
 
+export type streamJobStatusResponse429 = {
+  data: void
+  status: 429
+}
+
 export type streamJobStatusResponseSuccess = (streamJobStatusResponse200) & {
   headers: Headers;
 };
-export type streamJobStatusResponseError = (streamJobStatusResponse422) & {
+export type streamJobStatusResponseError = (streamJobStatusResponse422 | streamJobStatusResponse429) & {
   headers: Headers;
 };
 
@@ -4438,7 +4443,7 @@ export const getStreamJobStatusQueryKey = (jobId: string,) => {
     }
 
 
-export const getStreamJobStatusQueryOptions = <TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+export const getStreamJobStatusQueryOptions = <TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError | void>(jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -4457,10 +4462,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type StreamJobStatusQueryResult = NonNullable<Awaited<ReturnType<typeof streamJobStatus>>>
-export type StreamJobStatusQueryError = HTTPValidationError
+export type StreamJobStatusQueryError = HTTPValidationError | void
 
 
-export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError>(
+export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError | void>(
  jobId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof streamJobStatus>>,
@@ -4470,7 +4475,7 @@ export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobSt
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError>(
+export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError | void>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof streamJobStatus>>,
@@ -4480,7 +4485,7 @@ export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobSt
       >, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError>(
+export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError | void>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -4488,7 +4493,7 @@ export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobSt
  * @summary Stream Job Status
  */
 
-export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError>(
+export function useStreamJobStatus<TData = Awaited<ReturnType<typeof streamJobStatus>>, TError = HTTPValidationError | void>(
  jobId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamJobStatus>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -5403,6 +5408,11 @@ export type deleteLibraryAssetsResponse401 = {
   status: 401
 }
 
+export type deleteLibraryAssetsResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteLibraryAssetsResponse422 = {
   data: HTTPValidationError
   status: 422
@@ -5411,7 +5421,7 @@ export type deleteLibraryAssetsResponse422 = {
 export type deleteLibraryAssetsResponseSuccess = (deleteLibraryAssetsResponse204) & {
   headers: Headers;
 };
-export type deleteLibraryAssetsResponseError = (deleteLibraryAssetsResponse401 | deleteLibraryAssetsResponse422) & {
+export type deleteLibraryAssetsResponseError = (deleteLibraryAssetsResponse401 | deleteLibraryAssetsResponse403 | deleteLibraryAssetsResponse422) & {
   headers: Headers;
 };
 
@@ -5629,6 +5639,11 @@ export type deleteLibraryAssetResponse401 = {
   status: 401
 }
 
+export type deleteLibraryAssetResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteLibraryAssetResponse422 = {
   data: HTTPValidationError
   status: 422
@@ -5637,7 +5652,7 @@ export type deleteLibraryAssetResponse422 = {
 export type deleteLibraryAssetResponseSuccess = (deleteLibraryAssetResponse204) & {
   headers: Headers;
 };
-export type deleteLibraryAssetResponseError = (deleteLibraryAssetResponse401 | deleteLibraryAssetResponse422) & {
+export type deleteLibraryAssetResponseError = (deleteLibraryAssetResponse401 | deleteLibraryAssetResponse403 | deleteLibraryAssetResponse422) & {
   headers: Headers;
 };
 
@@ -6516,6 +6531,11 @@ export type deleteProjectResponse401 = {
   status: 401
 }
 
+export type deleteProjectResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteProjectResponse404 = {
   data: ErrorResponse
   status: 404
@@ -6539,7 +6559,7 @@ export type deleteProjectResponse428 = {
 export type deleteProjectResponseSuccess = (deleteProjectResponse204) & {
   headers: Headers;
 };
-export type deleteProjectResponseError = (deleteProjectResponse401 | deleteProjectResponse404 | deleteProjectResponse409 | deleteProjectResponse422 | deleteProjectResponse428) & {
+export type deleteProjectResponseError = (deleteProjectResponse401 | deleteProjectResponse403 | deleteProjectResponse404 | deleteProjectResponse409 | deleteProjectResponse422 | deleteProjectResponse428) & {
   headers: Headers;
 };
 
@@ -7140,6 +7160,11 @@ export type deleteAnchorResponse401 = {
   status: 401
 }
 
+export type deleteAnchorResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteAnchorResponse404 = {
   data: ErrorResponse
   status: 404
@@ -7163,7 +7188,7 @@ export type deleteAnchorResponse428 = {
 export type deleteAnchorResponseSuccess = (deleteAnchorResponse204) & {
   headers: Headers;
 };
-export type deleteAnchorResponseError = (deleteAnchorResponse401 | deleteAnchorResponse404 | deleteAnchorResponse409 | deleteAnchorResponse422 | deleteAnchorResponse428) & {
+export type deleteAnchorResponseError = (deleteAnchorResponse401 | deleteAnchorResponse403 | deleteAnchorResponse404 | deleteAnchorResponse409 | deleteAnchorResponse422 | deleteAnchorResponse428) & {
   headers: Headers;
 };
 
@@ -7518,6 +7543,11 @@ export type deleteAimTimelineResponse401 = {
   status: 401
 }
 
+export type deleteAimTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteAimTimelineResponse404 = {
   data: ErrorResponse
   status: 404
@@ -7541,7 +7571,7 @@ export type deleteAimTimelineResponse428 = {
 export type deleteAimTimelineResponseSuccess = (deleteAimTimelineResponse204) & {
   headers: Headers;
 };
-export type deleteAimTimelineResponseError = (deleteAimTimelineResponse401 | deleteAimTimelineResponse404 | deleteAimTimelineResponse409 | deleteAimTimelineResponse422 | deleteAimTimelineResponse428) & {
+export type deleteAimTimelineResponseError = (deleteAimTimelineResponse401 | deleteAimTimelineResponse403 | deleteAimTimelineResponse404 | deleteAimTimelineResponse409 | deleteAimTimelineResponse422 | deleteAimTimelineResponse428) & {
   headers: Headers;
 };
 
@@ -7882,6 +7912,11 @@ export type deleteDepthOfFieldTimelineResponse401 = {
   status: 401
 }
 
+export type deleteDepthOfFieldTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteDepthOfFieldTimelineResponse404 = {
   data: ErrorResponse
   status: 404
@@ -7905,7 +7940,7 @@ export type deleteDepthOfFieldTimelineResponse428 = {
 export type deleteDepthOfFieldTimelineResponseSuccess = (deleteDepthOfFieldTimelineResponse204) & {
   headers: Headers;
 };
-export type deleteDepthOfFieldTimelineResponseError = (deleteDepthOfFieldTimelineResponse401 | deleteDepthOfFieldTimelineResponse404 | deleteDepthOfFieldTimelineResponse409 | deleteDepthOfFieldTimelineResponse422 | deleteDepthOfFieldTimelineResponse428) & {
+export type deleteDepthOfFieldTimelineResponseError = (deleteDepthOfFieldTimelineResponse401 | deleteDepthOfFieldTimelineResponse403 | deleteDepthOfFieldTimelineResponse404 | deleteDepthOfFieldTimelineResponse409 | deleteDepthOfFieldTimelineResponse422 | deleteDepthOfFieldTimelineResponse428) & {
   headers: Headers;
 };
 
@@ -8360,6 +8395,11 @@ export type deleteDepthOfFieldKeyframeResponse401 = {
   status: 401
 }
 
+export type deleteDepthOfFieldKeyframeResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteDepthOfFieldKeyframeResponse404 = {
   data: ErrorResponse
   status: 404
@@ -8383,7 +8423,7 @@ export type deleteDepthOfFieldKeyframeResponse428 = {
 export type deleteDepthOfFieldKeyframeResponseSuccess = (deleteDepthOfFieldKeyframeResponse204) & {
   headers: Headers;
 };
-export type deleteDepthOfFieldKeyframeResponseError = (deleteDepthOfFieldKeyframeResponse401 | deleteDepthOfFieldKeyframeResponse404 | deleteDepthOfFieldKeyframeResponse409 | deleteDepthOfFieldKeyframeResponse422 | deleteDepthOfFieldKeyframeResponse428) & {
+export type deleteDepthOfFieldKeyframeResponseError = (deleteDepthOfFieldKeyframeResponse401 | deleteDepthOfFieldKeyframeResponse403 | deleteDepthOfFieldKeyframeResponse404 | deleteDepthOfFieldKeyframeResponse409 | deleteDepthOfFieldKeyframeResponse422 | deleteDepthOfFieldKeyframeResponse428) & {
   headers: Headers;
 };
 
@@ -8736,6 +8776,11 @@ export type deleteCameraAimKeyframeResponse401 = {
   status: 401
 }
 
+export type deleteCameraAimKeyframeResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteCameraAimKeyframeResponse404 = {
   data: ErrorResponse
   status: 404
@@ -8759,7 +8804,7 @@ export type deleteCameraAimKeyframeResponse428 = {
 export type deleteCameraAimKeyframeResponseSuccess = (deleteCameraAimKeyframeResponse204) & {
   headers: Headers;
 };
-export type deleteCameraAimKeyframeResponseError = (deleteCameraAimKeyframeResponse401 | deleteCameraAimKeyframeResponse404 | deleteCameraAimKeyframeResponse409 | deleteCameraAimKeyframeResponse422 | deleteCameraAimKeyframeResponse428) & {
+export type deleteCameraAimKeyframeResponseError = (deleteCameraAimKeyframeResponse401 | deleteCameraAimKeyframeResponse403 | deleteCameraAimKeyframeResponse404 | deleteCameraAimKeyframeResponse409 | deleteCameraAimKeyframeResponse422 | deleteCameraAimKeyframeResponse428) & {
   headers: Headers;
 };
 
@@ -8983,6 +9028,11 @@ export type deleteLidarTimelineResponse401 = {
   status: 401
 }
 
+export type deleteLidarTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteLidarTimelineResponse404 = {
   data: ErrorResponse
   status: 404
@@ -9006,7 +9056,7 @@ export type deleteLidarTimelineResponse428 = {
 export type deleteLidarTimelineResponseSuccess = (deleteLidarTimelineResponse204) & {
   headers: Headers;
 };
-export type deleteLidarTimelineResponseError = (deleteLidarTimelineResponse401 | deleteLidarTimelineResponse404 | deleteLidarTimelineResponse409 | deleteLidarTimelineResponse422 | deleteLidarTimelineResponse428) & {
+export type deleteLidarTimelineResponseError = (deleteLidarTimelineResponse401 | deleteLidarTimelineResponse403 | deleteLidarTimelineResponse404 | deleteLidarTimelineResponse409 | deleteLidarTimelineResponse422 | deleteLidarTimelineResponse428) & {
   headers: Headers;
 };
 
@@ -9347,6 +9397,11 @@ export type deleteOrientationTimelineResponse401 = {
   status: 401
 }
 
+export type deleteOrientationTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteOrientationTimelineResponse404 = {
   data: ErrorResponse
   status: 404
@@ -9370,7 +9425,7 @@ export type deleteOrientationTimelineResponse428 = {
 export type deleteOrientationTimelineResponseSuccess = (deleteOrientationTimelineResponse204) & {
   headers: Headers;
 };
-export type deleteOrientationTimelineResponseError = (deleteOrientationTimelineResponse401 | deleteOrientationTimelineResponse404 | deleteOrientationTimelineResponse409 | deleteOrientationTimelineResponse422 | deleteOrientationTimelineResponse428) & {
+export type deleteOrientationTimelineResponseError = (deleteOrientationTimelineResponse401 | deleteOrientationTimelineResponse403 | deleteOrientationTimelineResponse404 | deleteOrientationTimelineResponse409 | deleteOrientationTimelineResponse422 | deleteOrientationTimelineResponse428) & {
   headers: Headers;
 };
 
@@ -9840,6 +9895,11 @@ export type deleteCameraOrientationKeyframeResponse401 = {
   status: 401
 }
 
+export type deleteCameraOrientationKeyframeResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteCameraOrientationKeyframeResponse404 = {
   data: ErrorResponse
   status: 404
@@ -9863,7 +9923,7 @@ export type deleteCameraOrientationKeyframeResponse428 = {
 export type deleteCameraOrientationKeyframeResponseSuccess = (deleteCameraOrientationKeyframeResponse204) & {
   headers: Headers;
 };
-export type deleteCameraOrientationKeyframeResponseError = (deleteCameraOrientationKeyframeResponse401 | deleteCameraOrientationKeyframeResponse404 | deleteCameraOrientationKeyframeResponse409 | deleteCameraOrientationKeyframeResponse422 | deleteCameraOrientationKeyframeResponse428) & {
+export type deleteCameraOrientationKeyframeResponseError = (deleteCameraOrientationKeyframeResponse401 | deleteCameraOrientationKeyframeResponse403 | deleteCameraOrientationKeyframeResponse404 | deleteCameraOrientationKeyframeResponse409 | deleteCameraOrientationKeyframeResponse422 | deleteCameraOrientationKeyframeResponse428) & {
   headers: Headers;
 };
 
@@ -10087,6 +10147,11 @@ export type clearProjectChatResponse401 = {
   status: 401
 }
 
+export type clearProjectChatResponse403 = {
+  data: void
+  status: 403
+}
+
 export type clearProjectChatResponse404 = {
   data: ErrorResponse
   status: 404
@@ -10110,7 +10175,7 @@ export type clearProjectChatResponse428 = {
 export type clearProjectChatResponseSuccess = (clearProjectChatResponse204) & {
   headers: Headers;
 };
-export type clearProjectChatResponseError = (clearProjectChatResponse401 | clearProjectChatResponse404 | clearProjectChatResponse409 | clearProjectChatResponse422 | clearProjectChatResponse428) & {
+export type clearProjectChatResponseError = (clearProjectChatResponse401 | clearProjectChatResponse403 | clearProjectChatResponse404 | clearProjectChatResponse409 | clearProjectChatResponse422 | clearProjectChatResponse428) & {
   headers: Headers;
 };
 
@@ -11159,6 +11224,11 @@ export type deleteSpeedTimelineResponse401 = {
   status: 401
 }
 
+export type deleteSpeedTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteSpeedTimelineResponse404 = {
   data: ErrorResponse
   status: 404
@@ -11182,7 +11252,7 @@ export type deleteSpeedTimelineResponse428 = {
 export type deleteSpeedTimelineResponseSuccess = (deleteSpeedTimelineResponse204) & {
   headers: Headers;
 };
-export type deleteSpeedTimelineResponseError = (deleteSpeedTimelineResponse401 | deleteSpeedTimelineResponse404 | deleteSpeedTimelineResponse409 | deleteSpeedTimelineResponse422 | deleteSpeedTimelineResponse428) & {
+export type deleteSpeedTimelineResponseError = (deleteSpeedTimelineResponse401 | deleteSpeedTimelineResponse403 | deleteSpeedTimelineResponse404 | deleteSpeedTimelineResponse409 | deleteSpeedTimelineResponse422 | deleteSpeedTimelineResponse428) & {
   headers: Headers;
 };
 
@@ -11652,6 +11722,11 @@ export type deleteSpeedKeyframeResponse401 = {
   status: 401
 }
 
+export type deleteSpeedKeyframeResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteSpeedKeyframeResponse404 = {
   data: ErrorResponse
   status: 404
@@ -11675,7 +11750,7 @@ export type deleteSpeedKeyframeResponse428 = {
 export type deleteSpeedKeyframeResponseSuccess = (deleteSpeedKeyframeResponse204) & {
   headers: Headers;
 };
-export type deleteSpeedKeyframeResponseError = (deleteSpeedKeyframeResponse401 | deleteSpeedKeyframeResponse404 | deleteSpeedKeyframeResponse409 | deleteSpeedKeyframeResponse422 | deleteSpeedKeyframeResponse428) & {
+export type deleteSpeedKeyframeResponseError = (deleteSpeedKeyframeResponse401 | deleteSpeedKeyframeResponse403 | deleteSpeedKeyframeResponse404 | deleteSpeedKeyframeResponse409 | deleteSpeedKeyframeResponse422 | deleteSpeedKeyframeResponse428) & {
   headers: Headers;
 };
 
@@ -11899,6 +11974,11 @@ export type resetProjectResponse401 = {
   status: 401
 }
 
+export type resetProjectResponse403 = {
+  data: void
+  status: 403
+}
+
 export type resetProjectResponse404 = {
   data: ErrorResponse
   status: 404
@@ -11922,7 +12002,7 @@ export type resetProjectResponse428 = {
 export type resetProjectResponseSuccess = (resetProjectResponse200) & {
   headers: Headers;
 };
-export type resetProjectResponseError = (resetProjectResponse401 | resetProjectResponse404 | resetProjectResponse409 | resetProjectResponse422 | resetProjectResponse428) & {
+export type resetProjectResponseError = (resetProjectResponse401 | resetProjectResponse403 | resetProjectResponse404 | resetProjectResponse409 | resetProjectResponse422 | resetProjectResponse428) & {
   headers: Headers;
 };
 
@@ -12263,6 +12343,11 @@ export type deleteSceneObjectResponse401 = {
   status: 401
 }
 
+export type deleteSceneObjectResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteSceneObjectResponse404 = {
   data: ErrorResponse
   status: 404
@@ -12286,7 +12371,7 @@ export type deleteSceneObjectResponse428 = {
 export type deleteSceneObjectResponseSuccess = (deleteSceneObjectResponse204) & {
   headers: Headers;
 };
-export type deleteSceneObjectResponseError = (deleteSceneObjectResponse401 | deleteSceneObjectResponse404 | deleteSceneObjectResponse409 | deleteSceneObjectResponse422 | deleteSceneObjectResponse428) & {
+export type deleteSceneObjectResponseError = (deleteSceneObjectResponse401 | deleteSceneObjectResponse403 | deleteSceneObjectResponse404 | deleteSceneObjectResponse409 | deleteSceneObjectResponse422 | deleteSceneObjectResponse428) & {
   headers: Headers;
 };
 
@@ -12760,6 +12845,11 @@ export type deleteScenePointResponse401 = {
   status: 401
 }
 
+export type deleteScenePointResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteScenePointResponse404 = {
   data: ErrorResponse
   status: 404
@@ -12783,7 +12873,7 @@ export type deleteScenePointResponse428 = {
 export type deleteScenePointResponseSuccess = (deleteScenePointResponse204) & {
   headers: Headers;
 };
-export type deleteScenePointResponseError = (deleteScenePointResponse401 | deleteScenePointResponse404 | deleteScenePointResponse409 | deleteScenePointResponse422 | deleteScenePointResponse428) & {
+export type deleteScenePointResponseError = (deleteScenePointResponse401 | deleteScenePointResponse403 | deleteScenePointResponse404 | deleteScenePointResponse409 | deleteScenePointResponse422 | deleteScenePointResponse428) & {
   headers: Headers;
 };
 
@@ -13274,6 +13364,11 @@ export type deleteTrajectorySegmentResponse401 = {
   status: 401
 }
 
+export type deleteTrajectorySegmentResponse403 = {
+  data: void
+  status: 403
+}
+
 export type deleteTrajectorySegmentResponse404 = {
   data: ErrorResponse
   status: 404
@@ -13297,7 +13392,7 @@ export type deleteTrajectorySegmentResponse428 = {
 export type deleteTrajectorySegmentResponseSuccess = (deleteTrajectorySegmentResponse204) & {
   headers: Headers;
 };
-export type deleteTrajectorySegmentResponseError = (deleteTrajectorySegmentResponse401 | deleteTrajectorySegmentResponse404 | deleteTrajectorySegmentResponse409 | deleteTrajectorySegmentResponse422 | deleteTrajectorySegmentResponse428) & {
+export type deleteTrajectorySegmentResponseError = (deleteTrajectorySegmentResponse401 | deleteTrajectorySegmentResponse403 | deleteTrajectorySegmentResponse404 | deleteTrajectorySegmentResponse409 | deleteTrajectorySegmentResponse422 | deleteTrajectorySegmentResponse428) & {
   headers: Headers;
 };
 
@@ -13390,6 +13485,11 @@ export type clearTrajectoryResponse401 = {
   status: 401
 }
 
+export type clearTrajectoryResponse403 = {
+  data: void
+  status: 403
+}
+
 export type clearTrajectoryResponse404 = {
   data: ErrorResponse
   status: 404
@@ -13413,7 +13513,7 @@ export type clearTrajectoryResponse428 = {
 export type clearTrajectoryResponseSuccess = (clearTrajectoryResponse204) & {
   headers: Headers;
 };
-export type clearTrajectoryResponseError = (clearTrajectoryResponse401 | clearTrajectoryResponse404 | clearTrajectoryResponse409 | clearTrajectoryResponse422 | clearTrajectoryResponse428) & {
+export type clearTrajectoryResponseError = (clearTrajectoryResponse401 | clearTrajectoryResponse403 | clearTrajectoryResponse404 | clearTrajectoryResponse409 | clearTrajectoryResponse422 | clearTrajectoryResponse428) & {
   headers: Headers;
 };
 

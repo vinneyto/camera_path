@@ -123,7 +123,7 @@ def test_agent_cli_uses_a_preissued_key(editor, agent_files):
 def test_agent_cli_edits_scene_and_transfers_assets(editor, agent_files):
     b = editor
     config, key_file, _ = agent_files
-    _, agent = issue(b, "agent")
+    _, agent = issue(b, "agent", allow_destructive=True)
     _, worker = issue(b, "worker")
     key_file.parent.mkdir(mode=0o700)
     key_file.write_text(agent["Authorization"].removeprefix("Bearer "))

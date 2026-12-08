@@ -5,10 +5,16 @@ export function createLibrary(scope: Construct, frontendOrigins: string[]): s3.B
     blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
     objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
     encryption: s3.BucketEncryption.S3_MANAGED, enforceSSL: true,
-    versioned: false, removalPolicy: RemovalPolicy.RETAIN,
-    // Attempt staging is recoverable; never expire published library objects.
-    lifecycleRules: [{ id: 'ExpireInferenceStaging', prefix: 'library/_inference/',
-      expiration: Duration.days(7) }],
+    versioned: true, removalPolicy: RemovalPolicy.RETAIN,
+    // Expire staging and keep a recovery window for previous published versions.
+    lifecycleRules: [
+      { id: 'ExpireInferenceStaging', prefix: 'library/_inference/',
+        expiration: Duration.days(7), noncurrentVersionExpiration: Duration.days(1) },
+      { id: 'ExpireAbandonedUploads', prefix: 'library/_uploads/',
+        expiration: Duration.days(1), noncurrentVersionExpiration: Duration.days(1) },
+      { id: 'ExpirePreviousLibraryVersions', prefix: 'library/',
+        noncurrentVersionExpiration: Duration.days(30) },
+    ],
     cors: [{ allowedOrigins: frontendOrigins,
       allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.HEAD, s3.HttpMethods.PUT, s3.HttpMethods.POST],
       allowedHeaders: ['*'], exposedHeaders: ['ETag', 'Content-Length', 'Content-Range', 'Accept-Ranges'],

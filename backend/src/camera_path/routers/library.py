@@ -2,7 +2,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    client_authenticated,
+    destructive_client_operation,
+)
 from camera_path.services.library import (
     LibraryAsset,
     LibraryAssetDefaultsUpdate,
@@ -28,7 +32,7 @@ Library = Annotated[LibraryService, Depends(get_library_service)]
     operation_id="deleteLibraryAssets",
     description="Delete selected library files and all their instances from every project.",
 )
-@client_authenticated
+@destructive_client_operation
 async def delete_library_assets(data: LibraryAssetsDelete, service: Library) -> Response:
     await service.delete_many(data.asset_ids)
     return Response(status_code=204)

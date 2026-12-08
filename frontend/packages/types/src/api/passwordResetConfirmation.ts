@@ -19,7 +19,7 @@ export interface PasswordResetConfirmation {
      */
   code: string;
   /**
-     * @minLength 6
+     * @minLength 8
      * @maxLength 1024
      */
   new_password: string;

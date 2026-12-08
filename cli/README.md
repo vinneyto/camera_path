@@ -27,8 +27,8 @@ Every client operation has a named command matching its OpenAPI `operationId`.
 Run `camera-path-agent operations` for the JSON catalogue, or
 `camera-path-agent COMMAND --help` for a command's arguments. The catalogue
 covers projects, scene objects and points, anchors, trajectories, timelines,
-chat, library assets, jobs and viewer settings. An Agent key authorizes their
-mutations, including deletion. Use the editor's account tools for login, MFA
+chat, library assets, jobs and viewer settings. Deletions and project resets
+require a key with explicit permission from the editor. Use the editor's account tools for login, MFA
 and API key management, and a Worker key for the inference protocol.
 
 Commands with a request body take `--json FILE` or `--json -` for stdin. JSON
@@ -119,7 +119,7 @@ camera-path-agent-bootstrap --socket /run/camera-path/agent-keys.sock \
 ```
 
 Repeated bootstrap calls keep an existing valid-format file. Use `--rotate`
-after editor credential changes, key loss or a failed rotation. A successful
+before the 30-day expiry or after editor credential changes, key loss or a failed rotation. A successful
 issuance replaces the prior managed key for that UID. The editor can revoke the
 managed key in **Profile & settings → API keys**. To cut off the agent's access,
 stop its issuer or remove the UID from the deployment first, then revoke the key.

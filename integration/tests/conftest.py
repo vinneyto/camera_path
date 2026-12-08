@@ -97,6 +97,8 @@ class Backend:
                 "CAMERA_PATH_AUTH_SMTP_PORT": str(self.mail.server_address[1]),
                 "CAMERA_PATH_AUTH_SMTP_HOST": "127.0.0.1",
                 "CAMERA_PATH_AWS_LIBRARY_STORAGE": "local",
+                # The fixture connects directly to Uvicorn, without a trusted proxy.
+                "FORWARDED_ALLOW_IPS": "",
                 "OPENAI_API_KEY": "fixture-not-a-real-key",
                 "CAMERA_PATH_IMAGE_GENERATION_PROVIDER": "none",
                 "OPENAI_BASE_URL": f"http://127.0.0.1:{self.llm.server_port}/v1",

@@ -35,7 +35,11 @@ async def require_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
 ) -> None:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        await request.app.state.api_key_service.principal(credentials.credentials, "agent")
+        endpoint = request.scope.get("endpoint")
+        destructive = request.method == "DELETE" or getattr(endpoint, "__destructive__", False)
+        await request.app.state.api_key_service.principal(
+            credentials.credentials, "agent", destructive=destructive
+        )
     else:
         await require_editor(service, credentials)
 
@@ -53,6 +57,11 @@ def client_authenticated(endpoint: Endpoint) -> Endpoint:
     """Allow either an editor session or an agent key on a client API operation."""
     endpoint.__requires_client__ = True
     return endpoint
+
+
+def destructive_client_operation(endpoint: Endpoint) -> Endpoint:
+    endpoint.__destructive__ = True
+    return client_authenticated(endpoint)
 
 
 class AuthenticatedRoute(APIRoute):
@@ -76,6 +85,13 @@ class AuthenticatedRoute(APIRoute):
                 **(kwargs.get("responses") or {}),
                 401: {"description": description},
             }
+            if client and (
+                "DELETE" in (kwargs.get("methods") or ())
+                or getattr(endpoint, "__destructive__", False)
+            ):
+                kwargs["responses"][403] = {
+                    "description": "Destructive permission required for agent keys."
+                }
         super().__init__(path, endpoint, **kwargs)
 
 
@@ -127,8 +143,8 @@ class PasswordResetConfirmation(ChallengeRequest):
 
 
 def request_source(request: Request) -> str:
-    # Use the immediate peer, never client-supplied X-Forwarded-For.
-    # Behind Next/Nginx this deliberately shares a conservative proxy budget.
+    # Uvicorn may resolve this through an explicitly trusted proxy. Never use
+    # X-Forwarded-For directly because the public client can supply it.
     return request.client.host if request.client else "unknown"
 
 
@@ -155,9 +171,8 @@ async def request_password_reset(
     background: BackgroundTasks,
 ) -> PasswordResetResponse:
     reset = PasswordResetService(service)
-    challenge_id, may_send = await reset.request(request_source(request))
-    if may_send:
-        background.add_task(reset.deliver, data.username, challenge_id)
+    challenge_id = reset.request()
+    background.add_task(reset.deliver, data.username, challenge_id, request_source(request))
     response.headers["Cache-Control"] = "no-store"
     return PasswordResetResponse(challenge_id=challenge_id)
 

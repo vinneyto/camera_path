@@ -196,11 +196,15 @@ class S3LibraryStorage(LibraryStorage):
         )
         return url, {"Content-Length": str(size_bytes), "x-amz-checksum-sha256": checksum}, ttl
 
-    async def upload_url(self, asset_id: str, key: str, request: Request) -> str:
+    async def upload_url(self, asset_id: str, key: str, size_bytes: int, request: Request) -> str:
         return await self._run(
             lambda: self.client.generate_presigned_url(
                 "put_object",
-                Params={"Bucket": self.bucket, "Key": self._key(key, pending=True)},
+                Params={
+                    "Bucket": self.bucket,
+                    "Key": self._key(key, pending=True),
+                    "ContentLength": size_bytes,
+                },
                 ExpiresIn=self.ttl,
                 HttpMethod="PUT",
             )

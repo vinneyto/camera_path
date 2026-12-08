@@ -59,6 +59,12 @@ test('public EC2, HTTPS domain and retained encrypted storage without NAT or Clo
   const stagedCleanup = stage.find(rule => rule.Id === 'ExpireInferenceStaging');
   assert.equal(stagedCleanup?.Prefix, 'library/_inference/');
   assert.equal(stagedCleanup?.ExpirationInDays, 7);
+  const uploads = stage.find(rule => rule.Id === 'ExpireAbandonedUploads');
+  assert.equal(uploads?.Prefix, 'library/_uploads/');
+  assert.equal(uploads?.ExpirationInDays, 1);
+  const library = buckets.find(bucket =>
+    bucket.Properties.LifecycleConfiguration?.Rules.some((rule: any) => rule.Id === 'ExpireAbandonedUploads'));
+  assert.equal(library?.Properties.VersioningConfiguration.Status, 'Enabled');
 });
 
 test('release is tied to exact revision, script and instance, without replacing instance for code changes', () => {

@@ -414,12 +414,16 @@ persisted in SQLite and survive restarts; successful consumption and session
 creation use one serialized database transaction across processes. This repository
 implementation currently targets SQLite (including its UPSERT and write lock).
 
-Limits: 10 password attempts/minute, 30 code checks/minute, five email sends/minute
-and 20 sends/hour for the single editor. Minute/hour limits use fixed time windows.
-Source budgets use the immediate connection peer, never arbitrary forwarded
-headers. Production sets `FORWARDED_ALLOW_IPS=""` for Uvicorn; local launches must
-use `--no-proxy-headers`. Next.js/Nginx clients share the proxy's source budget;
-the persisted single-editor account budget still applies to every request.
+Login permits 10 password attempts per minute per source and submitted email,
+with an aggregate cap of 60 per minute per source. Code checks have a per-source
+limit and a separate attempt counter on each challenge. The editor's delivery
+budget applies only to eligible deliveries, with separate windows for sign-in
+and password reset. New passwords require at least eight characters.
+Source budgets use the peer resolved by Uvicorn. The AWS template overwrites
+the forwarded address in Nginx and trusts only that loopback proxy. It also
+rate-limits public authentication routes at the edge. A deployment with a
+separate Next.js proxy should enforce per-client limits at its own public
+ingress, which has access to the browser's connection address.
 Delivery failures do not issue a token or enable a challenge. Codes, passwords and
 JWTs are never logged. Delivery uses a stored editor address, not a request-supplied
 recipient. Email addresses are trimmed/lowercased and checked with a simple regex;
@@ -622,16 +626,20 @@ See that guide for setup, API coverage, the optional real-time expiry test and C
 Open **Profile & settings → API keys** as an editor. An **Agent** key grants
 read and write access to the client API for projects, scene objects and points,
 anchors, trajectories, timelines, chat, library assets, jobs and viewer settings.
-This includes deletion where the client API permits it. Use
+An editor can explicitly authorize deletions and project resets at issuance.
+Locally bootstrapped keys use the standard agent permission set. Use
 `Authorization: Bearer <api-key>` against the backend API origin or install
 the [agent CLI](../cli/README.md). Account and key management require an
 editor session. A **Worker** key grants inference registration, the notification
 WebSocket and claim-scoped execution with the existing lease ownership checks.
 
-The profile lists key metadata and provides revocation. The key value is
-returned at issuance, and the backend stores a digest tied to the current editor
-credentials. See [worker setup](../job_worker/README.md#worker-api-key) for the
-CLI environment variable.
+API keys expire after 30 days. The profile lists expiry and provides revocation.
+The key value is returned at issuance, and the backend stores a digest tied
+to the current editor credentials. The migration gives existing keys 30 days
+from the upgrade and applies the standard agent permission set. Older releases
+cannot enforce these controls, so downgrading the migration revokes API keys.
+See [worker setup](../job_worker/README.md#worker-api-key) for the CLI environment
+variable.
 
 ## Declarative pass jobs
 

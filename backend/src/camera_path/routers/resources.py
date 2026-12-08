@@ -52,7 +52,11 @@ from camera_path.models import (
     Trajectory,
 )
 from camera_path.repositories import ProjectNotFoundError
-from camera_path.routers.auth import AuthenticatedRoute, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    client_authenticated,
+    destructive_client_operation,
+)
 from camera_path.routers.contract import (
     ERROR_RESPONSES,
     MUTATION_ERROR_RESPONSES,
@@ -195,7 +199,7 @@ async def delete_project(
     operation_id="resetProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@client_authenticated
+@destructive_client_operation
 async def reset_project(
     project_id: str,
     service: ProjectServiceDep,

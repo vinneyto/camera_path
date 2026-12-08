@@ -169,8 +169,8 @@ def environment(config):
         "CAMERA_PATH_AUTH_EMAIL_DELIVERY": "ses",
         "CAMERA_PATH_AUTH_EMAIL_FROM": config["auth_email_from"],
         "CAMERA_PATH_CLI_WEB_URL": config["cli_web_url"],
-        # Existing systemd units also pick this up: never trust forwarded IPs.
-        "FORWARDED_ALLOW_IPS": "",
+        # The loopback-only backend receives the address overwritten by Nginx.
+        "FORWARDED_ALLOW_IPS": "127.0.0.1",
     }
     try:
         values["OPENAI_API_KEY"] = secrets.get_secret_value(

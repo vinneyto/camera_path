@@ -79,7 +79,7 @@ def promoted(stub, pending=PENDING, ready=READY):
 
 async def test_presigned_urls_are_private_expiring_and_use_separate_keys(storage):
     adapter, _ = storage
-    upload = urlparse(await adapter.upload_url("asset", KEY, None))
+    upload = urlparse(await adapter.upload_url("asset", KEY, 1024, None))
     download = urlparse(await adapter.download_url("asset", KEY, None))
     assert upload.path.endswith("/library/_uploads/asset.ply")
     assert download.path.endswith("/library/asset.ply")
@@ -88,6 +88,7 @@ async def test_presigned_urls_are_private_expiring_and_use_separate_keys(storage
         assert params["X-Amz-Algorithm"] == ["AWS4-HMAC-SHA256"]
         assert params["X-Amz-Expires"] == ["300"]
         assert "X-Amz-Signature" in params
+    assert "content-length" in parse_qs(upload.query)["X-Amz-SignedHeaders"][0].split(";")
     assert parse_qs(download.query)["response-content-disposition"] == [
         'attachment; filename="asset.ply"'
     ]
@@ -97,7 +98,7 @@ async def test_presigned_urls_are_private_expiring_and_use_separate_keys(storage
 async def test_foreign_keys_are_rejected(storage, key):
     adapter, _ = storage
     with pytest.raises(ValueError):
-        await adapter.upload_url("asset", key, None)
+        await adapter.upload_url("asset", key, 1024, None)
 
 
 @pytest.mark.parametrize("key,header", [(KEY, b"ply\n"), ("asset.sog", b"PK\x03\x04")])

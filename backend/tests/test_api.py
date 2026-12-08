@@ -14,6 +14,19 @@ def app(tmp_path):
     return create_app(settings, ProjectRepository(database_url))
 
 
+async def test_upload_staging_quota_rolls_back_rejected_reservation(app, monkeypatch):
+    monkeypatch.setattr("camera_path.services.library.MAX_PENDING_UPLOADS", 1)
+    await app.state.project_repository.initialize()
+    data = {"name": "Pending fixture", "format": "ply", "size_bytes": 128}
+    path = "/api/v1/library/uploads"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        first = await client.post(path, json=data)
+        assert first.status_code == 201
+        assert (await client.post(path, json=data)).status_code == 429
+        assert (await client.delete(f"/api/v1/library/{first.json()['id']}")).status_code == 204
+        assert (await client.post(path, json=data)).status_code == 201
+
+
 async def test_frontend_origin_is_allowed(app) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.options(
