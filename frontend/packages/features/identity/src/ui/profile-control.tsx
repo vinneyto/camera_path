@@ -26,6 +26,8 @@ export function ProfileControl() {
     return () => clearInterval(timer);
   }, [auth.challenge]);
   const [password, setPassword] = useState("");
+  const telegram = auth.challenge?.delivery_channel === "telegram";
+  const codeLabel = telegram ? "Telegram code" : "Email code";
   const trigger = (
     <Button
       aria-label="Sign in"
@@ -75,11 +77,12 @@ export function ProfileControl() {
         {auth.challenge ? (
           <div className="space-y-3">
             <p className="text-xs">
-              Enter the code sent to your email. Expires in {expiresSeconds}s.
+              Enter the code sent to {telegram ? "Telegram" : "your email"}.{" "}
+              Expires in {expiresSeconds}s.
             </p>
             <Input
-              aria-label="Email code"
-              placeholder="Email code"
+              aria-label={codeLabel}
+              placeholder={codeLabel}
               required
               autoComplete="one-time-code"
               inputMode="numeric"

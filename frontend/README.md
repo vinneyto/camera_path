@@ -177,7 +177,7 @@ content or the existing chat request transport.
 
 ### Email confirmation during editor sign-in
 
-Profile sign-in asks for the editor email/password, then a six-digit email code.
+Profile sign-in asks for the editor email/password, then a six-digit code delivered by the configured email or Telegram provider.
 The challenge step shows expiry and resend cooldown, handles incorrect codes and
 allows starting again or cancellation without retaining the password. The proxy
 exposes no JWT to browser JavaScript: it creates the HttpOnly session cookie only

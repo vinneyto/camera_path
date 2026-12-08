@@ -38,7 +38,7 @@ def has_route(application, name, **parameters):
 def test_default_composition_has_only_filesystem_routes_and_smtp(tmp_path):
     app = create_app(configuration(tmp_path))
     assert isinstance(app.state.library_service.storage, LocalLibraryStorage)
-    assert isinstance(app.state.auth_service.sender, SmtpAuthEmailSender)
+    assert isinstance(app.state.auth_service.factor.sender, SmtpAuthEmailSender)
     assert has_route(app, "download_local_library_content", asset_id="asset")
     assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
     assert not (tmp_path / "db.sqlite3").exists()
@@ -91,7 +91,7 @@ def test_s3_and_ses_composition(tmp_path, monkeypatch):
             CAMERA_PATH_AWS_S3_BUCKET="test-library",
         )
     )
-    assert isinstance(app.state.auth_service.sender, SesAuthEmailSender)
+    assert isinstance(app.state.auth_service.factor.sender, SesAuthEmailSender)
     assert isinstance(app.state.library_service.storage, S3LibraryStorage)
     assert not has_route(app, "download_local_library_content", asset_id="asset")
     assert [call.args[0] for call in session.client.call_args_list] == ["s3"]
@@ -112,7 +112,7 @@ def test_local_startup_needs_no_aws_packages(tmp_path):
             "import sys; sys.modules['boto3'] = None; sys.modules['botocore'] = None; "
             "from camera_path.api import create_app; from camera_path.config import Settings; "
             "app = create_app(Settings(_env_file=None, auth_second_factor='off')); "
-            "assert app.state.auth_service.sender is None; "
+            "assert app.state.auth_service.factor is None; "
             "app.openapi()",
         ],
         env=environment,
@@ -134,7 +134,7 @@ def test_raw_factory_uses_only_injected_contracts_and_core_routes(tmp_path):
     app = create_app.__wrapped__(configured, dependencies)
     assert app.state.project_repository is repository
     assert app.state.library_service.storage is store
-    assert app.state.auth_service.sender is sender
+    assert app.state.auth_service.factor is sender
     assert "/api/v1/jobs" in app.openapi()["paths"]
     assert "/api/v1/dev/job-completions" not in app.openapi()["paths"]
     assert not has_route(app, "download_local_library_content", asset_id="asset")

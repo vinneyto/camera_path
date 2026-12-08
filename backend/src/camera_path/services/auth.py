@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -9,11 +10,15 @@ import jwt
 from fastapi import HTTPException
 from pwdlib import PasswordHash
 from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.config import Settings
 from camera_path.persistence.records import AuthChallengeRecord
 from camera_path.repositories.auth import EDITOR_ID, AuthRepository
-from camera_path.services.auth_email import AuthEmailError, AuthEmailSender, normalize_email
+from camera_path.services.auth_email import normalize_email
+from camera_path.services.second_factor import SecondFactorDeliveryError, SecondFactorProvider
+
+logger = logging.getLogger(__name__)
 
 PASSWORD_HASH = PasswordHash.recommended()
 DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
@@ -21,13 +26,16 @@ DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
 
 class AuthService:
     def __init__(
-        self, repository: AuthRepository, settings: Settings, sender: AuthEmailSender | None = None
+        self,
+        repository: AuthRepository,
+        settings: Settings,
+        factor: SecondFactorProvider | None = None,
     ) -> None:
         self.repository = repository
         self.secret = settings.jwt_secret.get_secret_value() if settings.jwt_secret else None
         self.ttl = settings.jwt_ttl_seconds
         self.second_factor = settings.auth_second_factor
-        self.sender = sender
+        self.factor = factor
 
     def signing_secret(self) -> str:
         if self.secret is None or len(self.secret.encode()) < 32:
@@ -84,15 +92,25 @@ class AuthService:
             "challenge_id": challenge.id,
             "expires_in": max(0, challenge.expires_at - self.now()),
             "resend_after": max(0, challenge.resend_at - self.now()),
+            "delivery_channel": challenge.provider,
         }
+
+    def delivery_provider(self) -> SecondFactorProvider:
+        if self.factor is None or self.factor.channel != self.second_factor:
+            raise HTTPException(503, "Second-factor delivery is unavailable")
+        return self.factor
+
+    async def delivery_recipient(self, session, editor) -> str:
+        recipient = await self.delivery_provider().recipient(session, editor)
+        if not recipient:
+            raise HTTPException(503, "Second factor is not linked; contact the administrator")
+        return recipient
 
     async def deliver(self, challenge_id: str, recipient: str, code: str, digest: str) -> dict:
         try:
-            if self.sender is None:
-                raise AuthEmailError("Email delivery is not configured")
-            await self.sender.send_code(recipient, code)
-        except AuthEmailError:
-            # Failed delivery leaves an unusable challenge, never a session. Do not log payloads.
+            await self.delivery_provider().send_code(recipient, code)
+        except SecondFactorDeliveryError:
+            logger.warning("Sign-in code delivery failed through %s", self.second_factor)
             raise HTTPException(503, "Unable to send sign-in code; try again later") from None
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
@@ -101,6 +119,7 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
+                or challenge.provider != self.second_factor
                 or challenge.code_digest != digest
                 or challenge.credential_version != editor.credential_version
                 or challenge.expires_at <= self.now()
@@ -109,7 +128,18 @@ class AuthService:
             challenge.delivered = True
             return self.challenge_response(challenge)
 
-    async def login(self, username: str, password: str, source: str = "local") -> dict:
+    async def session_is_active(self, session: AsyncSession, session_id: str) -> bool:
+        active = await self.repository.active_session(session, session_id)
+        return active is not None and active.expires_at > self.now()
+
+    async def login(
+        self,
+        username: str,
+        password: str,
+        source: str = "local",
+        *,
+        session_id: str | None = None,
+    ) -> dict:
         self.signing_secret()
         await self.throttle("login", source)
         # Legacy non-email editor records cannot authenticate; replace them explicitly via CLI.
@@ -124,12 +154,16 @@ class AuthService:
                 PASSWORD_HASH.verify, password, editor.password_hash if editor else DUMMY_HASH
             )
             if editor is None or editor.username != email or not valid:
+                if session_id is not None:
+                    raise HTTPException(400, "Password did not match")
                 raise self.unauthorized()
             now = self.now()
             await self.repository.prune_sessions(session, now)
             if self.second_factor == "off":
+                if session_id is not None:
+                    raise HTTPException(409, "Set up a second factor to manage linked accounts")
                 return self.issue_token(session, editor)
-            recipient, version = editor.username, editor.credential_version
+            version = editor.credential_version
         await self.throttle("send", source, sending=True)
         code = f"{secrets.randbelow(1_000_000):06d}"
         challenge_id = secrets.token_urlsafe(32)
@@ -139,6 +173,9 @@ class AuthService:
             editor = await self.repository.editor(session)
             if editor is None or editor.credential_version != version:
                 raise self.unauthorized()
+            if session_id is not None and not await self.session_is_active(session, session_id):
+                raise self.unauthorized()
+            recipient = await self.delivery_recipient(session, editor)
             await session.execute(
                 delete(AuthChallengeRecord).where(AuthChallengeRecord.expires_at <= now)
             )
@@ -146,6 +183,8 @@ class AuthService:
                 AuthChallengeRecord(
                     id=challenge_id,
                     credential_version=version,
+                    provider=self.second_factor,
+                    session_id=session_id,
                     code_digest=digest,
                     expires_at=now + 300,
                     resend_at=now + 60,
@@ -155,33 +194,46 @@ class AuthService:
             )
         return await self.deliver(challenge_id, recipient, code, digest)
 
+    async def consume_challenge(
+        self,
+        session: AsyncSession,
+        challenge_id: str,
+        code: str,
+        *,
+        session_id: str | None = None,
+    ):
+        # Callers hold the editor write lock and commit even if the code is wrong.
+        challenge = await session.get(AuthChallengeRecord, challenge_id)
+        editor = await self.repository.editor(session)
+        if (
+            challenge is None
+            or editor is None
+            or not challenge.delivered
+            or challenge.expires_at <= self.now()
+            or challenge.attempts >= 5
+            or challenge.provider != self.second_factor
+            or challenge.session_id != session_id
+            or challenge.credential_version != editor.credential_version
+        ):
+            return None
+        if session_id is not None and not await self.session_is_active(session, session_id):
+            return None
+        challenge.attempts += 1
+        if not hmac.compare_digest(challenge.code_digest, self.digest(f"{challenge_id}:{code}")):
+            return None
+        await session.delete(challenge)
+        return editor
+
     async def verify(self, challenge_id: str, code: str, source: str) -> dict:
         self.signing_secret()
         await self.throttle("verify", source)
-        result = None
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
-            challenge = await session.get(AuthChallengeRecord, challenge_id)
-            editor = await self.repository.editor(session)
-            if (
-                challenge is not None
-                and editor is not None
-                and challenge.delivered
-                and challenge.expires_at > self.now()
-                and challenge.attempts < 5
-                and challenge.credential_version == editor.credential_version
-            ):
-                challenge.attempts += 1
-                if hmac.compare_digest(
-                    challenge.code_digest, self.digest(f"{challenge_id}:{code}")
-                ):
-                    await session.delete(challenge)
-                    await self.repository.prune_sessions(session, self.now())
-                    result = self.issue_token(session, editor)
-        # Failed attempts must commit, including the final attempt.
-        if result is None:
-            raise HTTPException(401, "Invalid or expired code; retry or start again")
-        return result
+            editor = await self.consume_challenge(session, challenge_id, code)
+            if editor is not None:
+                await self.repository.prune_sessions(session, self.now())
+                return self.issue_token(session, editor)
+        raise HTTPException(401, "Invalid or expired code; retry or start again")
 
     async def resend(self, challenge_id: str, source: str) -> dict:
         self.signing_secret()
@@ -196,6 +248,8 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
+                or challenge.session_id is not None
+                or challenge.provider != self.second_factor
                 or challenge.expires_at <= now
                 or challenge.attempts >= 5
                 or challenge.credential_version != editor.credential_version
@@ -211,7 +265,7 @@ class AuthService:
             challenge.code_digest = digest
             challenge.expires_at, challenge.resend_at = now + 300, now + 60
             challenge.delivered = False
-            recipient = editor.username
+            recipient = await self.delivery_recipient(session, editor)
         return await self.deliver(challenge_id, recipient, code, digest)
 
     async def principal(self, token: str | None) -> tuple[str, str]:
@@ -229,7 +283,7 @@ class AuthService:
             if (
                 claims["sub"] != EDITOR_ID
                 or not isinstance(claims["jti"], str)
-                or (self.second_factor == "email" and claims.get("amr") != "email")
+                or (self.second_factor != "off" and claims.get("amr") != self.second_factor)
             ):
                 raise self.unauthorized()
         except jwt.InvalidTokenError as error:

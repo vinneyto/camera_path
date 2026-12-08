@@ -4,6 +4,7 @@ import { Button } from "@camera-path/ui-kit";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { ApiKeysPanel } from "./api-keys-panel";
+import { TelegramLinkPanel } from "./telegram-link-panel";
 
 export function ProfileAccount() {
   const auth = useAuth();
@@ -24,6 +25,7 @@ export function ProfileAccount() {
         API keys
       </Button>
       {showKeys && <ApiKeysPanel />}
+      <TelegramLinkPanel />
       <Button
         className="self-start"
         size="sm"

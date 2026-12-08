@@ -5,9 +5,11 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { ChallengeResponseDeliveryChannel } from './challengeResponseDeliveryChannel';
 
 export interface ChallengeResponse {
   challenge_id: string;
+  delivery_channel: ChallengeResponseDeliveryChannel;
   expires_in: number;
   resend_after: number;
 }

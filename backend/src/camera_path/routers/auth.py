@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
 from camera_path.services.auth import AuthService
+from camera_path.services.second_factor import SecondFactorChannel
 
 bearer = HTTPBearer(auto_error=False)
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
@@ -65,6 +66,7 @@ class ChallengeResponse(BaseModel):
     challenge_id: str
     expires_in: int
     resend_after: int
+    delivery_channel: SecondFactorChannel
 
 
 class ChallengeRequest(BaseModel):
@@ -108,10 +110,10 @@ async def login(
     "/verify",
     response_model=TokenResponse,
     operation_id="verifyEditorCode",
-    summary="Confirm the one-time email code",
+    summary="Confirm the one-time sign-in code",
 )
 async def verify(data: VerifyRequest, service: AuthServiceDep, request: Request) -> TokenResponse:
-    """Consume an unexpired one-time email code and issue the editor JWT."""
+    """Consume an unexpired one-time sign-in code and issue the editor JWT."""
     return TokenResponse(
         **await service.verify(
             data.challenge_id, data.code.get_secret_value(), request_source(request)
@@ -123,7 +125,7 @@ async def verify(data: VerifyRequest, service: AuthServiceDep, request: Request)
     "/resend",
     response_model=ChallengeResponse,
     operation_id="resendEditorCode",
-    summary="Replace and resend the email code",
+    summary="Replace and resend the sign-in code",
 )
 async def resend(
     data: ChallengeRequest, service: AuthServiceDep, request: Request

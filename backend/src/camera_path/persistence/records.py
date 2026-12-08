@@ -574,6 +574,34 @@ class EditorRecord(Base):
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
 
 
+class LinkedIdentityRecord(Base):
+    __tablename__ = "linked_identities"
+    __table_args__ = (UniqueConstraint("provider", "external_user_id"),)
+    editor_id: Mapped[str] = mapped_column(
+        ForeignKey("editors.id", ondelete="CASCADE"), primary_key=True
+    )
+    provider: Mapped[str] = mapped_column(Text, primary_key=True)
+    external_user_id: Mapped[str] = mapped_column(Text, nullable=False)
+    username: Mapped[str | None] = mapped_column(Text)
+    private_chat_id: Mapped[str | None] = mapped_column(Text)
+    verified_at: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class TelegramEnrollmentRecord(Base):
+    __tablename__ = "telegram_enrollments"
+    token_digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    session_id: Mapped[str | None] = mapped_column(Text)
+    credential_version: Mapped[str] = mapped_column(Text, nullable=False)
+    bot_id: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[int] = mapped_column(Integer, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False)
+    external_user_id: Mapped[str | None] = mapped_column(Text)
+    username: Mapped[str | None] = mapped_column(Text)
+    private_chat_id: Mapped[str | None] = mapped_column(Text)
+    code_digest: Mapped[str | None] = mapped_column(Text)
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
 class EditorSessionRecord(Base):
     __tablename__ = "editor_sessions"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -643,6 +671,8 @@ class AuthChallengeRecord(Base):
     __tablename__ = "auth_challenges"
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
+    provider: Mapped[str] = mapped_column(Text, server_default="email", nullable=False)
+    session_id: Mapped[str | None] = mapped_column(Text)
     code_digest: Mapped[str] = mapped_column(Text, nullable=False)
     expires_at: Mapped[int] = mapped_column(Integer, nullable=False)
     resend_at: Mapped[int] = mapped_column(Integer, nullable=False)

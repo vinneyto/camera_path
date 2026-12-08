@@ -924,6 +924,14 @@
             "title": "Challenge Id",
             "type": "string"
           },
+          "delivery_channel": {
+            "enum": [
+              "email",
+              "telegram"
+            ],
+            "title": "Delivery Channel",
+            "type": "string"
+          },
           "expires_in": {
             "title": "Expires In",
             "type": "integer"
@@ -936,7 +944,8 @@
         "required": [
           "challenge_id",
           "expires_in",
-          "resend_after"
+          "resend_after",
+          "delivery_channel"
         ],
         "title": "ChallengeResponse",
         "type": "object"
@@ -5076,6 +5085,131 @@
         "title": "SplineSegmentCreate",
         "type": "object"
       },
+      "TelegramConfirmRequest": {
+        "properties": {
+          "code": {
+            "format": "password",
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string",
+            "writeOnly": true
+          },
+          "token": {
+            "format": "password",
+            "maxLength": 43,
+            "minLength": 43,
+            "title": "Token",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token",
+          "code"
+        ],
+        "title": "TelegramConfirmRequest",
+        "type": "object"
+      },
+      "TelegramLinkProfile": {
+        "properties": {
+          "external_user_id": {
+            "title": "External User Id",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "verified_at": {
+            "title": "Verified At",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "external_user_id",
+          "username",
+          "verified_at"
+        ],
+        "title": "TelegramLinkProfile",
+        "type": "object"
+      },
+      "TelegramLinkResponse": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "url",
+          "expires_in"
+        ],
+        "title": "TelegramLinkResponse",
+        "type": "object"
+      },
+      "TelegramLinkStatus": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "can_unlink": {
+            "title": "Can Unlink",
+            "type": "boolean"
+          },
+          "identity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TelegramLinkProfile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "can_unlink",
+          "identity"
+        ],
+        "title": "TelegramLinkStatus",
+        "type": "object"
+      },
+      "TelegramPasswordRequest": {
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "TelegramPasswordRequest",
+        "type": "object"
+      },
       "TokenResponse": {
         "properties": {
           "access_token": {
@@ -5816,7 +5950,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Replace and resend the email code",
+        "summary": "Replace and resend the sign-in code",
         "tags": [
           "Auth"
         ]
@@ -5849,9 +5983,217 @@
         ]
       }
     },
+    "/api/v1/auth/telegram": {
+      "get": {
+        "description": "Read whether the authenticated editor has linked Telegram and can manage it.",
+        "operationId": "getTelegramLink",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Link",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/telegram/challenge": {
+      "post": {
+        "description": "Confirm the editor password and send a session-bound second-factor challenge.",
+        "operationId": "challengeTelegramChange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramPasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Challenge",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/telegram/confirm": {
+      "post": {
+        "description": "Confirm the linking code from Telegram in the session that started enrollment.",
+        "operationId": "confirmTelegramLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Confirm",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/telegram/link": {
+      "post": {
+        "description": "Verify the current factor and start linking a private Telegram chat.",
+        "operationId": "beginTelegramLink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLinkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Begin Link",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/telegram/unlink": {
+      "post": {
+        "description": "Remove the Telegram link after current-factor confirmation in email mode.",
+        "operationId": "unlinkTelegram",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unlink",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/verify": {
       "post": {
-        "description": "Consume an unexpired one-time email code and issue the editor JWT.",
+        "description": "Consume an unexpired one-time sign-in code and issue the editor JWT.",
         "operationId": "verifyEditorCode",
         "requestBody": {
           "content": {
@@ -5885,7 +6227,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Confirm the one-time email code",
+        "summary": "Confirm the one-time sign-in code",
         "tags": [
           "Auth"
         ]
