@@ -404,6 +404,9 @@ def test_password_policy_migration_invalidates_otp_only_setup(tmp_path, monkeypa
         assert connection.execute("SELECT COUNT(*) FROM editor_password_setups").fetchone() == (
             int(pending),
         )
-    if pending:
-        with pytest.raises(RuntimeError, match="pending temporary editor credentials"):
-            command.downgrade(config, "20261208_0038")
+    if not pending:
+        with sqlite3.connect(database_path) as connection:
+            connection.execute("DELETE FROM editors")
+            connection.execute("INSERT INTO editor_recreations VALUES ('editor')")
+    with pytest.raises(RuntimeError, match="pending temporary editor setup"):
+        command.downgrade(config, "20261208_0038")
