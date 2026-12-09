@@ -125,6 +125,7 @@ export function SceneModels() {
       viewport.setMessage(`scene-models.${cloud.id}`, {
         text: `${cloud.name}: ${error ?? "Loading…"}`,
         error: !!error,
+        visuallyHidden: !error,
       });
     }
     return () => {
@@ -141,6 +142,12 @@ export function SceneModels() {
   }, [report]);
   useEffect(() => {
     const current = new Set(clouds.map((c) => c.id));
+    for (const id of errors.current) {
+      if (!current.has(id)) {
+        errors.current.delete(id);
+        errorMessages.current.delete(id);
+      }
+    }
     for (const id of ready.current.keys())
       if (!current.has(id)) {
         ready.current.delete(id);
@@ -194,6 +201,7 @@ export function SceneModels() {
           const cloud = clouds.find((c) => c.id === id);
           viewport.setMessage(`scene-models.${id}`, {
             text: `${cloud?.name ?? id}: Loading…`,
+            visuallyHidden: true,
           });
         }}
         onError={(id, error) => {

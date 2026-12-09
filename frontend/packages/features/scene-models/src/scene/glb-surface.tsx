@@ -1,5 +1,5 @@
 "use client";
-import { downloadLibraryFile } from "@camera-path/api/download-library-file";
+import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -16,6 +16,7 @@ type GlbSurfaceProps = Pick<
     SceneSurfaceProps,
     | "onReady"
     | "onLoading"
+    | "onProgress"
     | "onError"
     | "raycastable"
     | "onSurfacePointerDown"
@@ -28,6 +29,7 @@ export function GlbSurface({
   url,
   onReady,
   onLoading,
+  onProgress,
   onError,
   raycastable,
   onSurfacePointerDown,
@@ -41,6 +43,10 @@ export function GlbSurface({
     (value: Parameters<NonNullable<typeof onReady>>[0]) => onReady?.(value),
   );
   const reportLoading = useEffectEvent(() => onLoading?.());
+  const reportProgress = useEffectEvent(
+    (progress: Parameters<NonNullable<typeof onProgress>>[0]) =>
+      onProgress?.(progress),
+  );
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const downloadUrl = useEffectEvent(() => url);
   const hasUrl = Boolean(url);
@@ -57,15 +63,24 @@ export function GlbSurface({
     let resource: GLTF | undefined;
     reportLoading();
 
+    function download(source: string) {
+      return downloadSceneFile(
+        source,
+        controller.signal,
+        reportProgress,
+        (response) => `Could not download the model (${response.status})`,
+      );
+    }
+
     async function load(target: Group, initialUrl: string) {
       let bytes: ArrayBuffer;
       try {
-        bytes = await downloadLibraryFile(initialUrl, controller.signal);
+        bytes = await download(initialUrl);
       } catch (error) {
         const latestUrl = downloadUrl();
         if (controller.signal.aborted || !latestUrl || latestUrl === initialUrl)
           throw error;
-        bytes = await downloadLibraryFile(latestUrl, controller.signal);
+        bytes = await download(latestUrl);
       }
       if (controller.signal.aborted) return;
       const manager = new LoadingManager();
