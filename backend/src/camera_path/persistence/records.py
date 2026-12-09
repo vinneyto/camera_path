@@ -88,6 +88,18 @@ class ProjectRecord(Base):
     )
 
 
+class McpKeyRecord(Base):
+    __tablename__ = "mcp_keys"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    digest: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    can_write: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
 class LibraryAssetRecord(Base):
     __tablename__ = "library_assets"
     __table_args__ = (

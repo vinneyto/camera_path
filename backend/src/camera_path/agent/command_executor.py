@@ -15,6 +15,7 @@ from camera_path.agent.command_registry import (
     CommandCaller,
     CommandDefinition,
     CommandEffect,
+    SceneStateReader,
 )
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.models import Project
@@ -52,10 +53,15 @@ class CommandExecutor:
         repository: ProjectRepository,
         trajectory_service: TrajectoryService,
         scene: SceneAgentTools | None = None,
+        *,
+        read_scene: SceneStateReader | None = None,
     ) -> None:
         self.repository = repository
         self.trajectory_service = trajectory_service
         self.scene = scene
+        if read_scene is None and scene is not None:
+            read_scene = scene.state
+        self.read_scene = read_scene
 
     def _check_command(self, access: CommandAccess, command: CommandDefinition) -> None:
         if access.caller not in command.callers:
@@ -100,7 +106,7 @@ class CommandExecutor:
         # Stage local writes on a copy so a failed handler leaves the draft intact.
         if command.effect is not CommandEffect.READ and not command.needs_scene:
             project = project.model_copy(deep=True)
-        return project, await command.handler(project, arguments, self.scene, chat)
+        return project, await command.handler(project, arguments, self.read_scene, chat)
 
     @staticmethod
     def _validate(command: CommandDefinition, arguments: Any) -> None:
@@ -161,7 +167,7 @@ class CommandExecutor:
                 else:
                     current = await self.repository.get_metadata(draft.id)
                     require_project_revision(expected_revision, current.revision)
-            chat = ChatCommandContext(message_id, request, access.allow_destructive)
+            chat = ChatCommandContext(message_id, request, access.allow_destructive, self.scene)
             draft, output = await self._dispatch(command, draft, arguments, chat)
         except ProjectNotFoundError:
             raise

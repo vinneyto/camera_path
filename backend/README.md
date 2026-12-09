@@ -404,6 +404,43 @@ native `EventSource` cannot send a POST body.
 The non-streaming `/api/v1/projects/{id}/chat/messages` returns the same resource-oriented result.
 All chat endpoints are under `/api/v1`.
 
+## Private MCP
+
+Run the MCP process alongside the API with the same `CAMERA_PATH_DATABASE_URL`. Apply migrations
+before starting. The MCP process serves Streamable HTTP at `/mcp` over a Unix socket in a directory
+owned by the service account and accessible only to that account and its group.
+
+```bash
+cd backend
+uv run alembic upgrade head
+uv run camera-path-mcp serve --socket /run/camera-path-mcp/mcp.sock
+```
+
+Give the Hermes client and the dedicated Camera Path chat profile separate keys for the project.
+The command returns the bearer token and its revocation ID once. Store each token in its client's
+secret store. Keys have read access by default. Pass `--write` to permit changing baseline speed.
+
+```bash
+uv run camera-path-mcp issue --project-id PROJECT_ID --name hermes-telegram --write
+uv run camera-path-mcp issue --project-id PROJECT_ID --name camera-path-chat
+uv run camera-path-mcp revoke KEY_ID
+```
+
+Connect the client through an SSH tunnel or a private proxy. For example, this tunnel binds on the
+client's loopback interface. Configure the client's Streamable HTTP URL as
+`http://localhost:8765/mcp` and send `Authorization: Bearer TOKEN`. A private HTTP proxy can
+forward to the Unix socket with a `Host: localhost` header.
+
+```bash
+ssh -N -L 127.0.0.1:8765:/run/camera-path-mcp/mcp.sock OPERATOR@PRIVATE_HOST
+```
+
+`get_project_state` takes the assigned `project_id` and returns a scene snapshot with its
+`revision`. With a write-enabled key, call `set_default_speed` with the same `project_id`,
+the returned revision as `expected_revision`, and the new `speed` in metres per second.
+The result includes the new revision. To restore the previous speed, read the current revision
+and submit the previous value. A `revision_conflict` requires a fresh read before another edit.
+
 ## Email second factor (M3-10)
 
 The editor signs in with an email address and password, then confirms a six-digit

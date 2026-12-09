@@ -1,11 +1,13 @@
 """Deterministic scene/library operations available to the conversational agent."""
 
 import json
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
 
 from camera_path.persistence.records import LibraryAssetRecord
+from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.anchor_asset_fit import fit_asset_to_anchor
 from camera_path.services.anchor_replacement import replace_anchor
 from camera_path.services.anchors import AnchorService
@@ -14,6 +16,31 @@ from camera_path.services.jobs import PassJob
 from camera_path.services.library_metadata import BoundingBox
 from camera_path.services.scene_objects import SceneObjectCreate, SceneObjectUpdate
 from camera_path.services.scene_primitives import ScenePrimitive
+
+
+async def read_scene_state(
+    repository: SceneObjectRepository, project_id: str
+) -> list[dict[str, Any]]:
+    records, _ = await repository.list(project_id)
+    return [
+        {
+            "id": r.id,
+            "name": r.name,
+            "library_asset_id": r.library_asset_id,
+            "primitive": json.loads(r.primitive) if r.primitive is not None else None,
+            "parent_id": r.parent_id,
+            "visible": r.visible,
+            **{
+                field: [getattr(r, f"{field}_{axis}") for axis in axes]
+                for field, axes in (
+                    ("position", "xyz"),
+                    ("quaternion", "xyzw"),
+                    ("scale", "xyz"),
+                )
+            },
+        }
+        for r in records
+    ]
 
 
 def describe_asset(asset):
@@ -34,27 +61,8 @@ class SceneAgentTools:
         self.sessions = repository.session_factory
         self.pass_jobs = pass_jobs
 
-    async def state(self, project_id):
-        records, _ = await self.scene_objects.repository.list(project_id)
-        return [
-            {
-                "id": r.id,
-                "name": r.name,
-                "library_asset_id": r.library_asset_id,
-                "primitive": json.loads(r.primitive) if r.primitive is not None else None,
-                "parent_id": r.parent_id,
-                "visible": r.visible,
-                **{
-                    field: [getattr(r, f"{field}_{a}") for a in axes]
-                    for field, axes in (
-                        ("position", "xyz"),
-                        ("quaternion", "xyzw"),
-                        ("scale", "xyz"),
-                    )
-                },
-            }
-            for r in records
-        ]
+    async def state(self, project_id: str) -> list[dict[str, Any]]:
+        return await read_scene_state(self.scene_objects.repository, project_id)
 
     async def execute(self, draft, message_id, name, args, request, *, allow_destructive=True):
         if name == "list_library_assets":
