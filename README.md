@@ -18,7 +18,7 @@ camera_path/
 
 ## Run the published container images
 
-GitHub Actions builds and smoke-tests the frontend and backend images for Linux AMD64 and ARM64.
+GitHub Actions builds and smoke-tests the frontend and backend images for Linux AMD64.
 Successful runs on `main` publish `ghcr.io/vinneyto/camera_path-frontend` and
 `ghcr.io/vinneyto/camera_path-backend` with `latest` and `sha-<full-commit-sha>` tags.
 Set `CAMERA_PATH_IMAGE_TAG` to a SHA tag to deploy the same revision of both services or roll back.
