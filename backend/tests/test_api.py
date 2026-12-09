@@ -1,10 +1,25 @@
+import json
+import subprocess
+import sys
+from collections.abc import AsyncIterator
+
 import pytest
 from conftest import create_editor_app as create_app
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 
+from camera_path.chat_agent import ChatAgent, ChatEvent
 from camera_path.config import Settings
-from camera_path.models import CameraOrientation, ChatHistoryMessage, ChatResult, ProjectCreate
+from camera_path.models import (
+    CameraOrientation,
+    ChatHistoryMessage,
+    ChatResponse,
+    ChatResult,
+    ProjectCreate,
+)
 from camera_path.repositories import ProjectRepository
+from camera_path.routers.auth import require_client
+from camera_path.routers.dependencies import get_agent
 
 
 @pytest.fixture
@@ -164,55 +179,69 @@ async def test_anchor_can_be_lifted_after_creation(app) -> None:
         assert response.json()["anchors"][anchor_id]["lift"] == 4.0
 
 
-async def test_chat_requires_api_key(app) -> None:
+@pytest.mark.parametrize("suffix", ["", "/stream"])
+async def test_chat_requires_api_key_and_saves_user_message(app, suffix) -> None:
     app.state.trajectory_agent.api_key = None
+    project = await app.state.project_service.create_project(ProjectCreate())
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        project = (await client.post("/projects", json={})).json()
         response = await client.post(
-            f"/projects/{project['id']}/chat/messages",
+            f"/api/v1/projects/{project.id}/chat/messages{suffix}",
             json={"id": "message-1", "message": "Create a path"},
+            headers={"If-Match": f'"{project.revision}"'},
         )
-        assert response.status_code == 503
-        assert "OPENAI_API_KEY" in response.json()["detail"]
-        persisted = (await client.get(f"/projects/{project['id']}")).json()
-        assert persisted["chat_history"] == [
-            {
-                "id": "message-1",
-                "role": "user",
-                "content": "Create a path",
-                "selected_object": None,
-                "attachments": [],
-            }
-        ]
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "code": "agent_unavailable",
+        "detail": "OPENAI_API_KEY is not configured",
+    }
+    saved = await app.state.project_repository.get(project.id)
+    assert saved.chat_history == [
+        ChatHistoryMessage(id="message-1", role="user", content="Create a path")
+    ]
 
 
 async def test_saving_user_message_is_idempotent(app) -> None:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        project = (await client.post("/projects", json={})).json()
+        project = await client.post("/api/v1/projects", json={})
+        project_path = f"/api/v1/projects/{project.json()['id']}"
+        path = f"{project_path}/chat/user-messages"
         payload = {"id": "message-1", "message": "Create a path"}
 
-        first = await client.post(f"/projects/{project['id']}/chat/user-messages", json=payload)
-        second = await client.post(f"/projects/{project['id']}/chat/user-messages", json=payload)
+        first = await client.post(path, json=payload, headers={"If-Match": project.headers["etag"]})
+        assert first.status_code == 201
+        revision = first.headers["etag"]
+        second = await client.post(path, json=payload, headers={"If-Match": revision})
 
-        assert first.status_code == 200
-        assert second.status_code == 200
-        assert first.json()["revision"] == 1
-        assert second.json()["revision"] == 1
-        assert second.json()["chat_history"] == [
-            {
-                "id": "message-1",
-                "role": "user",
-                "content": "Create a path",
-                "selected_object": None,
-                "attachments": [],
-            }
-        ]
+        assert second.status_code == 201
+        assert revision == second.headers["etag"] == '"1"'
+        assert second.json() == first.json()
+        history = await client.get(f"{project_path}/chat/messages")
+        assert history.json() == [first.json()]
 
         conflict = await client.post(
-            f"/projects/{project['id']}/chat/user-messages",
+            path,
             json={"id": "message-1", "message": "Different content"},
+            headers={"If-Match": revision},
         )
         assert conflict.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("DELETE", ""),
+        ("GET", "/messages"),
+        ("POST", "/messages"),
+        ("POST", "/messages/stream"),
+        ("POST", "/user-messages"),
+    ],
+)
+async def test_unversioned_chat_routes_are_gone(app, method, suffix) -> None:
+    project = await app.state.project_service.create_project(ProjectCreate())
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.request(method, f"/projects/{project.id}/chat{suffix}")
+    assert response.status_code == 404
 
 
 async def test_client_can_edit_speed_and_camera_graphs(app) -> None:
@@ -410,10 +439,11 @@ async def test_project_lifecycle_endpoints(app) -> None:
 
         draft = await app.state.project_service.get_project(project_id)
         draft.chat_history.append(ChatHistoryMessage(role="user", content="Old context"))
-        await app.state.project_repository.commit(draft, draft.revision)
-        cleared_chat = await client.delete(f"/projects/{project_id}/chat")
-        assert cleared_chat.status_code == 200
-        assert cleared_chat.json()["chat_history"] == []
+        draft = await app.state.project_repository.commit(draft, draft.revision)
+        chat_path = f"/api/v1/projects/{project_id}/chat"
+        cleared_chat = await client.delete(chat_path, headers={"If-Match": f'"{draft.revision}"'})
+        assert cleared_chat.status_code == 204
+        assert (await client.get(f"{chat_path}/messages")).json() == []
 
         reset = await client.post(f"/projects/{project_id}/reset")
         assert reset.status_code == 200
@@ -470,42 +500,101 @@ async def test_clear_trajectory_preserves_scene_setup(app) -> None:
         assert cleared.json()["camera_track"]["depth_of_field_keyframes"] == {}
 
 
-async def test_chat_stream_uses_sse_delta_and_result_events(app) -> None:
-    project = await app.state.project_service.create_project(ProjectCreate(name="Streaming"))
-    result = ChatResult(
-        answer="hello",
-        project=project,
-        compiled=app.state.trajectory_service.compile_draft(project),
+def test_chat_contract_and_routes_can_be_imported_without_model_provider() -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.modules['openai'] = None; "
+            "sys.modules['camera_path.agent.trajectory_agent'] = None; "
+            "from camera_path.chat_agent import ChatAgent; "
+            "from camera_path.routers import resources",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
     )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_chat_accepts_injected_agent_and_preserves_response_format(app, stream):
+    project = await app.state.project_service.create_project(ProjectCreate())
+    path = f"/api/v1/projects/{project.id}/chat/messages"
+    if stream:
+        path += "/stream"
+    chat_service = app.state.chat_service
+    trajectory_service = app.state.trajectory_service
 
     class FakeAgent:
         def ensure_available(self) -> None:
             pass
 
-        async def handle_stream(
+        async def handle(
             self,
             project_id: str,
             message: str,
             message_id: str,
-            selected_object_id=None,
-            attachment_ids=None,
-            request=None,
-        ):
+            selected_object_id: str | None = None,
+            attachment_ids: list[str] | None = None,
+            request: Request | None = None,
+            *,
+            allow_destructive: bool = True,
+        ) -> ChatResult:
             assert project_id == project.id
-            assert message == "Say hello"
-            assert message_id == "message-1"
+            assert (message_id, message) == ("message-1", "Say hello")
+            assert (selected_object_id, attachment_ids) == ("trajectory", [])
+            assert request is not None and request.url.path == path
+            assert allow_destructive is False
+            if stream:
+                saved = await app.state.project_repository.get(project_id)
+                assert [item.id for item in saved.chat_history] == [message_id]
+            draft = await chat_service.save_user_message(
+                project_id, message_id, message, selected_object_id, attachment_ids
+            )
+            draft.chat_history.append(ChatHistoryMessage(role="assistant", content="hello"))
+            saved = await trajectory_service.save_agent_draft(draft, draft.revision)
+            return ChatResult(
+                answer="hello", project=saved, compiled=trajectory_service.compile_draft(saved)
+            )
+
+        async def handle_stream(self, *args, **kwargs) -> AsyncIterator[ChatEvent]:
             yield {"type": "delta", "text": "hel"}
             yield {"type": "delta", "text": "lo"}
-            yield {"type": "result", "result": result}
+            yield {"type": "result", "result": await self.handle(*args, **kwargs)}
 
-    app.state.trajectory_agent = FakeAgent()
+    agent: ChatAgent = FakeAgent()
+    app.dependency_overrides[get_agent] = lambda: agent
+    app.dependency_overrides[require_client] = lambda: False
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.post(
-            f"/projects/{project.id}/chat/messages/stream",
-            json={"id": "message-1", "message": "Say hello"},
+            path,
+            json={"id": "message-1", "message": "Say hello", "selected_object_id": "trajectory"},
+            headers={"If-Match": f'"{project.revision}"'},
         )
 
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert 'event: delta\ndata: {"text": "hel"}' in response.text
-    assert "event: result\n" in response.text
+    saved = await app.state.project_repository.get(project.id)
+    assert [(item.role, item.content) for item in saved.chat_history] == [
+        ("user", "Say hello"),
+        ("assistant", "hello"),
+    ]
+    assert saved.chat_history[0].selected_object.scene_object_id == "trajectory"
+    expected = ChatResponse(
+        answer="hello", compiled=trajectory_service.compile_draft(saved)
+    ).model_dump(mode="json")
+    if stream:
+        assert response.headers["content-type"].startswith("text/event-stream")
+        frames = [frame.splitlines() for frame in response.text.strip().split("\n\n")]
+        events = [
+            (event.removeprefix("event: "), json.loads(data.removeprefix("data: ")))
+            for event, data in frames
+        ]
+        assert events == [
+            ("delta", {"text": "hel"}),
+            ("delta", {"text": "lo"}),
+            ("result", expected),
+        ]
+    else:
+        assert response.headers["etag"] == f'"{saved.revision}"'
+        assert response.json() == expected

@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from camera_path.agent import TrajectoryAgent
 from camera_path.agent.scene_tools import SceneAgentTools
+from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
 from camera_path.repositories import (
@@ -174,7 +175,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
     pass_job_service = PassJobService(job_service, inference)
-    agent = TrajectoryAgent(
+    agent: ChatAgent = TrajectoryAgent(
         project_repository,
         trajectory_service,
         chat_service,

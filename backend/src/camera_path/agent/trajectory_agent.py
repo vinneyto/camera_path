@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from typing import Any
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from jsonschema import ValidationError, validate
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, OpenAIError
 
 from camera_path.agent.scene_tools import READ_ONLY, SCENE_TOOLS
+from camera_path.chat_agent import AgentUnavailableError, AgentUpstreamError, ChatEvent
 from camera_path.models import (
     CameraKeyframe,
     CameraOrientation,
@@ -499,8 +501,13 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
-class AgentUnavailableError(RuntimeError):
-    pass
+@contextmanager
+def _openai_errors(*, streaming: bool = False) -> Iterator[None]:
+    try:
+        yield
+    except OpenAIError as error:
+        detail = str(error) if streaming else "OpenAI request failed"
+        raise AgentUpstreamError(detail) from error
 
 
 class TrajectoryAgent:
@@ -645,9 +652,9 @@ class TrajectoryAgent:
         project_id: str,
         message: str,
         message_id: str,
-        selected_object_id=None,
-        attachment_ids=None,
-        request=None,
+        selected_object_id: str | None = None,
+        attachment_ids: list[str] | None = None,
+        request: Request | None = None,
         *,
         allow_destructive: bool = True,
     ) -> ChatResult:
@@ -657,17 +664,19 @@ class TrajectoryAgent:
         self.ensure_available()
         expected_revision = draft.revision
         baseline = draft.model_copy(deep=True)
-        client = AsyncOpenAI(api_key=self.api_key)
+        with _openai_errors():
+            client = AsyncOpenAI(api_key=self.api_key)
         inputs: list[Any] = await self._inputs(draft)
 
         for _ in range(MAX_TOOL_ROUNDS):
-            response = await client.responses.create(
-                model=self.model,
-                instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
-                tools=self.available_tools(allow_destructive),
-                input=inputs,
-                parallel_tool_calls=False,
-            )
+            with _openai_errors():
+                response = await client.responses.create(
+                    model=self.model,
+                    instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
+                    tools=self.available_tools(allow_destructive),
+                    input=inputs,
+                    parallel_tool_calls=False,
+                )
             inputs.extend(response.output)
             calls = [item for item in response.output if item.type == "function_call"]
             if not calls:
@@ -700,39 +709,41 @@ class TrajectoryAgent:
         project_id: str,
         message: str,
         message_id: str,
-        selected_object_id=None,
-        attachment_ids=None,
-        request=None,
+        selected_object_id: str | None = None,
+        attachment_ids: list[str] | None = None,
+        request: Request | None = None,
         *,
         allow_destructive: bool = True,
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncIterator[ChatEvent]:
         draft = await self.chat_service.save_user_message(
             project_id, message_id, message, selected_object_id, attachment_ids
         )
         self.ensure_available()
         expected_revision = draft.revision
         baseline = draft.model_copy(deep=True)
-        client = AsyncOpenAI(api_key=self.api_key)
+        with _openai_errors(streaming=True):
+            client = AsyncOpenAI(api_key=self.api_key)
         inputs: list[Any] = await self._inputs(draft)
         answer_parts: list[str] = []
 
         for _ in range(MAX_TOOL_ROUNDS):
             round_start = len(answer_parts)
-            stream = await client.responses.create(
-                model=self.model,
-                instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
-                tools=self.available_tools(allow_destructive),
-                input=inputs,
-                parallel_tool_calls=False,
-                stream=True,
-            )
             response = None
-            async for event in stream:
-                if event.type == "response.output_text.delta":
-                    answer_parts.append(event.delta)
-                    yield {"type": "delta", "text": event.delta}
-                elif event.type == "response.completed":
-                    response = event.response
+            with _openai_errors(streaming=True):
+                stream = await client.responses.create(
+                    model=self.model,
+                    instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),
+                    tools=self.available_tools(allow_destructive),
+                    input=inputs,
+                    parallel_tool_calls=False,
+                    stream=True,
+                )
+                async for event in stream:
+                    if event.type == "response.output_text.delta":
+                        answer_parts.append(event.delta)
+                        yield {"type": "delta", "text": event.delta}
+                    elif event.type == "response.completed":
+                        response = event.response
             if response is None:
                 raise RuntimeError("stream ended without a completed response")
             if len(answer_parts) == round_start and response.output_text:

@@ -18,12 +18,6 @@ MUTATION_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     428: {"model": ErrorResponse, "description": "The If-Match header is required."},
 }
 
-CHAT_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
-    **MUTATION_ERROR_RESPONSES,
-    502: {"model": ErrorResponse, "description": "The OpenAI request failed."},
-    503: {"model": ErrorResponse, "description": "The trajectory agent is unavailable."},
-}
-
 
 def with_project_etag(response: Response, project: Project) -> Project:
     response.headers["ETag"] = project_etag(project.revision)
