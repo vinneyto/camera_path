@@ -1,3 +1,4 @@
+import asyncio
 import io
 from pathlib import Path
 from unittest.mock import Mock
@@ -10,6 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.api import create_app
 from camera_path.config import Settings
+from camera_path.models import Project, ProjectUpdate
+from camera_path.repositories import RevisionConflictError
+from camera_path.services.library import LibraryUploadCreate
 from camera_path.services.library_storage import LibraryStorageError
 
 boto3 = pytest.importorskip("boto3")
@@ -248,6 +252,75 @@ async def test_partial_staging_failure_restores_before_returning_error(storage):
     with pytest.raises(LibraryStorageError):
         async with adapter.stage_delete([KEY, "second.ply"]):
             pytest.fail("must not reach SQL mutation")
+
+
+async def test_s3_project_upload_allows_writes_and_recovers_after_revision_conflict(
+    storage, tmp_path, monkeypatch
+):
+    adapter, stub = storage
+    settings = Settings(
+        _env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}"
+    )
+    app = create_editor_app(settings, library_storage=adapter)
+    repository = app.state.project_repository
+    library = app.state.library_service
+    project_service = app.state.project_service
+    try:
+        project = await repository.create(Project())
+        other = await repository.create(Project())
+        upload = await library.create(LibraryUploadCreate(name="Cloud", size_bytes=4), None)
+        key = f"{upload.id}.ply"
+        pending, ready = f"library/_uploads/{key}", f"library/{key}"
+        inspect_response(stub, key=pending)
+        promoted(stub, pending, ready)
+
+        finalize_upload = adapter.finalize_upload
+        promoted_to_storage = asyncio.Event()
+        resume_publication = asyncio.Event()
+
+        async def pause_after_promotion(key, size):
+            assert await finalize_upload(key, size)
+            promoted_to_storage.set()
+            await resume_publication.wait()
+            return True
+
+        with monkeypatch.context() as patch:
+            patch.setattr(adapter, "finalize_upload", pause_after_promotion)
+            publishing = asyncio.create_task(
+                library.complete(upload.id, None, project_revision=(project.id, project.revision))
+            )
+            try:
+                await asyncio.wait_for(promoted_to_storage.wait(), timeout=5)
+                other = await asyncio.wait_for(
+                    project_service.update_project(other.id, ProjectUpdate(name="Other project")),
+                    timeout=2,
+                )
+                assert other.name == "Other project"
+                updated = await project_service.update_project(
+                    project.id, ProjectUpdate(name="New revision")
+                )
+            finally:
+                resume_publication.set()
+                (result,) = await asyncio.gather(publishing, return_exceptions=True)
+
+        assert isinstance(result, RevisionConflictError)
+        assert await library.repository.list_ready() == []
+        assert (await library.get_record(upload.id)).status == "pending"
+        with pytest.raises(RevisionConflictError):
+            await library.complete(upload.id, None, project_revision=(project.id, project.revision))
+
+        # Promotion consumed the upload object. Retry using the validated ready object.
+        missing(stub, pending)
+        inspect_response(stub, key=ready)
+        revision = (project.id, updated.revision)
+        asset = await library.complete(upload.id, None, project_revision=revision)
+        assert asset.status == "ready"
+        retry = await library.complete(upload.id, None, project_revision=revision)
+        assert retry.id == asset.id
+        assert retry.status == "ready"
+        assert [item.id for item in await library.repository.list_ready()] == [upload.id]
+    finally:
+        await repository.close()
 
 
 async def test_s3_api_auth_validation_restart_and_sql_recovery(storage, tmp_path, monkeypatch):

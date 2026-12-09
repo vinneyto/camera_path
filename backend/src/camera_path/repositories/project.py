@@ -74,10 +74,11 @@ class ProjectRepository:
             await self._insert_resources(session, project)
         return project.model_copy(deep=True)
 
-    async def get(self, project_id: str) -> Project:
+    async def get(self, project_id: str, *, include_chat: bool = True) -> Project:
         await self.initialize()
         async with self.session_factory() as session:
-            return (await self._load(session, project_id)).model_copy(deep=True)
+            project = await self._load(session, project_id, include_chat=include_chat)
+            return project.model_copy(deep=True)
 
     async def list(self) -> list[Project]:
         await self.initialize()
@@ -167,7 +168,9 @@ class ProjectRepository:
             await self._sync_project_changes(session, previous, committed)
         return committed.model_copy(deep=True)
 
-    async def _load(self, session: AsyncSession, project_id: str) -> Project:
+    async def _load(
+        self, session: AsyncSession, project_id: str, *, include_chat: bool = True
+    ) -> Project:
         record = await session.get(ProjectRecord, project_id)
         if record is None:
             raise ProjectNotFoundError(project_id)
@@ -180,7 +183,7 @@ class ProjectRepository:
         orientation = await OrientationTimelineRepository(session).get(project_id)
         depth_of_field = await DepthOfFieldTimelineRepository(session).get(project_id)
         lidar = await LidarTimelineRepository(session).get(project_id)
-        chat_history = await ChatMessageRepository(session).list(project_id)
+        chat_history = await ChatMessageRepository(session).list(project_id) if include_chat else []
 
         return Project(
             id=record.id,

@@ -41,6 +41,7 @@ from camera_path.services.job_pass_models import (
 from camera_path.services.jobs import JobService, PassJob
 from camera_path.services.library import IMAGE_FORMATS
 from camera_path.services.library_metadata import LibraryError
+from camera_path.services.revisions import check_project_revision
 
 
 def invalid(path: list, message: str, code: str = "value_error") -> LibraryError:
@@ -73,6 +74,7 @@ class PassJobService:
         request: Request,
         *,
         chat_origin: tuple[str, str] | None = None,
+        expected_project_revision: int | None = None,
         start: bool = False,
         allow_destructive: bool = True,
     ) -> PassJob:
@@ -88,6 +90,8 @@ class PassJobService:
         )
         async with self.sessions.begin() as session:
             await session.execute(text("BEGIN IMMEDIATE"))
+            if chat_origin is not None and expected_project_revision is not None:
+                await check_project_revision(session, chat_origin[0], expected_project_revision)
             job_id = (
                 await session.scalar(select(JobRecord.id).where(JobRecord.request_key == key))
                 if key is not None
@@ -140,9 +144,18 @@ class PassJobService:
         job.execution = self._initial_execution(definition)
         job.save()
 
-    async def start(self, job_id: UUID, request: Request, *, allow_destructive: bool) -> PassJob:
+    async def start(
+        self,
+        job_id: UUID,
+        request: Request,
+        *,
+        allow_destructive: bool,
+        project_revision: tuple[str, int] | None = None,
+    ) -> PassJob:
         async with self.sessions.begin() as session:
             job = await self.lock(session, job_id)
+            if project_revision is not None:
+                await check_project_revision(session, *project_revision)
             if job.row.status in (JobStatus.DRAFT, JobStatus.STOPPED):
                 if not job.definition.passes:
                     raise invalid(

@@ -4,6 +4,9 @@ from types import SimpleNamespace
 import pytest
 
 from camera_path.agent import TrajectoryAgent
+from camera_path.agent.command_executor import CommandAccess
+from camera_path.agent.command_registry import CommandCaller
+from camera_path.agent.draft_tools import apply_draft_command, project_state
 from camera_path.models import Anchor, Project, SpeedKeyframe, SpiralSegment
 from camera_path.repositories import ProjectRepository
 from camera_path.services import ChatService, TrajectoryService
@@ -11,7 +14,7 @@ from camera_path.services import ChatService, TrajectoryService
 
 def test_lidar_defaults_partial_updates_and_singleton_identity():
     project = Project()
-    TrajectoryAgent._execute(
+    apply_draft_command(
         project,
         "set_lidar_timeline",
         {"vertical_fov_deg": None, "horizontal_resolution": None, "vertical_resolution": None},
@@ -23,7 +26,7 @@ def test_lidar_defaults_partial_updates_and_singleton_identity():
         512,
         32,
     )
-    TrajectoryAgent._execute(
+    apply_draft_command(
         project,
         "set_lidar_timeline",
         {"vertical_fov_deg": 90, "horizontal_resolution": None, "vertical_resolution": 64},
@@ -34,7 +37,7 @@ def test_lidar_defaults_partial_updates_and_singleton_identity():
     assert updated.horizontal_resolution == 512
     assert updated.vertical_fov_deg == 90
     assert updated.vertical_resolution == 64
-    state = TrajectoryAgent._execute(project, "get_project_state", {})
+    state = project_state(project)
     assert state["camera_track"]["lidar_keyframe"] == updated.model_dump()
 
 
@@ -49,16 +52,36 @@ def test_lidar_defaults_partial_updates_and_singleton_identity():
         {"id": "invented"},
     ],
 )
-def test_bad_lidar_tool_arguments_leave_draft_unchanged(arguments):
-    project = Project()
-    TrajectoryAgent._execute(project, "set_lidar_timeline", {})
-    before = project.model_dump()
-    result, output = TrajectoryAgent._try_execute(
-        project, "set_lidar_timeline", json.dumps(arguments)
-    )
-    assert output["status"] == "error"
-    assert result is project
-    assert project.model_dump() == before
+async def test_bad_lidar_tool_arguments_leave_draft_unchanged(arguments, tmp_path):
+    repository = ProjectRepository(f"sqlite+aiosqlite:///{tmp_path / 'agent-lidar.sqlite3'}")
+    try:
+        project = await repository.create(Project())
+        apply_draft_command(project, "set_lidar_timeline", {})
+        before = project.model_dump()
+        agent = TrajectoryAgent(
+            repository, TrajectoryService(repository), ChatService(repository), "test", "test"
+        )
+        args = {
+            "vertical_fov_deg": None,
+            "horizontal_resolution": None,
+            "vertical_resolution": None,
+            **arguments,
+        }
+        result, revision, output = await agent.commands.execute_chat(
+            CommandAccess(CommandCaller.CHAT, project.id, can_write=True),
+            project,
+            project.revision,
+            "set_lidar_timeline",
+            json.dumps(args),
+            message_id="lidar",
+            request=None,
+        )
+        assert output["status"] == "error"
+        assert result is project
+        assert revision == project.revision
+        assert project.model_dump() == before
+    finally:
+        await repository.close()
 
 
 @pytest.mark.parametrize("streaming", [False, True])

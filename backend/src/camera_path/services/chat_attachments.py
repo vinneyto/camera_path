@@ -112,11 +112,13 @@ class ChatAttachments:
             read
         ), f"image/{'jpeg' if record.format == 'jpg' else record.format}"
 
-    async def publish(self, project_id, attachment_id, name, request):
+    async def publish(self, project_id, attachment_id, request, *, expected_revision: int):
         async with self.sessions() as session:
             record = await self.record(session, project_id, attachment_id)
             if not record.ready or record.asset_id is None:
                 raise ValueError("Attachment is not available")
             asset_id = record.asset_id
         # complete is idempotent; retrying a chat tool does not create another image.
-        return await self.library.complete(asset_id, request)
+        return await self.library.complete(
+            asset_id, request, project_revision=(project_id, expected_revision)
+        )

@@ -38,8 +38,17 @@ class TrajectoryService(ServiceBase):
 
     async def save_agent_draft(self, draft: Project, expected: int, *, on_commit=None) -> Project:
         """Commit the resources changed by a multi-command agent turn atomically."""
+        return await self._save_draft(draft, expected, include_chat=True, on_commit=on_commit)
+
+    async def save_project_draft(self, draft: Project, expected: int) -> Project:
+        """Commit a project edit independently of the conversation."""
+        return await self._save_draft(draft, expected, include_chat=False)
+
+    async def _save_draft(
+        self, draft: Project, expected: int, *, include_chat: bool, on_commit=None
+    ) -> Project:
         async with self._transaction(draft, expected) as session:
-            before = await self.repository._load(session, draft.id)
+            before = await self.repository._load(session, draft.id, include_chat=include_chat)
             if before.anchors != draft.anchors:
                 await AnchorRepository(session).replace(
                     draft.id, {**before.anchors, **draft.anchors}
@@ -102,7 +111,7 @@ class TrajectoryService(ServiceBase):
                 await AnchorRepository(session).replace(draft.id, draft.anchors)
             if before.scene_points != draft.scene_points:
                 await ScenePointRepository(session).replace(draft.id, draft.scene_points)
-            if before.chat_history != draft.chat_history:
+            if include_chat and before.chat_history != draft.chat_history:
                 await ChatMessageRepository(session).replace(draft.id, draft.chat_history)
             if on_commit is not None:
                 await on_commit(session)

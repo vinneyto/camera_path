@@ -26,6 +26,7 @@ from camera_path.services.library_metadata import (
     validate_thumbnail,
 )
 from camera_path.services.library_storage import LibraryStorage
+from camera_path.services.revisions import check_project_revision
 
 MAX_LIBRARY_FILE_BYTES = 2 * 1024**3
 MAX_PENDING_UPLOADS = 64
@@ -307,17 +308,44 @@ class LibraryService:
         if not valid:
             raise LibraryError("library_import_invalid_file", 422)
 
-    async def complete(self, asset_id: str, request: Request) -> LibraryAsset:
+    async def complete(
+        self,
+        asset_id: str,
+        request: Request,
+        *,
+        project_revision: tuple[str, int] | None = None,
+    ) -> LibraryAsset:
+        async with self.repository.sessions() as session:
+            if project_revision is not None:
+                await check_project_revision(session, *project_revision)
+            upload = await session.get(LibraryAssetRecord, asset_id)
+        if upload is None:
+            raise HTTPException(404, "Library file not found")
+        if upload.status == LibraryAssetStatus.READY:
+            return await self._model(upload, request)
+
+        # Storage promotion can be retried if the database rejects the publication.
+        if not await self.storage.finalize_upload(upload.object_key, upload.size_bytes):
+            raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
+        if upload.format in IMAGE_FORMATS:
+            await blocking_io(lambda: self.validate_image(upload.object_key, upload.format))
+        await self.check_thumbnail(upload.thumbnail_key)
+
         async with self.repository.sessions.begin() as session:
+            await session.execute(text("BEGIN IMMEDIATE"))
+            if project_revision is not None:
+                await check_project_revision(session, *project_revision)
             record = await self.repository.get_for_update(session, asset_id)
             if record is None:
                 raise HTTPException(404, "Library file not found")
             if record.status == LibraryAssetStatus.PENDING:
-                if not await self.storage.finalize_upload(record.object_key, record.size_bytes):
-                    raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
-                if record.format in IMAGE_FORMATS:
-                    await blocking_io(lambda: self.validate_image(record.object_key, record.format))
-                await self.check_thumbnail(record.thumbnail_key)
+                if (
+                    record.object_key != upload.object_key
+                    or record.size_bytes != upload.size_bytes
+                    or record.format != upload.format
+                    or record.thumbnail_key != upload.thumbnail_key
+                ):
+                    raise LibraryError("library_upload_changed", 409)
                 record.status = LibraryAssetStatus.READY
                 await session.flush()
         return await self._model(record, request)

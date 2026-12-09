@@ -5,6 +5,24 @@ from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
 
 
+def require_project_revision(expected: int | None, current: int) -> None:
+    if expected is None:
+        raise RevisionConflictError("expected project revision is required")
+    if type(expected) is not int or expected < 0:
+        raise RevisionConflictError("expected project revision must be a non-negative integer")
+    if expected != current:
+        raise RevisionConflictError(f"expected revision {expected}, current revision is {current}")
+
+
+async def check_project_revision(session: AsyncSession, project_id: str, expected: int) -> None:
+    current = await session.scalar(
+        select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
+    )
+    if current is None:
+        raise ProjectNotFoundError(project_id)
+    require_project_revision(expected, current)
+
+
 async def advance_project_revision(session: AsyncSession, project_id: str, expected: int) -> int:
     changed = await session.execute(
         update(ProjectRecord)

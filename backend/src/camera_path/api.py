@@ -14,8 +14,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from camera_path.agent import TrajectoryAgent
+from camera_path.agent.command_executor import CommandExecutor
 from camera_path.agent.scene_tools import SceneAgentTools
+from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
@@ -175,13 +176,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
     pass_job_service = PassJobService(job_service, inference)
-    agent: ChatAgent = TrajectoryAgent(
+    command_executor = CommandExecutor(
         project_repository,
         trajectory_service,
-        chat_service,
-        configured.openai_model,
-        configured.openai_api_key.get_secret_value() if configured.openai_api_key else None,
-        scene_tools=SceneAgentTools(
+        SceneAgentTools(
             project_repository,
             library_service,
             job_service,
@@ -189,6 +187,14 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             chat_service.attachments,
             pass_job_service,
         ),
+    )
+    agent: ChatAgent = TrajectoryAgent(
+        project_repository,
+        trajectory_service,
+        chat_service,
+        configured.openai_model,
+        configured.openai_api_key.get_secret_value() if configured.openai_api_key else None,
+        commands=command_executor,
     )
 
     @asynccontextmanager
@@ -294,6 +300,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.trajectory_service = trajectory_service
     application.state.timeline_service = timeline_service
     application.state.chat_service = chat_service
+    application.state.command_executor = command_executor
     application.state.trajectory_agent = agent
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
     application.add_middleware(

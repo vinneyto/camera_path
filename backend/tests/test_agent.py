@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from camera_path.agent import TrajectoryAgent
+from camera_path.agent.draft_tools import apply_draft_command, project_state
 from camera_path.models import LookAtPointAim, Project, ScenePoint
 from camera_path.repositories import ProjectRepository
 from camera_path.services import ChatService, TrajectoryService
@@ -117,7 +118,7 @@ async def test_agent_streams_text_and_persists_result(monkeypatch, tmp_path) -> 
 def test_agent_executes_camera_orientation_tools() -> None:
     project = Project()
 
-    created = TrajectoryAgent._execute(
+    created = apply_draft_command(
         project,
         "create_camera_orientation_keyframe",
         {
@@ -129,7 +130,7 @@ def test_agent_executes_camera_orientation_tools() -> None:
         },
     )
     keyframe_id = created["id"]
-    TrajectoryAgent._execute(
+    apply_draft_command(
         project,
         "update_camera_orientation_keyframe",
         {
@@ -142,14 +143,14 @@ def test_agent_executes_camera_orientation_tools() -> None:
         },
     )
 
-    state = TrajectoryAgent._execute(project, "get_project_state", {})
+    state = project_state(project)
     item = state["camera_track"]["orientation_keyframes"][keyframe_id]
     assert state["camera_track"]["default_orientation"]["roll_deg"] == 0
     assert item["path_position"] == 0.4
     assert item["orientation"] == {"yaw_deg": 30.0, "pitch_deg": 12.0, "roll_deg": -2.0}
     assert item["interpolation_to_next"] == "hold"
 
-    TrajectoryAgent._execute(project, "delete_camera_orientation_keyframe", {"id": keyframe_id})
+    apply_draft_command(project, "delete_camera_orientation_keyframe", {"id": keyframe_id})
     assert project.camera_track.orientation_keyframes == {}
 
 
@@ -164,7 +165,7 @@ def test_agent_creates_explicit_aim_keyframes() -> None:
         "interpolation_to_next": "smoothstep",
     }
 
-    created = TrajectoryAgent._execute(project, "create_camera_keyframe", arguments)
+    created = apply_draft_command(project, "create_camera_keyframe", arguments)
 
     keyframe = project.camera_track.keyframes[created["id"]]
     assert project.camera_track.default_aim.kind == "follow_path"
@@ -174,7 +175,7 @@ def test_agent_creates_explicit_aim_keyframes() -> None:
 
 def test_agent_can_create_and_delete_depth_of_field_keys() -> None:
     project = Project()
-    created = TrajectoryAgent._execute(
+    created = apply_draft_command(
         project,
         "create_depth_of_field_keyframe",
         {
@@ -192,7 +193,7 @@ def test_agent_can_create_and_delete_depth_of_field_keys() -> None:
     )
     assert project.camera_track.depth_of_field_keyframes[keyframe_id].focus_range_scale == 0.1
     assert project.camera_track.depth_of_field_keyframes[keyframe_id].bokeh_scale == 10
-    TrajectoryAgent._execute(
+    apply_draft_command(
         project,
         "update_depth_of_field_keyframe",
         {
@@ -206,5 +207,5 @@ def test_agent_can_create_and_delete_depth_of_field_keys() -> None:
     )
     assert project.camera_track.depth_of_field_keyframes[keyframe_id].focus_range_scale == 0.3
     assert project.camera_track.depth_of_field_keyframes[keyframe_id].bokeh_scale == 3
-    TrajectoryAgent._execute(project, "delete_depth_of_field_keyframe", {"id": keyframe_id})
+    apply_draft_command(project, "delete_depth_of_field_keyframe", {"id": keyframe_id})
     assert project.camera_track.depth_of_field_keyframes == {}
