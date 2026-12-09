@@ -74,6 +74,7 @@ export async function proxyApiRequest(
     "content-range",
     "accept-ranges",
     "x-accel-buffering",
+    "x-content-type-options",
   ]) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);

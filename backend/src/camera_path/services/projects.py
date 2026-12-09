@@ -62,7 +62,12 @@ class ProjectService(ServiceBase):
 
     async def reset_project(self, project_id: str) -> Project:
         current = await self.repository.get(project_id)
-        draft = Project(id=current.id, name=current.name, revision=current.revision)
+        draft = Project(
+            id=current.id,
+            name=current.name,
+            revision=current.revision,
+            cover_version=current.cover_version,
+        )
         async with self._transaction(draft, current.revision) as session:
             await session.execute(
                 delete(SceneObjectRecord).where(SceneObjectRecord.project_id == project_id)

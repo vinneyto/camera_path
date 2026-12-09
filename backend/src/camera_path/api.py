@@ -83,6 +83,7 @@ ETAG_OPERATION_IDS = {
     "getProject",
     "listAnchors",
     "updateProject",
+    "setProjectCover",
     "resetProject",
     "createAnchor",
     "updateAnchor",
@@ -457,7 +458,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if not path.startswith(f"{API_PREFIX}/"):
                 continue
             for method, operation in path_item.items():
-                if method not in {"post", "patch", "delete"} or (
+                if method not in {"post", "put", "patch", "delete"} or (
                     "{project_id}" not in path
                     and operation.get("operationId") != "replaceInferencePassAnchor"
                 ):
