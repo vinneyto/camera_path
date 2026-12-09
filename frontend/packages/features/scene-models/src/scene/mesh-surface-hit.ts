@@ -2,7 +2,7 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { Matrix3, Vector3 } from "three";
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 
-export function primitiveSurfaceHit(
+export function meshSurfaceHit(
   event: ThreeEvent<PointerEvent>,
 ): SceneSurfaceHit {
   const normal = (

@@ -17,6 +17,8 @@ def has_library_file_header(key: str, header: bytes) -> bool:
         return header in {b"ply\n", b"ply\r"}
     if key.endswith(".sog"):
         return header == b"PK\x03\x04"
+    if key.endswith(".glb"):
+        return header == b"glTF"
     if key.endswith(".png"):
         return header.startswith(b"\x89PNG")
     if key.endswith((".jpg", ".jpeg")):

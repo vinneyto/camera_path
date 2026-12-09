@@ -40,8 +40,14 @@ transfer LiDAR depth or hit positions to the CPU.
 
 The project viewport defaults to Spark/WebGL. To use Three.js WebGPU and `3dgs-tile-webgpu`,
 turn on **Use WebGPU renderer** in **Profile & settings**.
+Upload a glTF 2.0 binary model with embedded buffers and textures in **Library**, then
+choose **Model: Add GLB** in the project's command palette. Click the viewport to place
+an instance. Use **Scene objects** to select a placement from the hierarchy and edit
+its name, parent, visibility, and scale. The viewport's move and rotate tools edit the
+selected placement. Each placement references the Library file independently.
+
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
-model downloads run in parallel. Each model appears independently after its Rust/WASM
+splat downloads run in parallel. Each splat appears independently after its Rust/WASM
 mipmap cut is ready to render. Pending visible instances show a horizontal loading ring at their
 saved translation: a faint full ring and a brighter progress arc. The ring diameter is 0.6 m
 (the same proportions as the anchor platform, at a larger size). Download byte progress occupies

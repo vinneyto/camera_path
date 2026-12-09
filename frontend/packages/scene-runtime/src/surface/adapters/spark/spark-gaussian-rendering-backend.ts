@@ -3,7 +3,7 @@ import type { GaussianLidarSettings } from "../../model/gaussian-lidar";
 import { SceneDepthLidar } from "../../depth/scene-depth-lidar";
 import { getLidarFaceSize } from "../../depth/get-lidar-face-size";
 import { SparkSceneDepthCapture } from "./spark-scene-depth-capture";
-import { SparkRenderer, SplatMesh } from "@sparkjsdev/spark";
+import { SparkRenderer, SplatFileType, SplatMesh } from "@sparkjsdev/spark";
 import { Color, SRGBColorSpace, WebGLRenderer } from "three";
 import { SPARK_RENDER_ORDER } from "./constants";
 
@@ -24,6 +24,8 @@ export interface SparkGaussianRenderingBackendOptions {
   additionalCloudLayers?: readonly number[];
   renderer: WebGLRenderer;
 }
+
+const FILE_TYPES = { ply: SplatFileType.PLY, sog: SplatFileType.PCSOGSZIP };
 
 export class SparkGaussianRenderingBackend implements GaussianRenderingBackend {
   readonly container: SparkRenderer;
@@ -80,7 +82,10 @@ export class SparkGaussianRenderingBackend implements GaussianRenderingBackend {
       extSplats: true,
       covSplats: true,
       ...(source.kind === "url"
-        ? { url: source.url }
+        ? {
+            url: source.url,
+            fileType: source.format && FILE_TYPES[source.format],
+          }
         : { fileBytes: source.buffer, fileName: source.name }),
       raycastable: true,
     });

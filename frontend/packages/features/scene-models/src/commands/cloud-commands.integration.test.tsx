@@ -135,7 +135,7 @@ describe("project cloud commands", () => {
     fireEvent.focus(screen.getByRole("combobox"));
     expect(
       screen.getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(["Cloud: Add", "Cloud: Remove"]);
+    ).toEqual(["Cloud: Add", "Model: Add GLB", "Cloud: Remove"]);
     openAddCloud();
     expect(screen.getByTestId("pending-cloud").textContent).toBe("Mug");
     expect(mutate).not.toHaveBeenCalled();

@@ -1,0 +1,149 @@
+"use client";
+import { downloadLibraryFile } from "@camera-path/api/download-library-file";
+import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { Box3, LoadingManager, Sphere, type Group } from "three";
+import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { disposeGlb } from "./dispose-glb";
+import { meshSurfaceHit } from "./mesh-surface-hit";
+
+type GlbSurfaceProps = Pick<
+  ThreeElements["group"],
+  "onPointerOut" | "onPointerCancel"
+> &
+  Pick<
+    SceneSurfaceProps,
+    | "onReady"
+    | "onLoading"
+    | "onError"
+    | "raycastable"
+    | "onSurfacePointerDown"
+    | "onSurfacePointerMove"
+    | "onSurfacePointerUp"
+  > & { fileKey: string; url: string | null | undefined };
+
+export function GlbSurface({
+  fileKey,
+  url,
+  onReady,
+  onLoading,
+  onError,
+  raycastable,
+  onSurfacePointerDown,
+  onSurfacePointerMove,
+  onSurfacePointerUp,
+  onPointerOut,
+  onPointerCancel,
+}: GlbSurfaceProps) {
+  const group = useRef<Group>(null);
+  const reportReady = useEffectEvent(
+    (value: Parameters<NonNullable<typeof onReady>>[0]) => onReady?.(value),
+  );
+  const reportLoading = useEffectEvent(() => onLoading?.());
+  const reportError = useEffectEvent((error: Error) => onError?.(error));
+  const downloadUrl = useEffectEvent(() => url);
+  const hasUrl = Boolean(url);
+
+  useEffect(() => {
+    const parent = group.current;
+    const source = downloadUrl();
+    if (!source) {
+      reportError(new Error("Missing GLB download URL"));
+      return;
+    }
+    if (!parent || !hasUrl) return;
+    const controller = new AbortController();
+    let resource: GLTF | undefined;
+    reportLoading();
+
+    async function load(target: Group, initialUrl: string) {
+      let bytes: ArrayBuffer;
+      try {
+        bytes = await downloadLibraryFile(initialUrl, controller.signal);
+      } catch (error) {
+        const latestUrl = downloadUrl();
+        if (controller.signal.aborted || !latestUrl || latestUrl === initialUrl)
+          throw error;
+        bytes = await downloadLibraryFile(latestUrl, controller.signal);
+      }
+      if (controller.signal.aborted) return;
+      const manager = new LoadingManager();
+      let textureFailed = false;
+      manager.onError = () => {
+        textureFailed = true;
+      };
+      manager.setURLModifier((resourceUrl) => {
+        if (resourceUrl.startsWith("blob:") || resourceUrl.startsWith("data:"))
+          return resourceUrl;
+        throw new Error("GLB files must embed all buffers and textures");
+      });
+      const loaded = await new GLTFLoader(manager).parseAsync(bytes, "");
+      if (controller.signal.aborted) {
+        disposeGlb(loaded);
+        return;
+      }
+      resource = loaded;
+      if (textureFailed)
+        throw new Error("Could not load the embedded GLB textures");
+      const box = new Box3().setFromObject(resource.scene);
+      const sphere = box.getBoundingSphere(new Sphere());
+      if (box.isEmpty() || !Number.isFinite(sphere.radius)) {
+        throw new Error("The GLB has no visible geometry bounds");
+      }
+      target.add(resource.scene);
+      reportReady({
+        bounds: {
+          center: sphere.center.toArray(),
+          radius: sphere.radius,
+          min: box.min.toArray(),
+          max: box.max.toArray(),
+        },
+      });
+    }
+
+    void load(parent, source).catch((error: unknown) => {
+      if (resource) {
+        resource.scene.removeFromParent();
+        disposeGlb(resource);
+        resource = undefined;
+      }
+      if (!controller.signal.aborted) {
+        reportError(
+          error instanceof Error
+            ? error
+            : new Error("Could not load the GLB model"),
+        );
+      }
+    });
+
+    return () => {
+      controller.abort();
+      if (resource) {
+        resource.scene.removeFromParent();
+        disposeGlb(resource);
+      }
+    };
+    // A renewed signed URL points to the same immutable file.
+  }, [fileKey, hasUrl]);
+
+  function surfaceHandler(handler: GlbSurfaceProps["onSurfacePointerDown"]) {
+    if (!raycastable || !handler) return undefined;
+    return (event: ThreeEvent<PointerEvent>) => {
+      event.stopPropagation();
+      handler(meshSurfaceHit(event), event);
+    };
+  }
+
+  return (
+    <group
+      ref={group}
+      userData={{ sceneSurfacePickable: raycastable }}
+      onPointerDown={surfaceHandler(onSurfacePointerDown)}
+      onPointerMove={surfaceHandler(onSurfacePointerMove)}
+      onPointerUp={surfaceHandler(onSurfacePointerUp)}
+      onPointerOut={raycastable ? onPointerOut : undefined}
+      onPointerCancel={raycastable ? onPointerCancel : undefined}
+    />
+  );
+}

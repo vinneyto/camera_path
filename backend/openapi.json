@@ -2909,6 +2909,7 @@
             "enum": [
               "ply",
               "sog",
+              "glb",
               "png",
               "jpg",
               "jpeg",
@@ -3061,6 +3062,7 @@
             "enum": [
               "ply",
               "sog",
+              "glb",
               "png",
               "jpg",
               "jpeg",
@@ -3220,6 +3222,7 @@
             "enum": [
               "ply",
               "sog",
+              "glb",
               "png",
               "jpg",
               "jpeg",
@@ -3312,6 +3315,7 @@
             "enum": [
               "ply",
               "sog",
+              "glb",
               "png",
               "jpg",
               "jpeg",
@@ -4284,7 +4288,8 @@
               {
                 "enum": [
                   "ply",
-                  "sog"
+                  "sog",
+                  "glb"
                 ],
                 "type": "string"
               },
@@ -4581,6 +4586,19 @@
       "SceneObjectUpdate": {
         "additionalProperties": false,
         "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -12879,7 +12897,7 @@
         ]
       },
       "patch": {
-        "description": "Change local transform, parent, visibility or ordering of a scene object.",
+        "description": "Change name, local transform, parent, visibility or ordering of a scene object.",
         "operationId": "updateSceneObject",
         "parameters": [
           {

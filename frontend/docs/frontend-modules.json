@@ -1136,6 +1136,7 @@
         "packages/api/src/client/orval-fetch.ts",
         "packages/api/src/config.ts",
         "packages/api/src/constants.ts",
+        "packages/api/src/download-library-file.ts",
         "packages/api/src/identity/auth-provider.tsx",
         "packages/api/src/index.ts",
         "packages/api/src/inference/decide-cli-authorization.ts",
@@ -4503,6 +4504,7 @@
       "entrypoint": "packages/features/scene-models/src/index.ts",
       "files": [
         "packages/features/scene-models/src/commands/add-cloud-command.tsx",
+        "packages/features/scene-models/src/commands/add-glb-command.tsx",
         "packages/features/scene-models/src/commands/remove-cloud-command.tsx",
         "packages/features/scene-models/src/index.ts",
         "packages/features/scene-models/src/lib/merge-surface-bounds.ts",
@@ -4514,10 +4516,13 @@
         "packages/features/scene-models/src/scene/create-library-object-transform.ts",
         "packages/features/scene-models/src/scene/create-placement-preview-cloud.ts",
         "packages/features/scene-models/src/scene/create-scene-primitive-geometry.ts",
+        "packages/features/scene-models/src/scene/dispose-glb.ts",
+        "packages/features/scene-models/src/scene/glb-scene-object.tsx",
+        "packages/features/scene-models/src/scene/glb-surface.tsx",
+        "packages/features/scene-models/src/scene/mesh-surface-hit.ts",
         "packages/features/scene-models/src/scene/parse-scene-primitive.ts",
         "packages/features/scene-models/src/scene/primitive-constants.ts",
         "packages/features/scene-models/src/scene/primitive-scene-object.tsx",
-        "packages/features/scene-models/src/scene/primitive-surface-hit.ts",
         "packages/features/scene-models/src/scene/primitive-surface.tsx",
         "packages/features/scene-models/src/scene/resolve-scene-object-transforms.ts",
         "packages/features/scene-models/src/scene/scene-clouds.tsx",
@@ -4527,6 +4532,9 @@
         "packages/features/scene-models/src/scene/use-cloud-placement-interaction.ts",
         "packages/features/scene-models/src/scene/use-cloud-placement-raycast.ts",
         "packages/features/scene-models/src/ui/hint.tsx",
+        "packages/features/scene-models/src/ui/scene-object-inspector.tsx",
+        "packages/features/scene-models/src/ui/scene-object-tree.tsx",
+        "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
         "packages/features/scene-models/src/ui/transform-toolbar.tsx"
       ],
       "slots": {
@@ -4557,6 +4565,12 @@
           ],
           "toolbar": [
             {
+              "name": "SceneObjectsPanel",
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 11,
+              "column": 1
+            },
+            {
               "name": "TransformToolbar",
               "file": "packages/features/scene-models/src/ui/transform-toolbar.tsx",
               "line": 12,
@@ -4571,6 +4585,12 @@
               "column": 1
             },
             {
+              "name": "AddGlbCommand",
+              "file": "packages/features/scene-models/src/commands/add-glb-command.tsx",
+              "line": 7,
+              "column": 1
+            },
+            {
               "name": "RemoveCloudCommand",
               "file": "packages/features/scene-models/src/commands/remove-cloud-command.tsx",
               "line": 9,
@@ -4580,6 +4600,24 @@
         }
       },
       "actions": [
+        {
+          "name": "createEditorActions.selectObject",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 81,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 50,
+              "column": 13,
+              "expression": "selectObject"
+            }
+          ]
+        },
         {
           "name": "createEditorActions.setSceneWidget",
           "kind": "action",
@@ -4637,6 +4675,12 @@
               "line": 26,
               "column": 9,
               "expression": "placement.start"
+            },
+            {
+              "file": "packages/features/scene-models/src/commands/add-glb-command.tsx",
+              "line": 23,
+              "column": 20,
+              "expression": "placement.start"
             }
           ]
         },
@@ -4653,6 +4697,12 @@
             {
               "file": "packages/features/scene-models/src/commands/add-cloud-command.tsx",
               "line": 11,
+              "column": 21,
+              "expression": "useCloudPlacement"
+            },
+            {
+              "file": "packages/features/scene-models/src/commands/add-glb-command.tsx",
+              "line": 10,
               "column": 21,
               "expression": "useCloudPlacement"
             },
@@ -4674,6 +4724,12 @@
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 14,
+              "column": 28,
+              "expression": "useEditorActions"
+            },
             {
               "file": "packages/features/scene-models/src/ui/transform-toolbar.tsx",
               "line": 17,
@@ -4702,6 +4758,12 @@
               "file": "packages/features/scene-models/src/scene/scene.tsx",
               "line": 41,
               "column": 18,
+              "expression": "useSceneObjectActionMutation"
+            },
+            {
+              "file": "packages/features/scene-models/src/ui/scene-object-inspector.tsx",
+              "line": 16,
+              "column": 20,
               "expression": "useSceneObjectActionMutation"
             }
           ]
@@ -4761,6 +4823,12 @@
               "expression": "useAuth()"
             },
             {
+              "file": "packages/features/scene-models/src/commands/add-glb-command.tsx",
+              "line": 8,
+              "column": 23,
+              "expression": "useAuth()"
+            },
+            {
               "file": "packages/features/scene-models/src/commands/remove-cloud-command.tsx",
               "line": 10,
               "column": 19,
@@ -4776,6 +4844,12 @@
               "file": "packages/features/scene-models/src/ui/hint.tsx",
               "line": 9,
               "column": 19,
+              "expression": "useAuth()"
+            },
+            {
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 12,
+              "column": 23,
               "expression": "useAuth()"
             },
             {
@@ -4801,6 +4875,12 @@
               "line": 10,
               "column": 19,
               "expression": "useLibraryCatalog()"
+            },
+            {
+              "file": "packages/features/scene-models/src/commands/add-glb-command.tsx",
+              "line": 9,
+              "column": 19,
+              "expression": "useLibraryCatalog()"
             }
           ]
         },
@@ -4824,6 +4904,12 @@
               "file": "packages/features/scene-models/src/scene/scene.tsx",
               "line": 33,
               "column": 17,
+              "expression": "useSceneModels()"
+            },
+            {
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 15,
+              "column": 18,
               "expression": "useSceneModels()"
             }
           ]
@@ -4920,6 +5006,12 @@
           },
           "statePaths": ["sceneInteraction"],
           "usages": [
+            {
+              "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
+              "line": 13,
+              "column": 32,
+              "expression": "useSceneInteraction()"
+            },
             {
               "file": "packages/features/scene-models/src/ui/transform-toolbar.tsx",
               "line": 14,

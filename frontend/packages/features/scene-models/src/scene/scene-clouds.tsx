@@ -10,6 +10,7 @@ import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model
 import type { SceneObject } from "@camera-path/types/api";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
+import { GlbSceneObject } from "./glb-scene-object";
 
 interface SceneCloudsProps {
   transformInteraction?: SceneObjectTransformInteraction;
@@ -92,7 +93,11 @@ export function SceneClouds({
   // A resource keeps one React/R3F owner throughout preview -> saved cloud.
   // Mounting a second primitive for the same object loses R3F pointer registration.
   return entries.map(({ cloud, resourceKey, preview }) => {
-    const Component = cloud.primitive ? PrimitiveSceneObject : CloudSceneObject;
+    const Component = cloud.primitive
+      ? PrimitiveSceneObject
+      : cloud.format === "glb"
+        ? GlbSceneObject
+        : CloudSceneObject;
     return (
       <Component
         key={resourceKey ?? cloud.id}

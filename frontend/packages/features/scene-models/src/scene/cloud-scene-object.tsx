@@ -48,7 +48,10 @@ export function CloudSceneObject({
 }: CloudSceneObjectProps) {
   // Source identity is consumed by the resource lease effect.
   const source = useMemo(() => {
-    if (!cloud.download_url || !cloud.format)
+    if (
+      !cloud.download_url ||
+      (cloud.format !== "ply" && cloud.format !== "sog")
+    )
       throw new Error("Missing library model source");
     return {
       kind: "url" as const,

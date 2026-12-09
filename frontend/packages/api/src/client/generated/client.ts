@@ -12408,7 +12408,7 @@ export const getUpdateSceneObjectUrl = (projectId: string,
 }
 
 /**
- * Change local transform, parent, visibility or ordering of a scene object.
+ * Change name, local transform, parent, visibility or ordering of a scene object.
  * @summary Update a scene object
  */
 export const updateSceneObject = async (projectId: string,

@@ -27,6 +27,7 @@ it("preserves scene, timeline, settings and header order from the previous host 
     features.flatMap((f) => f.project?.commands ?? []).map((c) => c.name),
   ).toEqual([
     "AddCloudCommand",
+    "AddGlbCommand",
     "RemoveCloudCommand",
     "RemoveTrajectoryCommand",
     "RemoveSpeedCommand",

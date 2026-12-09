@@ -7,12 +7,13 @@ export async function uploadLibraryFile(file: File) {
   if (
     extension !== "ply" &&
     extension !== "sog" &&
+    extension !== "glb" &&
     extension !== "png" &&
     extension !== "jpg" &&
     extension !== "jpeg" &&
     extension !== "webp"
   ) {
-    throw new Error("Select a PLY, SOG, PNG, JPEG or WebP file");
+    throw new Error("Select a PLY, SOG, GLB, PNG, JPEG or WebP file");
   }
   const created = await createLibraryUpload({
     name: file.name,

@@ -1,0 +1,72 @@
+"use client";
+import { useEditorActions } from "@camera-path/actions";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useSceneModels } from "@camera-path/api/resources";
+import { useSceneInteraction } from "@camera-path/store";
+import type { SceneObject } from "@camera-path/types/api";
+import { Layers } from "lucide-react";
+import { SceneObjectInspector } from "./scene-object-inspector";
+import { SceneObjectTree } from "./scene-object-tree";
+
+export function SceneObjectsPanel() {
+  const { canEdit } = useAuth();
+  const { selectedObjectId } = useSceneInteraction();
+  const { selectObject } = useEditorActions();
+  const models = useSceneModels();
+  const objects = models.data?.data ?? [];
+  const selected = objects.find((object) => object.id === selectedObjectId);
+  const byParent = new Map<string | null, SceneObject[]>();
+  for (const object of objects) {
+    const children = byParent.get(object.parent_id);
+    if (children) children.push(object);
+    else byParent.set(object.parent_id, [object]);
+  }
+
+  return (
+    <details className="relative">
+      <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
+        <Layers className="size-3.5" aria-hidden /> Scene objects
+      </summary>
+      <section
+        aria-label="Scene objects"
+        className="absolute right-0 top-full mt-2 max-h-[min(65vh,28rem)] w-64 overflow-auto rounded-md border bg-background p-3 text-xs shadow-lg"
+      >
+        {models.isPending && (
+          <p className="text-muted-foreground">Loading objects…</p>
+        )}
+        {models.error && (
+          <p role="alert" className="text-destructive">
+            Could not load scene objects.
+          </p>
+        )}
+        {models.isSuccess && objects.length === 0 && (
+          <p className="text-muted-foreground">No scene objects.</p>
+        )}
+        <SceneObjectTree
+          byParent={byParent}
+          parentId={null}
+          selectedId={selectedObjectId}
+          onSelect={(object) =>
+            selectObject({
+              id: object.id,
+              name: canEdit ? object.name : undefined,
+            })
+          }
+        />
+        {selected && canEdit && (
+          <SceneObjectInspector
+            key={JSON.stringify([
+              selected.id,
+              selected.name,
+              selected.parent_id,
+              selected.visible,
+              selected.scale,
+            ])}
+            object={selected}
+            objects={objects}
+          />
+        )}
+      </section>
+    </details>
+  );
+}

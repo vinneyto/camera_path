@@ -12,4 +12,5 @@ export type SceneObjectFormat = typeof SceneObjectFormat[keyof typeof SceneObjec
 export const SceneObjectFormat = {
   ply: 'ply',
   sog: 'sog',
+  glb: 'glb',
 } as const;

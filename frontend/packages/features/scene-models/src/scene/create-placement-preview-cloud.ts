@@ -7,8 +7,12 @@ export function createPlacementPreviewCloud({
   hit,
   resourceKey,
 }: PlacementPreview): SceneObject {
-  if (asset.format !== "ply" && asset.format !== "sog") {
-    throw new Error("Only PLY and SOG assets can be placed in a scene");
+  if (
+    asset.format !== "ply" &&
+    asset.format !== "sog" &&
+    asset.format !== "glb"
+  ) {
+    throw new Error("Only PLY, SOG and GLB assets can be placed in a scene");
   }
   return {
     id: `cloud-placement-${resourceKey}`,

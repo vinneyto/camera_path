@@ -6,7 +6,7 @@ import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import Request
@@ -31,12 +31,7 @@ from camera_path.services.job_completion_models import (
     MessageModel,
 )
 from camera_path.services.job_images import JobImages
-from camera_path.services.library import (
-    IMAGE_FORMATS,
-    MAX_IMAGE_BYTES,
-    MAX_LIBRARY_FILE_BYTES,
-    LibraryFormat,
-)
+from camera_path.services.library import IMAGE_FORMATS, MAX_IMAGE_BYTES, MAX_LIBRARY_FILE_BYTES
 from camera_path.services.library_metadata import BoundingBox, LibraryError, canonical_uuid
 from camera_path.services.library_storage import has_library_file_header
 
@@ -49,7 +44,7 @@ ArtifactId = Annotated[str, Field(min_length=36, max_length=36)]
 
 class ArtifactFile(MessageModel):
     file_id: FileId
-    format: LibraryFormat
+    format: Literal["ply", "sog", "png", "jpg", "jpeg", "webp"]
     size_bytes: Annotated[StrictInt, Field(gt=0, le=MAX_LIBRARY_FILE_BYTES)]
     sha256: str = Field(pattern=r"^[a-fA-F0-9]{64}$")
 

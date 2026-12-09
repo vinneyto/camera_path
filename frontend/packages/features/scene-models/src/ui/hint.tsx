@@ -10,8 +10,10 @@ export function CloudPlacementHint() {
   return canEdit && mode === "orbit" && tool.activeTool === "cloud" ? (
     <div className="pointer-events-none hidden items-center gap-1.5 rounded-md border bg-background/85 px-2 py-1 text-[10px] text-muted-foreground shadow-sm backdrop-blur md:flex">
       <MousePointerClick className="size-3" />
-      Click to place cloud on a surface (origin if no hit); press Escape to
-      cancel
+      Click to place {tool.pendingCloud?.format === "glb"
+        ? "model"
+        : "cloud"}{" "}
+      on a surface (origin if no hit); press Escape to cancel
     </div>
   ) : null;
 }
