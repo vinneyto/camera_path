@@ -97,7 +97,7 @@ export function LibraryAssetList() {
                     {(asset.size_bytes / 1024 / 1024).toFixed(1)} MB ·{" "}
                     {new Date(asset.created_at).toLocaleDateString()}
                   </p>
-                  {(asset.format === "ply" || asset.format === "sog") && (
+                  {["ply", "sog", "glb"].includes(asset.format) && (
                     <p className="text-[11px] text-muted-foreground">
                       Rotation XYZ: {asset.default_rotation_deg.join("°, ")}° ·
                       Scale: {asset.default_scale}

@@ -112,6 +112,8 @@ class SceneObjectRepository:
             await session.refresh(record)
         if "visible" in values:
             record.visible = values["visible"]
+        if "name" in values:
+            record.name = values["name"]
         self._set_transform(record, values)
         return record
 

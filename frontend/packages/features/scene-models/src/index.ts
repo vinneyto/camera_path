@@ -2,8 +2,10 @@ import type { FeatureSlots } from "@camera-path/slots";
 import { SceneModels } from "./scene/scene";
 import { CloudPlacementHint } from "./ui/hint";
 import { AddCloudCommand } from "./commands/add-cloud-command";
+import { AddGlbCommand } from "./commands/add-glb-command";
 import { RemoveCloudCommand } from "./commands/remove-cloud-command";
 import { TransformToolbar } from "./ui/transform-toolbar";
+import { SceneObjectsPanel } from "./ui/scene-objects-panel";
 import { SceneObjectLifecycleEffect } from "./model/scene-object-lifecycle-effect";
 
 export const slots = {
@@ -11,7 +13,7 @@ export const slots = {
     root: [SceneObjectLifecycleEffect],
     scene: [SceneModels],
     hints: [CloudPlacementHint],
-    toolbar: [TransformToolbar],
-    commands: [AddCloudCommand, RemoveCloudCommand],
+    toolbar: [SceneObjectsPanel, TransformToolbar],
+    commands: [AddCloudCommand, AddGlbCommand, RemoveCloudCommand],
   },
 } as const satisfies FeatureSlots;

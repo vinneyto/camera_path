@@ -21,9 +21,10 @@ vi.mock("@camera-path/render-pipeline", async (original) => ({
   useOptionalRenderPipeline: () => (pipeline.enabled ? {} : null),
 }));
 
-vi.mock("@sparkjsdev/spark", async () => {
+vi.mock("@sparkjsdev/spark", async (original) => {
   const { Mesh, MeshBasicMaterial, Object3D } = await import("three");
   return {
+    ...(await original<typeof import("@sparkjsdev/spark")>()),
     SparkRenderer: class extends Mesh {
       constructor(options: {
         transparent?: boolean;

@@ -18,6 +18,7 @@ from camera_path.persistence.records import (
 )
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.glb import validate_glb
 from camera_path.services.io import blocking_io
 from camera_path.services.library_metadata import (
     BoundingBox,
@@ -34,7 +35,7 @@ MAX_PENDING_UPLOAD_BYTES = 16 * 1024**3
 UPLOAD_RESERVATION_WINDOW = timedelta(days=2)
 MAX_IMAGE_BYTES = 20 * 1024**2
 IMAGE_FORMATS = {"png", "jpg", "jpeg", "webp"}
-LibraryFormat = Literal["ply", "sog", "png", "jpg", "jpeg", "webp"]
+LibraryFormat = Literal["ply", "sog", "glb", "png", "jpg", "jpeg", "webp"]
 
 
 def thumbnail_type(key: str, header: bytes) -> str | None:
@@ -329,6 +330,8 @@ class LibraryService:
             raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
         if upload.format in IMAGE_FORMATS:
             await blocking_io(lambda: self.validate_image(upload.object_key, upload.format))
+        if upload.format == "glb":
+            await blocking_io(lambda: self.validate_glb(upload.object_key, upload.size_bytes))
         await self.check_thumbnail(upload.thumbnail_key)
 
         async with self.repository.sessions.begin() as session:
@@ -349,6 +352,16 @@ class LibraryService:
                 record.status = LibraryAssetStatus.READY
                 await session.flush()
         return await self._model(record, request)
+
+    def validate_glb(self, key: str, size: int) -> None:
+        try:
+            with self.storage.open_reader(key) as stream:
+                validate_glb(stream, size)
+        except (ValueError, RecursionError) as error:
+            detail = str(error) if type(error) is ValueError else "Invalid GLB JSON or resource"
+            raise HTTPException(422, detail) from error
+        except FileNotFoundError as error:
+            raise HTTPException(422, "Uploaded GLB file is missing") from error
 
     def validate_image(self, key: str, file_format: str) -> None:
         from io import BytesIO

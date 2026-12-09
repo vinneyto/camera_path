@@ -5,7 +5,7 @@ import { Color, Group, Mesh, MeshLambertMaterial } from "three";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { createScenePrimitiveGeometry } from "./create-scene-primitive-geometry";
 import { parseScenePrimitive } from "./parse-scene-primitive";
-import { primitiveSurfaceHit } from "./primitive-surface-hit";
+import { meshSurfaceHit } from "./mesh-surface-hit";
 import {
   PRIMITIVE_DEFAULT_COLOR,
   PRIMITIVE_HOVER_GAIN,
@@ -105,19 +105,19 @@ export function PrimitiveSurface({
             onPointerDown: onSurfacePointerDown
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerDown(primitiveSurfaceHit(event), event);
+                  onSurfacePointerDown(meshSurfaceHit(event), event);
                 }
               : undefined,
             onPointerMove: onSurfacePointerMove
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerMove(primitiveSurfaceHit(event), event);
+                  onSurfacePointerMove(meshSurfaceHit(event), event);
                 }
               : undefined,
             onPointerUp: onSurfacePointerUp
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerUp(primitiveSurfaceHit(event), event);
+                  onSurfacePointerUp(meshSurfaceHit(event), event);
                 }
               : undefined,
             onPointerOut,

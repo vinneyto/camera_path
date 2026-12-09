@@ -7,6 +7,7 @@
  */
 
 export interface SceneObjectUpdate {
+  name?: string | null;
   parent_id?: string | null;
   position?: [number, number, number] | null;
   quaternion?: [number, number, number, number] | null;

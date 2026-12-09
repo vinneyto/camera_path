@@ -18,6 +18,7 @@ from camera_path.services.scene_transforms import (
 )
 
 Vec3 = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+SceneAssetFormat = Literal["ply", "sog", "glb"]
 Positive = Annotated[FiniteFloat, Field(gt=0)]
 Scale3 = tuple[Positive, Positive, Positive]
 Quaternion = Annotated[
@@ -39,7 +40,7 @@ class SceneObject(BaseModel):
     quaternion: Quaternion
     scale: Scale3
     name: str
-    format: Literal["ply", "sog"] | None
+    format: SceneAssetFormat | None
     download_url: str | None
 
 
@@ -65,6 +66,7 @@ class SceneObjectCreate(BaseModel):
 
 class SceneObjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
     parent_id: str | None = None
     sort_order: int | None = Field(default=None, ge=0)
     visible: bool | None = None
@@ -79,6 +81,10 @@ class SceneObjectUpdate(BaseModel):
         for field in self.model_fields_set - {"parent_id"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
+        if self.name is not None:
+            self.name = self.name.strip()
+            if not self.name:
+                raise ValueError("Scene object name cannot be blank")
         return self
 
 
@@ -160,8 +166,8 @@ class SceneObjectService:
                     )
                     if file is None:
                         raise KeyError("Library asset file not found in this asset")
-                    if file.format not in {"ply", "sog"}:
-                        raise ValueError("Only PLY and SOG assets can be placed in a scene")
+                    if file.format not in {"ply", "sog", "glb"}:
+                        raise ValueError("Only PLY, SOG and GLB assets can be placed in a scene")
                     quaternion = data.quaternion or quaternion_from_euler_xyz(
                         tuple(getattr(asset, f"default_rotation_{axis}_deg") for axis in "xyz")
                     )

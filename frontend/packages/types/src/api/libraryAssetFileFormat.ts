@@ -12,6 +12,7 @@ export type LibraryAssetFileFormat = typeof LibraryAssetFileFormat[keyof typeof 
 export const LibraryAssetFileFormat = {
   ply: 'ply',
   sog: 'sog',
+  glb: 'glb',
   png: 'png',
   jpg: 'jpg',
   jpeg: 'jpeg',

@@ -27,6 +27,7 @@ vi.mock("@sparkjsdev/spark", async () => {
     DoubleSide,
   } = await import("three");
   return {
+    SplatFileType: { PLY: "ply", PCSOGSZIP: "pcsogszip" },
     SparkRenderer: class extends Mesh {
       constructor() {
         super(
@@ -100,9 +101,10 @@ describe("Spark reference backend", () => {
     const backend = new SparkGaussianRenderingBackend({ renderer });
 
     const cloud = await backend.createCloud(
-      { kind: "url", url: "/assets/cloud.ply" },
+      { kind: "url", url: "/api/v1/library/asset/content", format: "sog" },
       { name: "cloud-1" },
     );
+    expect(cloud.object).toMatchObject({ options: { fileType: "pcsogszip" } });
     expect(cloud.object.parent).toBeNull();
     expect(cloud.object.name).toBe("cloud-1");
     expect(cloud.bounds?.center).toEqual([0, 0, 0]);

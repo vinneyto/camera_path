@@ -54,7 +54,7 @@ async def download_local_library_content(asset_id: str, request: Request) -> Fil
     path = storage.path(asset.object_key)
     if not path.is_file():
         raise HTTPException(404, "Library file is missing")
-    media_type = None
+    media_type = "model/gltf-binary" if asset.format == "glb" else None
     if asset.format in IMAGE_FORMATS:
         with path.open("rb") as stream:
             media_type = thumbnail_type(asset.object_key, stream.read(12))
@@ -70,7 +70,8 @@ async def download_local_library_file(
     file = next((f for f in asset.files if f.id == file_id), None)
     if asset.status != "ready" or file is None or not storage.path(file.object_key).is_file():
         raise HTTPException(404)
-    return FileResponse(storage.path(file.object_key), media_type="application/octet-stream")
+    media_type = "model/gltf-binary" if file.format == "glb" else "application/octet-stream"
+    return FileResponse(storage.path(file.object_key), media_type=media_type)
 
 
 @router.get("/{asset_id}/thumbnail", name="download_local_library_thumbnail")

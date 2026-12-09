@@ -13,6 +13,7 @@ interface LibraryAssetDetailsProps {
 export function LibraryAssetDetails({ assetId }: LibraryAssetDetailsProps) {
   const asset = useLibraryAssetResource(assetId);
   const current = asset.data?.status === 200 ? asset.data.data : null;
+  const isModel = current && ["ply", "sog", "glb"].includes(current.format);
 
   return (
     <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 px-5 py-12">
@@ -34,7 +35,7 @@ export function LibraryAssetDetails({ assetId }: LibraryAssetDetailsProps) {
             <LibraryAssetThumbnail
               url={current.thumbnail_url}
               name={current.name}
-              large={current.format !== "ply" && current.format !== "sog"}
+              large={!isModel}
             />
             <h1 className="mt-4 break-words text-xl font-semibold">
               {current.name}
@@ -81,7 +82,7 @@ export function LibraryAssetDetails({ assetId }: LibraryAssetDetailsProps) {
           </>
         )}
       </div>
-      {current && (current.format === "ply" || current.format === "sog") && (
+      {current && isModel && (
         <EditorOnly>
           <LibraryAssetDefaults asset={current} />
         </EditorOnly>

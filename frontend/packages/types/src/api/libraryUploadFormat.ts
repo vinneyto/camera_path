@@ -12,6 +12,7 @@ export type LibraryUploadFormat = typeof LibraryUploadFormat[keyof typeof Librar
 export const LibraryUploadFormat = {
   ply: 'ply',
   sog: 'sog',
+  glb: 'glb',
   png: 'png',
   jpg: 'jpg',
   jpeg: 'jpeg',

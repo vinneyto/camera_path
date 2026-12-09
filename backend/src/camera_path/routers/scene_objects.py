@@ -74,7 +74,7 @@ async def create_scene_object(
     response_model=SceneObject,
     operation_id="updateSceneObject",
     summary="Update a scene object",
-    description="Change local transform, parent, visibility or ordering of a scene object.",
+    description="Change name, local transform, parent, visibility or ordering of a scene object.",
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated
