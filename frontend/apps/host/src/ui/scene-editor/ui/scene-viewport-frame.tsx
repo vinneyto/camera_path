@@ -21,11 +21,14 @@ export function SceneViewportFrame({
       onPointerLeave={onScenePointerLeave}
     >
       <ViewportProvider>
-        {available &&
-          renderScene({
-            background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
-            dark,
-          })}
+        {available && (
+          <div className="h-full w-full touch-none [&_canvas]:touch-none">
+            {renderScene({
+              background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
+              dark,
+            })}
+          </div>
+        )}
         {available === false && <SceneMessage message={unavailableMessage} />}
         {available && (
           <div className="absolute left-3 top-3">
