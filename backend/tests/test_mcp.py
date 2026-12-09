@@ -1,0 +1,297 @@
+import asyncio
+import json
+import os
+import stat
+import sys
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from conftest import create_editor_app
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from camera_path.agent import command_executor
+from camera_path.agent.command_registry import COMMANDS
+from camera_path.config import Settings
+from camera_path.mcp_credentials import McpCredentials
+from camera_path.mcp_server import create_mcp_app
+from camera_path.persistence.records import McpKeyRecord
+
+
+@pytest.fixture
+async def project_with_mcp(tmp_path):
+    database_url = f"sqlite+aiosqlite:///{tmp_path / 'mcp.sqlite3'}"
+    public = create_editor_app(
+        Settings(_env_file=None, database_url=database_url, library_directory=tmp_path / "library")
+    )
+    repository = public.state.project_repository
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=public), base_url="http://public"
+    ) as rest:
+        created = await rest.post("/api/v1/projects", json={"name": "Scene"})
+        assert created.status_code == 201
+        project_id = created.json()["id"]
+        primitive = await rest.post(
+            f"/api/v1/projects/{project_id}/scene-objects",
+            json={"primitive": '{"type":"cube"}', "position": [1, 2, 3]},
+            headers={"If-Match": created.headers["etag"]},
+        )
+        assert primitive.status_code == 201
+        await public.state.chat_service.save_user_message(project_id, "message", "Private message")
+        other = await rest.post("/api/v1/projects", json={"name": "Other project"})
+        assert other.status_code == 201
+        public.dependency_overrides.clear()
+        keys = McpCredentials(repository.session_factory)
+        try:
+            yield rest, database_url, keys, project_id, other.json()["id"], primitive.json()["id"]
+        finally:
+            await repository.close()
+
+
+@asynccontextmanager
+async def mcp_client(transport, token):
+    async with (
+        httpx.AsyncClient(
+            transport=transport,
+            base_url="http://localhost",
+            headers={"Authorization": f"Bearer {token}"},
+        ) as http,
+        streamable_http_client(str(http.base_url.join("/mcp")), http_client=http) as (
+            incoming,
+            outgoing,
+            session_id,
+        ),
+        ClientSession(incoming, outgoing) as client,
+    ):
+        await client.initialize()
+        assert session_id() is None
+        yield client, http
+
+
+async def test_mcp_uses_the_shared_handlers_and_edits_the_scene(project_with_mcp, monkeypatch):
+    rest, database_url, keys, project, _, primitive = project_with_mcp
+    private = create_mcp_app(database_url)
+    writer = await keys.issue(project, "hermes-telegram", can_write=True)
+    handler = COMMANDS["set_default_speed"].handler
+    dispatch = AsyncMock(wraps=handler)
+    monkeypatch.setattr(
+        command_executor,
+        "COMMANDS",
+        {
+            **COMMANDS,
+            "set_default_speed": replace(COMMANDS["set_default_speed"], handler=dispatch),
+        },
+    )
+    assert (await rest.post("/mcp")).status_code == 404
+    assert (await rest.post("/api/v1/mcp")).status_code == 404
+    assert (await rest.get(f"/api/v1/projects/{project}/scene-objects")).status_code == 200
+    async with (
+        private.router.lifespan_context(private),
+        mcp_client(httpx.ASGITransport(app=private), writer.token) as (client, _),
+    ):
+        tools = {item.name: item for item in (await client.list_tools()).tools}
+        assert set(tools) == {"get_project_state", "set_default_speed"}
+        assert (
+            tools["set_default_speed"].inputSchema["properties"]["speed"]
+            == (COMMANDS["set_default_speed"].input_schema["properties"]["speed"])
+        )
+        original = await client.call_tool("get_project_state", {"project_id": project})
+        assert original.isError is False
+        snapshot = original.structuredContent
+        assert snapshot["scene_objects"][0]["id"] == primitive
+        assert snapshot["scene_objects"][0]["primitive"]["type"] == "cube"
+        assert snapshot["scene_objects"][0]["position"] == [1, 2, 3]
+        assert "Private message" not in original.content[0].text
+
+        arguments = {
+            "project_id": project,
+            "speed": 3.25,
+            "expected_revision": snapshot["revision"],
+        }
+        result = await client.call_tool("set_default_speed", arguments)
+        assert result.isError is False
+        dispatch.assert_awaited_once()
+        assert dispatch.await_args.args[1] == {"speed": 3.25}
+        updated = await rest.get(f"/api/v1/projects/{project}/motion")
+        assert updated.json()["default_speed"] == 3.25
+        assert updated.headers["etag"] == f'"{result.structuredContent["revision"]}"'
+
+        stale = await client.call_tool("set_default_speed", arguments)
+        assert stale.isError and stale.structuredContent["code"] == "revision_conflict"
+        dispatch.assert_awaited_once()
+        restored = await client.call_tool(
+            "set_default_speed",
+            {
+                **arguments,
+                "speed": snapshot["motion_profile"]["default_speed"],
+                "expected_revision": result.structuredContent["revision"],
+            },
+        )
+        assert restored.isError is False
+        assert (await rest.get(f"/api/v1/projects/{project}/motion")).json()["default_speed"] == 1
+
+
+async def test_mcp_authorizes_calls_and_revokes_keys_independently(project_with_mcp):
+    rest, database_url, keys, project, other, _ = project_with_mcp
+    private = create_mcp_app(database_url)
+    writer = await keys.issue(project, "hermes-telegram", can_write=True)
+    reader = await keys.issue(project, "camera-path-chat")
+    assert writer.token != reader.token
+    async with keys.sessions() as store:
+        record = await store.get(McpKeyRecord, writer.id)
+        assert record.digest != writer.token and len(record.digest) == 64
+
+    args = {"project_id": other, "speed": 5, "expected_revision": 0}
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "set_default_speed", "arguments": args},
+    }
+    transport = httpx.ASGITransport(app=private)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as anonymous:
+        assert (await anonymous.post("/mcp", json=request)).status_code == 401
+        headers = {"Origin": "https://untrusted.example"}
+        assert (await anonymous.get("/mcp", headers=headers)).status_code == 403
+        assert (
+            await anonymous.post(
+                "/mcp", json=request, headers={"Authorization": "Bearer cpkey_wrong"}
+            )
+        ).status_code == 401
+
+    async with private.router.lifespan_context(private):
+        async with mcp_client(transport, writer.token) as (client, http):
+            for name, arguments in (
+                ("get_project_state", {"project_id": other}),
+                ("set_default_speed", args),
+            ):
+                result = await client.call_tool(name, arguments)
+                assert result.isError and result.structuredContent["code"] == "forbidden"
+            for forbidden in (
+                "delete_anchor",
+                "submit_job",
+                "start_chat_job",
+                "create_library_asset",
+                "update_scene_object",
+                "fetch_url",
+            ):
+                result = await client.call_tool(forbidden, {"project_id": project})
+                assert result.isError and result.structuredContent["code"] == "tool_unavailable"
+            valid = await client.call_tool("get_project_state", {"project_id": project})
+            revision = valid.structuredContent["revision"]
+            for invalid in (
+                {"project_id": project, "speed": 5},
+                {"project_id": project, "speed": 5, "expected_revision": True},
+                {"project_id": project, "speed": -1, "expected_revision": revision},
+            ):
+                result = await client.call_tool("set_default_speed", invalid)
+                assert result.isError and result.structuredContent["code"] == "invalid_arguments"
+            await keys.revoke(writer.id)
+            assert (await http.post("/mcp", json=request)).status_code == 401
+
+        async with mcp_client(transport, reader.token) as (client, _):
+            assert [tool.name for tool in (await client.list_tools()).tools] == [
+                "get_project_state"
+            ]
+            result = await client.call_tool("get_project_state", {"project_id": project})
+            assert result.isError is False
+            denied = await client.call_tool(
+                "set_default_speed", {**args, "project_id": project, "expected_revision": revision}
+            )
+            assert denied.isError and denied.structuredContent["code"] == "forbidden"
+    for project_id in (project, other):
+        assert (await rest.get(f"/api/v1/projects/{project_id}/motion")).json()[
+            "default_speed"
+        ] == 1
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the private listener uses POSIX Unix sockets")
+async def test_mcp_cli_serves_the_standard_client_over_a_private_socket(tmp_path, project_with_mcp):
+    _, database_url, _, project, _, _ = project_with_mcp
+    environment = {
+        "PATH": os.environ["PATH"],
+        "CAMERA_PATH_DATABASE_URL": database_url,
+        "CAMERA_PATH_AUTH_SECOND_FACTOR": "off",
+    }
+    cli = [sys.executable, "-m", "camera_path.mcp_cli"]
+    issue = await asyncio.create_subprocess_exec(
+        *cli,
+        "issue",
+        "--project-id",
+        project,
+        "--name",
+        "fixture",
+        cwd=tmp_path,
+        env=environment,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(issue.communicate(), timeout=10)
+    assert issue.returncode == 0, stderr.decode()
+    issued = json.loads(stdout)
+
+    with TemporaryDirectory(prefix="cp-mcp-") as directory:
+        path = Path(directory) / "mcp.sock"
+        with (tmp_path / "mcp.log").open("wb") as log:
+            server = await asyncio.create_subprocess_exec(
+                *cli,
+                "serve",
+                "--socket",
+                str(path),
+                cwd=tmp_path,
+                env=environment,
+                stdout=log,
+                stderr=log,
+            )
+            try:
+                async with asyncio.timeout(10):
+                    async with httpx.AsyncClient(
+                        transport=httpx.AsyncHTTPTransport(uds=str(path))
+                    ) as probe:
+                        while True:
+                            assert server.returncode is None, (tmp_path / "mcp.log").read_text()
+                            try:
+                                response = await probe.get("http://localhost/mcp")
+                            except httpx.ConnectError:
+                                await asyncio.sleep(0.02)
+                            else:
+                                assert response.status_code == 401
+                                break
+                assert stat.S_IMODE(path.stat().st_mode) == 0o660
+                async with mcp_client(httpx.AsyncHTTPTransport(uds=str(path)), issued["token"]) as (
+                    client,
+                    http,
+                ):
+                    assert [item.name for item in (await client.list_tools()).tools] == [
+                        "get_project_state"
+                    ]
+                    headers = {"Host": "untrusted.example"}
+                    assert (await http.get("/mcp", headers=headers)).status_code == 421
+                    headers = {"Origin": "https://untrusted.example"}
+                    assert (await http.get("/mcp", headers=headers)).status_code == 403
+                    revoke = await asyncio.create_subprocess_exec(
+                        *cli,
+                        "revoke",
+                        issued["id"],
+                        cwd=tmp_path,
+                        env=environment,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    _, stderr = await asyncio.wait_for(revoke.communicate(), timeout=10)
+                    assert revoke.returncode == 0, stderr.decode()
+                    assert (await http.get("/mcp")).status_code == 401
+            finally:
+                if server.returncode is None:
+                    server.terminate()
+                    try:
+                        await asyncio.wait_for(server.wait(), timeout=10)
+                    except TimeoutError:
+                        server.kill()
+                        await server.wait()
+                        raise
+        assert not path.exists()

@@ -39,10 +39,12 @@ class ChatCommandContext:
     message_id: str
     request: Request | None
     allow_destructive: bool
+    scene_tools: SceneAgentTools | None
 
 
+SceneStateReader = Callable[[str], Awaitable[list[dict[str, Any]]]]
 CommandHandler = Callable[
-    [Project, dict[str, Any], SceneAgentTools | None, ChatCommandContext | None],
+    [Project, dict[str, Any], SceneStateReader | None, ChatCommandContext | None],
     Awaitable[dict[str, Any]],
 ]
 
@@ -61,13 +63,13 @@ class CommandDefinition:
 async def _read_project(
     draft: Project,
     _arguments: dict[str, Any],
-    scene: SceneAgentTools | None,
+    read_scene: SceneStateReader | None,
     _chat: ChatCommandContext | None,
 ) -> dict[str, Any]:
     state = project_state(draft)
-    if scene is not None:
+    if read_scene is not None:
         state["project_id"] = draft.id
-        state["scene_objects"] = await scene.state(draft.id)
+        state["scene_objects"] = await read_scene(draft.id)
     return state
 
 
@@ -75,7 +77,7 @@ async def _run_draft(
     name: str,
     draft: Project,
     arguments: dict[str, Any],
-    _scene: SceneAgentTools | None,
+    _read_scene: SceneStateReader | None,
     _chat: ChatCommandContext | None,
 ) -> dict[str, Any]:
     return apply_draft_command(draft, name, arguments)
@@ -85,11 +87,11 @@ async def _run_scene(
     name: str,
     draft: Project,
     arguments: dict[str, Any],
-    scene: SceneAgentTools | None,
+    _read_scene: SceneStateReader | None,
     chat: ChatCommandContext | None,
 ) -> dict[str, Any]:
-    assert scene is not None and chat is not None
-    return await scene.execute(
+    assert chat is not None and chat.scene_tools is not None
+    return await chat.scene_tools.execute(
         draft,
         chat.message_id,
         name,

@@ -20,6 +20,7 @@ dependencies = [
     "pydantic>=2.13.5",
     "jsonschema>=4.25,<5",
     "pillow>=13,<14",
+    "mcp>=1.30,<2",
 ]
 
 [dependency-groups]
@@ -38,6 +39,7 @@ editor-delete = "camera_path.auth_cli:run_delete"
 telegram-auth = "camera_path.telegram_auth_cli:run"
 camera-path-agent-issuer = "camera_path.agent_key_issuer:run"
 camera-path-agent-bootstrap = "camera_path.agent_key_bootstrap:run"
+camera-path-mcp = "camera_path.mcp_cli:run"
 
 [project.optional-dependencies]
 aws = [
