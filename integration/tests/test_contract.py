@@ -8,8 +8,6 @@ PUBLIC_AUTH_WRITES = {
     "/api/v1/auth/login",
     "/api/v1/auth/verify",
     "/api/v1/auth/resend",
-    "/api/v1/auth/password-reset/request",
-    "/api/v1/auth/password-reset/complete",
     "/api/v1/auth/cli/device",
     "/api/v1/auth/cli/token",
 }

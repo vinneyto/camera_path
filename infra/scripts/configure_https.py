@@ -32,7 +32,7 @@ def wait_dns(domain, expected_ip):
 def nginx_config(domain):
     return f'''map $uri $camera_path_auth_peer {{
     default "";
-    ~^/api/v1/auth/(login|verify|resend|password-reset/(request|complete)|cli/(device|token))$ $binary_remote_addr;
+    ~^/api/v1/auth/(login|verify|resend|change-password|cli/(device|token))$ $binary_remote_addr;
 }}
 limit_req_zone $camera_path_auth_peer zone=camera_path_auth:10m rate=5r/s;
 server {{

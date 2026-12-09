@@ -975,6 +975,33 @@
         "title": "ChallengeResponse",
         "type": "object"
       },
+      "ChangePasswordRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Current Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "new_password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 8,
+            "title": "New Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "ChangePasswordRequest",
+        "type": "object"
+      },
       "ChatAttachment": {
         "properties": {
           "format": {
@@ -3947,88 +3974,6 @@
         "title": "PassState",
         "type": "object"
       },
-      "PasswordResetConfirmation": {
-        "additionalProperties": false,
-        "properties": {
-          "challenge_id": {
-            "maxLength": 64,
-            "minLength": 32,
-            "pattern": "^[A-Za-z0-9_-]+$",
-            "title": "Challenge Id",
-            "type": "string"
-          },
-          "code": {
-            "format": "password",
-            "maxLength": 8,
-            "minLength": 8,
-            "title": "Code",
-            "type": "string",
-            "writeOnly": true
-          },
-          "current_password": {
-            "format": "password",
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Current Password",
-            "type": "string",
-            "writeOnly": true
-          },
-          "new_password": {
-            "format": "password",
-            "maxLength": 1024,
-            "minLength": 8,
-            "title": "New Password",
-            "type": "string",
-            "writeOnly": true
-          }
-        },
-        "required": [
-          "challenge_id",
-          "code",
-          "current_password",
-          "new_password"
-        ],
-        "title": "PasswordResetConfirmation",
-        "type": "object"
-      },
-      "PasswordResetRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "current_password": {
-            "format": "password",
-            "maxLength": 1024,
-            "minLength": 1,
-            "title": "Current Password",
-            "type": "string",
-            "writeOnly": true
-          },
-          "username": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "username",
-          "current_password"
-        ],
-        "title": "PasswordResetRequest",
-        "type": "object"
-      },
-      "PasswordResetResponse": {
-        "properties": {
-          "challenge_id": {
-            "title": "Challenge Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "challenge_id"
-        ],
-        "title": "PasswordResetResponse",
-        "type": "object"
-      },
       "ProjectCreate": {
         "properties": {
           "name": {
@@ -5811,6 +5756,62 @@
         ]
       }
     },
+    "/api/v1/auth/change-password": {
+      "post": {
+        "description": "Verify the current password, rotate credentials and return a replacement session.",
+        "operationId": "changeEditorPassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Incorrect current password or unchanged password."
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many password change attempts."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change the signed-in editor's password",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/cli/decision": {
       "post": {
         "description": "Approve or deny a displayed device code as the signed-in editor.",
@@ -6016,89 +6017,6 @@
           }
         ],
         "summary": "Sign out",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/api/v1/auth/password-reset/complete": {
-      "post": {
-        "description": "Verify the current password and code before replacing the password.",
-        "operationId": "completeEditorPasswordReset",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordResetConfirmation"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "400": {
-            "description": "Invalid, exhausted, or expired reset challenge."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "429": {
-            "description": "Too many password reset attempts."
-          }
-        },
-        "summary": "Change the editor password",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/api/v1/auth/password-reset/request": {
-      "post": {
-        "description": "Acknowledge every request. Deliver a code after verifying the current password.",
-        "operationId": "requestEditorPasswordReset",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordResetRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PasswordResetResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Request a password change code",
         "tags": [
           "Auth"
         ]

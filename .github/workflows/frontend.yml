@@ -51,13 +51,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.10.3"
-      - name: Password setup through the Next.js proxy and real backend
+      - name: Temporary sign-in and password change through the Next.js proxy
         env:
           CP_TEST_AUTH_PROXY: "1"
         run: |
           uv sync --frozen --project backend
           uv sync --frozen --project integration
-          integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_telegram_auth.py -k test_password_setup_through_next_proxy
+          integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_telegram_auth.py::test_temporary_login_and_password_change_through_next_proxy
       - run: npm run build
         working-directory: frontend
 

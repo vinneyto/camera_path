@@ -244,16 +244,6 @@ class Backend:
         )
         return response
 
-    def complete_password_reset(self, payload):
-        # The fake inbox can observe delivery before the server commits its confirmation.
-        for _ in range(10):
-            response = self.client.post("/api/v1/auth/password-reset/complete", json=payload)
-            if response.status_code != 400:
-                break
-            time.sleep(0.1)
-        assert response.status_code == 204
-        assert response.content == b""
-
     def seed_legacy_job(
         self, prompt="A wooden chair", *, kind="generation", data=None, start=False, name=None
     ):

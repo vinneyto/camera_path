@@ -4,7 +4,6 @@ import re
 import secrets
 import select
 import subprocess
-import time
 
 import pytest
 from conftest import ROOT, Backend
@@ -63,7 +62,7 @@ def telegram_backend(tmp_path, request):
     if fresh == "browser-setup":
         backend.editor_command += ["--telegram-user-id", str(USER_ID)]
     try:
-        backend.setup(bootstrap_editor=fresh)
+        backend.setup(bootstrap_editor=fresh == "browser-setup")
         yield backend
     finally:
         backend.close()
@@ -236,53 +235,42 @@ def test_production_telegram_login_after_host_recovery(telegram_backend):
     b.request("GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {old_session}"})
 
 
-def request_password_reset(backend, username):
-    response = backend.request(
-        "POST",
-        f"{AUTH}/password-reset/request",
-        202,
-        json={"username": username, "current_password": backend.password},
-        auth=False,
-    )
-    assert response.headers["cache-control"] == "no-store"
-    assert response.json().keys() == {"challenge_id"}
-    return response.json()["challenge_id"]
-
-
-def reset_password(backend, *, expected_chat_id=CHAT_ID):
-    inbox = backend.directory / "telegram.jsonl"
-    previous = len(inbox.read_text().splitlines()) if inbox.exists() else 0
-    challenge_id = request_password_reset(backend, backend.email)
-    deadline = time.monotonic() + 5
-    while not inbox.exists() or len(inbox.read_text().splitlines()) <= previous:
-        assert time.monotonic() < deadline, "No Telegram password reset message arrived"
-        time.sleep(0.02)
+def change_password(backend):
     password = secrets.token_urlsafe(24)
-    code = telegram_code(
-        backend, expected_chat_id=expected_chat_id, purpose="password change", digits=8
+    result = backend.request(
+        "POST",
+        f"{AUTH}/change-password",
+        json={"current_password": backend.password, "new_password": password},
     )
-    backend.complete_password_reset(
-        {
-            "challenge_id": challenge_id,
-            "code": code,
-            "current_password": backend.password,
-            "new_password": password,
-        }
-    )
+    assert result.headers["cache-control"] == "no-store"
+    backend.token = result.json()["access_token"]
     backend.password = password
 
 
 @pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
-def test_bootstrap_completes_password_and_telegram_in_browser(telegram_backend):
+def test_temporary_password_signs_in_with_telegram_and_can_be_changed(telegram_backend):
     b = telegram_backend
     output = b.setup_instructions
-    assert "https://frontend.example.test/password-recovery" in output
+    assert "https://frontend.example.test/change-password" in output
     assert "https://t.me/CameraPathTestBot" in output and str(USER_ID) not in output
-    password_challenge(b, expected=401)
-    assert not (b.directory / "telegram.jsonl").exists()
-
-    reset_password(b, expected_chat_id=USER_ID)
+    path = b.directory / "telegram.jsonl"
+    assert not path.exists()
+    b.request(
+        "POST",
+        f"{AUTH}/change-password",
+        401,
+        auth=False,
+        json={"current_password": b.password, "new_password": "different fixture password"},
+    )
     telegram_sign_in(b, expected_chat_id=USER_ID)
+    b.project("Created while signed in with a temporary password")
+    b.request("POST", f"{AUTH}/api-keys", 201, json={"role": "agent", "name": "Temporary sign-in"})
+    count = len(path.read_text().splitlines())
+    change_password(b)
+    assert len(path.read_text().splitlines()) == count
+    b.request("GET", f"{AUTH}/session")
+    assert b.request("GET", f"{AUTH}/api-keys").json() == []
+
     identity = b.request("GET", TELEGRAM).json()["identity"]
     assert identity["external_user_id"] == str(USER_ID)
     assert identity["verified_at"] > 0
@@ -301,33 +289,10 @@ def test_bootstrap_completes_password_and_telegram_in_browser(telegram_backend):
 
 
 @pytest.mark.parametrize("telegram_backend", [True], indirect=True)
-def test_first_password_and_credential_revocation_with_telegram(telegram_backend):
+def test_password_change_revokes_credentials_with_telegram(telegram_backend):
     b = telegram_backend
-    assert "Change it within 24 hours" in b.setup_instructions
-    password_challenge(b, expected=401)
-    denied = request_password_reset(b, b.email)
-    request_password_reset(b, "unknown@example.test")
-    b.request(
-        "POST",
-        f"{AUTH}/password-reset/request",
-        422,
-        json={"username": b.email, "current_password": b.password, "chat_id": CHAT_ID},
-    )
-    b.request(
-        "POST",
-        f"{AUTH}/password-reset/complete",
-        400,
-        json={
-            "challenge_id": denied,
-            "code": "00000000",
-            "current_password": b.password,
-            "new_password": "different fixture password",
-        },
-    )
-    assert not (b.directory / "telegram.jsonl").exists()
+    password_challenge(b, expected=503)
     enroll_from_host(b)
-
-    reset_password(b)
     telegram_sign_in(b)
     old_session, old_password = b.token, b.password
     identity = b.request("GET", TELEGRAM).json()["identity"]
@@ -359,7 +324,7 @@ def test_first_password_and_credential_revocation_with_telegram(telegram_backend
     pending = password_challenge(b)
     pending_code = telegram_code(b)
 
-    reset_password(b)
+    change_password(b)
     b.request("GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {old_session}"})
     b.request(
         "POST",
@@ -384,9 +349,9 @@ def test_first_password_and_credential_revocation_with_telegram(telegram_backend
 def test_delete_recreate_revokes_auth_and_preserves_content(telegram_backend):
     b = telegram_backend
     original_temporary = b.password
-    reset_password(b, expected_chat_id=USER_ID)
-    original_password = b.password
     telegram_sign_in(b, expected_chat_id=USER_ID)
+    change_password(b)
+    original_password = b.password
     original_session = b.token
     project = b.project()
     anchor = project.anchor("Keep")
@@ -456,7 +421,6 @@ def test_delete_recreate_revokes_auth_and_preserves_content(telegram_backend):
     b.request(
         "POST", f"{AUTH}/login", 401, json={"username": b.email, "password": original_password}
     )
-    password_challenge(b, expected=401)
     b.request(
         "GET", f"{AUTH}/session", 401, headers={"Authorization": f"Bearer {original_session}"}
     )
@@ -474,7 +438,6 @@ def test_delete_recreate_revokes_auth_and_preserves_content(telegram_backend):
             401,
             headers={"Authorization": f"Bearer {token}"},
         )
-    reset_password(b, expected_chat_id=USER_ID)
     telegram_sign_in(b, expected_chat_id=USER_ID)
     assert b.request("GET", f"{AUTH}/api-keys").json() == []
     assert b.request("GET", TELEGRAM).json()["identity"]["external_user_id"] == str(USER_ID)
@@ -482,14 +445,14 @@ def test_delete_recreate_revokes_auth_and_preserves_content(telegram_backend):
 
 @pytest.mark.skipif(not os.environ.get("CP_TEST_AUTH_PROXY"), reason="requires frontend npm ci")
 @pytest.mark.parametrize("telegram_backend", ["browser-setup"], indirect=True)
-def test_password_setup_through_next_proxy(telegram_backend):
+def test_temporary_login_and_password_change_through_next_proxy(telegram_backend):
     b = telegram_backend
     subprocess.run(
         [
             "node",
             "node_modules/vitest/vitest.mjs",
             "run",
-            "apps/host/src/server/password-reset.integration.test.ts",
+            "apps/host/src/server/change-password.integration.test.ts",
         ],
         cwd=ROOT / "frontend",
         env={

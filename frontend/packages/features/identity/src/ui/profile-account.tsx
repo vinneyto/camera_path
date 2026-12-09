@@ -28,7 +28,7 @@ export function ProfileAccount() {
       {showKeys && <ApiKeysPanel />}
       <TelegramLinkPanel />
       <Link
-        href="/password-recovery"
+        href="/change-password"
         className="self-start text-sm text-primary underline underline-offset-4"
       >
         Change password

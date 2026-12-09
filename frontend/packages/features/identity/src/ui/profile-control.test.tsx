@@ -151,11 +151,7 @@ it("keeps the sign-in modal open until a correct email code, then shows the edit
   await waitFor(() => expect(profile.disabled).toBe(false));
   fireEvent.click(profile);
   await screen.findByLabelText("Email");
-  expect(
-    screen
-      .getByRole("link", { name: /Change or set your password/ })
-      .getAttribute("href"),
-  ).toBe("/password-recovery");
+  expect(screen.queryByRole("link", { name: "Change password" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Email"), {
     target: { value: "leo@example.com" },
   });
@@ -185,6 +181,11 @@ it("keeps the sign-in modal open until a correct email code, then shows the edit
   fireEvent.click(screen.getByRole("button", { name: "Verify code" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(verified).toBe(true);
+  expect(
+    (await screen.findByRole("link", { name: "Change password" })).getAttribute(
+      "href",
+    ),
+  ).toBe("/change-password");
   client.clear();
 });
 

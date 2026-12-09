@@ -6,6 +6,15 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export interface PasswordResetResponse {
-  challenge_id: string;
+export interface ChangePasswordRequest {
+  /**
+     * @minLength 1
+     * @maxLength 1024
+     */
+  current_password: string;
+  /**
+     * @minLength 8
+     * @maxLength 1024
+     */
+  new_password: string;
 }

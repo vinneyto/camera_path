@@ -397,7 +397,15 @@ def test_password_policy_migration_invalidates_otp_only_setup(tmp_path, monkeypa
         )
     command.upgrade(config, "head")
     with sqlite3.connect(database_path) as connection:
-        assert connection.execute("SELECT COUNT(*) FROM password_resets").fetchone() == (0,)
+        assert (
+            connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'password_resets'"
+            ).fetchone()
+            is None
+        )
+        assert "telegram_setup_binding" in {
+            column[1] for column in connection.execute("PRAGMA table_info(auth_challenges)")
+        }
         assert connection.execute(
             "SELECT temporary_password_expires_at FROM editors"
         ).fetchone() == (0 if pending else None,)

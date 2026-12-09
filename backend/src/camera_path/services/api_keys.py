@@ -66,9 +66,7 @@ class ApiKeyService:
         return (
             select(column)
             .join(EditorRecord, EditorRecord.credential_version == ApiKeyRecord.credential_version)
-            .where(
-                EditorRecord.id == EDITOR_ID, EditorRecord.temporary_password_expires_at.is_(None)
-            )
+            .where(EditorRecord.id == EDITOR_ID)
         )
 
     async def list(self) -> list[ApiKeySummary]:

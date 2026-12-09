@@ -1,15 +1,15 @@
 import type { FeatureSlots } from "@camera-path/slots";
 import { KeyRound } from "lucide-react";
-import { PasswordRecoveryPage } from "./ui/password-recovery-page";
+import { ChangePasswordPage } from "./ui/change-password-page";
 import { ProfileControl } from "./ui/profile-control";
 
 export const slots = {
   pages: [
     {
-      path: "/password-recovery",
-      label: "Set or reset your password",
+      path: "/change-password",
+      label: "Change password",
       icon: KeyRound,
-      component: PasswordRecoveryPage,
+      component: ChangePasswordPage,
       showInNavigation: false,
     },
   ],

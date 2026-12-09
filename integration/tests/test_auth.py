@@ -121,30 +121,20 @@ def test_smtp_failure_does_not_issue_session(backend):
     b.request("POST", "/api/v1/projects", 401, json={})
 
 
-def test_password_recovery_through_email_and_normal_sign_in(backend):
+def test_signed_in_password_change_with_email_mfa(backend):
     b = backend
     old_session = b.login()
     pending = challenge(b)
     login_code = b.mail.code(b.email)
     new_password = b.password + "-new"
-    requested = b.request(
-        "POST",
-        "/api/v1/auth/password-reset/request",
-        202,
-        json={"username": b.email, "current_password": b.password},
-        auth=False,
-    )
-    assert requested.headers["cache-control"] == "no-store"
-    reset_id = requested.json()["challenge_id"]
-    reset_code = b.mail.code(b.email, purpose="password change", digits=8)
-    payload = {
-        "challenge_id": reset_id,
-        "code": reset_code,
-        "current_password": b.password,
-        "new_password": new_password,
-    }
-    b.complete_password_reset(payload)
-    b.request("POST", "/api/v1/auth/password-reset/complete", 400, json=payload)
+    path = "/api/v1/auth/change-password"
+    data = {"current_password": b.password, "new_password": new_password}
+    b.request("POST", path, 401, json=data, auth=False)
+    b.request("POST", path, 400, json={**data, "current_password": "wrong"})
+    changed = b.request("POST", path, json=data)
+    assert changed.headers["cache-control"] == "no-store"
+    b.token = changed.json()["access_token"]
+    assert b.request("GET", "/api/v1/auth/session").json() == {"username": b.email}
     b.request(
         "GET", "/api/v1/auth/session", 401, headers={"Authorization": f"Bearer {old_session}"}
     )
