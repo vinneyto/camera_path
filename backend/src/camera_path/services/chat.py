@@ -50,9 +50,10 @@ class ChatService(ServiceBase):
 
     async def clear_chat(self, project_id: str) -> Project:
         draft = await self.repository.get(project_id)
-        expected = draft.revision
         draft.chat_history.clear()
-        return await self._save_chat(draft, expected)
+        async with self._transaction(draft, draft.revision) as session:
+            await ChatMessageRepository(session).clear(project_id)
+        return draft
 
     async def save_user_message(
         self,
@@ -63,6 +64,23 @@ class ChatService(ServiceBase):
         attachment_ids=None,
     ) -> Project:
         draft = await self.repository.get(project_id)
+        message, is_new = await self.prepare_user_message(
+            draft, message_id, content, selected_object_id, attachment_ids
+        )
+        if not is_new:
+            return draft
+        draft.chat_history.append(message)
+        return await self._save_chat(draft, draft.revision)
+
+    async def prepare_user_message(
+        self,
+        draft: Project,
+        message_id: str,
+        content: str,
+        selected_object_id: str | None,
+        attachment_ids: list[str] | None,
+    ) -> tuple[ChatHistoryMessage, bool]:
+        """Validate a message against the draft without persisting it."""
         existing = next(
             (message for message in draft.chat_history if message.id == message_id),
             None,
@@ -76,21 +94,18 @@ class ChatService(ServiceBase):
                 or [a.id for a in existing.attachments] != (attachment_ids or [])
             ):
                 raise ChatMessageConflictError(f"chat message id {message_id} is already used")
-            return draft
-        expected = draft.revision
+            return existing, False
         selection = await self.selection(draft, selected_object_id)
         attachments = (
-            await self.attachments.describe(project_id, attachment_ids or [])
+            await self.attachments.describe(draft.id, attachment_ids or [])
             if self.attachments
             else []
         )
-        draft.chat_history.append(
-            ChatHistoryMessage(
-                id=message_id,
-                role="user",
-                content=content,
-                selected_object=selection,
-                attachments=attachments,
-            )
+        message = ChatHistoryMessage(
+            id=message_id,
+            role="user",
+            content=content,
+            selected_object=selection,
+            attachments=attachments,
         )
-        return await self._save_chat(draft, expected)
+        return message, True

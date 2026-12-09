@@ -8,7 +8,9 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 
 from camera_path.chat_agent import ChatAgent
+from camera_path.models import ChatMessage, ChatResult
 from camera_path.repositories import RevisionConflictError
+from camera_path.routers.auth import AuthServiceDep, Credentials, require_editor
 from camera_path.services import (
     AnchorService,
     ChatService,
@@ -18,6 +20,7 @@ from camera_path.services import (
     TimelineService,
     TrajectoryService,
 )
+from camera_path.services.chat import ChatMessageConflictError
 
 _ETAG_PATTERN = re.compile(r'^(?:W/)?"(?P<revision>\d+)"$')
 
@@ -54,7 +57,11 @@ def get_history_service(request: Request) -> HistoryService:
     return request.app.state.history_service
 
 
-def get_agent(request: Request) -> ChatAgent:
+async def get_agent(request: Request, auth: AuthServiceDep, credentials: Credentials) -> ChatAgent:
+    hermes = request.app.state.hermes_chat_agent
+    if hermes is not None and request.path_params["project_id"] in hermes.profiles:
+        await require_editor(auth, credentials)
+        return hermes
     return request.app.state.trajectory_agent
 
 
@@ -100,7 +107,36 @@ async def guard_project_mutation(
                 raise RevisionConflictError(
                     f"expected revision {expected_revision}, current revision is {project.revision}"
                 )
+            request.state.project_write_revision = expected_revision
         yield
 
 
 MutationGuard = Annotated[None, Depends(guard_project_mutation)]
+
+
+async def prepare_chat_request(
+    request: Request,
+    project_id: str,
+    data: ChatMessage,
+    trajectory: TrajectoryServiceDep,
+    auth: AuthServiceDep,
+    credentials: Credentials,
+    _guard: MutationGuard,
+) -> tuple[ChatMessage, ChatResult | None]:
+    try:
+        saved = await request.app.state.hermes_turns.replay(
+            project_id, data, getattr(request.state, "project_write_revision", None)
+        )
+    except ChatMessageConflictError:
+        await require_editor(auth, credentials)
+        raise
+    if saved is None:
+        return data, None
+    await require_editor(auth, credentials)
+    project, reply = saved
+    return data, ChatResult(
+        answer=reply.content, project=project, compiled=trajectory.compile_draft(project)
+    )
+
+
+ChatRequest = Annotated[tuple[ChatMessage, ChatResult | None], Depends(prepare_chat_request)]

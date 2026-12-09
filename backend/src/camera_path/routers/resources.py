@@ -1,13 +1,20 @@
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
+from anyio import CancelScope
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
+from starlette.types import Send
 
-from camera_path.chat_agent import AgentUnavailableError, AgentUpstreamError
+from camera_path.chat_agent import (
+    AgentUnavailableError,
+    AgentUpstreamError,
+    PreparesChatStream,
+    replay_chat_events,
+)
 from camera_path.models import (
     AimTimeline,
     Anchor,
@@ -65,6 +72,7 @@ from camera_path.routers.contract import (
 from camera_path.routers.dependencies import (
     Agent,
     AnchorServiceDep,
+    ChatRequest,
     ChatServiceDep,
     MutationGuard,
     ProjectServiceDep,
@@ -1198,14 +1206,14 @@ async def clear_chat(project_id: str, service: ChatServiceDep, _guard: MutationG
 async def create_chat_message(
     project_id: str,
     request: Request,
-    data: ChatMessage,
     agent: Agent,
     response: Response,
     allow_destructive: ClientDestructivePermission,
-    _guard: MutationGuard,
+    chat: ChatRequest,
 ) -> ChatResponse:
+    data, saved_result = chat
     try:
-        result = await agent.handle(
+        result = saved_result or await agent.handle(
             project_id,
             data.message,
             data.id,
@@ -1224,6 +1232,23 @@ async def create_chat_message(
 
 def _sse(event: str, data: Any) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+
+class ChatStreamingResponse(StreamingResponse):
+    def __init__(self, events: AsyncGenerator[str, None]) -> None:
+        super().__init__(
+            events,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+        self.events = events
+
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            with CancelScope(shield=True):
+                await self.events.aclose()
 
 
 @router.post(
@@ -1247,23 +1272,23 @@ def _sse(event: str, data: Any) -> str:
 async def stream_chat_message(
     project_id: str,
     request: Request,
-    data: ChatMessage,
     agent: Agent,
     service: ChatServiceDep,
     allow_destructive: ClientDestructivePermission,
-    _guard: MutationGuard,
+    chat: ChatRequest,
 ) -> StreamingResponse:
-    await service.save_user_message(
-        project_id, data.id, data.message, data.selected_object_id, data.attachment_ids
-    )
+    data, saved_result = chat
     try:
-        agent.ensure_available()
-    except AgentUnavailableError as error:
-        raise HTTPException(status_code=503, detail=str(error)) from error
-
-    async def events() -> AsyncIterator[str]:
-        try:
-            async for event in agent.handle_stream(
+        if saved_result is not None:
+            stream = replay_chat_events(saved_result)
+        elif isinstance(agent, PreparesChatStream):
+            stream = await agent.prepare_stream(project_id, data, request)
+        else:
+            await service.save_user_message(
+                project_id, data.id, data.message, data.selected_object_id, data.attachment_ids
+            )
+            agent.ensure_available()
+            stream = agent.handle_stream(
                 project_id,
                 data.message,
                 data.id,
@@ -1271,7 +1296,13 @@ async def stream_chat_message(
                 data.attachment_ids,
                 request=request,
                 allow_destructive=allow_destructive,
-            ):
+            )
+    except AgentUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+    async def events() -> AsyncGenerator[str, None]:
+        try:
+            async for event in stream:
                 if event["type"] == "result":
                     result = event["result"]
                     payload = ChatResponse(
@@ -1282,9 +1313,9 @@ async def stream_chat_message(
                 yield _sse(event["type"], payload)
         except (ProjectNotFoundError, RuntimeError) as error:
             yield _sse("error", {"code": "stream_error", "detail": str(error)})
+        finally:
+            if close := getattr(stream, "aclose", None):
+                with CancelScope(shield=True):
+                    await close()
 
-    return StreamingResponse(
-        events(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-    )
+    return ChatStreamingResponse(events())

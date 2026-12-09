@@ -21,6 +21,7 @@ dependencies = [
     "jsonschema>=4.25,<5",
     "pillow>=13,<14",
     "mcp>=1.30,<2",
+    "httpx-sse>=0.4,<1",
 ]
 
 [dependency-groups]

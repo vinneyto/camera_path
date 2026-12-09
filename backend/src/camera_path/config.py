@@ -4,14 +4,47 @@ from typing import Literal
 
 from pydantic import (
     AliasChoices,
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
     Field,
     FiniteFloat,
     SecretStr,
+    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = f"sqlite+aiosqlite:///{Path.home() / '.camera-path' / 'camera_path.sqlite3'}"
+
+
+class HermesProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    url: AnyHttpUrl
+    api_key: SecretStr = Field(min_length=1)
+    model: str = Field(default="hermes-agent", min_length=1)
+
+    @field_validator("url")
+    @classmethod
+    def private_api_url(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+        if (
+            url.host not in ("127.0.0.1", "[::1]", "localhost")
+            or not (url.path or "").rstrip("/").endswith("/v1")
+            or url.username is not None
+            or url.password is not None
+            or url.query is not None
+            or url.fragment is not None
+        ):
+            raise ValueError("Hermes requires a private loopback API URL ending in /v1")
+        return url
+
+    @field_validator("api_key")
+    @classmethod
+    def bearer_key(cls, key: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[!-~]+", key.get_secret_value()):
+            raise ValueError("Invalid Hermes API key")
+        return key
 
 
 class Settings(BaseSettings):
@@ -21,6 +54,8 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     openai_model: str = "gpt-5.6-luna"
+    hermes_chat_enabled: bool = False
+    hermes_profiles: dict[str, HermesProfile] = Field(default_factory=dict)
     openai_image_model: str = "gpt-image-1.5"
     image_generation_provider: Literal["openai", "painter", "none"] = "painter"
     painter_model: str = "black-forest-labs/FLUX.2-klein-4B"
@@ -69,6 +104,16 @@ class Settings(BaseSettings):
     auth_telegram_transport: Literal["webhook", "polling"] = "webhook"
     auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
+
+    @model_validator(mode="after")
+    def validate_hermes_profiles(self) -> "Settings":
+        if self.hermes_chat_enabled:
+            profiles = self.hermes_profiles.values()
+            urls = {str(profile.url).rstrip("/") for profile in profiles}
+            keys = {profile.api_key.get_secret_value() for profile in profiles}
+            if not profiles or len(urls) != len(profiles) or len(keys) != len(profiles):
+                raise ValueError("Configure a separate Hermes API URL and key for each project")
+        return self
 
     @model_validator(mode="after")
     def validate_s3(self) -> "Settings":

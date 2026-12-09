@@ -441,6 +441,54 @@ the returned revision as `expected_revision`, and the new `speed` in metres per 
 The result includes the new revision. To restore the previous speed, read the current revision
 and submit the previous value. A `revision_conflict` requires a fresh read before another edit.
 
+## Hermes chat
+
+Hermes chat is off by default. A configured project uses its own restricted Hermes gateway
+profile and an editor session on the existing chat routes. The adapter targets the
+Hermes Agent v1.0 HTTP API and uses `/v1/toolsets` and `/v1/chat/completions`.
+
+Run each profile under a separate service account or container with its own home and Hermes
+configuration. Give it only its dedicated model credential, API server key and the project-scoped
+MCP key. Disable messaging platforms and memory, and keep its filesystem separate from the
+primary Hermes profile. Bind the API to loopback and use a private tunnel from the backend.
+
+Use an explicit API-server toolset and the single MCP server for this project.
+
+```yaml
+platform_toolsets:
+  api_server: [camera_path]
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+display:
+  interim_assistant_messages: false
+mcp_servers:
+  camera_path:
+    url: "http://127.0.0.1:8765/mcp"
+    headers:
+      Authorization: "Bearer ${CAMERA_PATH_MCP_TOKEN}"
+    tools:
+      include: [get_project_state, set_default_speed]
+      prompts: false
+      resources: false
+```
+
+Set `API_SERVER_ENABLED=true`, a dedicated `API_SERVER_KEY`, and a private port in the
+profile environment. Verify the native MCP allowlist above in the profile configuration.
+Hermes v1.0's `/v1/toolsets` reports configurable toolsets, and the proxy refuses advertised
+tools outside the Camera Path allowlist.
+
+After applying backend migrations, set `CAMERA_PATH_HERMES_CHAT_ENABLED=true` and provide
+`CAMERA_PATH_HERMES_PROFILES` as a JSON map from project ID to its dedicated gateway. For example,
+`{"PROJECT_ID":{"url":"http://127.0.0.1:8643/v1","api_key":"PROFILE_API_KEY"}}`.
+Set `CAMERA_PATH_HERMES_CHAT_ENABLED=false` to select the built-in agent again.
+
+Camera Path supplies a bounded transcript and a new upstream turn identity on every dispatch.
+The chat supplies text, selection and attachment metadata. Resolving uploaded images requires
+the built-in agent. A successfully saved reply can be retrieved with the same message ID. An
+interrupted turn stays claimed, since its project edits may already have reached MCP. Both
+rules also apply after switching a project back to the built-in agent.
+
 ## Email second factor (M3-10)
 
 The editor signs in with an email address and password, then confirms a six-digit
