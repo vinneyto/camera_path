@@ -86,6 +86,20 @@ class ProjectRecord(Base):
     scene_object_sequence: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    chat_generation: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+
+
+class HermesChatTurnRecord(Base):
+    __tablename__ = "hermes_chat_turns"
+
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    message_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False)
+    reply_id: Mapped[str] = mapped_column(Text, unique=True, nullable=False)
 
 
 class McpKeyRecord(Base):

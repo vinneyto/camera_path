@@ -2,18 +2,31 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import ChatHistoryMessage
 from camera_path.persistence.enums import ChatRole
-from camera_path.persistence.records import ChatJobRecord, ChatMessageRecord, JobRecord
+from camera_path.persistence.records import (
+    ChatJobRecord,
+    ChatMessageRecord,
+    JobRecord,
+    ProjectRecord,
+)
 from camera_path.repositories.sync import sync_rows
 
 
 class ChatMessageRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def clear(self, project_id: str) -> None:
+        await self.session.execute(
+            update(ProjectRecord)
+            .where(ProjectRecord.id == project_id)
+            .values(chat_generation=ProjectRecord.chat_generation + 1)
+        )
+        await self.replace(project_id, [])
 
     async def list(self, project_id: str) -> list[ChatHistoryMessage]:
         links = defaultdict(list)

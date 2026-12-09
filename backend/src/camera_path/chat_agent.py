@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Literal, Protocol, TypedDict
+from typing import Literal, Protocol, TypedDict, runtime_checkable
 
 from fastapi import Request
 
-from camera_path.models import ChatResult
+from camera_path.models import ChatMessage, ChatResult
 
 
 class AgentUnavailableError(RuntimeError):
@@ -62,4 +62,13 @@ class ChatAgent(Protocol):
         allow_destructive: bool = True,
     ) -> AsyncIterator[ChatEvent]:
         """Yield text deltas and a final result. The route may have saved the user message."""
+        ...
+
+
+@runtime_checkable
+class PreparesChatStream(Protocol):
+    async def prepare_stream(
+        self, project_id: str, data: ChatMessage, request: Request | None
+    ) -> AsyncIterator[ChatEvent]:
+        """Reserve the turn and validate the request before opening the response stream."""
         ...

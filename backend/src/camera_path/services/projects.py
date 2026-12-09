@@ -84,5 +84,5 @@ class ProjectService(ServiceBase):
             await AnchorRepository(session).replace(project_id, {})
             await ScenePointRepository(session).replace(project_id, {})
             await SpeedTimelineRepository(session).replace(project_id, draft.motion_profile)
-            await ChatMessageRepository(session).replace(project_id, [])
+            await ChatMessageRepository(session).clear(project_id)
         return draft

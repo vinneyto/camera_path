@@ -15,6 +15,7 @@ from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from camera_path.agent.command_executor import CommandExecutor
+from camera_path.agent.hermes_agent import HermesChatAgent
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
@@ -56,6 +57,7 @@ from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
 from camera_path.services.cli_auth import CliAuthService
+from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
@@ -302,6 +304,15 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.chat_service = chat_service
     application.state.command_executor = command_executor
     application.state.trajectory_agent = agent
+    application.state.hermes_chat_agent = (
+        HermesChatAgent(
+            configured.hermes_profiles,
+            HermesTurnStore(project_repository, chat_service),
+            trajectory_service,
+        )
+        if configured.hermes_chat_enabled
+        else None
+    )
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
     application.add_middleware(
         CORSMiddleware,
