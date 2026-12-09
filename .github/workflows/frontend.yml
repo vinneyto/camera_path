@@ -25,13 +25,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust/sift
-      - run: cargo install wasm-pack --version 0.15.0 --locked
       - run: cargo fmt --manifest-path rust/sift/Cargo.toml --check
       - run: cargo test --manifest-path rust/sift/Cargo.toml --features gpu-localization,profiling --locked
       - run: cargo clippy --manifest-path rust/sift/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - run: npm ci
-        working-directory: frontend
-      - run: npm run sift:build
         working-directory: frontend
       - run: cargo check --manifest-path rust/sift/Cargo.toml --target wasm32-unknown-unknown --no-default-features --features wasm,profiling --locked
       - run: npm run api:check
@@ -58,8 +55,6 @@ jobs:
           uv sync --frozen --project backend
           uv sync --frozen --project integration
           integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_telegram_auth.py::test_temporary_login_and_password_change_through_next_proxy
-      - run: npm run build
-        working-directory: frontend
 
   module-map-viewer:
     runs-on: ubuntu-latest

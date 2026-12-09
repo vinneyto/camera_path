@@ -1,0 +1,127 @@
+name: Container images
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "rust/sift/**"
+      - "compose.images.yml"
+      - ".github/scripts/smoke-container.sh"
+      - ".github/workflows/container-images.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "rust/sift/**"
+      - "compose.images.yml"
+      - ".github/scripts/smoke-container.sh"
+      - ".github/workflows/container-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-images-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.service }} (amd64)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        service: [frontend, backend]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: matrix.service == 'frontend'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.service == 'frontend'
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.service == 'frontend'
+        with:
+          workspaces: rust/sift
+          shared-key: frontend-container-amd64
+      - run: cargo install wasm-pack --version 0.15.0 --locked
+        if: matrix.service == 'frontend'
+      - run: npm ci
+        if: matrix.service == 'frontend'
+        working-directory: frontend
+      - name: Compile the standalone frontend and SIFT WASM
+        if: matrix.service == 'frontend'
+        env:
+          CAMERA_PATH_STANDALONE: "1"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+        working-directory: frontend
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service }}
+          file: ${{ matrix.service }}/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: camera-path-${{ matrix.service }}:ci
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}-amd64
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}-amd64
+      - name: Test the built image
+        run: bash .github/scripts/smoke-container.sh "${{ matrix.service }}" "camera-path-${{ matrix.service }}:ci"
+      - uses: docker/login-action@v3
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the tested image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          image="${IMAGE_PREFIX,,}-${SERVICE}:sha-${GITHUB_SHA}"
+          docker tag "camera-path-${SERVICE}:ci" "$image"
+          docker push "$image"
+
+  publish:
+    name: Publish latest tags
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag both verified images as latest
+        run: |
+          for service in frontend backend; do
+            image="${IMAGE_PREFIX,,}-${service}"
+            docker buildx imagetools create \
+              --prefer-index=false \
+              --tag "$image:latest" \
+              "$image:sha-${GITHUB_SHA}"
+          done

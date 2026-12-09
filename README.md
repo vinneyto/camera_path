@@ -16,6 +16,43 @@ camera_path/
 └── rust/sift/   # SIFT detector, WASM module and native CLI
 ```
 
+## Run the published container images
+
+GitHub Actions builds and smoke-tests the frontend and backend images for Linux AMD64.
+Successful runs on `main` publish `ghcr.io/vinneyto/camera_path-frontend` and
+`ghcr.io/vinneyto/camera_path-backend` with `latest` and `sha-<full-commit-sha>` tags.
+Set `CAMERA_PATH_IMAGE_TAG` to a SHA tag to deploy the same revision of both services or roll back.
+
+On the deployment machine, download [compose.images.yml](compose.images.yml) and put your
+backend settings in `camera-path.env` alongside it. See the [backend environment example](backend/.env.example)
+for the settings supported by the backend. The default SQLite path inside the container is
+`/data/camera_path.sqlite3` and the local Library path is `/data/library`. Both live on the
+external Docker volume. For S3, use the backend's normal AWS settings. Set
+`CAMERA_PATH_BACKEND_ENV_FILE` to use a different environment file and `CAMERA_PATH_DATA_VOLUME`
+to attach an existing Docker volume. A host directory can also be mounted at `/data` if its
+permissions are writable by the backend container user (UID and GID `10001`).
+
+```bash
+docker volume create camera-path-data
+docker compose -f compose.images.yml pull
+docker compose -f compose.images.yml run --rm --no-deps backend alembic upgrade head
+docker compose -f compose.images.yml up -d
+```
+
+For a new database, create the first editor with
+`docker compose -f compose.images.yml run --rm --no-deps backend editor-create EMAIL`.
+For an existing deployment, stop the backend before applying migrations to its SQLite database.
+The Compose file connects the frontend to the backend over its service network and exposes the
+frontend on `127.0.0.1:3000`. Set `CAMERA_PATH_FRONTEND_BIND` to use a different host address and
+port. `CAMERA_PATH_BACKEND_URL` can point the frontend to a separately hosted backend at runtime.
+For production login, serve the frontend over HTTPS through a proxy that forwards the original
+`Host` and `X-Forwarded-Proto` headers, and configure the backend for production authentication.
+
+GHCR starts new packages as private. A repository maintainer can make each package public in its
+package settings to allow anonymous pulls. For private images, authenticate on the deployment
+machine with a GitHub personal access token (classic) that has `read:packages` and access to both
+packages.
+
 ## Local development
 
 Install `uv`, Node.js 24 or newer, Rust 1.95 or newer via `rustup`, and Docker
