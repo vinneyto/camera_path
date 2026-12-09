@@ -31,6 +31,11 @@ class ChatResultEvent(TypedDict):
 ChatEvent = ChatDeltaEvent | ChatResultEvent
 
 
+async def replay_chat_events(result: ChatResult) -> AsyncIterator[ChatEvent]:
+    yield {"type": "delta", "text": result.answer}
+    yield {"type": "result", "result": result}
+
+
 class ChatAgent(Protocol):
     """Persist the user message by ID and return the saved assistant reply and project."""
 

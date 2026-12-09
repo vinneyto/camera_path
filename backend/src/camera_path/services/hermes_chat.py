@@ -30,10 +30,45 @@ async def _project_record(session: AsyncSession, project_id: str) -> ProjectReco
     return project
 
 
+def _saved_reply(
+    draft: Project, generation: int, claim: HermesChatTurnRecord
+) -> ChatHistoryMessage:
+    if claim.generation != generation or not any(
+        item.id == claim.message_id for item in draft.chat_history
+    ):
+        raise ChatMessageConflictError("This message belongs to an earlier chat.")
+    reply = next((item for item in draft.chat_history if item.id == claim.reply_id), None)
+    if reply is None:
+        raise ChatMessageConflictError(
+            "This turn was already submitted to Hermes. Its reply is unavailable."
+        )
+    return reply
+
+
 class HermesTurnStore:
     def __init__(self, repository: ProjectRepository, chat: ChatService) -> None:
         self.repository = repository
         self.chat = chat
+
+    async def replay(
+        self, project_id: str, data: ChatMessage, expected_revision: int | None
+    ) -> tuple[Project, ChatHistoryMessage] | None:
+        async with self.repository.session_factory() as session:
+            # Keep the claim, chat generation and current project in the same read snapshot.
+            await session.execute(text("BEGIN"))
+            claim = await session.get(HermesChatTurnRecord, (project_id, data.id))
+            if claim is None:
+                return None
+            record = await _project_record(session, project_id)
+            if expected_revision is not None:
+                require_project_revision(expected_revision, record.revision)
+            draft = await self.repository._load(session, project_id)
+            reply = _saved_reply(draft, record.chat_generation, claim)
+
+        await self.chat.prepare_user_message(
+            draft, data.id, data.message, data.selected_object_id, data.attachment_ids
+        )
+        return draft, reply
 
     async def start(
         self, project_id: str, data: ChatMessage, expected_revision: int | None = None
@@ -55,16 +90,7 @@ class HermesTurnStore:
             generation = project.chat_generation
             claim = await session.get(HermesChatTurnRecord, (project_id, data.id))
             if claim is not None:
-                if claim.generation != generation or is_new:
-                    raise ChatMessageConflictError("This message belongs to an earlier chat.")
-                reply = next(
-                    (item for item in draft.chat_history if item.id == claim.reply_id),
-                    None,
-                )
-                if reply is None:
-                    raise ChatMessageConflictError(
-                        "This turn was already submitted to Hermes. Its reply is unavailable."
-                    )
+                reply = _saved_reply(draft, generation, claim)
                 return HermesTurn(draft, message, generation, claim.reply_id, reply)
 
             reply_id = new_id()

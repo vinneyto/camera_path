@@ -8,7 +8,12 @@ from typing import Any
 from fastapi import Request
 
 from camera_path.agent.hermes_client import HermesClient
-from camera_path.chat_agent import AgentUnavailableError, AgentUpstreamError, ChatEvent
+from camera_path.chat_agent import (
+    AgentUnavailableError,
+    AgentUpstreamError,
+    ChatEvent,
+    replay_chat_events,
+)
 from camera_path.config import HermesProfile
 from camera_path.models import ChatMessage, ChatResult, Project
 from camera_path.services.hermes_chat import HermesTurn, HermesTurnStore
@@ -156,9 +161,9 @@ class HermesChatAgent:
         self, profile: HermesProfile, turn: HermesTurn
     ) -> AsyncGenerator[ChatEvent, None]:
         if turn.saved_reply is not None:
-            answer = turn.saved_reply.content
-            yield {"type": "delta", "text": answer}
-            yield {"type": "result", "result": self._result(turn.project, answer)}
+            result = self._result(turn.project, turn.saved_reply.content)
+            async for event in replay_chat_events(result):
+                yield event
             return
         parts: list[str] = []
         async with aclosing(self.client.stream(profile, _messages(turn), turn.reply_id)) as stream:

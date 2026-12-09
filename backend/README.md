@@ -486,7 +486,8 @@ Set `CAMERA_PATH_HERMES_CHAT_ENABLED=false` to select the built-in agent again.
 Camera Path supplies a bounded transcript and a new upstream turn identity on every dispatch.
 The chat supplies text, selection and attachment metadata. Resolving uploaded images requires
 the built-in agent. A successfully saved reply can be retrieved with the same message ID. An
-interrupted turn stays claimed, since its project edits may already have reached MCP.
+interrupted turn stays claimed, since its project edits may already have reached MCP. Both
+rules also apply after switching a project back to the built-in agent.
 
 ## Email second factor (M3-10)
 

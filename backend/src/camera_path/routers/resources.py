@@ -9,7 +9,12 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from starlette.types import Send
 
-from camera_path.chat_agent import AgentUnavailableError, AgentUpstreamError, PreparesChatStream
+from camera_path.chat_agent import (
+    AgentUnavailableError,
+    AgentUpstreamError,
+    PreparesChatStream,
+    replay_chat_events,
+)
 from camera_path.models import (
     AimTimeline,
     Anchor,
@@ -67,6 +72,7 @@ from camera_path.routers.contract import (
 from camera_path.routers.dependencies import (
     Agent,
     AnchorServiceDep,
+    ChatRequest,
     ChatServiceDep,
     MutationGuard,
     ProjectServiceDep,
@@ -1200,14 +1206,14 @@ async def clear_chat(project_id: str, service: ChatServiceDep, _guard: MutationG
 async def create_chat_message(
     project_id: str,
     request: Request,
-    data: ChatMessage,
     agent: Agent,
     response: Response,
     allow_destructive: ClientDestructivePermission,
-    _guard: MutationGuard,
+    chat: ChatRequest,
 ) -> ChatResponse:
+    data, saved_result = chat
     try:
-        result = await agent.handle(
+        result = saved_result or await agent.handle(
             project_id,
             data.message,
             data.id,
@@ -1266,14 +1272,16 @@ class ChatStreamingResponse(StreamingResponse):
 async def stream_chat_message(
     project_id: str,
     request: Request,
-    data: ChatMessage,
     agent: Agent,
     service: ChatServiceDep,
     allow_destructive: ClientDestructivePermission,
-    _guard: MutationGuard,
+    chat: ChatRequest,
 ) -> StreamingResponse:
+    data, saved_result = chat
     try:
-        if isinstance(agent, PreparesChatStream):
+        if saved_result is not None:
+            stream = replay_chat_events(saved_result)
+        elif isinstance(agent, PreparesChatStream):
             stream = await agent.prepare_stream(project_id, data, request)
         else:
             await service.save_user_message(

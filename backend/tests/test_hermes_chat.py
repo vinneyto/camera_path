@@ -258,7 +258,10 @@ async def test_hermes_refuses_stale_revision_and_non_editor_credentials(chat_app
 
 
 @pytest.mark.parametrize("stream", [False, True])
-async def test_ambiguous_failure_does_not_resubmit_after_restart(chat_app, stream):
+@pytest.mark.parametrize("retry_mode", ["hermes", "disabled", "unmapped"])
+async def test_ambiguous_failure_does_not_resubmit_after_restart(
+    chat_app, stream, retry_mode, monkeypatch
+):
     app, client, headers, configured = chat_app
 
     async def interrupted(body, metadata):
@@ -284,8 +287,21 @@ async def test_ambiguous_failure_does_not_resubmit_after_restart(chat_app, strea
         assert failed.status_code == 502
         assert "private upstream diagnostic" not in failed.text
 
+    if retry_mode == "disabled":
+        configured = configured.model_copy(update={"hermes_chat_enabled": False})
+    elif retry_mode == "unmapped":
+        configured = configured.model_copy(
+            update={"hermes_profiles": {OTHER_PROJECT: configured.hermes_profiles[OTHER_PROJECT]}}
+        )
     restarted = create_app(configured)
-    peer.install(restarted)
+    if configured.hermes_chat_enabled:
+        peer.install(restarted)
+    restarted.state.trajectory_agent.api_key = "test-only"
+
+    def unexpected_builtin(**_):
+        pytest.fail("Retry dispatched a built-in model turn")
+
+    monkeypatch.setattr("camera_path.agent.trajectory_agent.AsyncOpenAI", unexpected_builtin)
     try:
         saved = await restarted.state.project_repository.get(PROJECT)
         async with httpx.AsyncClient(
@@ -300,6 +316,70 @@ async def test_ambiguous_failure_does_not_resubmit_after_restart(chat_app, strea
         assert len(peer.turns) == 1
         assert [item.role for item in saved.chat_history] == ["user"]
         assert saved.motion_profile.default_speed == 4
+        assert await restarted.state.project_repository.get(PROJECT) == saved
+    finally:
+        await restarted.state.project_repository.close()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_completed_hermes_turn_returns_saved_reply_after_disabling_hermes(
+    chat_app, stream, monkeypatch
+):
+    app, client, headers, configured = chat_app
+    peer = HermesPeer()
+    peer.install(app)
+    repository = app.state.project_repository
+    data = {"id": "finished", "message": "Run the turn"}
+    sent = await client.post(
+        chat_path(),
+        json=data,
+        headers={**headers, **revision_header(await repository.get(PROJECT))},
+    )
+    assert sent.status_code == 200
+    current = await app.state.timeline_service.update_motion_profile(
+        PROJECT, MotionProfileUpdate(default_speed=3)
+    )
+    api_key = await agent_bearer(client, headers, allow_destructive=True)
+    restarted = create_app(configured.model_copy(update={"hermes_chat_enabled": False}))
+    restarted.state.trajectory_agent.api_key = "test-only"
+
+    def unexpected_builtin(**_):
+        pytest.fail("Retry dispatched a built-in model turn")
+
+    monkeypatch.setattr("camera_path.agent.trajectory_agent.AsyncOpenAI", unexpected_builtin)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=restarted), base_url="http://test"
+        ) as second:
+            denied = await second.post(
+                chat_path(stream=stream), json=data, headers={**api_key, **revision_header(current)}
+            )
+            assert denied.status_code == 401
+            conflict = await second.post(
+                chat_path(stream=stream),
+                json={**data, "message": "A different action"},
+                headers={**headers, **revision_header(current)},
+            )
+            assert conflict.status_code == 409
+            retry = await second.post(
+                chat_path(stream=stream),
+                json=data,
+                headers={**headers, **revision_header(current)},
+            )
+        assert retry.status_code == 200, retry.text
+        if stream:
+            delta, result = sse(retry)
+            assert delta == ("delta", {"text": "Done"})
+            event, payload = result
+            assert event == "result"
+        else:
+            payload = retry.json()
+            assert retry.headers["etag"] == f'"{current.revision}"'
+        assert payload["answer"] == "Done"
+        assert payload["compiled"]["motion_profile"]["default_speed"] == 3
+        assert len(peer.turns) == 1
+        assert await restarted.state.project_repository.get(PROJECT) == current
     finally:
         await restarted.state.project_repository.close()
 

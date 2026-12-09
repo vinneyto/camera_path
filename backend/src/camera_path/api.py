@@ -304,10 +304,11 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.chat_service = chat_service
     application.state.command_executor = command_executor
     application.state.trajectory_agent = agent
+    application.state.hermes_turns = HermesTurnStore(project_repository, chat_service)
     application.state.hermes_chat_agent = (
         HermesChatAgent(
             configured.hermes_profiles,
-            HermesTurnStore(project_repository, chat_service),
+            application.state.hermes_turns,
             trajectory_service,
         )
         if configured.hermes_chat_enabled
