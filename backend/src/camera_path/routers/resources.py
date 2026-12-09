@@ -6,9 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
-from openai import OpenAIError
 
-from camera_path.agent import AgentUnavailableError
+from camera_path.chat_agent import AgentUnavailableError, AgentUpstreamError
 from camera_path.models import (
     AimTimeline,
     Anchor,
@@ -1217,8 +1216,8 @@ async def create_chat_message(
         )
     except AgentUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
-    except OpenAIError as error:
-        raise HTTPException(status_code=502, detail="OpenAI request failed") from error
+    except AgentUpstreamError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
     set_revision_etag(response, result.project.revision)
     return ChatResponse(answer=result.answer, compiled=result.compiled)
 
@@ -1281,7 +1280,7 @@ async def stream_chat_message(
                 else:
                     payload = {"text": event["text"]}
                 yield _sse(event["type"], payload)
-        except (OpenAIError, ProjectNotFoundError, RuntimeError) as error:
+        except (ProjectNotFoundError, RuntimeError) as error:
             yield _sse("error", {"code": "stream_error", "detail": str(error)})
 
     return StreamingResponse(

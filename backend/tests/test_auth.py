@@ -16,7 +16,6 @@ from camera_path.repositories import ProjectRepository
 from camera_path.routers import (
     anchors,
     auth,
-    chat,
     chat_attachments,
     jobs,
     library,
@@ -231,7 +230,7 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
         ]
         routers += [("/api/v1", auth.router, require_editor)] + [
             ("", module.router, require_editor)
-            for module in (projects, anchors, scene_points, trajectory, timelines, chat)
+            for module in (projects, anchors, scene_points, trajectory, timelines)
         ]
         routes = [
             (prefix, route, dependency)

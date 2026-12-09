@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Request
 
-from camera_path.agent import TrajectoryAgent
+from camera_path.chat_agent import ChatAgent
 from camera_path.repositories import RevisionConflictError
 from camera_path.services import (
     AnchorService,
@@ -54,7 +54,7 @@ def get_history_service(request: Request) -> HistoryService:
     return request.app.state.history_service
 
 
-def get_agent(request: Request) -> TrajectoryAgent:
+def get_agent(request: Request) -> ChatAgent:
     return request.app.state.trajectory_agent
 
 
@@ -65,7 +65,7 @@ TrajectoryServiceDep = Annotated[TrajectoryService, Depends(get_trajectory_servi
 TimelineServiceDep = Annotated[TimelineService, Depends(get_timeline_service)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 HistoryServiceDep = Annotated[HistoryService, Depends(get_history_service)]
-Agent = Annotated[TrajectoryAgent, Depends(get_agent)]
+Agent = Annotated[ChatAgent, Depends(get_agent)]
 
 
 def project_etag(revision: int) -> str:

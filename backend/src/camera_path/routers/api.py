@@ -2,7 +2,6 @@ from fastapi import APIRouter
 
 from camera_path.routers import (
     anchors,
-    chat,
     projects,
     scene_points,
     timelines,
@@ -15,4 +14,3 @@ router.include_router(anchors.router)
 router.include_router(scene_points.router)
 router.include_router(trajectory.router)
 router.include_router(timelines.router)
-router.include_router(chat.router)

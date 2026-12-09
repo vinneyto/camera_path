@@ -402,7 +402,7 @@ native `EventSource` cannot send a POST body.
 - an `error` event reports failures that happen after streaming response headers were sent.
 
 The non-streaming `/api/v1/projects/{id}/chat/messages` returns the same resource-oriented result.
-Unversioned aggregate chat endpoints remain temporarily available for CP-39 migration.
+All chat endpoints are under `/api/v1`.
 
 ## Email second factor (M3-10)
 

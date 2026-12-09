@@ -62,11 +62,24 @@ def test_external_api_failure_and_truncated_stream_are_visible(editor):
     a = p.anchor()
     b.llm.mode = "failure"
     r = p.mutate("POST", "/chat/messages", 502, json={"id": "failure-fixture", "message": "Fail"})
-    assert r.json()["code"] == "upstream_error"
+    assert r.json() == {"code": "upstream_error", "detail": "OpenAI request failed"}
+    r = p.mutate(
+        "POST", "/chat/messages/stream", json={"id": "failed-stream-fixture", "message": "Fail SSE"}
+    )
+    event, data = r.text.strip().splitlines()
+    assert event == "event: error"
+    payload = json.loads(data.removeprefix("data: "))
+    assert payload["code"] == "stream_error"
+    assert "fixture failure" in payload["detail"]
     b.llm.mode = "truncated"
     r = p.mutate(
         "POST", "/chat/messages/stream", json={"id": "truncated-fixture", "message": "Truncate"}
     )
     assert "event: error" in r.text and "stream_error" in r.text
     assert "event: result" not in r.text
+    assert [(item["id"], item["role"]) for item in p.get("/chat/messages").json()] == [
+        ("failure-fixture", "user"),
+        ("failed-stream-fixture", "user"),
+        ("truncated-fixture", "user"),
+    ]
     assert p.get("/anchors").json() == [a]
