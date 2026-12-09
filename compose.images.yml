@@ -1,0 +1,24 @@
+services:
+  backend:
+    image: ghcr.io/vinneyto/camera_path-backend:${CAMERA_PATH_IMAGE_TAG:-latest}
+    env_file:
+      - ${CAMERA_PATH_BACKEND_ENV_FILE:-./camera-path.env}
+    volumes:
+      - camera-path-data:/data
+    restart: unless-stopped
+
+  frontend:
+    image: ghcr.io/vinneyto/camera_path-frontend:${CAMERA_PATH_IMAGE_TAG:-latest}
+    environment:
+      CAMERA_PATH_BACKEND_URL: ${CAMERA_PATH_BACKEND_URL:-http://backend:8000}
+    ports:
+      - "${CAMERA_PATH_FRONTEND_BIND:-127.0.0.1:3000}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  camera-path-data:
+    external: true
+    name: ${CAMERA_PATH_DATA_VOLUME:-camera-path-data}
