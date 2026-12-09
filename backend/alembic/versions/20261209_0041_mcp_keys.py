@@ -6,7 +6,7 @@ from alembic import op
 from camera_path.persistence.migration_schema import ensure_index, ensure_table
 
 revision = "20261209_0041"
-down_revision = "20261208_0039"
+down_revision = "20261209_0040"
 branch_labels = None
 depends_on = None
 

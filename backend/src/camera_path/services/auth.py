@@ -23,7 +23,7 @@ from camera_path.persistence.records import (
 from camera_path.repositories.auth import EDITOR_ID, AuthRepository
 from camera_path.services.auth_email import normalize_email
 from camera_path.services.second_factor import SecondFactorDeliveryError, SecondFactorProvider
-from camera_path.services.telegram_bot import TelegramBot, validate_user_id
+from camera_path.services.telegram_bot import TelegramBot, TelegramSecondFactor, validate_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +105,10 @@ class AuthService:
     def issue_token(self, session, editor) -> dict:
         now = self.now()
         expires = now + self.ttl
+        if editor.temporary_password_expires_at is not None:
+            expires = min(expires, editor.temporary_password_expires_at)
+            if expires <= now:
+                raise self.unauthorized()
         session_id = str(uuid4())
         self.repository.add_session(session, session_id, expires)
         token = jwt.encode(
@@ -121,7 +125,7 @@ class AuthService:
             self.signing_secret(),
             algorithm="HS256",
         )
-        return {"access_token": token, "expires_in": self.ttl, "token_type": "bearer"}
+        return {"access_token": token, "expires_in": expires - now, "token_type": "bearer"}
 
     def challenge_response(self, challenge) -> dict:
         return {
@@ -136,15 +140,49 @@ class AuthService:
             raise HTTPException(503, "Second-factor delivery is unavailable")
         return self.factor
 
-    async def delivery_recipient(self, session, editor) -> str:
-        recipient = await self.delivery_provider().recipient(session, editor)
-        if not recipient:
-            raise HTTPException(503, "Second factor is not linked; contact the administrator")
-        return recipient
+    async def pending_telegram_setup(
+        self, session: AsyncSession, editor: EditorRecord
+    ) -> EditorPasswordSetupRecord | None:
+        if (
+            editor.temporary_password_expires_at is None
+            or self.second_factor != "telegram"
+            or not isinstance(self.factor, TelegramSecondFactor)
+        ):
+            return None
+        setup = await session.get(EditorPasswordSetupRecord, editor.id)
+        if (
+            setup is None
+            or not setup.telegram_user_id
+            or setup.credential_version != editor.credential_version
+            or setup.telegram_bot_id != self.factor.bot.id
+        ):
+            return None
+        return setup
 
-    async def deliver(self, challenge_id: str, recipient: str, code: str, digest: str) -> dict:
+    @staticmethod
+    def setup_binding(setup: EditorPasswordSetupRecord) -> str:
+        return f"{setup.telegram_bot_id}:{setup.telegram_user_id}"
+
+    async def delivery_recipient(
+        self, session: AsyncSession, editor: EditorRecord, *, allow_setup: bool
+    ) -> tuple[str, str | None]:
+        recipient = await self.delivery_provider().recipient(session, editor)
+        if recipient:
+            return recipient, None
+        setup = await self.pending_telegram_setup(session, editor) if allow_setup else None
+        if setup is not None and setup.telegram_user_id is not None:
+            return setup.telegram_user_id, self.setup_binding(setup)
+        raise HTTPException(503, "Second factor is not linked; contact the administrator")
+
+    async def deliver(
+        self, challenge_id: str, recipient: str, code: str, digest: str, binding: str | None
+    ) -> dict:
         try:
-            await self.delivery_provider().send_code(recipient, code)
+            provider = self.delivery_provider()
+            if binding is not None:
+                assert isinstance(provider, TelegramSecondFactor)
+                await provider.bot.require_private_chat(recipient)
+            await provider.send_code(recipient, code)
         except SecondFactorDeliveryError:
             logger.warning("Sign-in code delivery failed through %s", self.second_factor)
             raise HTTPException(503, "Unable to send sign-in code; try again later") from None
@@ -155,9 +193,10 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
-                or editor.temporary_password_expires_at is not None
+                or not self.password_usable(editor)
                 or challenge.provider != self.second_factor
                 or challenge.code_digest != digest
+                or challenge.telegram_setup_binding != binding
                 or challenge.credential_version != editor.credential_version
                 or challenge.expires_at <= self.now()
             ):
@@ -199,19 +238,23 @@ class AuthService:
             editor = await self.repository.editor(session)
             if (
                 editor is None
-                or editor.temporary_password_expires_at is not None
+                or not self.password_usable(editor)
                 or editor.credential_version != version
             ):
                 raise self.unauthorized()
             now = self.now()
             await self.repository.prune_sessions(session, now)
             if self.second_factor == "off":
+                if editor.temporary_password_expires_at is not None:
+                    raise self.unauthorized()
                 if session_id is not None:
                     raise HTTPException(409, "Set up a second factor to manage linked accounts")
                 return self.issue_token(session, editor)
             if session_id is not None and not await self.session_is_active(session, session_id):
                 raise self.unauthorized()
-            recipient = await self.delivery_recipient(session, editor)
+            recipient, binding = await self.delivery_recipient(
+                session, editor, allow_setup=session_id is None
+            )
             if await self.delivery_limited(session, "sign-in", source):
                 raise self.throttled()
             code = f"{secrets.randbelow(1_000_000):06d}"
@@ -226,6 +269,7 @@ class AuthService:
                     credential_version=version,
                     provider=self.second_factor,
                     session_id=session_id,
+                    telegram_setup_binding=binding,
                     code_digest=digest,
                     expires_at=now + 300,
                     resend_at=now + 60,
@@ -233,7 +277,7 @@ class AuthService:
                     delivered=False,
                 )
             )
-        return await self.deliver(challenge_id, recipient, code, digest)
+        return await self.deliver(challenge_id, recipient, code, digest, binding)
 
     async def consume_challenge(
         self,
@@ -249,7 +293,7 @@ class AuthService:
         if (
             challenge is None
             or editor is None
-            or editor.temporary_password_expires_at is not None
+            or not self.password_usable(editor)
             or not challenge.delivered
             or challenge.expires_at <= self.now()
             or challenge.attempts >= 5
@@ -263,6 +307,20 @@ class AuthService:
         challenge.attempts += 1
         if not hmac.compare_digest(challenge.code_digest, self.digest(f"{challenge_id}:{code}")):
             return None
+        if challenge.telegram_setup_binding is not None:
+            setup = await self.pending_telegram_setup(session, editor)
+            if setup is None or self.setup_binding(setup) != challenge.telegram_setup_binding:
+                return None
+            session.add(
+                LinkedIdentityRecord(
+                    editor_id=editor.id,
+                    provider="telegram",
+                    external_user_id=setup.telegram_user_id,
+                    private_chat_id=setup.telegram_user_id,
+                    verified_at=self.now(),
+                )
+            )
+            await session.delete(setup)
         await session.delete(challenge)
         return editor
 
@@ -290,7 +348,7 @@ class AuthService:
             if (
                 challenge is None
                 or editor is None
-                or editor.temporary_password_expires_at is not None
+                or not self.password_usable(editor)
                 or challenge.session_id is not None
                 or challenge.provider != self.second_factor
                 or challenge.expires_at <= now
@@ -303,7 +361,9 @@ class AuthService:
                 raise HTTPException(
                     429, f"Retry in {wait} seconds", headers={"Retry-After": str(wait)}
                 )
-            recipient = await self.delivery_recipient(session, editor)
+            recipient, binding = await self.delivery_recipient(session, editor, allow_setup=True)
+            if binding != challenge.telegram_setup_binding:
+                raise HTTPException(401, "Sign-in expired; start again")
             if await self.delivery_limited(session, "sign-in", source):
                 raise self.throttled()
             # Replace before delivery: the previous code is immediately invalidated.
@@ -311,7 +371,7 @@ class AuthService:
             challenge.code_digest = digest
             challenge.expires_at, challenge.resend_at = now + 300, now + 60
             challenge.delivered = False
-        return await self.deliver(challenge_id, recipient, code, digest)
+        return await self.deliver(challenge_id, recipient, code, digest, binding)
 
     async def principal(self, token: str | None) -> tuple[str, str]:
         if not token:
@@ -339,7 +399,6 @@ class AuthService:
             if (
                 active is None
                 or editor is None
-                or editor.temporary_password_expires_at is not None
                 or editor.credential_version != claims["ver"]
                 or active.expires_at <= datetime.now(UTC).timestamp()
             ):
@@ -350,6 +409,32 @@ class AuthService:
         _, session_id = await self.principal(token)
         async with self.repository.sessions.begin() as session:
             await self.repository.revoke_session(session, session_id)
+
+    async def change_password(self, token: str | None, current: str, new: str, source: str) -> dict:
+        username, session_id = await self.principal(token)
+        if not MIN_EDITOR_PASSWORD_LENGTH <= len(new) <= MAX_EDITOR_PASSWORD_LENGTH:
+            raise HTTPException(400, "Invalid new password length")
+        if await self.rate_limited("change-password", source, identifier=username):
+            raise HTTPException(
+                429, "Too many password change attempts; retry later", headers={"Retry-After": "60"}
+            )
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            editor = await self.repository.editor(session)
+            if editor is None or not await self.session_is_active(session, session_id):
+                raise self.unauthorized()
+            if not await asyncio.to_thread(PASSWORD_HASH.verify, current, editor.password_hash):
+                raise HTTPException(400, "Current password did not match")
+            if hmac.compare_digest(current.encode(), new.encode()):
+                raise HTTPException(400, "Choose a different password")
+            password_hash = await asyncio.to_thread(PASSWORD_HASH.hash, new)
+            if not await self.session_is_active(session, session_id):
+                raise self.unauthorized()
+            editor.password_hash = password_hash
+            editor.credential_version = str(uuid4())
+            editor.temporary_password_expires_at = None
+            await self.repository.revoke_credentials(session)
+            return self.issue_token(session, editor)
 
     @staticmethod
     def password_hash_for_verification(editor: EditorRecord | None) -> str:
@@ -421,6 +506,10 @@ class AuthService:
                 ) != (bot_id, telegram_user_id):
                     raise HTTPException(409, "The existing setup uses a different bot or recipient")
                 bot_id, telegram_user_id = setup.telegram_bot_id, setup.telegram_user_id
+            if self.second_factor == "telegram" and identity is None and not telegram_user_id:
+                raise HTTPException(
+                    409, "Set --telegram-user-id to the editor's numeric Telegram ID"
+                )
 
             await self.repository.revoke_credentials(session)
             if editor is None:

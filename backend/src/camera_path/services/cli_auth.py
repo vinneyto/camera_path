@@ -41,7 +41,7 @@ class CliAuthService:
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
-            if editor is None or editor.temporary_password_expires_at is not None:
+            if editor is None:
                 # Avoid storing pairings on instances without an editor.
                 raise HTTPException(503, "Set up an editor before connecting a CLI")
             await session.execute(delete(CliDeviceRecord).where(CliDeviceRecord.expires_at <= now))
@@ -125,7 +125,6 @@ class CliAuthService:
             elif (
                 challenge.expires_at <= now
                 or editor is None
-                or editor.temporary_password_expires_at is not None
                 or challenge.credential_version != editor.credential_version
             ):
                 error = DeviceGrantError("expired_token")
@@ -182,7 +181,6 @@ class CliAuthService:
             if (
                 worker is None
                 or editor is None
-                or editor.temporary_password_expires_at is not None
                 or worker.credential_version != editor.credential_version
                 or worker.expires_at <= self.editor_auth.now()
             ):

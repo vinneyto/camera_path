@@ -26,7 +26,7 @@ async def editor_service():
         await engine.dispose()
 
 
-def password_change_url() -> str:
+def sign_in_url() -> str:
     url = urlsplit(settings.cli_web_url)
     if (
         url.scheme not in {"http", "https"}
@@ -40,7 +40,7 @@ def password_change_url() -> str:
         or any(character.isspace() for character in settings.cli_web_url)
     ):
         raise ValueError("Set CAMERA_PATH_CLI_WEB_URL to the frontend URL (HTTPS in production)")
-    return f"{url.geturl().rstrip('/')}/password-recovery"
+    return url.geturl().rstrip("/")
 
 
 def run() -> None:
@@ -51,7 +51,7 @@ def run() -> None:
         "--bootstrap",
         action="store_true",
         dest="temporary",
-        help="Generate a one-day password for browser setup with MFA",
+        help="Generate a one-day password for sign-in with MFA",
     )
     parser.add_argument(
         "--recover",
@@ -68,7 +68,7 @@ def run() -> None:
         parser.error("--recover and --telegram-user-id require --generate-temporary-password")
     try:
         username = normalize_email(args.username)
-        url = password_change_url() if args.temporary else None
+        url = sign_in_url() if args.temporary else None
     except ValueError as error:
         parser.error(str(error))
     if not args.temporary:
@@ -101,7 +101,9 @@ def run() -> None:
         print("Editor created.")
         return
     print(f"Temporary password: {generated}")
-    print(f"Change it within 24 hours at {url}. Share it privately with the editor.")
+    print(f"Sign in with MFA at {url}. The temporary password expires in 24 hours.")
+    print("Share it privately with the editor.")
+    print(f"After sign-in, choose a new password at {url}/change-password.")
     if args.telegram_user_id is not None:
         print(f"Open https://t.me/{settings.auth_telegram_bot_username} and press Start first.")
 

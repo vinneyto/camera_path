@@ -11,9 +11,9 @@ from test_telegram_auth import (
     TELEGRAM,
     USER_ID,
     WEBHOOK_SECRET,
+    change_password,
     enroll_from_host,
     password_challenge,
-    reset_password,
     telegram_sign_in,
 )
 
@@ -133,7 +133,7 @@ def run_poller(backend):
     assert process.returncode == 0
 
 
-def test_polling_vps_enrollment_password_setup_recovery_and_login(tmp_path):
+def test_polling_vps_enrollment_sign_in_and_password_change(tmp_path):
     with ExitStack() as lifetime:
         backend = Backend(tmp_path)
         lifetime.callback(backend.close)
@@ -156,7 +156,7 @@ def test_polling_vps_enrollment_password_setup_recovery_and_login(tmp_path):
             + 'uvicorn.run("camera_path.api:app", host="127.0.0.1", port=int(sys.argv[1]))',
             str(backend.port),
         ]
-        backend.setup(bootstrap_editor=True)
+        backend.setup()
 
         worker = ExitStack()
         lifetime.callback(worker.close)
@@ -203,14 +203,13 @@ def test_polling_vps_enrollment_password_setup_recovery_and_login(tmp_path):
             api.wait_for_offset(15, after=seen)
             assert api.delivered == 1
 
-        password_challenge(backend, expected=401)
+        password_challenge(backend, expected=503)
         enroll_from_host(backend, deliver_start)
-        reset_password(backend)
         telegram_sign_in(backend)
         linked = backend.request("GET", TELEGRAM).json()["identity"]
         assert linked["external_user_id"] == str(USER_ID)
 
-        reset_password(backend)
-        backend.request("GET", f"{AUTH}/session", 401)
+        change_password(backend)
+        backend.request("GET", f"{AUTH}/session")
         telegram_sign_in(backend)
         assert backend.request("GET", TELEGRAM).json()["identity"] == linked
