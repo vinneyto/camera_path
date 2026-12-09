@@ -6039,7 +6039,8 @@
         "packages/render-pipeline/src/render-pipeline-scene-layers.ts",
         "packages/render-pipeline/src/render-pipeline-types.ts",
         "packages/render-pipeline/src/scene-interaction-layers.ts",
-        "packages/render-pipeline/src/sort-render-pipeline-intersections.ts"
+        "packages/render-pipeline/src/sort-render-pipeline-intersections.ts",
+        "packages/render-pipeline/src/use-opaque-depth-lines.ts"
       ],
       "slots": {},
       "actions": [],
