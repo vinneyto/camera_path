@@ -11,6 +11,8 @@ from fastapi import HTTPException, Request
 from httpx import ASGITransport, AsyncClient
 from PIL import Image
 
+from camera_path.agent.command_executor import CommandAccess
+from camera_path.agent.command_registry import CommandCaller
 from camera_path.config import Settings
 from camera_path.models import Anchor
 from camera_path.services.anchor_asset_fit import fit_asset_to_anchor
@@ -310,14 +312,14 @@ async def test_invalid_scene_tool_arguments_do_not_discard_pending_trajectory_ed
     app, _, project, request = scene
     draft = await app.state.chat_service.save_user_message(project["id"], "reply", "edit")
     draft.motion_profile.default_speed = 3
-    candidate, revision, output = await app.state.trajectory_agent._run_tool(
+    candidate, revision, output = await app.state.command_executor.execute_chat(
+        CommandAccess(CommandCaller.CHAT, draft.id, can_write=True),
         draft,
         draft.revision,
-        "reply",
         "create_library_asset",
         '{"unknown":1}',
-        request,
-        allow_destructive=True,
+        message_id="reply",
+        request=request,
     )
     assert output["status"] == "error"
     assert revision == draft.revision and candidate.motion_profile.default_speed == 3

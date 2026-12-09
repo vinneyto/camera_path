@@ -8,6 +8,7 @@ from camera_path.persistence.records import LibraryAssetRecord
 from camera_path.repositories.anchor import AnchorRepository
 from camera_path.services.anchor_replacement import replace_anchor
 from camera_path.services.base import ServiceBase
+from camera_path.services.revisions import require_project_revision
 
 
 class AnchorAssetReplacement(BaseModel):
@@ -44,9 +45,13 @@ class AnchorService(ServiceBase):
         draft.anchors[anchor_id] = draft.anchors[anchor_id].model_copy(update=patch)
         return await self._save_anchors(draft, expected)
 
-    async def delete_anchor(self, project_id: str, anchor_id: str) -> Project:
+    async def delete_anchor(
+        self, project_id: str, anchor_id: str, *, expected_revision: int | None = None
+    ) -> Project:
         draft = await self.repository.get(project_id)
         expected = draft.revision
+        if expected_revision is not None:
+            require_project_revision(expected_revision, expected)
         if anchor_id not in draft.anchors:
             raise KeyError(f"anchor {anchor_id} not found")
         for segment in draft.segments:

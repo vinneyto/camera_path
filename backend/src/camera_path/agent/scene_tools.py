@@ -16,131 +16,6 @@ from camera_path.services.scene_objects import SceneObjectCreate, SceneObjectUpd
 from camera_path.services.scene_primitives import ScenePrimitive
 
 
-def tool(name, description, properties):
-    return {
-        "type": "function",
-        "name": name,
-        "description": description,
-        "strict": True,
-        "parameters": {
-            "type": "object",
-            "properties": properties,
-            "required": list(properties),
-            "additionalProperties": False,
-        },
-    }
-
-
-ID = {"type": "string"}
-OPTIONAL_ID = {"type": ["string", "null"]}
-VECTOR = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
-QUATERNION = {**VECTOR, "minItems": 4, "maxItems": 4}
-SUBMIT_JOB = tool(
-    "submit_job",
-    "Create an ordered pass job and link it to this chat message. "
-    "Set start=false when the user requests approval before it runs.",
-    {
-        "name": OPTIONAL_ID,
-        "definition": {"$ref": "#/$defs/JobDefinition"},
-        "start": {"type": "boolean"},
-    },
-)
-SUBMIT_JOB["strict"] = False
-SUBMIT_JOB["parameters"]["$defs"] = PassJobCreate.model_json_schema(by_alias=True)["$defs"]
-
-SCENE_TOOLS = [
-    tool(
-        "list_library_assets", "List ready library assets, names, bbox and placement defaults.", {}
-    ),
-    tool(
-        "create_library_asset",
-        (
-            "Publish an attached original image in the library, idempotently. Use an "
-            "attachment ID from the conversation."
-        ),
-        {"attachment_id": ID},
-    ),
-    SUBMIT_JOB,
-    tool(
-        "start_chat_job",
-        "Start an existing draft job linked to this project chat after user approval.",
-        {"job_id": ID},
-    ),
-    tool(
-        "get_generation_job",
-        "Read job status, generated assets and deferred scene placement outcome.",
-        {"job_id": ID},
-    ),
-    tool(
-        "fit_library_asset_to_anchor",
-        (
-            "Calculate world position, XYZW quaternion and uniform scale to fit a 3DGS "
-            "bbox between an anchor base and upper pin, including library rotation "
-            "defaults."
-        ),
-        {"anchor_id": ID, "library_asset_id": ID},
-    ),
-    tool(
-        "replace_anchor_with_asset",
-        (
-            "Atomically fit/place a ready library 3DGS asset and remove an unused anchor. "
-            "Anchors used by trajectory segments cannot be removed."
-        ),
-        {"anchor_id": ID, "library_asset_id": ID},
-    ),
-    tool(
-        "create_scene_object",
-        (
-            "Place a library model with explicit local TRS. Quaternion order is XYZW. Use "
-            "fit_library_asset_to_anchor for fitted transforms."
-        ),
-        {"library_asset_id": ID, "position": VECTOR, "quaternion": QUATERNION, "scale": VECTOR},
-    ),
-    tool(
-        "create_scene_primitive",
-        (
-            "Place a client-rendered cube, sphere or cone. All have unit size, centered at "
-            "the local origin: cube sides 1, sphere diameter 1, cone diameter/height 1 (tip +Y). "
-            "Use local TRS for dimensions and placement; quaternion order is XYZW. "
-            "Color is an optional #RRGGBB string. Null parent_id places it at the scene root."
-        ),
-        {
-            "type": {"type": "string", "enum": ["cube", "sphere", "cone"]},
-            "color": {"type": ["string", "null"], "pattern": "^#[0-9a-fA-F]{6}$"},
-            "parent_id": OPTIONAL_ID,
-            "position": VECTOR,
-            "quaternion": QUATERNION,
-            "scale": VECTOR,
-        },
-    ),
-    tool(
-        "update_scene_object",
-        (
-            "Move, rotate or scale an existing scene instance by its instance ID. Null "
-            "preserves a field; quaternion order is XYZW."
-        ),
-        {
-            "id": ID,
-            "position": {**VECTOR, "type": ["array", "null"]},
-            "quaternion": {**QUATERNION, "type": ["array", "null"]},
-            "scale": {**VECTOR, "type": ["array", "null"]},
-        },
-    ),
-    tool(
-        "delete_scene_object",
-        (
-            "Remove one scene instance, preserving its library asset. Children must be "
-            "moved or removed first."
-        ),
-        {"id": ID},
-    ),
-    tool(
-        "delete_anchor", "Remove one anchor unless a trajectory segment references it.", {"id": ID}
-    ),
-]
-READ_ONLY = {"list_library_assets", "get_generation_job", "fit_library_asset_to_anchor"}
-
-
 def describe_asset(asset):
     return {
         "id": asset.id,
@@ -190,7 +65,9 @@ class SceneAgentTools:
             allowed = {a.id for m in draft.chat_history for a in m.attachments}
             if args["attachment_id"] not in allowed:
                 raise ValueError("Attachment is not in this project's chat history")
-            asset = await self.attachments.publish(draft.id, args["attachment_id"], None, request)
+            asset = await self.attachments.publish(
+                draft.id, args["attachment_id"], request, expected_revision=draft.revision
+            )
             return {"id": asset.id, "name": asset.name, "format": asset.format}
         if name == "get_generation_job":
             job = await self.jobs.get(args["job_id"], request)
@@ -226,6 +103,7 @@ class SceneAgentTools:
                 data,
                 request,
                 chat_origin=(draft.id, message_id),
+                expected_project_revision=draft.revision,
                 start=args["start"],
                 allow_destructive=allow_destructive,
             )
@@ -235,7 +113,10 @@ class SceneAgentTools:
             if not any(job_id in message.job_ids for message in draft.chat_history):
                 raise ValueError("Job is not linked to this project chat")
             job = await self.pass_jobs.start(
-                UUID(job_id), request, allow_destructive=allow_destructive
+                UUID(job_id),
+                request,
+                allow_destructive=allow_destructive,
+                project_revision=(draft.id, draft.revision),
             )
             return {"id": job.id, "name": job.name, "status": job.status}
         if name in {"fit_library_asset_to_anchor", "replace_anchor_with_asset"}:
@@ -289,6 +170,8 @@ class SceneAgentTools:
             await self.scene_objects.remove(draft.id, args["id"], draft.revision)
             return {"removed_scene_object_id": args["id"]}
         if name == "delete_anchor":
-            await AnchorService(self.repository).delete_anchor(draft.id, args["id"])
+            await AnchorService(self.repository).delete_anchor(
+                draft.id, args["id"], expected_revision=draft.revision
+            )
             return {"removed_anchor_id": args["id"]}
         raise ValueError(f"Unknown scene tool {name}")

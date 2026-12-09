@@ -26,6 +26,7 @@ from camera_path.services.library_metadata import (
     validate_thumbnail,
 )
 from camera_path.services.library_storage import LibraryStorage
+from camera_path.services.revisions import check_project_revision
 
 MAX_LIBRARY_FILE_BYTES = 2 * 1024**3
 MAX_PENDING_UPLOADS = 64
@@ -307,8 +308,17 @@ class LibraryService:
         if not valid:
             raise LibraryError("library_import_invalid_file", 422)
 
-    async def complete(self, asset_id: str, request: Request) -> LibraryAsset:
+    async def complete(
+        self,
+        asset_id: str,
+        request: Request,
+        *,
+        project_revision: tuple[str, int] | None = None,
+    ) -> LibraryAsset:
         async with self.repository.sessions.begin() as session:
+            if project_revision is not None:
+                await session.execute(text("BEGIN IMMEDIATE"))
+                await check_project_revision(session, *project_revision)
             record = await self.repository.get_for_update(session, asset_id)
             if record is None:
                 raise HTTPException(404, "Library file not found")

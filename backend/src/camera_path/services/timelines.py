@@ -120,10 +120,14 @@ class TimelineService(ServiceBase):
         draft.motion_profile.keyframes[item.id] = item
         return await self._save_speed(draft, expected)
 
+    @staticmethod
+    def apply_motion_profile(draft: Project, data: MotionProfileUpdate) -> None:
+        draft.motion_profile.default_speed = data.default_speed
+
     async def update_motion_profile(self, project_id: str, data: MotionProfileUpdate) -> Project:
         draft = await self.repository.get(project_id)
         expected = draft.revision
-        draft.motion_profile.default_speed = data.default_speed
+        self.apply_motion_profile(draft, data)
         return await self._save_speed(draft, expected)
 
     async def update_speed_keyframe(
