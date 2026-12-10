@@ -3,7 +3,12 @@ import type { MobilePointSelection } from "@camera-path/types/editor-state";
 type SurfaceSelection = Extract<MobilePointSelection, { kind: "surface" }>;
 type Pointer = Pick<
   PointerEvent,
-  "pointerId" | "pointerType" | "isPrimary" | "clientX" | "clientY"
+  | "pointerId"
+  | "pointerType"
+  | "isPrimary"
+  | "clientX"
+  | "clientY"
+  | "timeStamp"
 >;
 const HOLD_MS = 500;
 const MOVE_PX = 8;
@@ -12,13 +17,26 @@ export function createPointLongPress(
   onHold: (value: SurfaceSelection) => void,
 ) {
   const pointers = new Set<number>();
-  let origin: Pointer | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let candidate: { origin: Pointer; selection: SurfaceSelection } | null = null;
 
   function cancel() {
-    clearTimeout(timer);
-    timer = undefined;
-    origin = null;
+    candidate = null;
+  }
+
+  function move(event: Pointer) {
+    const origin = candidate?.origin;
+    if (
+      origin?.pointerId === event.pointerId &&
+      Math.hypot(
+        event.clientX - origin.clientX,
+        event.clientY - origin.clientY,
+      ) > MOVE_PX
+    )
+      cancel();
+  }
+
+  function end(event: Pointer) {
+    if (pointers.delete(event.pointerId)) cancel();
   }
 
   return {
@@ -29,33 +47,27 @@ export function createPointLongPress(
     },
     hit(event: Pointer, selection: SurfaceSelection) {
       if (
-        origin ||
+        candidate ||
         event.pointerType !== "touch" ||
         !event.isPrimary ||
         pointers.size !== 1 ||
         !pointers.has(event.pointerId)
       )
         return;
-      origin = event;
-      timer = setTimeout(() => {
-        timer = undefined;
-        onHold(selection);
-      }, HOLD_MS);
+      candidate = { origin: event, selection };
     },
-    move(event: Pointer) {
-      if (
-        origin?.pointerId === event.pointerId &&
-        Math.hypot(
-          event.clientX - origin.clientX,
-          event.clientY - origin.clientY,
-        ) > MOVE_PX
-      )
-        cancel();
+    move,
+    release(event: Pointer) {
+      move(event);
+      const held =
+        candidate?.origin.pointerId === event.pointerId &&
+        event.timeStamp - candidate.origin.timeStamp >= HOLD_MS
+          ? candidate.selection
+          : null;
+      end(event);
+      if (held) onHold(held);
     },
-    end(event: Pointer) {
-      const tracked = pointers.delete(event.pointerId);
-      if (tracked) cancel();
-    },
+    end,
     cancel,
     reset() {
       cancel();

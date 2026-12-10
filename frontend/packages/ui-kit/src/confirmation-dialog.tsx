@@ -12,6 +12,7 @@ interface ConfirmationDialogProps {
   description: string;
   children?: ReactNode;
   confirmLabel?: string;
+  confirmVariant?: "destructive-outline";
   pending?: boolean;
   error?: string;
   onConfirm: () => void;
@@ -25,6 +26,7 @@ export function ConfirmationDialog({
   description,
   children,
   confirmLabel = "Confirm",
+  confirmVariant,
   pending = false,
   error,
   onConfirm,
@@ -74,7 +76,12 @@ export function ConfirmationDialog({
               </Button>
             </AlertDialog.Cancel>
             <Button
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant={confirmVariant}
+              className={
+                confirmVariant
+                  ? undefined
+                  : "bg-destructive text-white hover:bg-destructive/90"
+              }
               disabled={pending}
               onClick={onConfirm}
               type="button"

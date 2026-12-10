@@ -12,7 +12,6 @@ import { MobilePointSheet } from "./mobile-point-sheet";
 
 const state = vi.hoisted(() => ({
   canEdit: true,
-  anchor: vi.fn(),
   comment: vi.fn(),
   object: vi.fn(),
   reset: vi.fn(),
@@ -22,7 +21,6 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: state.canEdit }),
 }));
 vi.mock("@camera-path/api/resources", () => ({
-  useAnchors: () => ({ data: { data: [] } }),
   useSceneModels: () => ({ data: { data: [{ id: "model", name: "Chair" }] } }),
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
@@ -34,7 +32,6 @@ vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
   }),
 }));
 vi.mock("@camera-path/actions", () => ({
-  useAddAnchorMutation: () => ({ mutateAsync: state.anchor }),
   useSceneObjectActionMutation: () => ({
     mutateAsync: state.object,
     reset: state.reset,
@@ -78,12 +75,16 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("opens a draft without focusing the editor and saves at the selected hit", async () => {
+it("opens a focused draft and saves at the selected hit", async () => {
   const close = open();
   expect(screen.getByRole("dialog", { name: "Chair" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
   const field = screen.getByRole("textbox", { name: "Comment text" });
-  expect(document.activeElement).not.toBe(field);
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole("button", { name: "Add comment" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add anchor" })).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled,
+  ).toBe(true);
   expect(state.comment).not.toHaveBeenCalled();
 
   fireEvent.change(field, { target: { value: "  Check here  " } });
@@ -94,28 +95,14 @@ it("opens a draft without focusing the editor and saves at the selected hit", as
     position: [1, 2, 3],
     text: "Check here",
   });
-  expect(state.anchor).not.toHaveBeenCalled();
 });
 
-it("discards an unsaved draft on close and uses the same hit for Add anchor", async () => {
+it("discards an unsaved draft on close", () => {
   const close = open();
-  fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(close).toHaveBeenCalledOnce();
   expect(state.comment).not.toHaveBeenCalled();
-
-  cleanup();
-  const closeAfterAnchor = open();
-  fireEvent.click(screen.getByRole("button", { name: "Add anchor" }));
-  await waitFor(() => expect(closeAfterAnchor).toHaveBeenCalledOnce());
-  expect(state.anchor).toHaveBeenCalledWith(
-    expect.objectContaining({
-      surface_position: [1, 2, 3],
-      surface_normal: [0, 1, 0],
-      lift_axis: "world_up",
-    }),
-  );
 });
 
 it("shows the saved text to a viewer without mutation actions", () => {
@@ -143,4 +130,46 @@ it("uses More to delete the pin without removing a scene object", async () => {
     id: "pin",
   });
   expect(state.object).not.toHaveBeenCalled();
+});
+
+it("edits a saved pin through the existing pin composer", async () => {
+  const close = open(pin);
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+  expect(field.value).toBe("<b>Note</b>");
+  fireEvent.change(field, { target: { value: "Updated note" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  expect(close).not.toHaveBeenCalled();
+  expect(state.comment).toHaveBeenCalledExactlyOnceWith({
+    kind: "update",
+    id: "pin",
+    text: "Updated note",
+  });
+});
+
+it("removes the selected object only after confirmation", async () => {
+  const close = open();
+  const more = screen.getByRole("button", { name: "More" });
+
+  fireEvent.keyDown(more, { key: "Enter" });
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Delete object" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(state.object).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(more, { key: "Enter" });
+  fireEvent.click(
+    await screen.findByRole("menuitem", { name: "Delete object" }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Delete object" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.object).toHaveBeenCalledExactlyOnceWith({
+    type: "remove",
+    cloudId: "model",
+  });
+  expect(state.comment).not.toHaveBeenCalled();
 });
