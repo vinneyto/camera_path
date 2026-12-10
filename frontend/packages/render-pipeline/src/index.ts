@@ -27,3 +27,5 @@ export type {
   RenderPipelineLayerOptions,
   SceneRenderPipeline,
 } from "./render-pipeline-types";
+
+export { useOpaqueDepthLines } from "./use-opaque-depth-lines";

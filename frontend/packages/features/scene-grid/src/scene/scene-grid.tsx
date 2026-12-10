@@ -7,6 +7,7 @@ import type {
   SceneSurfaceProps,
 } from "@camera-path/scene-runtime/surface";
 import {
+  useOpaqueDepthLines,
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
   RENDER_PIPELINE_SCENE_LAYER,
   RENDER_PIPELINE_DECORATION_LAYER,
@@ -54,6 +55,11 @@ export function SceneGrid({
     webgpu: pipeline !== null,
   });
 
+  const lines = useOpaqueDepthLines(
+    appearance.lineColor,
+    appearance.lineOpacity,
+  );
+
   function isFrontmost(event: ThreeEvent<PointerEvent>) {
     return event.intersections[0]?.object === event.object;
   }
@@ -97,17 +103,18 @@ export function SceneGrid({
         />
       </mesh>
       <gridHelper
+        ref={lines}
         args={[SCENE_GRID_SIZE, SCENE_GRID_DIVISIONS]}
         layers={lineLayers}
         raycast={() => undefined}
         renderOrder={appearance.renderOrder.lines}
       >
         <lineBasicMaterial
-          color={appearance.lineColor}
-          depthTest={false}
-          depthWrite={false}
-          opacity={appearance.lineOpacity}
           transparent
+          depthTest
+          depthWrite={false}
+          color={appearance.lineColor}
+          opacity={appearance.lineOpacity}
         />
       </gridHelper>
     </group>
