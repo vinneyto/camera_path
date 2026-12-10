@@ -4628,16 +4628,26 @@
         "packages/features/projects/src/index.ts",
         "packages/features/projects/src/ports/editor-only.tsx",
         "packages/features/projects/src/ui/content.tsx",
-        "packages/features/projects/src/ui/project-cover-control.tsx",
-        "packages/features/projects/src/ui/project-list.tsx"
+        "packages/features/projects/src/ui/project-cover-form.tsx",
+        "packages/features/projects/src/ui/project-list.tsx",
+        "packages/features/projects/src/ui/project-settings-link.tsx",
+        "packages/features/projects/src/ui/project-settings.tsx"
       ],
       "slots": {
         "project": {
           "headerStatus": [
             {
-              "name": "ProjectCoverControl",
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 11,
+              "name": "ProjectSettingsLink",
+              "file": "packages/features/projects/src/ui/project-settings-link.tsx",
+              "line": 7,
+              "column": 1
+            }
+          ],
+          "settings": [
+            {
+              "name": "ProjectSettings",
+              "file": "packages/features/projects/src/ui/project-settings.tsx",
+              "line": 14,
               "column": 1
             }
           ]
@@ -4696,13 +4706,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/projects/use-set-project-cover.ts",
-            "line": 7,
+            "line": 11,
             "column": 1
           },
           "usages": [
             {
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 30,
+              "file": "packages/features/projects/src/ui/project-cover-form.tsx",
+              "line": 16,
               "column": 17,
               "expression": "useSetProjectCover"
             }
@@ -4733,8 +4743,8 @@
               "expression": "useAuth()"
             },
             {
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 12,
+              "file": "packages/features/projects/src/ui/project-settings.tsx",
+              "line": 17,
               "column": 23,
               "expression": "useAuth()"
             }
@@ -4751,9 +4761,9 @@
           },
           "usages": [
             {
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 28,
-              "column": 19,
+              "file": "packages/features/projects/src/ui/project-settings.tsx",
+              "line": 16,
+              "column": 17,
               "expression": "useGetProject(projectId)"
             }
           ]
@@ -4769,8 +4779,8 @@
           },
           "usages": [
             {
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 29,
+              "file": "packages/features/projects/src/ui/project-cover-form.tsx",
+              "line": 15,
               "column": 19,
               "expression": "useLibraryCatalog()"
             }
@@ -4806,8 +4816,14 @@
           "statePaths": [],
           "usages": [
             {
-              "file": "packages/features/projects/src/ui/project-cover-control.tsx",
-              "line": 27,
+              "file": "packages/features/projects/src/ui/project-settings-link.tsx",
+              "line": 8,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
+              "file": "packages/features/projects/src/ui/project-settings.tsx",
+              "line": 15,
               "column": 21,
               "expression": "useProjectId()"
             }
@@ -6052,6 +6068,7 @@
         "src/app/library/page.tsx",
         "src/app/page.tsx",
         "src/app/projects/[projectId]/page.tsx",
+        "src/app/projects/[projectId]/settings/page.tsx",
         "src/app/projects/[projectId]/viewer/page.tsx",
         "src/app/providers/app-providers.tsx",
         "src/app/providers/index.ts"
