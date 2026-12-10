@@ -7,6 +7,7 @@ import {
   useCompiledTrajectoryQuery,
   useProjectQuery,
 } from "@camera-path/api/project";
+import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
@@ -21,6 +22,7 @@ export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);
   const project = projectQuery.data;
+  useProjectUpdates(projectId, project !== undefined);
   const queryError = projectQuery.error ?? trajectoryQuery.error;
 
   if (projectQuery.isPending || trajectoryQuery.isPending || settingsLoading) {

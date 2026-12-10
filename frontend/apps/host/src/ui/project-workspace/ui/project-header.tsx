@@ -1,6 +1,7 @@
 import { Slot } from "@camera-path/slots";
 
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
+import { InferenceWorkerIndicator } from "@host/ui/app-shell/inference-worker-indicator";
 import { WorkspaceCommands } from "@host/ui/commands/workspace-commands";
 
 interface ProjectHeaderProps {
@@ -28,6 +29,7 @@ export function ProjectHeader({ title, revision }: ProjectHeaderProps) {
         <WorkspaceCommands />
       </div>
       <div className="col-start-2 flex min-w-0 items-center justify-end gap-2 md:col-start-3">
+        <InferenceWorkerIndicator />
         <Slot name="project.headerStatus" />
       </div>
     </header>

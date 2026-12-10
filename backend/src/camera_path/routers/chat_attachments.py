@@ -48,7 +48,7 @@ async def attachment_content(project_id: str, attachment_id: str, request: Reque
     "/projects/{project_id}/generation-jobs",
     response_model=list[JobSummary],
     operation_id="listProjectGenerationJobs",
-    description="List generation jobs with durable scene-placement intents for this project.",
+    description="List jobs attached to this project by a plan, placement or chat.",
     tags=["Jobs"],
 )
 async def list_generation_jobs(project_id: str, request: Request):

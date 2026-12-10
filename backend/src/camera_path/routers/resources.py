@@ -82,6 +82,7 @@ from camera_path.routers.dependencies import (
     TrajectoryServiceDep,
     parse_if_match,
 )
+from camera_path.routers.resource_events import ResourceEventResponse
 from camera_path.services.anchors import AnchorAssetReplacement, AnchorReplacementResult
 from camera_path.services.project_covers import get_cover, set_cover
 
@@ -1372,3 +1373,21 @@ async def stream_chat_message(
                     await close()
 
     return ChatStreamingResponse(events())
+
+
+@router.get(
+    "/projects/{project_id}/events",
+    tags=["Projects"],
+    summary="Stream committed project updates",
+    description="Send the current project revision on connection and after committed edits.",
+    operation_id="streamProjectUpdates",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        404: ERROR_RESPONSES[404],
+        429: {"description": "Too many concurrent project update streams."},
+    },
+)
+async def stream_project_updates(project_id: str, request: Request) -> StreamingResponse:
+    service = request.app.state.project_event_streams
+    return ResourceEventResponse(service, await service.subscribe(project_id))

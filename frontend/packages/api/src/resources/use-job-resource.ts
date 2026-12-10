@@ -9,7 +9,7 @@ import { useGetJob } from "../client/generated/client";
 import { ApiError } from "../client/orval-fetch";
 import { JOBS_POLL_INTERVAL_MS } from "../constants";
 
-const ACTIVE_PASS_JOB_STATUSES = new Set<JobStatus>([
+const ACTIVE_JOB_STATUSES = new Set<JobStatus>([
   "queued",
   "running",
   "stopping",
@@ -26,17 +26,14 @@ export function useJobResource(id?: string, { live = true } = {}) {
         live &&
         data?.status === 200 &&
         isPassJob(data.data) &&
-        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)
+        ACTIVE_JOB_STATUSES.has(data.data.status)
           ? JOBS_POLL_INTERVAL_MS
           : false,
     },
   });
   const job = query.data?.status === 200 ? query.data.data : undefined;
   const active =
-    live &&
-    job &&
-    !isPassJob(job) &&
-    (job.status === "queued" || job.status === "running");
+    live && job !== undefined && ACTIVE_JOB_STATUSES.has(job.status);
   const { refetch } = query;
 
   useEffect(() => {

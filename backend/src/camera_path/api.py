@@ -61,7 +61,7 @@ from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
-from camera_path.services.job_events import JobEventStreams
+from camera_path.services.job_events import JobEventStreams, ResourceEventStreams
 from camera_path.services.job_pass_models import PASS_OUTPUTS
 from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
@@ -277,7 +277,13 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     application.state.job_service = job_service
-    application.state.job_event_streams = JobEventStreams(job_service.status)
+    application.state.job_event_streams = JobEventStreams(job_service.event_snapshot)
+    application.state.project_event_streams = ResourceEventStreams(
+        project_repository.get_revision,
+        "project-revision",
+        lambda revision: {"revision": revision},
+        lambda _revision: True,
+    )
     application.state.pass_job_service = pass_job_service
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
