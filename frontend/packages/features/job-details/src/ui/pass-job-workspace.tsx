@@ -1,7 +1,11 @@
 "use client";
 
 import type { PassJob } from "@camera-path/types/api";
-import { Badge, Button } from "@camera-path/ui-kit";
+import {
+  Badge,
+  Button,
+  DESKTOP_WORKSPACE_HEADER_HEIGHT,
+} from "@camera-path/ui-kit";
 import { JobPassList } from "@camera-path/ui-kit/job-pass-list";
 import { RefreshCw } from "lucide-react";
 import Link from "next/link";
@@ -23,7 +27,9 @@ export function PassJobWorkspace({
         aria-label="Job plan"
         className="flex min-w-0 flex-col md:min-h-0 md:overflow-hidden"
       >
-        <header className="flex shrink-0 items-center gap-3 border-b px-3 py-2.5 md:h-11 md:px-4 md:py-0">
+        <header
+          className={`flex shrink-0 items-center gap-3 border-b px-3 py-2.5 md:px-4 md:py-0 ${DESKTOP_WORKSPACE_HEADER_HEIGHT}`}
+        >
           <Link
             className="shrink-0 text-xs text-muted-foreground hover:underline"
             href="/jobs"

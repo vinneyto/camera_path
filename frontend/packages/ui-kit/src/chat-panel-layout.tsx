@@ -3,6 +3,7 @@
 import { LoaderCircle } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "./lib/cn";
+import { DESKTOP_WORKSPACE_HEADER_HEIGHT } from "./workspace-header";
 
 interface ChatPanelLayoutProps {
   title: string;
@@ -41,7 +42,12 @@ export function ChatPanelLayout({
         className,
       )}
     >
-      <div className="flex items-center justify-between gap-2 border-b px-3 py-2.5">
+      <div
+        className={cn(
+          "flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2.5 md:py-0",
+          DESKTOP_WORKSPACE_HEADER_HEIGHT,
+        )}
+      >
         <div>
           <h2 className="text-xs font-semibold">{title}</h2>
           {subtitle && (
