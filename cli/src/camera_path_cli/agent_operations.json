@@ -25,6 +25,7 @@
   "deleteCameraOrientationKeyframe": {"method": "DELETE", "path": "projects/{project_id}/camera/orientation/keyframes/{keyframe_id}", "summary": "Delete an orientation keyframe", "path_parameters": ["project_id", "keyframe_id"], "revision": true},
   "deleteDepthOfFieldKeyframe": {"method": "DELETE", "path": "projects/{project_id}/camera/depth-of-field/keyframes/{keyframe_id}", "summary": "Delete a depth-of-field keyframe", "path_parameters": ["project_id", "keyframe_id"], "revision": true},
   "deleteDepthOfFieldTimeline": {"method": "DELETE", "path": "projects/{project_id}/camera/depth-of-field", "summary": "Delete the depth-of-field timeline", "path_parameters": ["project_id"], "revision": true},
+  "deleteJob": {"method": "DELETE", "path": "jobs/{job_id}", "summary": "Delete Job", "path_parameters": ["job_id"]},
   "deleteLibraryAsset": {"method": "DELETE", "path": "library/{asset_id}", "summary": "Delete Library Asset", "path_parameters": ["asset_id"]},
   "deleteLibraryAssets": {"method": "POST", "path": "library/bulk-delete", "summary": "Delete Library Assets", "body": true},
   "deleteLidarTimeline": {"method": "DELETE", "path": "projects/{project_id}/camera/lidar", "summary": "Remove the LiDAR timeline", "path_parameters": ["project_id"], "revision": true},

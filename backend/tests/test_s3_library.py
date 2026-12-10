@@ -1,5 +1,6 @@
 import asyncio
 import io
+from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlparse
@@ -319,6 +320,67 @@ async def test_s3_project_upload_allows_writes_and_recovers_after_revision_confl
         assert retry.id == asset.id
         assert retry.status == "ready"
         assert [item.id for item in await library.repository.list_ready()] == [upload.id]
+    finally:
+        await repository.close()
+
+
+async def test_delete_waits_for_same_asset_promotion_and_removes_both_objects(
+    storage, tmp_path, monkeypatch
+):
+    adapter, _ = storage
+    settings = Settings(
+        _env_file=None, database_url=f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite3'}"
+    )
+    app = create_editor_app(settings, library_storage=adapter)
+    library = app.state.library_service
+    repository = app.state.project_repository
+    await repository.initialize()
+    upload = await library.create(LibraryUploadCreate(name="Cloud", size_bytes=4), None)
+    key = f"{upload.id}.ply"
+    pending, ready = f"library/_uploads/{key}", f"library/{key}"
+    objects = {pending: b"ply\n"}
+    promoting = asyncio.Event()
+    resume_promotion = asyncio.Event()
+    deleting = asyncio.Event()
+    inspected = asyncio.Event()
+
+    async def finalize_upload(key_to_promote, size):
+        assert key_to_promote == key and size == len(objects[pending])
+        promoting.set()
+        await resume_promotion.wait()
+        objects[ready] = objects.pop(pending)
+        return True
+
+    @asynccontextmanager
+    async def stage_delete(keys):
+        assert keys == [key]
+        inspected.set()
+        objects.pop(ready, None)
+        objects.pop(pending, None)
+        yield
+
+    asset_lock = library._asset_lock
+
+    def observe_delete_lock(asset_id):
+        if promoting.is_set():
+            deleting.set()
+        return asset_lock(asset_id)
+
+    monkeypatch.setattr(adapter, "finalize_upload", finalize_upload)
+    monkeypatch.setattr(adapter, "stage_delete", stage_delete)
+    monkeypatch.setattr(library, "_asset_lock", observe_delete_lock)
+    try:
+        async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+            publishing = tasks.create_task(library.complete(upload.id, None))
+            await promoting.wait()
+            removing = tasks.create_task(library.delete_many([upload.id]))
+            await deleting.wait()
+            assert not inspected.is_set()
+            resume_promotion.set()
+        assert publishing.result().status == "ready"
+        assert removing.result() is None
+        assert await library.repository.get(upload.id) is None
+        assert objects == {}
     finally:
         await repository.close()
 

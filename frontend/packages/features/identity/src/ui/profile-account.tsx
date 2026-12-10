@@ -1,6 +1,6 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { Button } from "@camera-path/ui-kit";
+import { Button, useModalClose } from "@camera-path/ui-kit";
 import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
@@ -9,6 +9,7 @@ import { TelegramLinkPanel } from "./telegram-link-panel";
 
 export function ProfileAccount() {
   const auth = useAuth();
+  const closeModal = useModalClose();
   const [showKeys, setShowKeys] = useState(false);
   return (
     <div className="flex flex-col gap-3">
@@ -29,6 +30,7 @@ export function ProfileAccount() {
       <TelegramLinkPanel />
       <Link
         href="/change-password"
+        onNavigate={closeModal}
         className="self-start text-sm text-primary underline underline-offset-4"
       >
         Change password
