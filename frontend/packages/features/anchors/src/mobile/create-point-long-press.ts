@@ -1,3 +1,4 @@
+import { MOBILE_LONG_PRESS_MS } from "@camera-path/scene-runtime/interaction/constants";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 
 type SurfaceSelection = Extract<MobilePointSelection, { kind: "surface" }>;
@@ -10,7 +11,6 @@ type Pointer = Pick<
   | "clientY"
   | "timeStamp"
 >;
-const HOLD_MS = 500;
 const MOVE_PX = 8;
 
 export function createPointLongPress(
@@ -61,7 +61,7 @@ export function createPointLongPress(
       move(event);
       const held =
         candidate?.origin.pointerId === event.pointerId &&
-        event.timeStamp - candidate.origin.timeStamp >= HOLD_MS
+        event.timeStamp - candidate.origin.timeStamp >= MOBILE_LONG_PRESS_MS
           ? candidate.selection
           : null;
       end(event);

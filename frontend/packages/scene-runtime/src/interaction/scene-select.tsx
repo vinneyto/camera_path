@@ -4,11 +4,12 @@ import {
   CLICKABLE,
   SELECTABLE,
 } from "@camera-path/render-pipeline";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { POINTER_BUTTON } from "@camera-path/ui-kit/constants";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent } from "react";
 import { Raycaster } from "three";
-import { SELECT_CLICK_MAX_DISTANCE } from "./constants";
+import { MOBILE_LONG_PRESS_MS, SELECT_CLICK_MAX_DISTANCE } from "./constants";
 import { findInteractiveSceneObject } from "./find-interactive-scene-object";
 import { raycastSceneAtPointer } from "./raycast-scene-at-pointer";
 
@@ -21,6 +22,7 @@ export function SceneSelect({
   onSelect: (id: string | null) => void;
   onActivate?: (id: string) => void;
 }) {
+  const mobile = useMobileScene();
   const get = useThree((state) => state.get);
   const canvas = useThree((state) => state.gl.domElement);
   const notify = useEffectEvent(onSelect);
@@ -62,6 +64,9 @@ export function SceneSelect({
       const rect = canvas.getBoundingClientRect();
       if (
         event.button !== POINTER_BUTTON.primary ||
+        (mobile &&
+          origin.pointerType === "touch" &&
+          event.timeStamp - origin.timeStamp >= MOBILE_LONG_PRESS_MS) ||
         Math.hypot(
           event.clientX - origin.clientX,
           event.clientY - origin.clientY,
@@ -96,6 +101,6 @@ export function SceneSelect({
       target.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [canvas, enabled, get]);
+  }, [canvas, enabled, get, mobile]);
   return null;
 }
