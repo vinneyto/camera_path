@@ -89,8 +89,22 @@ export async function orvalFetch<T>(
     const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
     if (revision) rememberProjectRevision(projectId, Number(revision));
   }
+  const mediaType = response.headers
+    .get("Content-Type")
+    ?.split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+  let data: unknown;
+  if (response.status !== 204) {
+    data =
+      mediaType?.startsWith("image/") ||
+      mediaType === "application/octet-stream"
+        ? await response.blob()
+        : await response.json();
+  }
+
   return {
-    data: response.status === 204 ? undefined : await response.json(),
+    data,
     status: response.status,
     headers: response.headers,
   } as T;
