@@ -146,6 +146,7 @@ export * from './passPublication';
 export * from './passState';
 export * from './passStateOutputs';
 export * from './passStateStatus';
+export * from './projectCoverUpdate';
 export * from './projectCreate';
 export * from './projectMetadata';
 export * from './projectUpdate';

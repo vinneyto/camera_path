@@ -89,6 +89,7 @@ import type {
   PassJobClaim,
   PassJobCreate,
   PassPublication,
+  ProjectCoverUpdate,
   ProjectCreate,
   ProjectMetadata,
   ProjectUpdate,
@@ -10997,6 +10998,269 @@ export const useSaveUserChatMessage = <TError = void | ErrorResponse,
       > => {
       return useMutation(getSaveUserChatMessageMutationOptions(options), queryClient);
     }
+
+export type setProjectCoverResponse200 = {
+  data: ProjectMetadata
+  status: 200
+}
+
+export type setProjectCoverResponse401 = {
+  data: void
+  status: 401
+}
+
+export type setProjectCoverResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type setProjectCoverResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type setProjectCoverResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type setProjectCoverResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type setProjectCoverResponseSuccess = (setProjectCoverResponse200) & {
+  headers: Headers;
+};
+export type setProjectCoverResponseError = (setProjectCoverResponse401 | setProjectCoverResponse404 | setProjectCoverResponse409 | setProjectCoverResponse422 | setProjectCoverResponse428) & {
+  headers: Headers;
+};
+
+export type setProjectCoverResponse = (setProjectCoverResponseSuccess | setProjectCoverResponseError)
+
+export const getSetProjectCoverUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/cover`
+}
+
+/**
+ * Attach a ready PNG, JPEG or WebP library image up to 20 MiB. Null removes it.
+ * @summary Set or remove the project cover
+ */
+export const setProjectCover = async (projectId: string,
+    projectCoverUpdate: ProjectCoverUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<setProjectCoverResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<setProjectCoverResponse>(getSetProjectCoverUrl(projectId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectCoverUpdate)
+  }
+);}
+
+
+
+
+
+export const getSetProjectCoverMutationKey = () => ['setProjectCover'] as const;
+
+export const getSetProjectCoverMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setProjectCover>>, TError,SetProjectCoverMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setProjectCover>>, TError,SetProjectCoverMutationVariables, TContext> => {
+
+const mutationKey = getSetProjectCoverMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setProjectCover>>, SetProjectCoverMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  setProjectCover(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetProjectCoverMutationResult = NonNullable<Awaited<ReturnType<typeof setProjectCover>>>
+    export type SetProjectCoverMutationBody = ProjectCoverUpdate
+    export type SetProjectCoverMutationError = void | ErrorResponse
+    export type SetProjectCoverMutationVariables = {projectId: string;data: ProjectCoverUpdate}
+
+    /**
+ * @summary Set or remove the project cover
+ */
+export const useSetProjectCover = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setProjectCover>>, TError,SetProjectCoverMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setProjectCover>>,
+        TError,
+        SetProjectCoverMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetProjectCoverMutationOptions(options), queryClient);
+    }
+
+export type getProjectCoverResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getProjectCoverResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getProjectCoverResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getProjectCoverResponseSuccess = (getProjectCoverResponse200) & {
+  headers: Headers;
+};
+export type getProjectCoverResponseError = (getProjectCoverResponse404 | getProjectCoverResponse422) & {
+  headers: Headers;
+};
+
+export type getProjectCoverResponse = (getProjectCoverResponseSuccess | getProjectCoverResponseError)
+
+export const getGetProjectCoverUrl = (projectId: string,
+    version: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/cover/${version}`
+}
+
+/**
+ * Return the JPEG copy attached to the public project at this version.
+ * @summary Read the current public project cover
+ */
+export const getProjectCover = async (projectId: string,
+    version: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectCoverResponse> => {
+
+  return orvalFetch<getProjectCoverResponse>(getGetProjectCoverUrl(projectId,version),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetProjectCoverQueryKey = (projectId: string,
+    version: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/cover/${version}`
+    ] as const;
+    }
+
+
+export const getGetProjectCoverQueryOptions = <TData = Awaited<ReturnType<typeof getProjectCover>>, TError = ErrorResponse | HTTPValidationError>(projectId: string,
+    version: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetProjectCoverQueryKey(projectId,version);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getProjectCover>>> = ({ signal }) => getProjectCover(projectId,version, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && version !== null && version !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetProjectCoverQueryResult = NonNullable<Awaited<ReturnType<typeof getProjectCover>>>
+export type GetProjectCoverQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectCover>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    version: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectCover>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectCover>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectCover>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    version: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getProjectCover>>,
+          TError,
+          Awaited<ReturnType<typeof getProjectCover>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectCover>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    version: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the current public project cover
+ */
+
+export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectCover>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    version: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getProjectCover>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetProjectCoverQueryOptions(projectId,version,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type listProjectGenerationJobsResponse200 = {
   data: JobSummary[]

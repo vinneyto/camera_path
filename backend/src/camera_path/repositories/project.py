@@ -119,6 +119,7 @@ class ProjectRepository:
                 ProjectRecord.id,
                 ProjectRecord.name,
                 ProjectRecord.revision,
+                ProjectRecord.cover_version,
                 func.coalesce(anchors.c.anchor_count, 0).label("anchor_count"),
                 func.coalesce(segments.c.segment_count, 0).label("segment_count"),
             )
@@ -188,6 +189,7 @@ class ProjectRepository:
         return Project(
             id=record.id,
             name=record.name,
+            cover_version=record.cover_version,
             revision=record.revision,
             anchors=anchors,
             scene_points=scene_points,
