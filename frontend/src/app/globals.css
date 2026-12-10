@@ -160,3 +160,20 @@ textarea {
     font-size: 16px;
   }
 }
+
+.mobile-point-gesture {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-point-sheet {
+    animation: mobile-point-sheet-enter 200ms ease-out;
+  }
+}
+
+@keyframes mobile-point-sheet-enter {
+  from {
+    transform: translateY(100%);
+  }
+}

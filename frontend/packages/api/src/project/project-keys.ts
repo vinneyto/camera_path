@@ -9,6 +9,7 @@ import {
   getGetTrajectoryQueryKey,
   getListAnchorsQueryKey,
   getListChatMessagesQueryKey,
+  getListCommentPinsQueryKey,
   getListProjectsQueryKey,
   getListScenePointsQueryKey,
 } from "@camera-path/api/client/generated/client";
@@ -18,6 +19,7 @@ export const projectKeys = {
   list: getListProjectsQueryKey,
   detail: getGetProjectQueryKey,
   anchors: getListAnchorsQueryKey,
+  commentPins: getListCommentPinsQueryKey,
   scenePoints: getListScenePointsQueryKey,
   segments: getGetTrajectoryQueryKey,
   speed: getGetSpeedTimelineQueryKey,

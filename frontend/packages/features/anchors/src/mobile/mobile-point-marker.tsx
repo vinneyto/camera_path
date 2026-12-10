@@ -1,0 +1,50 @@
+"use client";
+
+import { Html } from "@react-three/drei";
+import { MessageSquare, MapPin } from "lucide-react";
+import type { Vec3 } from "@camera-path/types/project";
+import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
+
+export function MobilePointMarker({
+  position,
+  text,
+  onOpen,
+}: {
+  position: Vec3;
+  text?: string;
+  onOpen?: () => void;
+}) {
+  return (
+    <Html
+      position={position}
+      center
+      zIndexRange={ANCHOR_ICON_Z_INDEX_RANGE}
+      style={{ pointerEvents: onOpen ? "auto" : "none" }}
+    >
+      {onOpen ? (
+        <button
+          type="button"
+          aria-label={`Open comment: ${text?.slice(0, 80)}`}
+          className="grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+          onPointerDown={(event) => event.stopPropagation()}
+          onPointerUp={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen();
+          }}
+        >
+          <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-md">
+            <MessageSquare aria-hidden="true" className="size-4" />
+          </span>
+        </button>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none block rounded-full bg-background p-1.5 text-primary shadow-lg"
+        >
+          <MapPin className="size-5" />
+        </span>
+      )}
+    </Html>
+  );
+}

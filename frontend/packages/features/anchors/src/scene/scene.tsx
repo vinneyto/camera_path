@@ -10,10 +10,11 @@ import {
   useAddAnchorMutation,
   useUpdateAnchorMutation,
 } from "@camera-path/actions";
+import { useMobilePoint } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { Anchor, Vec3 } from "@camera-path/types/project";
+import type { Anchor } from "@camera-path/types/project";
 import { useEffect } from "react";
 import { getAnchorLabel } from "../lib/get-anchor-label";
 import { useActiveEditorTool } from "../ports/use-active-editor-tool";
@@ -24,8 +25,7 @@ import { AnchorMarker } from "./anchor-marker";
 import { AnchorPlacementPreview } from "./anchor-placement-preview";
 import { useAnchorHeightEditing } from "./use-anchor-height-editing";
 import { useAnchorPlacement } from "./use-anchor-placement";
-import { ANCHOR_TRANSFORM_PRECISION } from "../constants";
-import { ANCHOR_PLACEMENT_HEIGHT } from "./anchor-placement-constants";
+import { createSurfaceAnchor } from "./create-surface-anchor";
 const EMPTY: Anchor[] = [];
 export function AnchorsScene() {
   const query = useAnchors();
@@ -34,6 +34,7 @@ export function AnchorsScene() {
   const mode = useCameraState().cameraMode;
   const canEdit = useAuth().canEdit;
   const activeTool = useActiveEditorTool();
+  const placingPoint = useMobilePoint()?.placing === true;
   const services = useSceneServices();
   const viewport = useViewportServices();
   const add = useAddAnchorMutation();
@@ -43,17 +44,7 @@ export function AnchorsScene() {
   const placement = useAnchorPlacement({
     onPlace: (position, normal) => {
       if (!busy && canEdit)
-        add.mutate({
-          label: getAnchorLabel(items),
-          surface_position: position.map((v) =>
-            Number(v.toFixed(ANCHOR_TRANSFORM_PRECISION)),
-          ) as Vec3,
-          surface_normal: normal.map((v) =>
-            Number(v.toFixed(ANCHOR_TRANSFORM_PRECISION)),
-          ) as Vec3,
-          lift: ANCHOR_PLACEMENT_HEIGHT,
-          lift_axis: "world_up",
-        });
+        add.mutate(createSurfaceAnchor(items, position, normal));
     },
   });
   const height = useAnchorHeightEditing({
@@ -62,7 +53,8 @@ export function AnchorsScene() {
       await update.mutateAsync({ anchorId, lift }).catch(() => undefined);
     },
   });
-  const enabled = canEdit && mode === "orbit" && activeTool !== "cloud";
+  const enabled =
+    canEdit && !placingPoint && mode === "orbit" && activeTool !== "cloud";
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     if (enabled) placement.surfaceEventProps.onSurfacePointerDown(hit, event);
   });
@@ -117,9 +109,9 @@ export function AnchorsScene() {
               <SceneObject
                 key={anchor.id}
                 sceneObjectID={anchorObjectId(anchor.id)}
-                hoverable={activeTool === null}
+                hoverable={!placingPoint && activeTool === null}
                 selectable={false}
-                clickable={activeTool === null}
+                clickable={!placingPoint && activeTool === null}
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
@@ -134,17 +126,17 @@ export function AnchorsScene() {
                         : anchor
                     }
                     hovered={hovered}
-                    selectable={activeTool === null}
+                    selectable={!placingPoint && activeTool === null}
                     dragging={
                       height.preview?.anchorId === anchor.id &&
                       height.preview.dragging
                     }
                     selected={selected}
-                    {...(canEdit
+                    {...(canEdit && !placingPoint
                       ? height.getAnchorInteractionProps(anchor)
                       : {})}
                     onContextMenu={
-                      canEdit
+                      canEdit && !placingPoint
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();
