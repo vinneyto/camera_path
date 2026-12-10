@@ -15,7 +15,7 @@ vi.mock(
   import("@camera-path/api/client/generated/client"),
   async (original) => ({
     ...(await original()),
-    useGetTelegramLink: () => ({}),
+    useGetTelegramLink: vi.fn().mockReturnValue({}),
   }),
 );
 vi.mock("next/link", () => ({
