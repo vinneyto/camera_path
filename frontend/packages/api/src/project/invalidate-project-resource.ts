@@ -45,7 +45,7 @@ export async function invalidateProjectResource(
   } as const;
   const affected =
     resource === "all"
-      ? keys
+      ? [...keys, projectKeys.commentPins(projectId)]
       : resource === "trajectory"
         ? keys.slice(3, 9)
         : [keys[target[resource]]];

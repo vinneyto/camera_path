@@ -5,6 +5,7 @@ export * from "./store-provider";
 export * from "./use-camera-state";
 export * from "./use-chat-composer-state";
 export * from "./use-editor-tool";
+export * from "./use-mobile-point-selection";
 export * from "./use-playback-state";
 export * from "./use-scene-interaction";
 export * from "./user-settings-store";

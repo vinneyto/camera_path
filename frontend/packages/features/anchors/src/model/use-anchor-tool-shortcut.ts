@@ -30,11 +30,11 @@ export function useAnchorToolShortcut() {
       setActiveTool(null);
   });
 
-  useEffect(() => {
-    function handleBlur() {
-      setActiveTool(null);
-    }
+  const handleBlur = useEffectEvent(() => {
+    if (activeTool !== "mobile-point") setActiveTool(null);
+  });
 
+  useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleBlur);

@@ -338,6 +338,18 @@ class AnchorRecord(ProjectChildRecord, Base):
     )
 
 
+class CommentPinRecord(ProjectChildRecord, Base):
+    __tablename__ = "comment_pins"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[Vector3] = composite(
+        mapped_column("position_x", Float, nullable=False),
+        mapped_column("position_y", Float, nullable=False),
+        mapped_column("position_z", Float, nullable=False),
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class ScenePointRecord(ProjectChildRecord, Base):
     __tablename__ = "scene_points"
     __table_args__ = (UniqueConstraint("project_id", "id", name="uq_scene_points_project_id_id"),)

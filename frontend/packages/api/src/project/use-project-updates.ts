@@ -14,6 +14,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
     const queries = [
       projectKeys.detail(projectId),
       getListSceneObjectsQueryKey(projectId),
+      projectKeys.commentPins(projectId),
       projectKeys.anchors(projectId),
       projectKeys.scenePoints(projectId),
       projectKeys.segments(projectId),

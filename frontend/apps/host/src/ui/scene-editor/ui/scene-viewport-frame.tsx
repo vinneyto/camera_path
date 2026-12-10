@@ -40,6 +40,7 @@ export function SceneViewportFrame({
             <Slot name="project.toolbar" />
           </div>
         )}
+        {available && <Slot name="project.sceneOverlay" />}
       </ViewportProvider>
     </div>
   );

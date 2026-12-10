@@ -53,6 +53,9 @@ import type {
   Claim,
   ClaimRequest,
   CliToken,
+  CommentPin,
+  CommentPinCreate,
+  CommentPinUpdate,
   CompiledTrajectory,
   CompleteRequest,
   DeleteScenePointParams,
@@ -11111,6 +11114,508 @@ export const useSaveUserChatMessage = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getSaveUserChatMessageMutationOptions(options), queryClient);
+    }
+
+export type listCommentPinsResponse200 = {
+  data: CommentPin[]
+  status: 200
+}
+
+export type listCommentPinsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listCommentPinsResponseSuccess = (listCommentPinsResponse200) & {
+  headers: Headers;
+};
+export type listCommentPinsResponseError = (listCommentPinsResponse422) & {
+  headers: Headers;
+};
+
+export type listCommentPinsResponse = (listCommentPinsResponseSuccess | listCommentPinsResponseError)
+
+export const getListCommentPinsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins`
+}
+
+/**
+ * List the project's world-space comment pins and their plain-text contents.
+ * @summary List Comment Pins
+ */
+export const listCommentPins = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentPinsResponse> => {
+
+  return orvalFetch<listCommentPinsResponse>(getListCommentPinsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListCommentPinsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins`
+    ] as const;
+    }
+
+
+export const getListCommentPinsQueryOptions = <TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCommentPinsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCommentPins>>> = ({ signal }) => listCommentPins(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListCommentPinsQueryResult = NonNullable<Awaited<ReturnType<typeof listCommentPins>>>
+export type ListCommentPinsQueryError = HTTPValidationError
+
+
+export function useListCommentPins<TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentPins>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentPins>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentPins<TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentPins>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentPins>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentPins<TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Comment Pins
+ */
+
+export function useListCommentPins<TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentPins>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListCommentPinsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createCommentPinResponse201 = {
+  data: CommentPin
+  status: 201
+}
+
+export type createCommentPinResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createCommentPinResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createCommentPinResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type createCommentPinResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createCommentPinResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type createCommentPinResponseSuccess = (createCommentPinResponse201) & {
+  headers: Headers;
+};
+export type createCommentPinResponseError = (createCommentPinResponse401 | createCommentPinResponse404 | createCommentPinResponse409 | createCommentPinResponse422 | createCommentPinResponse428) & {
+  headers: Headers;
+};
+
+export type createCommentPinResponse = (createCommentPinResponseSuccess | createCommentPinResponseError)
+
+export const getCreateCommentPinUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins`
+}
+
+/**
+ * Add a plain-text comment pin at the specified world-space position.
+ * @summary Create Comment Pin
+ */
+export const createCommentPin = async (projectId: string,
+    commentPinCreate: CommentPinCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createCommentPinResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createCommentPinResponse>(getCreateCommentPinUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentPinCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateCommentPinMutationKey = () => ['createCommentPin'] as const;
+
+export const getCreateCommentPinMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentPin>>, TError,CreateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createCommentPin>>, TError,CreateCommentPinMutationVariables, TContext> => {
+
+const mutationKey = getCreateCommentPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCommentPin>>, CreateCommentPinMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createCommentPin(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateCommentPinMutationResult = NonNullable<Awaited<ReturnType<typeof createCommentPin>>>
+    export type CreateCommentPinMutationBody = CommentPinCreate
+    export type CreateCommentPinMutationError = void | ErrorResponse
+    export type CreateCommentPinMutationVariables = {projectId: string;data: CommentPinCreate}
+
+    /**
+ * @summary Create Comment Pin
+ */
+export const useCreateCommentPin = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentPin>>, TError,CreateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createCommentPin>>,
+        TError,
+        CreateCommentPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateCommentPinMutationOptions(options), queryClient);
+    }
+
+export type deleteCommentPinResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteCommentPinResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteCommentPinResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteCommentPinResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteCommentPinResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteCommentPinResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type deleteCommentPinResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type deleteCommentPinResponseSuccess = (deleteCommentPinResponse204) & {
+  headers: Headers;
+};
+export type deleteCommentPinResponseError = (deleteCommentPinResponse401 | deleteCommentPinResponse403 | deleteCommentPinResponse404 | deleteCommentPinResponse409 | deleteCommentPinResponse422 | deleteCommentPinResponse428) & {
+  headers: Headers;
+};
+
+export type deleteCommentPinResponse = (deleteCommentPinResponseSuccess | deleteCommentPinResponseError)
+
+export const getDeleteCommentPinUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}`
+}
+
+/**
+ * Remove a comment pin from its project.
+ * @summary Delete Comment Pin
+ */
+export const deleteCommentPin = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteCommentPinResponse> => {
+
+  return orvalFetch<deleteCommentPinResponse>(getDeleteCommentPinUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCommentPinMutationKey = () => ['deleteCommentPin'] as const;
+
+export const getDeleteCommentPinMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCommentPin>>, TError,DeleteCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCommentPin>>, TError,DeleteCommentPinMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCommentPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCommentPin>>, DeleteCommentPinMutationVariables> = (props) => {
+          const {projectId,pinId} = props ?? {};
+
+          return  deleteCommentPin(projectId,pinId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCommentPinMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCommentPin>>>
+
+    export type DeleteCommentPinMutationError = void | ErrorResponse
+    export type DeleteCommentPinMutationVariables = {projectId: string;pinId: string}
+
+    /**
+ * @summary Delete Comment Pin
+ */
+export const useDeleteCommentPin = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCommentPin>>, TError,DeleteCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCommentPin>>,
+        TError,
+        DeleteCommentPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCommentPinMutationOptions(options), queryClient);
+    }
+
+export type updateCommentPinResponse200 = {
+  data: CommentPin
+  status: 200
+}
+
+export type updateCommentPinResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateCommentPinResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type updateCommentPinResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type updateCommentPinResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateCommentPinResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type updateCommentPinResponseSuccess = (updateCommentPinResponse200) & {
+  headers: Headers;
+};
+export type updateCommentPinResponseError = (updateCommentPinResponse401 | updateCommentPinResponse404 | updateCommentPinResponse409 | updateCommentPinResponse422 | updateCommentPinResponse428) & {
+  headers: Headers;
+};
+
+export type updateCommentPinResponse = (updateCommentPinResponseSuccess | updateCommentPinResponseError)
+
+export const getUpdateCommentPinUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}`
+}
+
+/**
+ * Replace the plain-text content of a comment pin.
+ * @summary Update Comment Pin
+ */
+export const updateCommentPin = async (projectId: string,
+    pinId: string,
+    commentPinUpdate: CommentPinUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateCommentPinResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateCommentPinResponse>(getUpdateCommentPinUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentPinUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateCommentPinMutationKey = () => ['updateCommentPin'] as const;
+
+export const getUpdateCommentPinMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCommentPin>>, TError,UpdateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateCommentPin>>, TError,UpdateCommentPinMutationVariables, TContext> => {
+
+const mutationKey = getUpdateCommentPinMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCommentPin>>, UpdateCommentPinMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  updateCommentPin(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateCommentPinMutationResult = NonNullable<Awaited<ReturnType<typeof updateCommentPin>>>
+    export type UpdateCommentPinMutationBody = CommentPinUpdate
+    export type UpdateCommentPinMutationError = void | ErrorResponse
+    export type UpdateCommentPinMutationVariables = {projectId: string;pinId: string;data: CommentPinUpdate}
+
+    /**
+ * @summary Update Comment Pin
+ */
+export const useUpdateCommentPin = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCommentPin>>, TError,UpdateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateCommentPin>>,
+        TError,
+        UpdateCommentPinMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateCommentPinMutationOptions(options), queryClient);
     }
 
 export type setProjectCoverResponse200 = {

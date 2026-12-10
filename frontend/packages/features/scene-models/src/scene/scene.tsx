@@ -35,6 +35,7 @@ export function SceneModels() {
   const canEdit = useAuth().canEdit;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
+  const placingPoint = tool.activeTool === "mobile-point";
   const services = useSceneServices();
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
@@ -169,6 +170,7 @@ export function SceneModels() {
         transformInteraction={transform}
         transformEditable={
           canEdit &&
+          !placingPoint &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
@@ -177,7 +179,9 @@ export function SceneModels() {
         resourceKeyForCloud={placement.resourceKeyForCloud}
         interactive={
           mode === "orbit" &&
-          (tool.activeTool === "anchor" || tool.activeTool === "cloud")
+          (placingPoint ||
+            tool.activeTool === "anchor" ||
+            tool.activeTool === "cloud")
         }
         surfaceEvents={
           canEdit && mode === "orbit" && tool.activeTool !== "cloud"

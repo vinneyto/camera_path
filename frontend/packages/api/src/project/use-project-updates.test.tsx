@@ -45,6 +45,7 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
   const expected = [
     projectKeys.detail(id),
     getListSceneObjectsQueryKey(id),
+    projectKeys.commentPins(id),
     projectKeys.anchors(id),
     projectKeys.scenePoints(id),
     projectKeys.segments(id),
