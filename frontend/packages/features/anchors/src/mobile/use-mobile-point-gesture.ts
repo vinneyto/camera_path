@@ -1,6 +1,6 @@
 "use client";
 
-import { type MobilePointSelection } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
+import { type MobilePointSelection } from "@camera-path/types/editor-state";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";

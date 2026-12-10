@@ -1,5 +1,7 @@
 "use client";
-import { useMobilePoint } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
+import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import { useMobilePointSelection } from "@camera-path/store";
+import { useViewportPointSheet } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect } from "react";
 import type { PerspectiveCamera } from "three";
@@ -16,13 +18,16 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
   const height = useThree((state) => state.size.height);
   const width = useThree((state) => state.size.width);
   const canvas = useThree((state) => state.gl.domElement);
-  const point = useMobilePoint();
-  const selection = point?.selection;
+  const selection = useMobilePointSelection();
+  const pinId = selection?.kind === "comment" ? selection.id : null;
+  const pins = useCommentPins(pinId !== null).data;
   const position =
     selection?.kind === "surface"
       ? selection.hit.position
-      : selection?.position;
-  const sheetTop = point?.sheetTop;
+      : pins?.status === 200 && pinId !== null
+        ? pins.data.find((pin) => pin.id === pinId)?.position
+        : undefined;
+  const sheetTop = useViewportPointSheet()?.top;
 
   useLayoutEffect(() => {
     if (

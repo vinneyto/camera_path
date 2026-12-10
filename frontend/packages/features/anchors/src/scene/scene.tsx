@@ -10,7 +10,6 @@ import {
   useAddAnchorMutation,
   useUpdateAnchorMutation,
 } from "@camera-path/actions";
-import { useMobilePoint } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -34,7 +33,7 @@ export function AnchorsScene() {
   const mode = useCameraState().cameraMode;
   const canEdit = useAuth().canEdit;
   const activeTool = useActiveEditorTool();
-  const placingPoint = useMobilePoint()?.placing === true;
+  const placingPoint = activeTool === "mobile-point";
   const services = useSceneServices();
   const viewport = useViewportServices();
   const add = useAddAnchorMutation();

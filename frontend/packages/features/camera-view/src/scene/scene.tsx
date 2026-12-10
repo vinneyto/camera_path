@@ -16,6 +16,7 @@ export function CameraViewScene() {
   const trajectory = useCompiledTrajectoryResource().data?.data;
   const playback = usePlaybackState();
   const tool = useEditorTool().activeTool;
+  const canOrbit = tool === null || tool === "mobile-point";
   const { cameraMode, setCameraMode } = useCameraMode();
   const services = useSceneServices();
   const controls = useRef<OrbitControlsImpl>(null);
@@ -24,10 +25,7 @@ export function CameraViewScene() {
   useEffect(() => {
     if (cameraMode !== "orbit") viewport.closeMenu();
   }, [cameraMode, viewport]);
-  useStopOrbitControlsInertia(
-    controls,
-    cameraMode === "orbit" && tool !== null,
-  );
+  useStopOrbitControlsInertia(controls, cameraMode === "orbit" && !canOrbit);
   useEffect(() => {
     if (cameraMode === "trajectory" && !available) setCameraMode("orbit");
   }, [cameraMode, available, setCameraMode]);
@@ -43,7 +41,7 @@ export function CameraViewScene() {
             />
           )}
           <OrbitControls
-            enabled={tool === null}
+            enabled={canOrbit}
             makeDefault
             maxDistance={Infinity}
             minDistance={0.001}

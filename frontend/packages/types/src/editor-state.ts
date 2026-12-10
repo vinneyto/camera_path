@@ -1,7 +1,11 @@
 import type { LibraryAsset } from "./api";
 import type { PathPosition } from "./path-position";
+import type { Vec3 } from "./project";
 export type EditorTool =
-  "anchor" | "anchor-height" | "cloud" | "object-transform";
+  "anchor" | "anchor-height" | "cloud" | "object-transform" | "mobile-point";
+export type MobilePointSelection =
+  | { kind: "surface"; modelId: string; hit: { position: Vec3; normal: Vec3 } }
+  | { kind: "comment"; id: string };
 export type SceneWidgetMode = "position" | "rotation";
 export type CameraMode = "orbit" | "trajectory";
 export interface ToolState {

@@ -26,7 +26,11 @@ def get_service(request: Request) -> CommentPins:
 Service = Annotated[CommentPins, Depends(get_service)]
 
 
-@router.get("", operation_id="listCommentPins")
+@router.get(
+    "",
+    operation_id="listCommentPins",
+    description="List the project's world-space comment pins and their plain-text contents.",
+)
 async def list_comment_pins(
     project_id: str, response: Response, service: Service
 ) -> list[CommentPin]:
@@ -36,7 +40,11 @@ async def list_comment_pins(
 
 
 @router.post(
-    "", operation_id="createCommentPin", status_code=201, responses=MUTATION_ERROR_RESPONSES
+    "",
+    operation_id="createCommentPin",
+    description="Add a plain-text comment pin at the specified world-space position.",
+    status_code=201,
+    responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated
 async def create_comment_pin(
@@ -54,7 +62,12 @@ async def create_comment_pin(
     return pin
 
 
-@router.patch("/{pin_id}", operation_id="updateCommentPin", responses=MUTATION_ERROR_RESPONSES)
+@router.patch(
+    "/{pin_id}",
+    operation_id="updateCommentPin",
+    description="Replace the plain-text content of a comment pin.",
+    responses=MUTATION_ERROR_RESPONSES,
+)
 @client_authenticated
 async def update_comment_pin(
     project_id: str,
@@ -78,6 +91,7 @@ async def update_comment_pin(
 @router.delete(
     "/{pin_id}",
     operation_id="deleteCommentPin",
+    description="Remove a comment pin from its project.",
     status_code=204,
     responses=MUTATION_ERROR_RESPONSES,
 )

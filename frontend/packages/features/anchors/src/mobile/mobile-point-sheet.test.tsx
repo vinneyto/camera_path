@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import type { MobilePointSelection } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -58,7 +58,6 @@ const surface: MobilePointSelection = {
 const pin: MobilePointSelection = {
   kind: "comment",
   id: "pin",
-  position: [1, 2, 3],
 };
 
 function open(selection = surface) {

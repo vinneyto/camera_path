@@ -21,16 +21,17 @@ export function MobilePointMarker({
       zIndexRange={ANCHOR_ICON_Z_INDEX_RANGE}
       style={{ pointerEvents: onOpen ? "auto" : "none" }}
     >
-      {onOpen ? (
+      {text !== undefined ? (
         <button
           type="button"
-          aria-label={`Open comment: ${text?.slice(0, 80)}`}
+          aria-label={`Open comment: ${text.slice(0, 80)}`}
+          disabled={!onOpen}
           className="grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onOpen();
+            onOpen?.();
           }}
         >
           <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-md">

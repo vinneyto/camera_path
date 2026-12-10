@@ -11144,6 +11144,7 @@ export const getListCommentPinsUrl = (projectId: string,) => {
 }
 
 /**
+ * List the project's world-space comment pins and their plain-text contents.
  * @summary List Comment Pins
  */
 export const listCommentPins = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentPinsResponse> => {
@@ -11284,6 +11285,7 @@ export const getCreateCommentPinUrl = (projectId: string,) => {
 }
 
 /**
+ * Add a plain-text comment pin at the specified world-space position.
  * @summary Create Comment Pin
  */
 export const createCommentPin = async (projectId: string,
@@ -11418,6 +11420,7 @@ export const getDeleteCommentPinUrl = (projectId: string,
 }
 
 /**
+ * Remove a comment pin from its project.
  * @summary Delete Comment Pin
  */
 export const deleteCommentPin = async (projectId: string,
@@ -11533,6 +11536,7 @@ export const getUpdateCommentPinUrl = (projectId: string,
 }
 
 /**
+ * Replace the plain-text content of a comment pin.
  * @summary Update Comment Pin
  */
 export const updateCommentPin = async (projectId: string,

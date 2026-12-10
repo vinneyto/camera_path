@@ -1,4 +1,4 @@
-import type { MobilePointSelection } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
 
 type SurfaceSelection = Extract<MobilePointSelection, { kind: "surface" }>;
 type Pointer = Pick<

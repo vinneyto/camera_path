@@ -8,7 +8,7 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useAnchors, useSceneModels } from "@camera-path/api/resources";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
-import type { MobilePointSelection } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   Button,
   ConfirmationDialog,
@@ -60,10 +60,6 @@ export function MobilePointSheet({
         ? "Gaussian splat"
         : "Scene object";
   const name = surface ? model?.name.trim() || fallback : "Comment pin";
-  const description =
-    model && "description" in model && typeof model.description === "string"
-      ? model.description.trim()
-      : "";
   const removeLabel = surface ? "Delete object" : "Delete comment pin";
   const error = anchor.error ?? comment.error ?? object.error;
 
@@ -114,7 +110,10 @@ export function MobilePointSheet({
       role="dialog"
       aria-labelledby={titleId}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && !busy && !confirmDelete) onClose();
+        if (event.key === "Escape" && !busy && !confirmDelete) {
+          event.stopPropagation();
+          onClose();
+        }
       }}
       className="mobile-point-sheet fixed inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-3xl border bg-background shadow-xl"
       style={{ zIndex: CONTEXT_MENU_Z_INDEX - 1 }}
@@ -206,11 +205,6 @@ export function MobilePointSheet({
             {pins.isPending ? "Loading comment…" : "Comment unavailable."}
           </p>
         ) : null}
-        {description && (
-          <p className="whitespace-pre-wrap break-words text-sm text-muted-foreground">
-            {description}
-          </p>
-        )}
         {error && !confirmDelete && (
           <p role="alert" className="text-sm text-destructive">
             {error.message}

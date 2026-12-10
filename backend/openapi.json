@@ -12097,6 +12097,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins": {
       "get": {
+        "description": "List the project's world-space comment pins and their plain-text contents.",
         "operationId": "listCommentPins",
         "parameters": [
           {
@@ -12152,6 +12153,7 @@
         ]
       },
       "post": {
+        "description": "Add a plain-text comment pin at the specified world-space position.",
         "operationId": "createCommentPin",
         "parameters": [
           {
@@ -12264,6 +12266,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}": {
       "delete": {
+        "description": "Remove a comment pin from its project.",
         "operationId": "deleteCommentPin",
         "parameters": [
           {
@@ -12369,6 +12372,7 @@
         ]
       },
       "patch": {
+        "description": "Replace the plain-text content of a comment pin.",
         "operationId": "updateCommentPin",
         "parameters": [
           {

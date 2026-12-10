@@ -10,7 +10,6 @@ import {
 import type { SceneSurfaceReady } from "@camera-path/scene-runtime/surface";
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
-import { useMobilePoint } from "@camera-path/scene-runtime/viewport/mobile-point-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -36,7 +35,7 @@ export function SceneModels() {
   const canEdit = useAuth().canEdit;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
-  const placingPoint = useMobilePoint()?.placing === true;
+  const placingPoint = tool.activeTool === "mobile-point";
   const services = useSceneServices();
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
