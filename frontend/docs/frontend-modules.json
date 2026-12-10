@@ -1148,6 +1148,7 @@
         "packages/api/src/project/project-queries.ts",
         "packages/api/src/project/use-compiled-trajectory-query.ts",
         "packages/api/src/project/use-project-query.ts",
+        "packages/api/src/project/use-project-updates.ts",
         "packages/api/src/project/use-projects-query.ts",
         "packages/api/src/resources/index.ts",
         "packages/api/src/resources/use-aim-timeline.ts",
@@ -1221,7 +1222,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13972,
+            "line": 14103,
             "column": 1
           },
           "usages": [
@@ -1277,7 +1278,7 @@
               "file": "packages/api/src/resources/use-job-resource.ts",
               "line": 20,
               "column": 17,
-              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n      refetchInterval: ({ state: { data } }) =>\n        live &&\n        data?.status === 200 &&\n        isPassJob(data.data) &&\n        ACTIVE_PASS_JOB_STATUSES.has(data.data.status)\n          ? JOBS_POLL_INTERVAL_MS\n          : false,\n    },\n  })"
+              "expression": "useGetJob(jobId, {\n    query: {\n      retry: (attempt, error) =>\n        !(error instanceof ApiError && [404, 422].includes(error.status)) &&\n        attempt < 2,\n      refetchInterval: ({ state: { data } }) =>\n        live &&\n        data?.status === 200 &&\n        isPassJob(data.data) &&\n        ACTIVE_JOB_STATUSES.has(data.data.status)\n          ? JOBS_POLL_INTERVAL_MS\n          : false,\n    },\n  })"
             }
           ]
         },
@@ -1371,7 +1372,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11580,
+            "line": 11711,
             "column": 1
           },
           "usages": [
@@ -1395,7 +1396,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13841,
+            "line": 13972,
             "column": 1
           },
           "usages": [
@@ -1503,7 +1504,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11340,
+            "line": 11471,
             "column": 1
           },
           "usages": [
@@ -1545,7 +1546,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12330,
+            "line": 12461,
             "column": 1
           },
           "usages": [
@@ -1563,7 +1564,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12832,
+            "line": 12963,
             "column": 1
           },
           "usages": [
@@ -3321,7 +3322,8 @@
         "packages/features/job-details/src/ui/job-details-page.tsx",
         "packages/features/job-details/src/ui/job-scene-placement.tsx",
         "packages/features/job-details/src/ui/job-source-image.tsx",
-        "packages/features/job-details/src/ui/pass-job-workspace.tsx"
+        "packages/features/job-details/src/ui/pass-job-workspace.tsx",
+        "packages/features/job-details/src/ui/project-jobs.tsx"
       ],
       "slots": {
         "jobs": {
@@ -3333,10 +3335,38 @@
               "column": 1
             }
           ]
+        },
+        "project": {
+          "headerStatus": [
+            {
+              "name": "ProjectJobs",
+              "file": "packages/features/job-details/src/ui/project-jobs.tsx",
+              "line": 13,
+              "column": 1
+            }
+          ]
         }
       },
       "actions": [],
       "selectors": [
+        {
+          "name": "useAuth",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/identity/auth-provider.tsx",
+            "line": 185,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/job-details/src/ui/project-jobs.tsx",
+              "line": 14,
+              "column": 10,
+              "expression": "useAuth()"
+            }
+          ]
+        },
         {
           "name": "useInferenceStatus",
           "kind": "api-hook",
@@ -3370,6 +3400,30 @@
               "line": 17,
               "column": 20,
               "expression": "useJobResource()"
+            },
+            {
+              "file": "packages/features/job-details/src/ui/project-jobs.tsx",
+              "line": 53,
+              "column": 29,
+              "expression": "useJobResource(jobId)"
+            }
+          ]
+        },
+        {
+          "name": "useProjectGenerationJobs",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-project-generation-jobs.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/job-details/src/ui/project-jobs.tsx",
+              "line": 18,
+              "column": 29,
+              "expression": "useProjectGenerationJobs()"
             }
           ]
         }
@@ -5888,7 +5942,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 22,
+              "line": 23,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             },
@@ -5948,9 +6002,27 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 21,
+              "line": 22,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
+            }
+          ]
+        },
+        {
+          "name": "useProjectUpdates",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/project/use-project-updates.ts",
+            "line": 9,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
+              "line": 25,
+              "column": 3,
+              "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
           ]
         },
@@ -6098,7 +6170,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 20,
+              "line": 21,
               "column": 60,
               "expression": "useUserSettings()"
             },

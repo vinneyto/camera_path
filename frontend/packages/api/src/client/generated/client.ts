@@ -4314,7 +4314,7 @@ export const getStreamJobStatusUrl = (jobId: string,) => {
 }
 
 /**
- * Stream job status changes until the job leaves the active queue.
+ * Stream status and pass execution changes until the job leaves the active queue.
  * @summary Stream Job Status
  */
 export const streamJobStatus = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<streamJobStatusResponse> => {
@@ -11262,6 +11262,137 @@ export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectC
 
 
 
+export type streamProjectUpdatesResponse200 = {
+  data: string
+  status: 200
+}
+
+export type streamProjectUpdatesResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type streamProjectUpdatesResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type streamProjectUpdatesResponse429 = {
+  data: void
+  status: 429
+}
+
+export type streamProjectUpdatesResponseSuccess = (streamProjectUpdatesResponse200) & {
+  headers: Headers;
+};
+export type streamProjectUpdatesResponseError = (streamProjectUpdatesResponse404 | streamProjectUpdatesResponse422 | streamProjectUpdatesResponse429) & {
+  headers: Headers;
+};
+
+export type streamProjectUpdatesResponse = (streamProjectUpdatesResponseSuccess | streamProjectUpdatesResponseError)
+
+export const getStreamProjectUpdatesUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/events`
+}
+
+/**
+ * Send the current project revision on connection and after committed edits.
+ * @summary Stream committed project updates
+ */
+export const streamProjectUpdates = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<streamProjectUpdatesResponse> => {
+
+  return orvalFetch<streamProjectUpdatesResponse>(getStreamProjectUpdatesUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getStreamProjectUpdatesQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/events`
+    ] as const;
+    }
+
+
+export const getStreamProjectUpdatesQueryOptions = <TData = Awaited<ReturnType<typeof streamProjectUpdates>>, TError = ErrorResponse | HTTPValidationError | void>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getStreamProjectUpdatesQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof streamProjectUpdates>>> = ({ signal }) => streamProjectUpdates(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type StreamProjectUpdatesQueryResult = NonNullable<Awaited<ReturnType<typeof streamProjectUpdates>>>
+export type StreamProjectUpdatesQueryError = ErrorResponse | HTTPValidationError | void
+
+
+export function useStreamProjectUpdates<TData = Awaited<ReturnType<typeof streamProjectUpdates>>, TError = ErrorResponse | HTTPValidationError | void>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof streamProjectUpdates>>,
+          TError,
+          Awaited<ReturnType<typeof streamProjectUpdates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useStreamProjectUpdates<TData = Awaited<ReturnType<typeof streamProjectUpdates>>, TError = ErrorResponse | HTTPValidationError | void>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof streamProjectUpdates>>,
+          TError,
+          Awaited<ReturnType<typeof streamProjectUpdates>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useStreamProjectUpdates<TData = Awaited<ReturnType<typeof streamProjectUpdates>>, TError = ErrorResponse | HTTPValidationError | void>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Stream committed project updates
+ */
+
+export function useStreamProjectUpdates<TData = Awaited<ReturnType<typeof streamProjectUpdates>>, TError = ErrorResponse | HTTPValidationError | void>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof streamProjectUpdates>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getStreamProjectUpdatesQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type listProjectGenerationJobsResponse200 = {
   data: JobSummary[]
   status: 200
@@ -11290,7 +11421,7 @@ export const getListProjectGenerationJobsUrl = (projectId: string,) => {
 }
 
 /**
- * List generation jobs with durable scene-placement intents for this project.
+ * List jobs attached to this project by a plan, placement or chat.
  * @summary List Generation Jobs
  */
 export const listProjectGenerationJobs = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listProjectGenerationJobsResponse> => {

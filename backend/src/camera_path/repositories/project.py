@@ -86,6 +86,13 @@ class ProjectRepository:
             ids = list(await session.scalars(select(ProjectRecord.id).order_by(ProjectRecord.id)))
             return [await self._load(session, project_id) for project_id in ids]
 
+    async def get_revision(self, project_id: str) -> int | None:
+        await self.initialize()
+        async with self.session_factory() as session:
+            return await session.scalar(
+                select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
+            )
+
     async def list_metadata(self) -> list[ProjectMetadata]:
         await self.initialize()
         async with self.session_factory() as session:

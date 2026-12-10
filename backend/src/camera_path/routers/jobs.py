@@ -3,7 +3,6 @@ from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import StreamingResponse
-from starlette.types import Receive, Scope, Send
 
 from camera_path.models import ErrorResponse
 from camera_path.routers.auth import (
@@ -11,7 +10,7 @@ from camera_path.routers.auth import (
     ClientDestructivePermission,
     client_authenticated,
 )
-from camera_path.services.job_events import JobEventStreams, JobStream
+from camera_path.routers.resource_events import ResourceEventResponse
 from camera_path.services.job_pass_models import (
     JOB_DEFINITION_EXAMPLE,
     JobDefinition,
@@ -190,27 +189,10 @@ async def get_job_source_image(job_id: str, request: Request):
     return Response(raw, media_type=media_type, headers={"Cache-Control": "no-store"})
 
 
-class JobStatusResponse(StreamingResponse):
-    def __init__(self, service: JobEventStreams, stream: JobStream) -> None:
-        super().__init__(
-            service.events(stream),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
-        self.service = service
-        self.stream = stream
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            await self.service.close(self.stream)
-
-
 @router.get(
     "/{job_id}/events",
     operation_id="streamJobStatus",
-    description="Stream job status changes until the job leaves the active queue.",
+    description="Stream status and pass execution changes until the job leaves the active queue.",
     response_class=StreamingResponse,
     responses={
         200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
@@ -219,4 +201,4 @@ class JobStatusResponse(StreamingResponse):
 )
 async def stream_job_status(job_id: str, request: Request) -> StreamingResponse:
     service = request.app.state.job_event_streams
-    return JobStatusResponse(service, await service.subscribe(job_id))
+    return ResourceEventResponse(service, await service.subscribe(job_id))

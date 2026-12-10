@@ -162,3 +162,20 @@ def test_publish_image_is_rejected_in_created_and_edited_jobs(editor):
     path = f"{JOBS}/{job['id']}"
     editor.request("PUT", path + "/definition", 422, json=payload)
     assert editor.request("GET", path).json()["definition"] == definition()
+
+
+def test_agent_can_associate_generation_only_job_with_editor(editor):
+    from test_api_keys import issue
+
+    project = editor.project("Target")
+    other = editor.project("Other")
+    _, agent = issue(editor, "agent")
+    plan = {
+        **definition(pass_("image", "generate_image", prompt="Chair")),
+        "project_id": project.id,
+    }
+    job_id = editor.request(
+        "POST", JOBS, 201, json={"definition": plan}, auth=False, headers=agent
+    ).json()["id"]
+    assert editor.request("GET", project.path + "/generation-jobs").json()[0]["id"] == job_id
+    assert editor.request("GET", other.path + "/generation-jobs").json() == []

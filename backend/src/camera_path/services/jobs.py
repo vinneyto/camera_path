@@ -6,14 +6,21 @@ from uuid import UUID, uuid4
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import selectinload
 
 from camera_path.models import Anchor
 from camera_path.persistence.enums import JobStatus
-from camera_path.persistence.records import ChatAttachmentRecord, JobRecord, LibraryAssetRecord
+from camera_path.persistence.records import (
+    ChatAttachmentRecord,
+    ChatJobRecord,
+    ChatMessageRecord,
+    JobRecord,
+    LibraryAssetRecord,
+)
 from camera_path.services.inference import Command, command_for
 from camera_path.services.io import blocking_io
+from camera_path.services.job_events import JobSnapshot
 from camera_path.services.job_inputs import JOB_INPUT_SCHEMAS, validate_job_input
 from camera_path.services.job_naming import text_generation_name
 from camera_path.services.job_pass_models import JobDefinition, PassExecution
@@ -114,6 +121,7 @@ class JobResultSummary(BaseModel):
 
 
 class JobSummary(JobFields):
+    pass_based: bool = False
     prompt: str | None
     image_asset_id: str | None = None
     asset_count: int = Field(ge=0)
@@ -222,16 +230,52 @@ class JobService:
         async with self.sessions() as session:
             return await session.scalar(select(JobRecord.status).where(JobRecord.id == job_id))
 
+    async def event_snapshot(self, job_id: str) -> JobSnapshot | None:
+        async with self.sessions() as session:
+            row = (
+                await session.execute(
+                    select(JobRecord.status, JobRecord.definition, JobRecord.execution).where(
+                        JobRecord.id == job_id
+                    )
+                )
+            ).one_or_none()
+            return (
+                (row.status, row.execution if row.definition is not None else None) if row else None
+            )
+
+    @staticmethod
+    def project_jobs(project_id: str):
+        passes = func.json_each(JobRecord.definition, "$.passes").table_valued("value")
+        targets_project = (
+            select(1)
+            .select_from(passes)
+            .where(
+                func.json_extract(passes.c.value, "$.type") == "replace_anchor_with_asset",
+                func.json_extract(passes.c.value, "$.input.project_id") == project_id,
+            )
+            .correlate(JobRecord)
+            .exists()
+        )
+        from_project_chat = (
+            select(1)
+            .select_from(ChatJobRecord)
+            .join(ChatMessageRecord, ChatMessageRecord.id == ChatJobRecord.message_id)
+            .where(ChatJobRecord.job_id == JobRecord.id, ChatMessageRecord.project_id == project_id)
+            .exists()
+        )
+        return or_(
+            JobRecord.scene_placement["project_id"].as_string() == project_id,
+            JobRecord.definition["project_id"].as_string() == project_id,
+            targets_project,
+            from_project_chat,
+        )
+
     async def list(self, project_id: str | None = None) -> list[JobSummary]:
         async with self.sessions() as session:
             jobs = (
                 await session.scalars(
                     select(JobRecord)
-                    .where(
-                        JobRecord.scene_placement["project_id"].as_string() == project_id
-                        if project_id is not None
-                        else True
-                    )
+                    .where(self.project_jobs(project_id) if project_id is not None else True)
                     .options(
                         selectinload(JobRecord.assets)
                         .load_only(
@@ -265,6 +309,7 @@ class JobService:
                 rows.append(
                     JobSummary(
                         **JobFields.model_validate(job).model_dump(),
+                        pass_based=job.definition is not None,
                         prompt=(job.input or {}).get("prompt"),
                         image_asset_id=(job.input or {}).get("image_asset_id"),
                         asset_count=len(assets),

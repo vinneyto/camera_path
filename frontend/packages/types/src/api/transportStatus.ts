@@ -7,9 +7,12 @@
  */
 import type { TransportStatusAvailableCapabilitiesItem } from './transportStatusAvailableCapabilitiesItem';
 import type { TransportStatusCapabilitiesItem } from './transportStatusCapabilitiesItem';
+import type { TransportStatusPassJobsCapabilitiesItem } from './transportStatusPassJobsCapabilitiesItem';
 
 export interface TransportStatus {
   available_capabilities: TransportStatusAvailableCapabilitiesItem[];
   capabilities: TransportStatusCapabilitiesItem[];
   connected: boolean;
+  pass_jobs_capabilities?: TransportStatusPassJobsCapabilitiesItem[];
+  pass_jobs_connected?: boolean;
 }

@@ -196,6 +196,7 @@ export * from './trajectory';
 export * from './transportStatus';
 export * from './transportStatusAvailableCapabilitiesItem';
 export * from './transportStatusCapabilitiesItem';
+export * from './transportStatusPassJobsCapabilitiesItem';
 export * from './uploadDestination';
 export * from './uploadDestinationHeaders';
 export * from './uploadRequest';

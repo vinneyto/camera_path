@@ -70,6 +70,7 @@
   "stopJob": {"method": "POST", "path": "jobs/{job_id}/stop", "summary": "Stop Job", "path_parameters": ["job_id"]},
   "streamChatMessage": {"method": "POST", "path": "projects/{project_id}/chat/messages/stream", "summary": "Stream a chat response", "path_parameters": ["project_id"], "revision": true, "body": true, "output": "sse"},
   "streamJobStatus": {"method": "GET", "path": "jobs/{job_id}/events", "summary": "Stream Job Status", "path_parameters": ["job_id"], "output": "sse"},
+  "streamProjectUpdates": {"method": "GET", "path": "projects/{project_id}/events", "summary": "Stream committed project updates", "path_parameters": ["project_id"], "output": "sse"},
   "updateAnchor": {"method": "PATCH", "path": "projects/{project_id}/anchors/{anchor_id}", "summary": "Update an anchor", "path_parameters": ["project_id", "anchor_id"], "revision": true, "body": true},
   "updateCameraAimKeyframe": {"method": "PATCH", "path": "projects/{project_id}/camera/keyframes/{keyframe_id}", "summary": "Update an aim keyframe", "path_parameters": ["project_id", "keyframe_id"], "revision": true, "body": true},
   "updateCameraOrientation": {"method": "PATCH", "path": "projects/{project_id}/camera/orientation", "summary": "Update default orientation", "path_parameters": ["project_id"], "revision": true, "body": true},

@@ -2540,6 +2540,19 @@
             "title": "Passes",
             "type": "array"
           },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Project whose editor should show this job.",
+            "title": "Project Id"
+          },
           "schema_version": {
             "const": 1,
             "default": 1,
@@ -2751,6 +2764,11 @@
             ],
             "description": "Explicit job name or an automatic name saved at creation.",
             "title": "Name"
+          },
+          "pass_based": {
+            "default": false,
+            "title": "Pass Based",
+            "type": "boolean"
           },
           "prompt": {
             "anyOf": [
@@ -5390,6 +5408,22 @@
           "connected": {
             "title": "Connected",
             "type": "boolean"
+          },
+          "pass_jobs_capabilities": {
+            "items": {
+              "enum": [
+                "generate_image",
+                "generate_model"
+              ],
+              "type": "string"
+            },
+            "title": "Pass Jobs Capabilities",
+            "type": "array"
+          },
+          "pass_jobs_connected": {
+            "default": false,
+            "title": "Pass Jobs Connected",
+            "type": "boolean"
           }
         },
         "required": [
@@ -7558,7 +7592,7 @@
     },
     "/api/v1/jobs/{job_id}/events": {
       "get": {
-        "description": "Stream job status changes until the job leaves the active queue.",
+        "description": "Stream status and pass execution changes until the job leaves the active queue.",
         "operationId": "streamJobStatus",
         "parameters": [
           {
@@ -12082,9 +12116,65 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/events": {
+      "get": {
+        "description": "Send the current project revision on connection and after committed edits.",
+        "operationId": "streamProjectUpdates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many concurrent project update streams."
+          }
+        },
+        "summary": "Stream committed project updates",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/generation-jobs": {
       "get": {
-        "description": "List generation jobs with durable scene-placement intents for this project.",
+        "description": "List jobs attached to this project by a plan, placement or chat.",
         "operationId": "listProjectGenerationJobs",
         "parameters": [
           {
