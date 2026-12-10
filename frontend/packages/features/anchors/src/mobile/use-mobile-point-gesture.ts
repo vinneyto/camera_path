@@ -2,6 +2,7 @@
 
 import { type MobilePointSelection } from "@camera-path/types/editor-state";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { Object3D } from "three";
@@ -12,12 +13,18 @@ export function useMobilePointGesture(
   select: (value: MobilePointSelection) => void,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
+  const { events } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
   const onHold = useEffectEvent(select);
 
   useEffect(() => {
     if (!enabled) return;
-    const hold = createPointLongPress((point) => onHold(point));
+    const hold = createPointLongPress(
+      (point) => onHold(point),
+      // Window capture runs before the scene raycast. A synchronous change from
+      // flushing damping happens before the current hit can arm the hold.
+      () => events.emit("stopOrbitInertia", undefined),
+    );
     gesture.current = hold;
     const window = canvas.ownerDocument.defaultView!;
     const down = (event: PointerEvent) =>
@@ -38,7 +45,7 @@ export function useMobilePointGesture(
       hold.reset();
       gesture.current = null;
     };
-  }, [canvas, enabled]);
+  }, [canvas, enabled, events]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     for (

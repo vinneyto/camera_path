@@ -3,10 +3,12 @@ import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
 import { useEditorTool, usePlaybackState } from "@camera-path/store";
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { OrbitControls } from "@react-three/drei";
 import { useEffect, useRef } from "react";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { stopOrbitControlsInertia } from "../lib/stop-orbit-controls-inertia";
 import { useCameraMode } from "../ports/use-camera-mode";
 import { CameraViewOffset } from "./camera-view-offset";
 import { PlaybackCamera } from "./playback-camera";
@@ -26,6 +28,15 @@ export function CameraViewScene() {
     if (cameraMode !== "orbit") viewport.closeMenu();
   }, [cameraMode, viewport]);
   useStopOrbitControlsInertia(controls, cameraMode === "orbit" && !canOrbit);
+  useSceneEvent("stopOrbitInertia", () => {
+    if (
+      cameraMode === "orbit" &&
+      canOrbit &&
+      !playback.playing &&
+      controls.current
+    )
+      stopOrbitControlsInertia(controls.current);
+  });
   useEffect(() => {
     if (cameraMode === "trajectory" && !available) setCameraMode("orbit");
   }, [cameraMode, available, setCameraMode]);
