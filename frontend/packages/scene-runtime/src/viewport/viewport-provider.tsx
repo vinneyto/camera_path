@@ -9,15 +9,18 @@ import {
 } from "react";
 import { SceneEvents } from "./scene-events";
 type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
+interface ViewportMessage {
+  text: string;
+  error?: boolean;
+  visuallyHidden?: boolean;
+}
+
 interface ViewportServices {
   events: SceneEvents;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
   closeMenu: () => void;
   setCursor: (id: string, cursor: string | null) => void;
-  setMessage: (
-    id: string,
-    message: { text: string; error?: boolean } | null,
-  ) => void;
+  setMessage: (id: string, message: ViewportMessage | null) => void;
 }
 const Context = createContext<ViewportServices | null>(null);
 export function ViewportProvider({ children }: { children: ReactNode }) {
@@ -36,9 +39,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     items: Items;
     position: ContextMenuPosition;
   } | null>(null);
-  const [messages, setMessages] = useState<
-    Record<string, { text: string; error?: boolean }>
-  >({});
+  const [messages, setMessages] = useState<Record<string, ViewportMessage>>({});
   // Imperative services are stable so a scope cleanup can safely release its messages/menu.
   const [services] = useState<ViewportServices>(() => ({
     events,
@@ -69,7 +70,11 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
           <p
             key={id}
             role={message.error ? "alert" : "status"}
-            className="rounded bg-background/90 px-2 py-1 text-xs"
+            className={
+              message.visuallyHidden
+                ? "sr-only"
+                : "rounded bg-background/90 px-2 py-1 text-xs"
+            }
           >
             {message.text}
           </p>
