@@ -179,3 +179,39 @@ def test_agent_can_associate_generation_only_job_with_editor(editor):
     ).json()["id"]
     assert editor.request("GET", project.path + "/generation-jobs").json()[0]["id"] == job_id
     assert editor.request("GET", other.path + "/generation-jobs").json() == []
+
+
+def test_delete_job_requires_stop_and_keeps_library_results_and_scene_objects(editor):
+    image = upload(editor, PNG, "png")
+    model = upload(editor)
+    project = editor.project()
+    scene_object = project.mutate(
+        "POST", "/scene-objects", 201, json={"library_asset_id": model["id"]}
+    ).json()
+    plan = definition(
+        pass_("first", "generate_image", prompt="Chair"),
+        pass_("second", "generate_3dgs", image=ref("first.image")),
+    )
+    draft = editor.request("POST", JOBS, 201, json={"definition": plan}).json()
+    job = f"{JOBS}/{draft['id']}"
+    editor.request("DELETE", job, 401, auth=False)
+    editor.request("POST", job + "/start")
+    assert editor.request("DELETE", job, 409).json()["code"] == "job_must_be_stopped"
+    editor.request("POST", job + "/passes/first/start")
+    editor.request("DELETE", job, 409)
+    assert editor.request("POST", job + "/stop").json()["status"] == "stopping"
+    editor.request("DELETE", job, 409)
+    stopped = editor.request(
+        "POST",
+        job + "/passes/first/complete",
+        json={"outputs": {"image": [{"asset_id": image["id"]}]}},
+    ).json()
+    assert stopped["status"] == "stopped"
+    editor.request("DELETE", job, 204)
+    editor.request("GET", job, 404, auth=False)
+    editor.request("DELETE", job, 404)
+    assert editor.request("GET", JOBS, auth=False).json() == []
+    for asset in (image, model):
+        editor.request("GET", f"/api/v1/library/{asset['id']}", auth=False)
+        editor.request("GET", asset["download_url"], auth=False)
+    assert project.get("/scene-objects").json() == [scene_object]

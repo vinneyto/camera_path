@@ -5,6 +5,7 @@ import { Badge, Button } from "@camera-path/ui-kit";
 import { JobPassList } from "@camera-path/ui-kit/job-pass-list";
 import { RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { JobDeletionControl } from "./job-deletion-control";
 
 export function PassJobWorkspace({
   job,
@@ -36,6 +37,7 @@ export function PassJobWorkspace({
           >
             {job.name ?? "Job details"}
           </h1>
+          <JobDeletionControl key={job.id} job={job} />
           <Button
             variant="ghost"
             size="icon"

@@ -4046,6 +4046,120 @@ export const useCreateJob = <TError = void | ErrorResponse,
       return useMutation(getCreateJobMutationOptions(options), queryClient);
     }
 
+export type deleteJobResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteJobResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteJobResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteJobResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteJobResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteJobResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type deleteJobResponseSuccess = (deleteJobResponse204) & {
+  headers: Headers;
+};
+export type deleteJobResponseError = (deleteJobResponse401 | deleteJobResponse403 | deleteJobResponse404 | deleteJobResponse409 | deleteJobResponse422) & {
+  headers: Headers;
+};
+
+export type deleteJobResponse = (deleteJobResponseSuccess | deleteJobResponseError)
+
+export const getDeleteJobUrl = (jobId: string,) => {
+
+
+
+
+  return `/api/v1/jobs/${jobId}`
+}
+
+/**
+ * Delete a draft or inactive job. Published Library assets and scene objects remain.
+ * @summary Delete Job
+ */
+export const deleteJob = async (jobId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteJobResponse> => {
+
+  return orvalFetch<deleteJobResponse>(getDeleteJobUrl(jobId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteJobMutationKey = () => ['deleteJob'] as const;
+
+export const getDeleteJobMutationOptions = <TError = void | ErrorResponse | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteJob>>, TError,DeleteJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteJob>>, TError,DeleteJobMutationVariables, TContext> => {
+
+const mutationKey = getDeleteJobMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteJob>>, DeleteJobMutationVariables> = (props) => {
+          const {jobId} = props ?? {};
+
+          return  deleteJob(jobId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteJobMutationResult = NonNullable<Awaited<ReturnType<typeof deleteJob>>>
+
+    export type DeleteJobMutationError = void | ErrorResponse | HTTPValidationError
+    export type DeleteJobMutationVariables = {jobId: string}
+
+    /**
+ * @summary Delete Job
+ */
+export const useDeleteJob = <TError = void | ErrorResponse | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteJob>>, TError,DeleteJobMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteJob>>,
+        TError,
+        DeleteJobMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteJobMutationOptions(options), queryClient);
+    }
+
 export type getJobResponse200 = {
   data: PassJob | Job
   status: 200

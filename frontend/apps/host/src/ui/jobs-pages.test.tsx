@@ -16,11 +16,18 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { featureSlots } from "@host/composition/feature-slots";
 import { JobsPage } from "./jobs-page";
 import { JobDetailsPage } from "./job-details-page";
+
+const replace = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  useRouter: () => ({ replace }),
+}));
 
 const identity = vi.hoisted(() => ({ canEdit: true, loading: false }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
@@ -108,6 +115,7 @@ function mount(detailId?: string) {
 
 beforeEach(() => {
   identity.canEdit = true;
+  replace.mockReset();
   job = structuredClone(pending);
   jobs = [];
   listError = false;
@@ -123,6 +131,15 @@ beforeEach(() => {
         method: options.method ?? "GET",
       });
       if (url === "/api/v1/inference/status") return Response.json(worker);
+      if (url === `/api/v1/jobs/${id}/stop` && options.method === "POST") {
+        job = { ...job, status: "stopped" };
+        return Response.json(job);
+      }
+      if (url === `/api/v1/jobs/${id}` && options.method === "DELETE") {
+        jobs = [];
+        detailStatus = 404;
+        return new Response(null, { status: 204 });
+      }
       if (url === "/api/v1/jobs") {
         return listError
           ? Response.json({ detail: "Unavailable" }, { status: 503 })
@@ -470,4 +487,35 @@ it("updates a queued local job when a compatible worker connects, even if it is 
     await client.invalidateQueries({ queryKey: ["inference-status"] });
   });
   expect(await screen.findByText("queued")).toBeTruthy();
+});
+
+it("stops an active pass job, confirms deletion and refreshes the Jobs list", async () => {
+  jobs = [completedSummary];
+  job = {
+    ...pending,
+    definition: { schema_version: 1, passes: [] },
+    execution: { passes: {} },
+  };
+  const page = mount();
+  await screen.findByRole("link", { name: /A wooden chair/ });
+  page.changeJob(id);
+  const stop = await screen.findByRole("button", { name: "Stop job" });
+  expect(screen.queryByRole("button", { name: "Delete job" })).toBeNull();
+  fireEvent.click(stop);
+  const remove = await screen.findByRole("button", { name: "Delete job" });
+  fireEvent.click(remove);
+  let dialog = await screen.findByRole("alertdialog", {
+    name: "Delete this job?",
+  });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(requests.some(({ method }) => method === "DELETE")).toBe(false);
+  fireEvent.click(remove);
+  dialog = await screen.findByRole("alertdialog", { name: "Delete this job?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete job" }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith("/jobs"));
+  expect(requests.filter(({ url }) => url === "/api/v1/jobs")).toHaveLength(2);
+  expect(requests).toContainEqual({
+    method: "DELETE",
+    url: `/api/v1/jobs/${id}`,
+  });
 });

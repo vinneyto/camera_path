@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import selectinload
 
 from camera_path.models import Anchor
@@ -20,7 +20,7 @@ from camera_path.persistence.records import (
 )
 from camera_path.services.inference import Command, command_for
 from camera_path.services.io import blocking_io
-from camera_path.services.job_events import JobSnapshot
+from camera_path.services.job_events import ACTIVE_STATUSES, JobSnapshot
 from camera_path.services.job_inputs import JOB_INPUT_SCHEMAS, validate_job_input
 from camera_path.services.job_naming import text_generation_name
 from camera_path.services.job_pass_models import JobDefinition, PassExecution
@@ -225,6 +225,23 @@ class JobService:
             assets=[],
             input_asset=input_asset,
         )
+
+    async def delete(self, job_id: UUID) -> None:
+        async with self.sessions.begin() as session:
+            # Check and delete under the same writer lock used to start jobs and passes.
+            await session.execute(text("BEGIN IMMEDIATE"))
+            job = await session.get(JobRecord, str(job_id))
+            if job is None:
+                raise LibraryError("job_not_found", 404)
+            if job.status in ACTIVE_STATUSES:
+                raise LibraryError("job_must_be_stopped", 409)
+            # Detach legacy results without removing library files or project chat attachments.
+            await session.execute(
+                update(LibraryAssetRecord)
+                .where(LibraryAssetRecord.job_id == job.id)
+                .values(job_id=None, job_position=None)
+            )
+            await session.delete(job)
 
     async def status(self, job_id: str) -> JobStatus | None:
         async with self.sessions() as session:

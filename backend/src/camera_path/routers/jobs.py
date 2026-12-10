@@ -94,6 +94,24 @@ async def get_job(job_id: str, request: Request) -> Job:
     return await request.app.state.job_service.get(job_id, request)
 
 
+@router.delete(
+    "/{job_id}",
+    status_code=204,
+    operation_id="deleteJob",
+    description=(
+        "Delete a draft or inactive job. Published Library assets and scene objects remain."
+    ),
+    responses={
+        404: {"model": ErrorResponse, "description": "Job not found."},
+        409: {"model": ErrorResponse, "description": "Stop the job before deleting it."},
+    },
+)
+@client_authenticated
+async def delete_job(job_id: UUID, request: Request) -> Response:
+    await request.app.state.job_service.delete(job_id)
+    return Response(status_code=204)
+
+
 @router.put(
     "/{job_id}/definition",
     operation_id="replaceJobDefinition",
