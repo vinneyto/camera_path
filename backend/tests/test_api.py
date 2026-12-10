@@ -613,7 +613,7 @@ async def test_provider_failure_logs_metadata_without_provider_payload(app, capl
             pass
 
         async def handle(self, *args, **kwargs):
-            with _openai_errors(streaming=stream):
+            with _openai_errors():
                 raise RateLimitError(
                     "private-provider-response",
                     body={"code": "rate_limit_exceeded"},
@@ -640,7 +640,12 @@ async def test_provider_failure_logs_metadata_without_provider_payload(app, capl
         )
     if stream:
         assert response.status_code == 200
-        assert "event: error" in response.text and "private-provider-response" in response.text
+        event, data = response.text.strip().splitlines()
+        assert event == "event: error"
+        assert json.loads(data.removeprefix("data: ")) == {
+            "code": "stream_error",
+            "detail": "Chat response failed. Please try again.",
+        }
     else:
         assert response.status_code == 502
         assert response.json() == {"code": "upstream_error", "detail": "OpenAI request failed"}
