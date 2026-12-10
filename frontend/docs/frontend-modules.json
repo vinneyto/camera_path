@@ -6679,6 +6679,7 @@
         "packages/ui-kit/src/timeline/timeline-track-header.tsx",
         "packages/ui-kit/src/tooltip-provider.tsx",
         "packages/ui-kit/src/tooltip.tsx",
+        "packages/ui-kit/src/workspace-header.ts",
         "packages/ui-kit/src/z-order.ts"
       ],
       "slots": {},

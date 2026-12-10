@@ -1,0 +1,1 @@
+export const DESKTOP_WORKSPACE_HEADER_HEIGHT = "md:h-11";

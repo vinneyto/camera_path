@@ -1,6 +1,9 @@
 import { Slot } from "@camera-path/slots";
 
-import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
+import {
+  DESKTOP_WORKSPACE_HEADER_HEIGHT,
+  FLOATING_PANEL_Z_INDEX,
+} from "@camera-path/ui-kit";
 import { InferenceWorkerIndicator } from "@host/ui/app-shell/inference-worker-indicator";
 import { WorkspaceCommands } from "@host/ui/commands/workspace-commands";
 
@@ -12,7 +15,7 @@ interface ProjectHeaderProps {
 export function ProjectHeader({ title, revision }: ProjectHeaderProps) {
   return (
     <header
-      className="relative grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b bg-background px-2 py-1 md:h-11 md:grid-cols-[minmax(0,1fr)_minmax(0,min(360px,28vw))_minmax(0,1fr)] md:px-4 md:py-0"
+      className={`relative grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b bg-background px-2 py-1 md:grid-cols-[minmax(0,1fr)_minmax(0,min(360px,28vw))_minmax(0,1fr)] md:px-4 md:py-0 ${DESKTOP_WORKSPACE_HEADER_HEIGHT}`}
       style={{
         zIndex: FLOATING_PANEL_Z_INDEX + 1,
       }}

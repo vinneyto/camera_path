@@ -9,6 +9,7 @@ export {
 } from "@camera-path/ui-kit/context-menu";
 export { DropdownMenu } from "@camera-path/ui-kit/dropdown-menu";
 export { Input } from "@camera-path/ui-kit/input";
+export { DESKTOP_WORKSPACE_HEADER_HEIGHT } from "./workspace-header";
 export { Modal, useModalClose } from "@camera-path/ui-kit/modal";
 export { Separator } from "@camera-path/ui-kit/separator";
 export { Textarea } from "@camera-path/ui-kit/textarea";
