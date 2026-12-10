@@ -1955,12 +1955,6 @@
           },
           "usages": [
             {
-              "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 43,
-              "column": 18,
-              "expression": "useAddAnchorMutation"
-            },
-            {
               "file": "packages/features/anchors/src/scene/scene.tsx",
               "line": 38,
               "column": 15,
@@ -1980,7 +1974,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 42,
+              "line": 37,
               "column": 19,
               "expression": "useCommentPinMutation"
             }
@@ -2052,7 +2046,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 44,
+              "line": 38,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2119,12 +2113,6 @@
           },
           "usages": [
             {
-              "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 39,
-              "column": 19,
-              "expression": "useAnchors()"
-            },
-            {
               "file": "packages/features/anchors/src/scene/scene.tsx",
               "line": 30,
               "column": 17,
@@ -2156,7 +2144,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 33,
+              "line": 29,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2192,7 +2180,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 41,
+              "line": 36,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2234,7 +2222,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 40,
+              "line": 35,
               "column": 18,
               "expression": "useSceneModels()"
             }

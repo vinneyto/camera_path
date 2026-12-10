@@ -1,12 +1,9 @@
 "use client";
 
-import {
-  useAddAnchorMutation,
-  useSceneObjectActionMutation,
-} from "@camera-path/actions";
+import { useSceneObjectActionMutation } from "@camera-path/actions";
 import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useAnchors, useSceneModels } from "@camera-path/api/resources";
+import { useSceneModels } from "@camera-path/api/resources";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
@@ -18,7 +15,6 @@ import {
 } from "@camera-path/ui-kit";
 import { Ellipsis, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { createSurfaceAnchor } from "../scene/create-surface-anchor";
 import { usePointSheetPosition } from "./use-point-sheet-position";
 
 export function MobilePointSheet({
@@ -36,15 +32,13 @@ export function MobilePointSheet({
   const moreButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   usePointSheetPosition(ref, onPosition);
-  const anchors = useAnchors();
   const models = useSceneModels();
   const pins = useCommentPins(true);
   const comment = useCommentPinMutation();
-  const anchor = useAddAnchorMutation();
   const object = useSceneObjectActionMutation();
   const [draft, setDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const busy = comment.isPending || anchor.isPending || object.isPending;
+  const busy = comment.isPending || object.isPending;
 
   const surface = selection.kind === "surface" ? selection : null;
   const pin =
@@ -61,7 +55,7 @@ export function MobilePointSheet({
         : "Scene object";
   const name = surface ? model?.name.trim() || fallback : "Comment pin";
   const removeLabel = surface ? "Delete object" : "Delete comment pin";
-  const error = anchor.error ?? comment.error ?? object.error;
+  const error = comment.error ?? object.error;
 
   async function save() {
     const text = draft?.trim();
@@ -78,18 +72,6 @@ export function MobilePointSheet({
       setDraft(null);
       closeButton.current?.focus();
     }
-  }
-
-  async function addAnchor() {
-    if (busy || !canEdit || !surface) return;
-    await anchor.mutateAsync(
-      createSurfaceAnchor(
-        anchors.data?.data ?? [],
-        surface.hit.position,
-        surface.hit.normal,
-      ),
-    );
-    onClose();
   }
 
   async function remove() {
@@ -115,7 +97,7 @@ export function MobilePointSheet({
           onClose();
         }
       }}
-      className="mobile-point-sheet fixed inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-3xl border bg-background shadow-xl"
+      className="mobile-point-sheet fixed inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-3xl border bg-background text-foreground shadow-xl"
       style={{ zIndex: CONTEXT_MENU_Z_INDEX - 1 }}
     >
       <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-2">
@@ -139,27 +121,7 @@ export function MobilePointSheet({
         </Button>
       </header>
       <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {surface && canEdit && (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="button"
-              className="h-11"
-              disabled={busy}
-              onClick={() => setDraft(draft ?? "")}
-            >
-              Add comment
-            </Button>
-            <Button
-              type="button"
-              className="h-11"
-              disabled={busy}
-              onClick={() => void addAnchor().catch(() => {})}
-            >
-              Add anchor
-            </Button>
-          </div>
-        )}
-        {draft !== null && canEdit ? (
+        {canEdit && (surface || draft !== null) ? (
           <form
             className="space-y-2"
             onSubmit={(event) => {
@@ -170,16 +132,18 @@ export function MobilePointSheet({
             <Textarea
               aria-label="Comment text"
               placeholder="Write a comment"
-              className="min-h-20 text-base"
-              value={draft}
+              className="min-h-20 bg-muted text-base text-foreground"
+              autoFocus={surface !== null}
+              value={draft ?? ""}
               disabled={busy}
               maxLength={2000}
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button
               type="submit"
+              variant="secondary"
               className="h-11"
-              disabled={busy || !draft.trim()}
+              disabled={busy || !draft?.trim()}
             >
               Save
             </Button>
@@ -247,6 +211,7 @@ export function MobilePointSheet({
             : "Remove this comment pin from the project?"
         }
         confirmLabel={removeLabel}
+        confirmVariant="destructive-outline"
         onOpenChange={setConfirmDelete}
         onConfirm={() => void remove().catch(() => {})}
         pending={busy}

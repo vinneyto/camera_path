@@ -29,7 +29,6 @@ const scene = vi.hoisted(() => ({
 
 vi.mock("@camera-path/actions", async (original) => ({
   ...(await original<typeof import("@camera-path/actions")>()),
-  useAddAnchorMutation: () => ({}),
   useSceneObjectActionMutation: () => ({}),
 }));
 vi.mock(
@@ -42,7 +41,6 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: true }),
 }));
 vi.mock("@camera-path/api/resources", () => ({
-  useAnchors: () => ({ data: { data: [] } }),
   useSceneModels: () => ({ data: { data: [{ id: "model", name: "Chair" }] } }),
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
@@ -107,7 +105,7 @@ it("opens directly, closes without writing, and allows repeated placement after 
   expect(scene.save).not.toHaveBeenCalled();
 
   act(() => scene.hold!(point));
-  fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Test" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
