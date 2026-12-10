@@ -56,7 +56,7 @@ def test_sse_delta_result_and_headers(editor):
     assert len(p.get("/chat/messages").json()) == 2
 
 
-def test_external_api_failure_and_truncated_stream_are_visible(editor):
+def test_external_api_failure_and_truncated_stream_report_safe_errors(editor):
     b = editor
     p = b.project()
     a = p.anchor()
@@ -69,13 +69,17 @@ def test_external_api_failure_and_truncated_stream_are_visible(editor):
     event, data = r.text.strip().splitlines()
     assert event == "event: error"
     payload = json.loads(data.removeprefix("data: "))
-    assert payload["code"] == "stream_error"
-    assert "fixture failure" in payload["detail"]
+    assert payload == {
+        "code": "stream_error",
+        "detail": "Chat response failed. Please try again.",
+    }
     b.llm.mode = "truncated"
     r = p.mutate(
         "POST", "/chat/messages/stream", json={"id": "truncated-fixture", "message": "Truncate"}
     )
-    assert "event: error" in r.text and "stream_error" in r.text
+    event, data = r.text.strip().split("\n\n")[-1].splitlines()
+    assert event == "event: error"
+    assert json.loads(data.removeprefix("data: ")) == payload
     assert "event: result" not in r.text
     assert [(item["id"], item["role"]) for item in p.get("/chat/messages").json()] == [
         ("failure-fixture", "user"),

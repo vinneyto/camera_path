@@ -1,9 +1,12 @@
 import importlib.util
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from dotenv import dotenv_values
+
+from camera_path import main
 
 
 @pytest.mark.parametrize(
@@ -52,8 +55,14 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
     backend_dir, backend_env, backend_command = dev.service_command("backend")
     assert backend_dir == dev.BACKEND
     assert backend_env["CAMERA_PATH_CLI_WEB_URL"] == "http://127.0.0.1:3019"
-    assert backend_command[:3] == [sys.executable, "-m", "uvicorn"]
-    assert backend_command[-1] == "8019"
+    assert backend_command == [
+        sys.executable,
+        "-m",
+        "camera_path.main",
+        "--reload",
+        "--port",
+        "8019",
+    ]
 
     worker_dir, worker_env, worker_command = dev.service_command("inference")
     assert worker_dir == dev.ROOT
@@ -69,3 +78,19 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
         "dev",
         "worker",
     ]
+
+
+def test_dev_backend_reloads_on_loopback_without_proxy_headers(monkeypatch):
+    run_uvicorn = Mock()
+    monkeypatch.setattr(main.uvicorn, "run", run_uvicorn)
+    monkeypatch.setattr(sys, "argv", ["camera_path.main", "--reload", "--port", "8019"])
+
+    main.run()
+
+    run_uvicorn.assert_called_once()
+    assert run_uvicorn.call_args.args == ("camera_path.api:app",)
+    options = run_uvicorn.call_args.kwargs
+    assert options["host"] == "127.0.0.1"
+    assert options["port"] == 8019
+    assert options["reload"] is True
+    assert options["proxy_headers"] is False

@@ -59,6 +59,7 @@ from camera_path.models import (
     Trajectory,
 )
 from camera_path.repositories import ProjectNotFoundError
+from camera_path.request_logging import log_request_failure
 from camera_path.routers.auth import (
     AuthenticatedRoute,
     ClientDestructivePermission,
@@ -1365,8 +1366,15 @@ async def stream_chat_message(
                 else:
                     payload = {"text": event["text"]}
                 yield _sse(event["type"], payload)
-        except (ProjectNotFoundError, RuntimeError) as error:
-            yield _sse("error", {"code": "stream_error", "detail": str(error)})
+        except ProjectNotFoundError:
+            yield _sse("error", {"code": "stream_error", "detail": "Project not found."})
+        except RuntimeError as error:
+            status = 502 if isinstance(error, AgentUpstreamError) else 500
+            log_request_failure(request, error, status)
+            yield _sse(
+                "error",
+                {"code": "stream_error", "detail": "Chat response failed. Please try again."},
+            )
         finally:
             if close := getattr(stream, "aclose", None):
                 with CancelScope(shield=True):
