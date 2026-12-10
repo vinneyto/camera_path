@@ -30,6 +30,7 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.user_settings import UserSettingsRepository
+from camera_path.request_logging import RequestFailureLogging, log_request_failure
 from camera_path.routers.api import router as business_router
 from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
@@ -264,13 +265,16 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     @application.exception_handler(LibraryError)
     async def library_error(request: Request, error: LibraryError) -> JSONResponse:
+        if error.status >= 500:
+            log_request_failure(request, error, error.status)
         return JSONResponse(
             status_code=error.status,
             content=_error_content(request, error.code, error.code, error.field_errors),
         )
 
     @application.exception_handler(LibraryStorageError)
-    async def storage_error(request: Request, _: LibraryStorageError) -> JSONResponse:
+    async def storage_error(request: Request, error: LibraryStorageError) -> JSONResponse:
+        log_request_failure(request, error, 502)
         return JSONResponse(
             status_code=502,
             content=_error_content(request, "storage_unavailable", "Library storage unavailable"),
@@ -322,6 +326,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         else None
     )
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
+    application.add_middleware(RequestFailureLogging)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=configured.cors_origin_list,
@@ -416,6 +421,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     @application.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:
+        if error.status_code >= 500:
+            log_request_failure(request, error, error.status_code)
         codes = {
             404: "not_found",
             409: "reference_conflict",

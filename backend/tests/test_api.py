@@ -598,3 +598,97 @@ async def test_chat_accepts_injected_agent_and_preserves_response_format(app, st
     else:
         assert response.headers["etag"] == f'"{saved.revision}"'
         assert response.json() == expected
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_provider_failure_logs_metadata_without_provider_payload(app, caplog, stream):
+    from httpx import Request as ProviderRequest
+    from httpx import Response as ProviderResponse
+    from openai import RateLimitError
+
+    from camera_path.agent.trajectory_agent import _openai_errors
+
+    class FailedAgent:
+        def ensure_available(self):
+            pass
+
+        async def handle(self, *args, **kwargs):
+            with _openai_errors(streaming=stream):
+                raise RateLimitError(
+                    "private-provider-response",
+                    body={"code": "rate_limit_exceeded"},
+                    response=ProviderResponse(
+                        429,
+                        request=ProviderRequest(
+                            "POST", "https://provider.invalid", content=b"private-provider-request"
+                        ),
+                        headers={"x-request-id": "req_fixture"},
+                    ),
+                )
+
+        async def handle_stream(self, *args, **kwargs):
+            yield await self.handle(*args, **kwargs)
+
+    project = await app.state.project_service.create_project(ProjectCreate())
+    app.dependency_overrides[get_agent] = FailedAgent
+    operation, suffix = ("streamChatMessage", "/stream") if stream else ("createChatMessage", "")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/api/v1/projects/{project.id}/chat/messages{suffix}",
+            json={"id": "failure", "message": "private-user-message"},
+            headers={"If-Match": f'"{project.revision}"', "X-Request-ID": "camera-request-fixture"},
+        )
+    if stream:
+        assert response.status_code == 200
+        assert "event: error" in response.text and "private-provider-response" in response.text
+    else:
+        assert response.status_code == 502
+        assert response.json() == {"code": "upstream_error", "detail": "OpenAI request failed"}
+
+    logs = caplog.text
+    assert f"operation={operation}" in logs
+    assert "request_id=camera-request-fixture" in logs
+    assert "provider=openai provider_status=429 provider_code=rate_limit_exceeded" in logs
+    assert "provider_request_id=req_fixture" in logs
+    assert "private-" not in logs
+
+
+async def test_unexpected_request_failure_logs_operation_and_type_without_payload(
+    app, caplog, monkeypatch
+):
+    async def fail_list():
+        raise RuntimeError("private-runtime-payload")
+
+    monkeypatch.setattr(app.state.job_service, "list", fail_list)
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
+        response = await client.get("/api/v1/jobs", headers={"X-Request-ID": "request-failure"})
+    assert response.status_code == 500 and response.text == "Internal Server Error"
+    expected = "operation=listJobs status=500 request_id=request-failure error=RuntimeError"
+    assert expected in caplog.text
+    assert "jobs.py:" in caplog.text and ":list_jobs " in caplog.text
+    assert "private-runtime-payload" not in caplog.text
+
+
+def test_dev_uvicorn_formatter_omits_asgi_exception_payload():
+    import logging
+    import sys
+
+    from camera_path.request_logging import SafeASGIFormatter
+
+    try:
+        raise RuntimeError("private-runtime-payload")
+    except RuntimeError:
+        record = logging.LogRecord(
+            "uvicorn.error",
+            logging.ERROR,
+            __file__,
+            1,
+            "Exception in ASGI application\n",
+            (),
+            sys.exc_info(),
+        )
+    output = SafeASGIFormatter().format(record)
+    assert "RuntimeError" in output
+    assert "private-runtime-payload" not in output

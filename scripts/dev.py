@@ -197,12 +197,8 @@ def service_command(service):
             [
                 sys.executable,
                 "-m",
-                "uvicorn",
-                "camera_path.api:app",
+                "camera_path.main",
                 "--reload",
-                "--no-proxy-headers",
-                "--host",
-                "127.0.0.1",
                 "--port",
                 backend_port,
             ],
