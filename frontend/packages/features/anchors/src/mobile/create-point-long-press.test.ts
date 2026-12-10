@@ -24,8 +24,12 @@ afterEach(() => vi.useRealTimers());
 
 it("opens on a sustained model hit before the finger lifts", () => {
   const open = vi.fn();
-  const press = createPointLongPress(open);
+  const stopInertia = vi.fn(() => {
+    press.cancel(); // The flush can synchronously emit controlsChange.
+  });
+  const press = createPointLongPress(open, stopInertia);
   press.down(touch, true);
+  expect(stopInertia).toHaveBeenCalledOnce();
   press.hit(touch, surface);
   vi.advanceTimersByTime(499);
   expect(open).not.toHaveBeenCalled();

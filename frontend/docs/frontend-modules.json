@@ -2760,7 +2760,7 @@
             {
               "name": "CameraViewScene",
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 15,
+              "line": 17,
               "column": 1
             }
           ],
@@ -2849,7 +2849,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 16,
+              "line": 18,
               "column": 22,
               "expression": "useCompiledTrajectoryResource()"
             },
@@ -2893,7 +2893,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 18,
+              "line": 20,
               "column": 16,
               "expression": "useEditorTool()"
             }
@@ -2931,7 +2931,7 @@
           "usages": [
             {
               "file": "packages/features/camera-view/src/scene/scene.tsx",
-              "line": 17,
+              "line": 19,
               "column": 20,
               "expression": "usePlaybackState()"
             }

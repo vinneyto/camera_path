@@ -10,6 +10,7 @@ const MOVE_PX = 8;
 
 export function createPointLongPress(
   onHold: (value: SurfaceSelection) => void,
+  beforePick?: () => void,
 ) {
   const pointers = new Set<number>();
   let origin: Pointer | null = null;
@@ -26,6 +27,7 @@ export function createPointLongPress(
       if (event.pointerType !== "touch") return;
       if (onScene || pointers.size > 0) pointers.add(event.pointerId);
       if (pointers.size !== 1) cancel();
+      else if (onScene && event.isPrimary) beforePick?.();
     },
     hit(event: Pointer, selection: SurfaceSelection) {
       if (

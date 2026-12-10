@@ -6,6 +6,7 @@ export interface SceneEventMap {
   surfacePointerUp: { hit: SceneSurfaceHit; event: ThreeEvent<PointerEvent> };
   surfacePointerOut: undefined;
   surfacePointerCancel: ThreeEvent<PointerEvent>;
+  stopOrbitInertia: undefined;
   controlsChange: undefined;
   controlsStart: undefined;
 }
