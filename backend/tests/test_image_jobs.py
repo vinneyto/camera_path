@@ -2,6 +2,7 @@
 
 import asyncio
 import io
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ from PIL import Image
 
 from camera_path.config import Settings
 from camera_path.models import ProjectCreate
-from camera_path.persistence.records import JobRecord
+from camera_path.persistence.records import JobChatTurnRecord, JobRecord
 from camera_path.services.jobs import JobCreate
 
 
@@ -90,6 +91,35 @@ async def test_openai_job_lifecycle_frozen_provider_png_preview_and_source_lock(
     assert (await client.get(f"/api/v1/jobs/{edit['id']}/source-image")).status_code == 404
     assert (await client.get(f"/api/v1/jobs/{edit['id']}")).json()["input_asset"] is None
     assert len((await client.get("/api/v1/jobs")).json()) == 2
+
+
+async def test_deleting_legacy_job_detaches_published_image_and_removes_chat_turns(images):
+    app, client = images
+    job = await create(client)
+    job_id = job["id"]
+    job_url = f"/api/v1/jobs/{job_id}"
+    await app.state.image_jobs.process(job_id)
+    asset = (await client.get(job_url)).json()["assets"][0]
+    assert asset["job_id"] == job_id
+    async with app.state.job_service.sessions.begin() as session:
+        turn = JobChatTurnRecord(
+            job_id=job_id,
+            id="fixture",
+            message="Create an image",
+            answer="Done",
+            created_at=datetime.now(UTC),
+        )
+        session.add(turn)
+        await session.flush()
+        turn_id = turn.sequence
+
+    assert (await client.delete(job_url)).status_code == 204
+    assert (await client.get(job_url)).status_code == 404
+    library_asset = (await client.get(f"/api/v1/library/{asset['id']}")).json()
+    assert library_asset["job_id"] is None
+    assert (await client.get(library_asset["download_url"])).content == png()
+    async with app.state.job_service.sessions() as session:
+        assert await session.get(JobChatTurnRecord, turn_id) is None
 
 
 @pytest.mark.parametrize("saved", [False, True])

@@ -1,4 +1,5 @@
 "use client";
+import { JobDeletionControl } from "./job-deletion-control";
 import { JobScenePlacement } from "./job-scene-placement";
 
 import Link from "next/link";
@@ -64,15 +65,18 @@ export function JobDetailsPage() {
                 {job.id}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="icon"
-              aria-label="Refresh job"
-              disabled={resource.isFetching}
-              onClick={() => void resource.refetch()}
-            >
-              <RefreshCw className="size-3.5" aria-hidden />
-            </Button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <JobDeletionControl key={job.id} job={job} />
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Refresh job"
+                disabled={resource.isFetching}
+                onClick={() => void resource.refetch()}
+              >
+                <RefreshCw className="size-3.5" aria-hidden />
+              </Button>
+            </div>
           </header>
           <div
             className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
