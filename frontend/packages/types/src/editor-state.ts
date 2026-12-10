@@ -2,7 +2,7 @@ import type { LibraryAsset } from "./api";
 import type { PathPosition } from "./path-position";
 import type { Vec3 } from "./project";
 export type EditorTool =
-  "anchor" | "anchor-height" | "cloud" | "object-transform" | "mobile-point";
+  "anchor" | "anchor-height" | "cloud" | "object-transform";
 export type MobilePointSelection =
   | { kind: "surface"; modelId: string; hit: { position: Vec3; normal: Vec3 } }
   | { kind: "comment"; id: string };

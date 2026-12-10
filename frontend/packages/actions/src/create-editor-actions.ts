@@ -105,14 +105,13 @@ export function createEditorActions(store: EditorStoreApi) {
       })),
     selectMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) => {
-        const tool = state.tool.activeTool;
-        if (state.camera.cameraMode !== "orbit") return state;
-        if (selection.kind === "surface") {
-          if (tool !== "mobile-point" || state.mobilePointSelection)
-            return state;
-        } else if (tool !== null && tool !== "mobile-point") {
+        if (
+          state.tool.activeTool !== null ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing ||
+          (selection.kind === "surface" && state.mobilePointSelection)
+        )
           return state;
-        }
         return { mobilePointSelection: selection };
       }),
     closeMobilePoint: (selection: MobilePointSelection) =>
@@ -121,18 +120,6 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { mobilePointSelection: null }
           : state,
       ),
-    exitMobilePointMode: () =>
-      store.setState((state) => {
-        if (state.tool.activeTool === "mobile-point") {
-          return {
-            tool: { activeTool: null, pendingCloud: null },
-            mobilePointSelection: null,
-          };
-        }
-        return state.mobilePointSelection
-          ? { mobilePointSelection: null }
-          : state;
-      }),
     startCloudPlacement: (asset: LibraryAsset) =>
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },
@@ -155,7 +142,10 @@ export function createEditorActions(store: EditorStoreApi) {
         playback: { ...state.playback, pathPosition, elapsed },
       })),
     setPlaying: (playing: boolean) =>
-      store.setState((state) => ({ playback: { ...state.playback, playing } })),
+      store.setState((state) => ({
+        playback: { ...state.playback, playing },
+        ...(playing ? { mobilePointSelection: null } : {}),
+      })),
   };
 }
 export type EditorActions = ReturnType<typeof createEditorActions>;

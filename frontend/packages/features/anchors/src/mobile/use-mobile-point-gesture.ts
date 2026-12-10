@@ -22,15 +22,12 @@ export function useMobilePointGesture(
     const window = canvas.ownerDocument.defaultView!;
     const down = (event: PointerEvent) =>
       hold.down(event, event.target === canvas);
-    const preventMenu = (event: MouseEvent) => event.preventDefault();
-    canvas.classList.add("mobile-point-gesture");
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", hold.move, true);
     window.addEventListener("pointerup", hold.end, true);
     window.addEventListener("pointercancel", hold.end, true);
     window.addEventListener("lostpointercapture", hold.end, true);
     window.addEventListener("blur", hold.reset);
-    canvas.addEventListener("contextmenu", preventMenu);
     return () => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", hold.move, true);
@@ -38,8 +35,6 @@ export function useMobilePointGesture(
       window.removeEventListener("pointercancel", hold.end, true);
       window.removeEventListener("lostpointercapture", hold.end, true);
       window.removeEventListener("blur", hold.reset);
-      canvas.removeEventListener("contextmenu", preventMenu);
-      canvas.classList.remove("mobile-point-gesture");
       hold.reset();
       gesture.current = null;
     };
