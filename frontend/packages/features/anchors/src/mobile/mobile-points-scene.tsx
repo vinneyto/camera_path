@@ -8,6 +8,7 @@ import {
   useCameraState,
   useEditorTool,
   useMobilePointSelection,
+  usePlaybackState,
 } from "@camera-path/store";
 import { MobilePointMarker } from "./mobile-point-marker";
 import { useMobilePointGesture } from "./use-mobile-point-gesture";
@@ -19,15 +20,16 @@ export function MobilePointsScene() {
   const { activeTool } = useEditorTool();
   const selection = useMobilePointSelection();
   const { selectMobilePoint } = useEditorActions();
-  const show = mobile && orbit;
+  const { playing } = usePlaybackState();
+  const show = mobile && orbit && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === "mobile-point" && !selection,
+    show && canEdit && activeTool === null && !selection,
     selectMobilePoint,
   );
   if (!show) return null;
   const pins = query.data?.status === 200 ? query.data.data : [];
-  const canOpenPin = activeTool === null || activeTool === "mobile-point";
+  const canOpenPin = activeTool === null;
   return (
     <>
       {selection?.kind === "surface" && (

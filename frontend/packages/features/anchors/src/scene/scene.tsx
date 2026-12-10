@@ -33,7 +33,6 @@ export function AnchorsScene() {
   const mode = useCameraState().cameraMode;
   const canEdit = useAuth().canEdit;
   const activeTool = useActiveEditorTool();
-  const placingPoint = activeTool === "mobile-point";
   const services = useSceneServices();
   const viewport = useViewportServices();
   const add = useAddAnchorMutation();
@@ -52,8 +51,7 @@ export function AnchorsScene() {
       await update.mutateAsync({ anchorId, lift }).catch(() => undefined);
     },
   });
-  const enabled =
-    canEdit && !placingPoint && mode === "orbit" && activeTool !== "cloud";
+  const enabled = canEdit && mode === "orbit" && activeTool !== "cloud";
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     if (enabled) placement.surfaceEventProps.onSurfacePointerDown(hit, event);
   });
@@ -108,9 +106,9 @@ export function AnchorsScene() {
               <SceneObject
                 key={anchor.id}
                 sceneObjectID={anchorObjectId(anchor.id)}
-                hoverable={!placingPoint && activeTool === null}
+                hoverable={activeTool === null}
                 selectable={false}
-                clickable={!placingPoint && activeTool === null}
+                clickable={activeTool === null}
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
@@ -125,17 +123,17 @@ export function AnchorsScene() {
                         : anchor
                     }
                     hovered={hovered}
-                    selectable={!placingPoint && activeTool === null}
+                    selectable={activeTool === null}
                     dragging={
                       height.preview?.anchorId === anchor.id &&
                       height.preview.dragging
                     }
                     selected={selected}
-                    {...(canEdit && !placingPoint
+                    {...(canEdit
                       ? height.getAnchorInteractionProps(anchor)
                       : {})}
                     onContextMenu={
-                      canEdit && !placingPoint
+                      canEdit
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();

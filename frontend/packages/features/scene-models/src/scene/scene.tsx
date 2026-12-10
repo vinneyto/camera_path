@@ -1,7 +1,11 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
-import { useCameraState, useEditorTool } from "@camera-path/store";
+import {
+  useCameraState,
+  useEditorTool,
+  usePlaybackState,
+} from "@camera-path/store";
 
 import {
   useSceneObjectActionMutation,
@@ -10,6 +14,7 @@ import {
 import type { SceneSurfaceReady } from "@camera-path/scene-runtime/surface";
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -35,7 +40,10 @@ export function SceneModels() {
   const canEdit = useAuth().canEdit;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
-  const placingPoint = tool.activeTool === "mobile-point";
+  const mobile = useMobileScene();
+  const { playing } = usePlaybackState();
+  const canPickMobilePoint =
+    mobile && canEdit && !playing && tool.activeTool === null;
   const services = useSceneServices();
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
@@ -170,7 +178,6 @@ export function SceneModels() {
         transformInteraction={transform}
         transformEditable={
           canEdit &&
-          !placingPoint &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
@@ -179,13 +186,15 @@ export function SceneModels() {
         resourceKeyForCloud={placement.resourceKeyForCloud}
         interactive={
           mode === "orbit" &&
-          (placingPoint ||
+          (canPickMobilePoint ||
             tool.activeTool === "anchor" ||
             tool.activeTool === "cloud")
         }
         surfaceEvents={
           canEdit && mode === "orbit" && tool.activeTool !== "cloud"
-            ? surfaceEvents
+            ? canPickMobilePoint
+              ? { onSurfacePointerDown: surfaceEvents.onSurfacePointerDown }
+              : surfaceEvents
             : {}
         }
         onReady={(id, surface) => {

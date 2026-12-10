@@ -19,7 +19,6 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { MobilePlacementControl } from "./mobile-placement-control";
 import { MobilePointOverlay } from "./mobile-point-overlay";
 import { MobilePointsScene } from "./mobile-points-scene";
 
@@ -79,14 +78,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("shares placement, selection and measured sheet lifetime across the toolbar, scene and overlay", async () => {
+it("opens directly, closes without writing, and allows repeated placement after saving", async () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   render(
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
         <ViewportProvider>
-          <MobilePlacementControl />
           <MobilePointsScene />
           <MobilePointOverlay />
           <SheetMeasurement />
@@ -95,8 +93,8 @@ it("shares placement, selection and measured sheet lifetime across the toolbar, 
     </EditorStoreProvider>,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Place point" }));
-  expect(store.getState().tool.activeTool).toBe("mobile-point");
+  expect(store.getState().tool.activeTool).toBeNull();
+  expect(screen.queryByRole("button", { name: "Place point" })).toBeNull();
   act(() => scene.hold!(point));
   expect(screen.getByTestId("surface-marker")).toBeTruthy();
   expect(screen.getByRole("dialog", { name: "Chair" })).toBeTruthy();
@@ -106,6 +104,7 @@ it("shares placement, selection and measured sheet lifetime across the toolbar, 
   expect(screen.queryByTestId("surface-marker")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByTestId("sheet-measurement").textContent).toBe("clear");
+  expect(scene.save).not.toHaveBeenCalled();
 
   act(() => scene.hold!(point));
   fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
@@ -117,7 +116,7 @@ it("shares placement, selection and measured sheet lifetime across the toolbar, 
     position: [1, 2, 3],
     text: "Test",
   });
-  expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+  expect(store.getState().tool.activeTool).toBeNull();
 
   const pendingHold = scene.hold!;
   act(() => pendingHold(point));
@@ -131,9 +130,10 @@ it("shares placement, selection and measured sheet lifetime across the toolbar, 
   expect(screen.queryByRole("dialog")).toBeNull();
 
   act(() => actions.setActiveTool(null));
-  fireEvent.click(screen.getByRole("button", { name: "Place point" }));
   act(() => scene.hold!(point));
-  fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(store.getState().tool.activeTool).toBeNull();
+  act(() => actions.setPlaying(true));
+  expect(scene.hold).toBeUndefined();
   expect(screen.queryByRole("dialog")).toBeNull();
+  act(() => pendingHold(point));
+  expect(store.getState().mobilePointSelection).toBeNull();
 });

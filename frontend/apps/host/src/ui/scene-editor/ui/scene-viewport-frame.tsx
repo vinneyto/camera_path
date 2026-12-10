@@ -4,6 +4,7 @@ import { Slot } from "@camera-path/slots";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { FLOATING_UI_Z_INDEX_MIN } from "@camera-path/ui-kit";
 import { useTheme } from "@camera-path/ui-kit/theme/theme-provider";
+import { SceneInputSurface } from "./scene-input-surface";
 import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
 const DARK_BACKGROUND = [12 / 255, 16 / 255, 23 / 255, 1] as const;
@@ -21,11 +22,14 @@ export function SceneViewportFrame({
       onPointerLeave={onScenePointerLeave}
     >
       <ViewportProvider>
-        {available &&
-          renderScene({
-            background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
-            dark,
-          })}
+        {available && (
+          <SceneInputSurface>
+            {renderScene({
+              background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
+              dark,
+            })}
+          </SceneInputSurface>
+        )}
         {available === false && <SceneMessage message={unavailableMessage} />}
         {available && (
           <div className="absolute left-3 top-3">

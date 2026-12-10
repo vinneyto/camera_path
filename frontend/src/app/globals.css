@@ -161,9 +161,11 @@ textarea {
   }
 }
 
-.mobile-point-gesture {
+.touch-scene-surface canvas {
   touch-action: none;
   -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
