@@ -13,25 +13,25 @@ import {
   DropdownMenu,
   Textarea,
 } from "@camera-path/ui-kit";
-import { Ellipsis, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { Ellipsis, Send, X } from "lucide-react";
+import { useId, useRef, useState, type Ref } from "react";
 import { usePointSheetPosition } from "./use-point-sheet-position";
 
 export function MobilePointSheet({
   selection,
   onClose,
-  onPosition,
+  inputRef,
 }: {
   selection: MobilePointSelection;
   onClose: () => void;
-  onPosition: (top: number | null) => void;
+  inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   const { canEdit } = useAuth();
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  usePointSheetPosition(ref, onPosition);
+  usePointSheetPosition(ref);
   const models = useSceneModels();
   const pins = useCommentPins(true);
   const comment = useCommentPinMutation();
@@ -97,7 +97,7 @@ export function MobilePointSheet({
           onClose();
         }
       }}
-      className="mobile-point-sheet fixed inset-x-0 bottom-0 flex flex-col overflow-hidden rounded-t-3xl border bg-background text-foreground shadow-xl"
+      className="mobile-point-sheet absolute inset-x-0 bottom-0 flex h-[70dvh] max-h-full flex-col overflow-hidden rounded-t-3xl border bg-background text-foreground shadow-xl"
       style={{ zIndex: CONTEXT_MENU_Z_INDEX - 1 }}
     >
       <header className="flex shrink-0 items-center justify-between gap-3 px-4 py-2">
@@ -108,45 +108,80 @@ export function MobilePointSheet({
         >
           {name}
         </h2>
-        <Button
-          ref={closeButton}
-          type="button"
-          variant="ghost"
-          aria-label="Close"
-          className="size-11 shrink-0 rounded-full"
-          onClick={onClose}
-          disabled={busy}
-        >
-          <X aria-hidden="true" className="size-5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {canEdit && (pin || model) && (
+            <DropdownMenu
+              trigger={
+                <Button
+                  ref={moreButton}
+                  type="button"
+                  variant="ghost"
+                  className="size-11"
+                  aria-label="More"
+                  disabled={busy}
+                >
+                  <Ellipsis aria-hidden="true" className="size-5" />
+                </Button>
+              }
+              items={[
+                {
+                  label: removeLabel,
+                  destructive: true,
+                  onSelect: () => {
+                    comment.reset();
+                    object.reset();
+                    setConfirmDelete(true);
+                  },
+                },
+              ]}
+            />
+          )}
+          <Button
+            ref={closeButton}
+            type="button"
+            variant="ghost"
+            aria-label="Close"
+            className="size-11 shrink-0 rounded-full"
+            onClick={onClose}
+            disabled={busy}
+          >
+            <X aria-hidden="true" className="size-5" />
+          </Button>
+        </div>
       </header>
-      <div className="min-h-0 space-y-3 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         {canEdit && (surface || draft !== null) ? (
           <form
-            className="space-y-2"
+            className="flex min-h-28 flex-1 flex-col"
             onSubmit={(event) => {
               event.preventDefault();
               void save().catch(() => {});
             }}
           >
-            <Textarea
-              aria-label="Comment text"
-              placeholder="Write a comment"
-              className="min-h-20 bg-muted text-base text-foreground"
-              autoFocus={surface !== null}
-              value={draft ?? ""}
-              disabled={busy}
-              maxLength={2000}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <Button
-              type="submit"
-              variant="secondary"
-              className="h-11"
-              disabled={busy || !draft?.trim()}
-            >
-              Save
-            </Button>
+            <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-input bg-muted shadow-xs focus-within:ring-2 focus-within:ring-ring">
+              <Textarea
+                ref={inputRef}
+                aria-label="Comment text"
+                placeholder="Write a comment"
+                className="min-h-0 flex-1 rounded-none border-0 text-base text-foreground shadow-none focus-visible:ring-0"
+                value={draft ?? ""}
+                disabled={busy}
+                maxLength={2000}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <div className="flex justify-end px-1.5 pb-1.5">
+                <Button
+                  aria-label="Send comment"
+                  type="submit"
+                  size="icon"
+                  variant="secondary"
+                  className="size-11"
+                  disabled={busy || !draft?.trim()}
+                >
+                  <Send aria-hidden="true" className="size-4" />
+                </Button>
+              </div>
+            </div>
           </form>
         ) : pin ? (
           <div className="space-y-2">
@@ -173,33 +208,6 @@ export function MobilePointSheet({
           <p role="alert" className="text-sm text-destructive">
             {error.message}
           </p>
-        )}
-        {canEdit && (pin || model) && (
-          <DropdownMenu
-            trigger={
-              <Button
-                ref={moreButton}
-                type="button"
-                variant="ghost"
-                className="size-11"
-                aria-label="More"
-                disabled={busy}
-              >
-                <Ellipsis aria-hidden="true" className="size-5" />
-              </Button>
-            }
-            items={[
-              {
-                label: removeLabel,
-                destructive: true,
-                onSelect: () => {
-                  comment.reset();
-                  object.reset();
-                  setConfirmDelete(true);
-                },
-              },
-            ]}
-          />
         )}
       </div>
       <ConfirmationDialog

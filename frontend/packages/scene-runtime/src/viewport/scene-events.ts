@@ -1,3 +1,4 @@
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import type { ThreeEvent } from "@react-three/fiber";
 import type { SceneSurfaceHit } from "../surface";
 export interface SceneEventMap {
@@ -6,6 +7,7 @@ export interface SceneEventMap {
   surfacePointerUp: { hit: SceneSurfaceHit; event: ThreeEvent<PointerEvent> };
   surfacePointerOut: undefined;
   surfacePointerCancel: ThreeEvent<PointerEvent>;
+  focusMobilePoint: Extract<MobilePointSelection, { kind: "surface" }>;
   stopOrbitInertia: undefined;
   controlsChange: undefined;
   controlsStart: undefined;

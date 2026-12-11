@@ -2,26 +2,31 @@
 
 import { useLayoutEffect, type RefObject } from "react";
 
-export function usePointSheetPosition(
-  ref: RefObject<HTMLElement | null>,
-  report: (top: number | null) => void,
-) {
+export function usePointSheetPosition(ref: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const sheet = ref.current;
-    if (!sheet) return;
+    const scene = sheet?.offsetParent;
+    if (!sheet || !scene) return;
     const viewport = window.visualViewport;
+
     function measure() {
-      if (!sheet) return;
-      const layoutHeight = document.documentElement.clientHeight;
-      const visibleHeight = viewport?.height ?? layoutHeight;
-      const bottom = (viewport?.offsetTop ?? 0) + visibleHeight;
-      sheet.style.bottom = `${Math.max(0, layoutHeight - bottom)}px`;
-      sheet.style.maxHeight = `${visibleHeight * 0.58}px`;
-      report(bottom - sheet.offsetHeight);
+      if (!sheet || !scene) return;
+      const bounds = scene.getBoundingClientRect();
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportHeight =
+        viewport?.height ?? document.documentElement.clientHeight;
+      const top = Math.max(bounds.top, viewportTop);
+      const bottom = Math.max(
+        bounds.top,
+        Math.min(bounds.bottom, viewportTop + viewportHeight),
+      );
+
+      sheet.style.bottom = `${bounds.bottom - bottom}px`;
+      sheet.style.height = `${Math.max(0, Math.min(viewportHeight * 0.7, bottom - top))}px`;
     }
 
     const observer = new ResizeObserver(measure);
-    observer.observe(sheet);
+    observer.observe(scene);
     viewport?.addEventListener("resize", measure);
     viewport?.addEventListener("scroll", measure);
     window.addEventListener("resize", measure);
@@ -31,7 +36,6 @@ export function usePointSheetPosition(
       viewport?.removeEventListener("resize", measure);
       viewport?.removeEventListener("scroll", measure);
       window.removeEventListener("resize", measure);
-      report(null);
     };
-  }, [ref, report]);
+  }, [ref]);
 }
