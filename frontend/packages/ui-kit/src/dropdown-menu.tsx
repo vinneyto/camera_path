@@ -14,12 +14,14 @@ interface DropdownMenuProps {
     disabled?: boolean;
   }[];
   onCloseAutoFocus?: ComponentProps<typeof Menu.Content>["onCloseAutoFocus"];
+  zIndex?: number;
 }
 
 export function DropdownMenu({
   trigger,
   items,
   onCloseAutoFocus,
+  zIndex = CONTEXT_MENU_Z_INDEX,
 }: DropdownMenuProps) {
   return (
     <Menu.Root>
@@ -30,7 +32,7 @@ export function DropdownMenu({
           sideOffset={4}
           onCloseAutoFocus={onCloseAutoFocus}
           className="min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-xl"
-          style={{ zIndex: CONTEXT_MENU_Z_INDEX }}
+          style={{ zIndex }}
         >
           {items.map((item) => (
             <Menu.Item

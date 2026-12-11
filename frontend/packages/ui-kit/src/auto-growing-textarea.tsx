@@ -1,17 +1,24 @@
 "use client";
-import { type ComponentProps, useLayoutEffect, useRef } from "react";
+import {
+  type ComponentProps,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+} from "react";
 
-import { Textarea } from "@camera-path/ui-kit";
+import { Textarea } from "./textarea";
 
 const MAX_HEIGHT_PX = 192;
 
 type AutoGrowingTextareaProps = ComponentProps<typeof Textarea>;
 
 export function AutoGrowingTextarea({
+  ref,
   value,
   ...props
 }: AutoGrowingTextareaProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(ref, () => textareaRef.current!, []);
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current;

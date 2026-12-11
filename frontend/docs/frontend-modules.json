@@ -1974,7 +1974,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 37,
+              "line": 41,
               "column": 19,
               "expression": "useCommentPinMutation"
             }
@@ -2046,7 +2046,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 38,
+              "line": 42,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2144,7 +2144,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 29,
+              "line": 33,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2180,7 +2180,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 36,
+              "line": 40,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2222,7 +2222,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 35,
+              "line": 39,
               "column": 18,
               "expression": "useSceneModels()"
             }
@@ -7002,7 +7002,6 @@
         "packages/ui-kit/src/badge.tsx",
         "packages/ui-kit/src/button.tsx",
         "packages/ui-kit/src/card.tsx",
-        "packages/ui-kit/src/chat-composer-form.tsx",
         "packages/ui-kit/src/chat-line.tsx",
         "packages/ui-kit/src/chat-panel-layout.tsx",
         "packages/ui-kit/src/checkbox.tsx",
@@ -7019,6 +7018,7 @@
         "packages/ui-kit/src/job-result-card.tsx",
         "packages/ui-kit/src/lib/cn.ts",
         "packages/ui-kit/src/lib/use-pointer-tap.ts",
+        "packages/ui-kit/src/message-composer.tsx",
         "packages/ui-kit/src/modal.tsx",
         "packages/ui-kit/src/named-create-form.tsx",
         "packages/ui-kit/src/pass-card.tsx",

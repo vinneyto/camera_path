@@ -1,10 +1,12 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { Paperclip } from "lucide-react";
+import { useRef, type ReactNode } from "react";
 import type { ChatAttachment, LibraryAsset } from "@camera-path/types/api";
 import type { Anchor, ChatHistoryMessage } from "@camera-path/types/project";
-import { ChatComposerForm } from "@camera-path/ui-kit/chat-composer-form";
+import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { ChatPanelLayout } from "@camera-path/ui-kit/chat-panel-layout";
+import { CHAT_MAX_IMAGES } from "../constants";
 import type { useChatComposer } from "../model/use-chat-composer";
 import { EditorOnly } from "../ports/editor-only";
 import { AnchorReferencePicker } from "./anchor-reference-picker";
@@ -33,6 +35,8 @@ export function ChatPanel({
   onUseJobImage,
   onContinue,
 }: ChatPanelProps) {
+  const imageInput = useRef<HTMLInputElement>(null);
+
   return (
     <ChatPanelLayout
       title="Trajectory agent"
@@ -44,15 +48,21 @@ export function ChatPanel({
       className="md:border-l"
       composer={
         <EditorOnly>
-          <ChatComposerForm
+          <MessageComposer
             message={composer.message}
             disabled={pending}
             label="Message to trajectory agent"
             placeholder="Create a smooth path from @A through @B…"
             onChange={composer.changeMessage}
             onSubmit={composer.submit}
+            submitOnEnter
             content={
               <>
+                <ChatImageInput
+                  ref={imageInput}
+                  disabled={pending}
+                  onAdd={composer.addFiles}
+                />
                 <fieldset disabled={pending}>
                   <AnchorReferencePicker
                     anchors={anchors}
@@ -78,13 +88,15 @@ export function ChatPanel({
                 )}
               </>
             }
-            actions={
-              <ChatImageInput
-                files={composer.files}
-                disabled={pending}
-                onAdd={composer.addFiles}
-              />
-            }
+            actions={[
+              {
+                id: "attach-images",
+                label: "Attach images",
+                icon: <Paperclip className="size-3.5" />,
+                disabled: composer.files.length >= CHAT_MAX_IMAGES,
+                onClick: () => imageInput.current?.click(),
+              },
+            ]}
           />
         </EditorOnly>
       }
