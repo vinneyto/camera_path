@@ -5,13 +5,8 @@ export function applyCameraViewOffset(
   viewportWidth: number,
   viewportHeight: number,
   bottomInset: number,
-  pointClearance = 0,
 ) {
-  if (
-    viewportWidth <= 0 ||
-    viewportHeight <= 0 ||
-    (bottomInset <= 0 && pointClearance <= 0)
-  ) {
+  if (viewportWidth <= 0 || viewportHeight <= 0 || bottomInset <= 0) {
     camera.clearViewOffset();
     return;
   }
@@ -21,7 +16,7 @@ export function applyCameraViewOffset(
     viewportWidth,
     viewportHeight,
     0,
-    clampedBottomInset / 2 + pointClearance,
+    clampedBottomInset / 2,
     viewportWidth,
     viewportHeight,
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useEditorActions } from "@camera-path/actions";
 import {
@@ -10,7 +10,7 @@ import {
   usePlaybackState,
 } from "@camera-path/store";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
-import { useViewportPointSheet } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
 export function MobilePointOverlay() {
@@ -21,7 +21,10 @@ export function MobilePointOverlay() {
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
   const { closeMobilePoint } = useEditorActions();
-  const measure = useViewportPointSheet();
+  const input = useRef<HTMLTextAreaElement>(null);
+  useSceneEvent("focusMobilePoint", (point) => {
+    if (selection === point) input.current?.focus({ preventScroll: true });
+  });
   const available =
     mobile &&
     orbit &&
@@ -32,13 +35,13 @@ export function MobilePointOverlay() {
     if (!available && selection) closeMobilePoint(selection);
   }, [available, closeMobilePoint, selection]);
 
-  if (!available || !selection || !measure) return null;
+  if (!available || !selection) return null;
   return (
     <MobilePointSheet
       key={selection.kind === "comment" ? selection.id : selection.modelId}
       selection={selection}
       onClose={() => closeMobilePoint(selection)}
-      onPosition={measure.setTop}
+      inputRef={input}
     />
   );
 }

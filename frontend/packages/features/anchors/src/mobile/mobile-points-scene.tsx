@@ -24,7 +24,8 @@ export function MobilePointsScene() {
   const show = mobile && orbit && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === null && !selection,
+    show && canEdit && activeTool === null,
+    !selection,
     selectMobilePoint,
   );
   if (!show) return null;

@@ -4,12 +4,7 @@ import type { MobilePointSelection } from "@camera-path/types/editor-state";
 type SurfaceSelection = Extract<MobilePointSelection, { kind: "surface" }>;
 type Pointer = Pick<
   PointerEvent,
-  | "pointerId"
-  | "pointerType"
-  | "isPrimary"
-  | "clientX"
-  | "clientY"
-  | "timeStamp"
+  "pointerId" | "pointerType" | "isPrimary" | "clientX" | "clientY"
 >;
 const MOVE_PX = 8;
 
@@ -18,14 +13,17 @@ export function createPointLongPress(
   beforePick?: () => void,
 ) {
   const pointers = new Set<number>();
-  let candidate: { origin: Pointer; selection: SurfaceSelection } | null = null;
+  let origin: Pointer | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let recognized: { pointerId: number; selection: SurfaceSelection } | null =
+    null;
 
   function cancel() {
-    candidate = null;
+    clearTimeout(timer);
+    origin = null;
   }
 
   function move(event: Pointer) {
-    const origin = candidate?.origin;
     if (
       origin?.pointerId === event.pointerId &&
       Math.hypot(
@@ -38,6 +36,7 @@ export function createPointLongPress(
 
   function end(event: Pointer) {
     if (pointers.delete(event.pointerId)) cancel();
+    if (recognized?.pointerId === event.pointerId) recognized = null;
   }
 
   return {
@@ -49,31 +48,34 @@ export function createPointLongPress(
     },
     hit(event: Pointer, selection: SurfaceSelection) {
       if (
-        candidate ||
+        origin ||
+        recognized ||
         event.pointerType !== "touch" ||
         !event.isPrimary ||
         pointers.size !== 1 ||
         !pointers.has(event.pointerId)
       )
         return;
-      candidate = { origin: event, selection };
+      origin = event;
+      timer = setTimeout(() => {
+        origin = null;
+        recognized = { pointerId: event.pointerId, selection };
+        onHold(selection);
+      }, MOBILE_LONG_PRESS_MS);
     },
     move,
     release(event: Pointer) {
-      move(event);
-      const held =
-        candidate?.origin.pointerId === event.pointerId &&
-        event.timeStamp - candidate.origin.timeStamp >= MOBILE_LONG_PRESS_MS
-          ? candidate.selection
-          : null;
+      const selection =
+        recognized?.pointerId === event.pointerId ? recognized.selection : null;
       end(event);
-      if (held) onHold(held);
+      return selection;
     },
     end,
     cancel,
     reset() {
       cancel();
       pointers.clear();
+      recognized = null;
     },
   };
 }

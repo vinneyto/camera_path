@@ -23,12 +23,7 @@ interface ViewportServices {
   setMessage: (id: string, message: ViewportMessage | null) => void;
 }
 const Context = createContext<ViewportServices | null>(null);
-const PointSheet = createContext<{
-  top: number | null;
-  setTop: (top: number | null) => void;
-} | null>(null);
 export function ViewportProvider({ children }: { children: ReactNode }) {
-  const [sheetTop, setSheetTop] = useState<number | null>(null);
   const [events] = useState(() => new SceneEvents());
   const [cursors, setCursors] = useState<Record<string, string>>({});
   const cursor = Object.values(cursors).at(-1);
@@ -69,9 +64,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   }));
   return (
     <Context.Provider value={services}>
-      <PointSheet.Provider value={{ top: sheetTop, setTop: setSheetTop }}>
-        {children}
-      </PointSheet.Provider>
+      {children}
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1">
         {Object.entries(messages).map(([id, message]) => (
           <p
@@ -99,8 +92,4 @@ export function useViewportServices() {
   const value = useContext(Context);
   if (!value) throw Error("ViewportProvider is required");
   return value;
-}
-
-export function useViewportPointSheet() {
-  return useContext(PointSheet);
 }

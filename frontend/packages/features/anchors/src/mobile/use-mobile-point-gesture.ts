@@ -11,45 +11,45 @@ import { createPointLongPress } from "./create-point-long-press";
 
 export function useMobilePointGesture(
   enabled: boolean,
+  canStart: boolean,
   select: (value: MobilePointSelection) => void,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
   const { events } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
-  const commitHold = useEffectEvent((point: MobilePointSelection) => {
-    // Focus the composer within the touch release so iOS can open the keyboard.
-    flushSync(() => select(point));
-  });
+  const canStartHold = useEffectEvent(() => canStart);
+  const open = useEffectEvent(select);
 
   useEffect(() => {
     if (!enabled) return;
     const hold = createPointLongPress(
-      (point) => onHold(point),
+      (point) => flushSync(() => open(point)),
       // Window capture runs before the scene raycast. A synchronous change from
       // flushing damping happens before the current hit can arm the hold.
       () => events.emit("stopOrbitInertia", undefined),
     );
     gesture.current = hold;
     const window = canvas.ownerDocument.defaultView!;
-    let released: MobilePointSelection | null = null;
-    function onHold(point: MobilePointSelection) {
-      released = point;
-    }
+    let released: ReturnType<typeof hold.release> = null;
     const down = (event: PointerEvent) => {
       released = null;
-      hold.down(event, event.target === canvas);
+      hold.down(event, event.target === canvas && canStartHold());
+    };
+    const release = (event: PointerEvent) => {
+      released = hold.release(event);
     };
     const touchEnd = (event: TouchEvent) => {
       if (!released) return;
       const point = released;
       released = null;
-      // Handle the touch here before compatibility mouse events can steal focus.
+      // Focus within the native release to allow the iOS software keyboard.
+      // Suppress the compatibility mouse event that could move focus to the scene.
       event.preventDefault();
-      commitHold(point);
+      events.emit("focusMobilePoint", point);
     };
     window.addEventListener("pointerdown", down, true);
     window.addEventListener("pointermove", hold.move, true);
-    window.addEventListener("pointerup", hold.release, true);
+    window.addEventListener("pointerup", release, true);
     window.addEventListener("touchend", touchEnd, {
       capture: true,
       passive: false,
@@ -60,7 +60,7 @@ export function useMobilePointGesture(
     return () => {
       window.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", hold.move, true);
-      window.removeEventListener("pointerup", hold.release, true);
+      window.removeEventListener("pointerup", release, true);
       window.removeEventListener("touchend", touchEnd, true);
       window.removeEventListener("pointercancel", hold.end, true);
       window.removeEventListener("lostpointercapture", hold.end, true);

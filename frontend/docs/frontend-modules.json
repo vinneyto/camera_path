@@ -1854,19 +1854,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 32,
+              "line": 35,
               "column": 34,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 33,
+              "line": 36,
               "column": 18,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 40,
+              "line": 43,
               "column": 22,
               "expression": "closeMobilePoint"
             }
@@ -1932,13 +1932,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-points-scene.tsx",
-              "line": 28,
+              "line": 29,
               "column": 5,
               "expression": "selectMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-points-scene.tsx",
-              "line": 45,
+              "line": 46,
               "column": 23,
               "expression": "selectMobilePoint"
             }
@@ -2731,7 +2731,6 @@
         "packages/features/camera-view/src/lib/activate-trajectory-camera.ts",
         "packages/features/camera-view/src/lib/apply-camera-view-offset.ts",
         "packages/features/camera-view/src/lib/create-playback-camera-helper-segments.ts",
-        "packages/features/camera-view/src/lib/get-point-view-clearance.ts",
         "packages/features/camera-view/src/lib/stop-orbit-controls-inertia.ts",
         "packages/features/camera-view/src/ports/use-camera-mode.tsx",
         "packages/features/camera-view/src/scene/camera-view-offset.tsx",
@@ -2808,24 +2807,6 @@
       ],
       "selectors": [
         {
-          "name": "useCommentPins",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/resources/use-comment-pins.ts",
-            "line": 6,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/features/camera-view/src/scene/camera-view-offset.tsx",
-              "line": 23,
-              "column": 16,
-              "expression": "useCommentPins(pinId !== null)"
-            }
-          ]
-        },
-        {
           "name": "useCompiledTrajectoryResource",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -2884,25 +2865,6 @@
               "line": 20,
               "column": 16,
               "expression": "useEditorTool()"
-            }
-          ]
-        },
-        {
-          "name": "useMobilePointSelection",
-          "kind": "store-hook",
-          "package": "@camera-path/store",
-          "definition": {
-            "file": "packages/store/src/use-mobile-point-selection.ts",
-            "line": 5,
-            "column": 1
-          },
-          "statePaths": ["mobilePointSelection"],
-          "usages": [
-            {
-              "file": "packages/features/camera-view/src/scene/camera-view-offset.tsx",
-              "line": 21,
-              "column": 21,
-              "expression": "useMobilePointSelection()"
             }
           ]
         },

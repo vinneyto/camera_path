@@ -59,13 +59,7 @@ const pin: MobilePointSelection = {
 
 function open(selection = surface) {
   const close = vi.fn();
-  render(
-    <MobilePointSheet
-      selection={selection}
-      onClose={close}
-      onPosition={vi.fn()}
-    />,
-  );
+  render(<MobilePointSheet selection={selection} onClose={close} />);
   return close;
 }
 
@@ -75,20 +69,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it("opens a focused draft and saves at the selected hit", async () => {
+it("opens a draft and saves at the selected hit", async () => {
   const close = open();
   expect(screen.getByRole("dialog", { name: "Chair" })).toBeTruthy();
   const field = screen.getByRole("textbox", { name: "Comment text" });
-  expect(document.activeElement).toBe(field);
   expect(screen.queryByRole("button", { name: "Add comment" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add anchor" })).toBeNull();
   expect(
-    screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled,
+    screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" })
+      .disabled,
   ).toBe(true);
   expect(state.comment).not.toHaveBeenCalled();
 
   fireEvent.change(field, { target: { value: "  Check here  " } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(state.comment).toHaveBeenCalledExactlyOnceWith({
     kind: "create",
@@ -138,7 +132,7 @@ it("edits a saved pin through the existing pin composer", async () => {
   const field = screen.getByRole<HTMLTextAreaElement>("textbox");
   expect(field.value).toBe("<b>Note</b>");
   fireEvent.change(field, { target: { value: "Updated note" } });
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
   expect(close).not.toHaveBeenCalled();
   expect(state.comment).toHaveBeenCalledExactlyOnceWith({
