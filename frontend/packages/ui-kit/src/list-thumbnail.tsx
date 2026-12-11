@@ -1,20 +1,22 @@
 "use client";
 
 import Image from "next/image";
-import { Box } from "lucide-react";
+import { Box, LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
-interface LibraryAssetThumbnailProps {
+interface ListThumbnailProps {
   url?: string | null;
   name: string;
   large?: boolean;
+  busy?: boolean;
 }
 
-export function LibraryAssetThumbnail({
+export function ListThumbnail({
   url,
   name,
   large = false,
-}: LibraryAssetThumbnailProps) {
+  busy = false,
+}: ListThumbnailProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   return (
     <div
@@ -24,7 +26,9 @@ export function LibraryAssetThumbnail({
           : "flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted"
       }
     >
-      {url && failedUrl !== url ? (
+      {busy ? (
+        <LoaderCircle className="size-4 animate-spin" aria-hidden />
+      ) : url && failedUrl !== url ? (
         <Image
           src={url}
           alt={`${name} preview`}
