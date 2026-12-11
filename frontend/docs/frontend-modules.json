@@ -5108,7 +5108,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
-              "line": 50,
+              "line": 54,
               "column": 13,
               "expression": "selectObject"
             }
@@ -5126,13 +5126,13 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/ui/transform-toolbar.tsx",
-              "line": 27,
+              "line": 32,
               "column": 24,
               "expression": "setSceneWidget"
             },
             {
               "file": "packages/features/scene-models/src/ui/transform-toolbar.tsx",
-              "line": 38,
+              "line": 44,
               "column": 24,
               "expression": "setSceneWidget"
             }
