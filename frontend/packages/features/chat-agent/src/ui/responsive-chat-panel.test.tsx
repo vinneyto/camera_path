@@ -31,8 +31,14 @@ const onSend = vi.fn<
   (id: string, message: string, onAccepted: () => void) => Promise<void>
 >(async () => {});
 
-function Panel({ pending = false }: { pending?: boolean }) {
-  const [store] = useState(createEditorStore);
+function Panel({
+  pending = false,
+  store: providedStore,
+}: {
+  pending?: boolean;
+  store?: ReturnType<typeof createEditorStore>;
+}) {
+  const [store] = useState(() => providedStore ?? createEditorStore());
   const [actions] = useState(() => createEditorActions(store));
   return (
     <EditorStoreProvider store={store}>
@@ -80,10 +86,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("opens from the mobile composer, focuses input, and retains drafts across closing and resizing", async () => {
+it("opens from the icon-only mobile launcher, restores focus on close, and retains drafts", async () => {
   render(<Panel />);
   expect(screen.queryByRole("textbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Open trajectory chat" }));
+  const launcher = screen.getByRole("button", { name: "Open trajectory chat" });
+  expect(launcher.textContent).toBe("");
+  expect(launcher.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+  fireEvent.click(launcher);
+  expect(
+    screen.queryByRole("button", { name: "Open trajectory chat" }),
+  ).toBeNull();
   const input = await screen.findByRole("textbox", {
     name: "Message to trajectory agent",
   });
@@ -91,10 +103,9 @@ it("opens from the mobile composer, focuses input, and retains drafts across clo
   fireEvent.change(input, { target: { value: "Build a spiral" } });
   fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(
-    screen.getByRole("button", { name: "Open trajectory chat" }).textContent,
-  ).toContain("Build a spiral");
-  fireEvent.click(screen.getByRole("button", { name: "Open trajectory chat" }));
+  await waitFor(() => expect(document.activeElement).toBe(launcher));
+  expect(launcher.textContent).toBe("");
+  fireEvent.click(launcher);
   expect(
     (await screen.findByRole("textbox")) as HTMLTextAreaElement,
   ).toHaveProperty("value", "Build a spiral");
@@ -118,6 +129,24 @@ it("opens from the mobile composer, focuses input, and retains drafts across clo
   fireEvent.click(screen.getByRole("button", { name: "Open trajectory chat" }));
   fireEvent.keyDown(await screen.findByRole("textbox"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("does not show the launcher while a mobile comment sheet is selected", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const comment = { kind: "comment", id: "pin" } as const;
+  render(<Panel store={store} />);
+  expect(
+    screen.getByRole("button", { name: "Open trajectory chat" }),
+  ).toBeTruthy();
+  act(() => actions.selectMobilePoint(comment));
+  expect(
+    screen.queryByRole("button", { name: "Open trajectory chat" }),
+  ).toBeNull();
+  act(() => actions.closeMobilePoint(comment));
+  expect(
+    screen.getByRole("button", { name: "Open trajectory chat" }),
+  ).toBeTruthy();
 });
 
 it("retains a failed message's retry ID when the drawer closes", async () => {

@@ -1,5 +1,6 @@
 "use client";
 import { Slot } from "@camera-path/slots";
+import type { CSSProperties } from "react";
 
 import { LoaderCircle } from "lucide-react";
 
@@ -12,6 +13,7 @@ import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
+import { useElementHeight } from "./use-element-height";
 
 interface ProjectWorkspaceProps {
   projectId: string;
@@ -24,8 +26,12 @@ export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
   const project = projectQuery.data;
   useProjectUpdates(projectId, project !== undefined);
   const queryError = projectQuery.error ?? trajectoryQuery.error;
+  const pending =
+    projectQuery.isPending || trajectoryQuery.isPending || settingsLoading;
+  const { elementRef, height } = useElementHeight(!pending && !!project);
+  const bottomOverlayHeight = height ? height + 12 : 0;
 
-  if (projectQuery.isPending || trajectoryQuery.isPending || settingsLoading) {
+  if (pending) {
     return (
       <main className="flex h-full items-center justify-center">
         <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
@@ -42,12 +48,21 @@ export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
   }
 
   return (
-    <main className="grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden [&:has([data-project-sidebar]>*)]:grid-rows-[minmax(0,1fr)_auto] md:[&:has([data-project-sidebar]>*)]:grid-cols-[minmax(0,1fr)_300px] md:[&:has([data-project-sidebar]>*)]:grid-rows-1">
+    <main
+      className="relative grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden md:[&:has([data-project-sidebar]>*)]:grid-cols-[minmax(0,1fr)_300px]"
+      style={
+        {
+          "--project-bottom-overlay": `${bottomOverlayHeight}px`,
+        } as CSSProperties
+      }
+    >
       <Slot name="project.root" />
       <div className="flex min-h-0 min-w-0 flex-col">
         <ProjectHeader title={project.name} revision={project.revision} />
         <ProjectScene
           rendererBackend={webGpuTileRenderer ? "webgpu" : "webgl"}
+          bottomOverlayRef={elementRef}
+          bottomOverlayHeight={bottomOverlayHeight}
         />
       </div>
       <div data-project-sidebar className="contents">

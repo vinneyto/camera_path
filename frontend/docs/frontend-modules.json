@@ -3188,6 +3188,25 @@
           ]
         },
         {
+          "name": "useMobilePointSelection",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-mobile-point-selection.ts",
+            "line": 5,
+            "column": 1
+          },
+          "statePaths": ["mobilePointSelection"],
+          "usages": [
+            {
+              "file": "packages/features/chat-agent/src/ui/responsive-chat-panel.tsx",
+              "line": 22,
+              "column": 26,
+              "expression": "useMobilePointSelection()"
+            }
+          ]
+        },
+        {
           "name": "useProjectId",
           "kind": "store-hook",
           "package": "@camera-path/store",
@@ -6315,7 +6334,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 23,
+              "line": 25,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             },
@@ -6375,7 +6394,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 22,
+              "line": 24,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
             }
@@ -6393,7 +6412,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 25,
+              "line": 27,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -6562,7 +6581,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 21,
+              "line": 23,
               "column": 60,
               "expression": "useUserSettings()"
             },
