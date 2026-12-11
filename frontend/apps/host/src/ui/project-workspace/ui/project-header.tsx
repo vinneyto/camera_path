@@ -32,7 +32,9 @@ export function ProjectHeader({ title, revision }: ProjectHeaderProps) {
         <WorkspaceCommands />
       </div>
       <div className="col-start-2 flex min-w-0 items-center justify-end gap-2 md:col-start-3">
-        <InferenceWorkerIndicator />
+        <div className="hidden md:contents">
+          <InferenceWorkerIndicator />
+        </div>
         <Slot name="project.headerStatus" />
       </div>
     </header>
