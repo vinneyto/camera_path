@@ -1821,7 +1821,7 @@
             {
               "name": "MobilePointOverlay",
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 16,
+              "line": 17,
               "column": 1
             }
           ],
@@ -1856,19 +1856,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 35,
+              "line": 37,
               "column": 34,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 36,
+              "line": 38,
               "column": 18,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 43,
+              "line": 45,
               "column": 22,
               "expression": "closeMobilePoint"
             }
@@ -1976,7 +1976,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 41,
+              "line": 44,
               "column": 19,
               "expression": "useCommentPinMutation"
             }
@@ -2012,7 +2012,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 23,
+              "line": 25,
               "column": 32,
               "expression": "useEditorActions"
             },
@@ -2048,7 +2048,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 42,
+              "line": 45,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2140,13 +2140,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 19,
+              "line": 20,
               "column": 23,
               "expression": "useAuth()"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 33,
+              "line": 36,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2182,7 +2182,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 40,
+              "line": 43,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2224,7 +2224,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 39,
+              "line": 42,
               "column": 18,
               "expression": "useSceneModels()"
             }
@@ -2243,7 +2243,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 18,
+              "line": 19,
               "column": 17,
               "expression": "useCameraState()"
             },
@@ -2292,7 +2292,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 21,
+              "line": 22,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -2335,7 +2335,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 22,
+              "line": 23,
               "column": 21,
               "expression": "useMobilePointSelection()"
             },
@@ -2360,7 +2360,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 20,
+              "line": 21,
               "column": 23,
               "expression": "usePlaybackState()"
             },

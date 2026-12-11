@@ -159,6 +159,49 @@ it("opens a draft and saves at the selected hit", async () => {
   });
 });
 
+it("reports visible bounds for an existing pin and refreshes them on resize", () => {
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(
+    800,
+  );
+  const viewport = Object.assign(new EventTarget(), {
+    offsetTop: 40,
+    offsetLeft: 0,
+    height: 500,
+    width: 390,
+  });
+  vi.stubGlobal("visualViewport", viewport);
+  let sheetHeight = 190;
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    () => sheetHeight,
+  );
+  const onFrameChange = vi.fn();
+  const { unmount } = render(
+    <MobilePointSheet
+      selection={pin}
+      onClose={vi.fn()}
+      onFrameChange={onFrameChange}
+    />,
+  );
+  expect(onFrameChange).toHaveBeenLastCalledWith({
+    position: [1, 2, 3],
+    top: 40,
+    bottom: 350,
+  });
+  act(() => {
+    viewport.offsetTop = 70;
+    viewport.height = 300;
+    sheetHeight = 160;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  expect(onFrameChange).toHaveBeenLastCalledWith({
+    position: [1, 2, 3],
+    top: 70,
+    bottom: 210,
+  });
+  unmount();
+  expect(onFrameChange).toHaveBeenLastCalledWith(null);
+});
+
 it("discards an unsaved draft on close", () => {
   const close = open();
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Draft" } });

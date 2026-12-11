@@ -1,5 +1,6 @@
 "use client";
 import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
+import type { Vec3 } from "@camera-path/types/project";
 import {
   createContext,
   useContext,
@@ -17,14 +18,23 @@ interface ViewportMessage {
 
 interface ViewportServices {
   events: SceneEvents;
+  setPointFrame: (frame: PointFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
   closeMenu: () => void;
   setCursor: (id: string, cursor: string | null) => void;
   setMessage: (id: string, message: ViewportMessage | null) => void;
 }
 const Context = createContext<ViewportServices | null>(null);
+export interface PointFrame {
+  position: Vec3;
+  /** Bounds in layout viewport CSS pixels. */
+  top: number;
+  bottom: number;
+}
+const PointFrameContext = createContext<PointFrame | null>(null);
 export function ViewportProvider({ children }: { children: ReactNode }) {
   const [events] = useState(() => new SceneEvents());
+  const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [cursors, setCursors] = useState<Record<string, string>>({});
   const cursor = Object.values(cursors).at(-1);
   useEffect(() => {
@@ -43,6 +53,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   // Imperative services are stable so a scope cleanup can safely release its messages/menu.
   const [services] = useState<ViewportServices>(() => ({
     events,
+    setPointFrame,
     openMenu: (items, position) => setMenu({ items, position }),
     closeMenu: () => setMenu(null),
     setCursor: (id, cursor) =>
@@ -64,7 +75,9 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   }));
   return (
     <Context.Provider value={services}>
-      {children}
+      <PointFrameContext.Provider value={pointFrame}>
+        {children}
+      </PointFrameContext.Provider>
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1">
         {Object.entries(messages).map(([id, message]) => (
           <p
@@ -92,4 +105,7 @@ export function useViewportServices() {
   const value = useContext(Context);
   if (!value) throw Error("ViewportProvider is required");
   return value;
+}
+export function usePointFrame() {
+  return useContext(PointFrameContext);
 }
