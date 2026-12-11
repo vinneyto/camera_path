@@ -5,6 +5,7 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   Button,
@@ -25,17 +26,19 @@ export function MobilePointSheet({
   selection,
   onClose,
   inputRef,
+  onFrameChange,
 }: {
   selection: MobilePointSelection;
   onClose: () => void;
   inputRef?: Ref<HTMLTextAreaElement>;
+  onFrameChange?: (frame: PointFrame | null) => void;
 }) {
   const { canEdit } = useAuth();
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
-  usePointSheetPosition(ref);
+
   const models = useSceneModels();
   const pins = useCommentPins(true);
   const comment = useCommentPinMutation();
@@ -49,6 +52,11 @@ export function MobilePointSheet({
     selection.kind === "comment" && pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === selection.id)
       : undefined;
+  usePointSheetPosition(
+    ref,
+    surface?.hit.position ?? pin?.position,
+    onFrameChange,
+  );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);
   const fallback = model?.primitive
     ? "Primitive"

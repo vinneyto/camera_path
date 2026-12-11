@@ -11,6 +11,7 @@ import {
 } from "@camera-path/store";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
 export function MobilePointOverlay() {
@@ -20,6 +21,7 @@ export function MobilePointOverlay() {
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
+  const { setPointFrame } = useViewportServices();
   const { closeMobilePoint } = useEditorActions();
   const input = useRef<HTMLTextAreaElement>(null);
   useSceneEvent("focusMobilePoint", (point) => {
@@ -42,6 +44,7 @@ export function MobilePointOverlay() {
       selection={selection}
       onClose={() => closeMobilePoint(selection)}
       inputRef={input}
+      onFrameChange={setPointFrame}
     />
   );
 }
