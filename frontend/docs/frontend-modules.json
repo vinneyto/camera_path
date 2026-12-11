@@ -1752,7 +1752,9 @@
         "packages/commands/src/types.ts",
         "packages/commands/src/ui/command-palette.tsx",
         "packages/commands/src/ui/command.tsx",
-        "packages/commands/src/ui/commands-provider.tsx"
+        "packages/commands/src/ui/commands-provider.tsx",
+        "packages/commands/src/ui/use-command-palette-viewport.ts",
+        "packages/commands/src/ui/use-mobile-command-layout.ts"
       ],
       "slots": {},
       "actions": [],
