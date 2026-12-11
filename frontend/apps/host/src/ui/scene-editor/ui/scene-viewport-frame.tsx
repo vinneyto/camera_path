@@ -38,7 +38,9 @@ export function SceneViewportFrame({
         )}
         {available && (
           <div
-            className="absolute right-3 top-3 flex items-center gap-2"
+            role="group"
+            aria-label="Scene controls"
+            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col"
             style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
           >
             <Slot name="project.toolbar" />
