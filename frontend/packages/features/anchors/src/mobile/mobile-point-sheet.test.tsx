@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("overlays the workspace with only a header and an inline comment composer", () => {
+it("overlays the workspace with only a header and the shared message composer", () => {
   const { container } = render(
     <MobilePointSheet selection={surface} onClose={vi.fn()} />,
   );
@@ -94,7 +94,8 @@ it("overlays the workspace with only a header and an inline comment composer", (
   expect(header?.contains(screen.getByRole("button", { name: "Close" }))).toBe(
     true,
   );
-  expect(field.parentElement).toBe(send.parentElement);
+  expect(field.closest("form")).toBe(send.closest("form"));
+  expect(field.getAttribute("rows")).toBe("1");
   expect(screen.queryByRole("log")).toBeNull();
   expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
 });

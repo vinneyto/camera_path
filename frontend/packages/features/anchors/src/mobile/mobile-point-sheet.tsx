@@ -11,9 +11,9 @@ import {
   ConfirmationDialog,
   CONTEXT_MENU_Z_INDEX,
   DropdownMenu,
-  Textarea,
 } from "@camera-path/ui-kit";
-import { Ellipsis, Send, X } from "lucide-react";
+import { MessageComposer } from "@camera-path/ui-kit/message-composer";
+import { Ellipsis, X } from "lucide-react";
 import { useId, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { usePointSheetPosition } from "./use-point-sheet-position";
@@ -166,35 +166,21 @@ export function MobilePointSheet({
       </header>
       <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {canEdit && (surface || draft !== null) ? (
-          <form
+          <MessageComposer
+            className="border-t-0 p-0"
+            message={draft ?? ""}
+            label="Comment text"
+            placeholder="Write a comment"
+            sendLabel="Send comment"
+            inputRef={inputRef}
+            disabled={busy}
+            maxLength={2000}
+            onChange={setDraft}
             onSubmit={(event) => {
               event.preventDefault();
               void save().catch(() => {});
             }}
-          >
-            <div className="flex items-end gap-1.5 rounded-xl border border-input p-1.5 shadow-xs focus-within:ring-2 focus-within:ring-ring">
-              <Textarea
-                ref={inputRef}
-                aria-label="Comment text"
-                placeholder="Write a comment"
-                className="min-h-0 min-w-0 flex-1 rounded-none border-0 px-1 pb-1 pt-1.5 text-base shadow-none focus-visible:ring-0"
-                value={draft ?? ""}
-                disabled={busy}
-                maxLength={2000}
-                rows={2}
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              <Button
-                aria-label="Send comment"
-                type="submit"
-                size="icon"
-                className="size-10 shrink-0"
-                disabled={busy || !draft?.trim()}
-              >
-                <Send aria-hidden="true" className="size-3.5" />
-              </Button>
-            </div>
-          </form>
+          />
         ) : pin ? (
           <div className="space-y-2">
             <p className="whitespace-pre-wrap break-words text-sm">
