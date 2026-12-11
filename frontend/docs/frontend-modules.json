@@ -3866,7 +3866,6 @@
         "packages/features/library/src/ui/library-asset-defaults.tsx",
         "packages/features/library/src/ui/library-asset-details.tsx",
         "packages/features/library/src/ui/library-asset-list.tsx",
-        "packages/features/library/src/ui/library-asset-thumbnail.tsx",
         "packages/features/library/src/ui/library-selection-actions.tsx",
         "packages/features/library/src/ui/library-upload-form.tsx"
       ],
@@ -3903,7 +3902,7 @@
           "usages": [
             {
               "file": "packages/features/library/src/ui/library-asset-list.tsx",
-              "line": 16,
+              "line": 15,
               "column": 20,
               "expression": "useDeleteLibraryAssetsMutation"
             }
@@ -3995,7 +3994,7 @@
           "usages": [
             {
               "file": "packages/features/library/src/ui/library-asset-list.tsx",
-              "line": 14,
+              "line": 13,
               "column": 19,
               "expression": "useLibraryCatalog()"
             }
@@ -7039,6 +7038,8 @@
         "packages/ui-kit/src/job-result-card.tsx",
         "packages/ui-kit/src/lib/cn.ts",
         "packages/ui-kit/src/lib/use-pointer-tap.ts",
+        "packages/ui-kit/src/list-card.tsx",
+        "packages/ui-kit/src/list-thumbnail.tsx",
         "packages/ui-kit/src/message-composer.tsx",
         "packages/ui-kit/src/modal.tsx",
         "packages/ui-kit/src/named-create-form.tsx",
