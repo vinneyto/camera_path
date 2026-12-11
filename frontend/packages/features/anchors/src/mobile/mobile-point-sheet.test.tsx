@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -67,7 +69,72 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.canEdit = true;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it("overlays the workspace with only a header and an inline comment composer", () => {
+  const { container } = render(
+    <MobilePointSheet selection={surface} onClose={vi.fn()} />,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Chair" });
+  const header = screen
+    .getByRole("heading", { name: "Chair" })
+    .closest("header");
+  const field = screen.getByRole("textbox", { name: "Comment text" });
+  const send = screen.getByRole("button", { name: "Send comment" });
+
+  expect(container.contains(dialog)).toBe(false);
+  expect(dialog.parentElement).toBe(document.body);
+  expect(Number(dialog.style.zIndex)).toBeGreaterThan(CONTEXT_MENU_Z_INDEX + 2);
+  expect(dialog.children).toHaveLength(2);
+  expect(dialog.firstElementChild).toBe(header);
+  expect(header?.contains(screen.getByRole("button", { name: "Close" }))).toBe(
+    true,
+  );
+  expect(field.parentElement).toBe(send.parentElement);
+  expect(screen.queryByRole("log")).toBeNull();
+  expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+});
+
+it("docks to the visual viewport as the keyboard resizes and pans it without setting a fixed height", () => {
+  vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(
+    800,
+  );
+  const viewport = Object.assign(new EventTarget(), {
+    offsetTop: 0,
+    offsetLeft: 0,
+    height: 800,
+    width: 390,
+  });
+  vi.stubGlobal("visualViewport", viewport);
+
+  open();
+  const dialog = screen.getByRole("dialog");
+  expect(dialog.style.bottom).toBe("0px");
+  expect(dialog.style.width).toBe("390px");
+  expect(dialog.style.height).toBe("");
+
+  act(() => {
+    viewport.height = 400;
+    viewport.dispatchEvent(new Event("resize"));
+  });
+  expect(dialog.style.bottom).toBe("400px");
+  expect(dialog.style.maxHeight).toBe("400px");
+  expect(dialog.style.height).toBe("");
+
+  act(() => {
+    viewport.offsetTop = 75;
+    viewport.offsetLeft = 10;
+    viewport.width = 370;
+    viewport.dispatchEvent(new Event("scroll"));
+  });
+  expect(dialog.style.bottom).toBe("325px");
+  expect(dialog.style.left).toBe("10px");
+  expect(dialog.style.width).toBe("370px");
+});
 
 it("opens a draft and saves at the selected hit", async () => {
   const close = open();
@@ -145,11 +212,16 @@ it("edits a saved pin through the existing pin composer", async () => {
 it("removes the selected object only after confirmation", async () => {
   const close = open();
   const more = screen.getByRole("button", { name: "More" });
+  const sheetLayer = Number(screen.getByRole("dialog").style.zIndex);
 
   fireEvent.keyDown(more, { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  expect(Number(menu.style.zIndex)).toBeGreaterThan(sheetLayer);
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Delete object" }),
   );
+  const confirmation = await screen.findByRole("alertdialog");
+  expect(Number(confirmation.style.zIndex)).toBeGreaterThan(sheetLayer);
   fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(state.object).not.toHaveBeenCalled();
