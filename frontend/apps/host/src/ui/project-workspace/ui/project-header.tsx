@@ -28,8 +28,8 @@ export function ProjectHeader({ title, revision }: ProjectHeaderProps) {
           </p>
         </div>
       </div>
-      <div className="order-3 col-span-2 min-w-0 md:order-none md:col-span-1">
-        <WorkspaceCommands />
+      <div className="pointer-events-none absolute left-3 right-16 top-full mt-3 min-w-0 md:pointer-events-auto md:static md:mt-0">
+        <WorkspaceCommands floatingOnMobile />
       </div>
       <div className="col-start-2 flex min-w-0 items-center justify-end gap-2 md:col-start-3">
         <InferenceWorkerIndicator />

@@ -2,9 +2,13 @@
 import { Slot } from "@camera-path/slots";
 import { CommandsProvider } from "@camera-path/commands";
 
-export function WorkspaceCommands() {
+export function WorkspaceCommands({
+  floatingOnMobile,
+}: {
+  floatingOnMobile?: boolean;
+}) {
   return (
-    <CommandsProvider>
+    <CommandsProvider floatingOnMobile={floatingOnMobile}>
       <Slot name="project.commands" />
     </CommandsProvider>
   );
