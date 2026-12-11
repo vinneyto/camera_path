@@ -1974,7 +1974,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 37,
+              "line": 41,
               "column": 19,
               "expression": "useCommentPinMutation"
             }
@@ -2046,7 +2046,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 38,
+              "line": 42,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2144,7 +2144,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 29,
+              "line": 33,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2180,7 +2180,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 36,
+              "line": 40,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2222,7 +2222,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 35,
+              "line": 39,
               "column": 18,
               "expression": "useSceneModels()"
             }
