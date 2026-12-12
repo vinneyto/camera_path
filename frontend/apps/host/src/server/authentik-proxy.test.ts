@@ -8,7 +8,8 @@ const prefix = "/api/v1/auth/authentik";
 const flowCookie = "__Host-camera-path-oidc";
 const binding = "a".repeat(43);
 const authorizeUrl =
-  "https://idp.example.test/application/o/authorize/?state=state";
+  "https://idp.example.test/application/o/authorize/?state=state&redirect_uri=" +
+  encodeURIComponent(`${origin}${prefix}/callback`);
 const returnPath = "/cli/authorize?user_code=ABCD-2345";
 const session = {
   access_token: "credential.fixture.jwt",
@@ -100,6 +101,23 @@ it.each([undefined, "https://elsewhere.example.test"])(
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
+
+it("keeps the return page but does not issue a flow cookie on an alternate hostname", async () => {
+  fetchMock.mockResolvedValue(
+    Response.json({ authorize_url: authorizeUrl, browser_binding: binding }),
+  );
+  const alternate = "https://www.example.test";
+  const response = await proxyApiRequest(
+    new NextRequest(`${alternate}${prefix}/start`, {
+      method: "POST",
+      headers: { origin: alternate, "content-type": "application/json" },
+      body: JSON.stringify({ return_path: returnPath }),
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ authorize_url: origin + returnPath });
+  expect(response.headers.get("set-cookie")).toBeNull();
+});
 
 it("refuses non-JSON start or malformed return paths without reaching upstream", async () => {
   const response = await proxyApiRequest(

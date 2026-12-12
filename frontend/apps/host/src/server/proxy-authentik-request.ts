@@ -146,6 +146,27 @@ export async function proxyAuthentikRequest(
     ) {
       return unavailable();
     }
+    const callback = new URL(
+      authorizeUrl.searchParams.get("redirect_uri") ?? "",
+    );
+    if (
+      callback.protocol !== "https:" ||
+      callback.username ||
+      callback.password ||
+      callback.pathname !== callbackPath ||
+      callback.search ||
+      callback.hash
+    ) {
+      return unavailable();
+    }
+    if (callback.origin !== request.headers.get("origin")) {
+      // Other hosted copies must start on the registered origin: a binding
+      // cookie issued on this host could not authorize that host's callback.
+      return NextResponse.json(
+        { authorize_url: new URL(returnPath, callback.origin).href },
+        { headers: privateHeaders },
+      );
+    }
     const response = NextResponse.json(
       { authorize_url: authorizeUrl.href },
       { headers: privateHeaders },
