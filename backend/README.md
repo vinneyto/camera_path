@@ -565,7 +565,9 @@ AWS IAM, DNS verification, production delivery or inbox spam placement.
 
 For ordinary development without a code, explicitly set
 `CAMERA_PATH_AUTH_SECOND_FACTOR=off` with `CAMERA_PATH_ENVIRONMENT=development`.
-Email/password remain required; SMTP and SES are not called. Off-mode tokens are
+Use this only with the loopback-bound local launcher (`./scripts/dev.sh start`);
+do not expose or proxy that instance publicly. The launcher skips Mailpit in this
+mode. Email/password remain required; SMTP and SES are not called. Off-mode tokens are
 rejected when the backend requires a second factor. Production accepts email through
 SES or a configured Telegram bot. Switching storage or browser hostnames is independent
 of the selected sign-in channel.
