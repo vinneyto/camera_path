@@ -45,7 +45,7 @@ def _second_factor(configured: Settings, bot: TelegramBot | None) -> SecondFacto
             if bot is None:
                 raise ValueError("Telegram second factor requires a configured bot")
             return TelegramSecondFactor(bot)
-        case "off":
+        case "off" | "authentik":
             return None
 
 
@@ -85,7 +85,11 @@ def with_infrastructure(
             if image_enabled
             else None
         )
-        telegram_bot = TelegramBot.from_settings(configured)
+        telegram_bot = (
+            None
+            if configured.auth_second_factor == "authentik"
+            else TelegramBot.from_settings(configured)
+        )
         dependencies = AppDependencies(
             repository=project_repository,
             owns_repository=repository is None,

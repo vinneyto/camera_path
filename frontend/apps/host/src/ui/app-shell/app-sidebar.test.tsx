@@ -11,6 +11,9 @@ vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: true, username: "editor" }),
 }));
+vi.mock("@camera-path/api/identity/use-auth-method", () => ({
+  useAuthMethod: () => ({ data: "password" }),
+}));
 vi.mock(
   import("@camera-path/api/client/generated/client"),
   async (original) => ({

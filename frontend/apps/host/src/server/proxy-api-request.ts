@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const COOKIE = "camera-path-session";
+import { proxyAuthentikRequest } from "./proxy-authentik-request";
+import { SESSION_COOKIE, sessionCookieOptions } from "./session-cookie";
 
 export async function proxyApiRequest(
   request: NextRequest,
 ): Promise<NextResponse> {
-  const backend = new URL(
-    process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000",
-  );
+  const backendAddress =
+    process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
@@ -22,6 +22,18 @@ export async function proxyApiRequest(
   } catch {
     /* Missing/malformed origins cannot authorize browser writes. */
   }
+  const authentik = await proxyAuthentikRequest(
+    request,
+    backendAddress,
+    sameOrigin,
+  );
+  if (authentik) return authentik;
+  if (request.method === "OPTIONS") {
+    return new NextResponse(null, {
+      status: 204,
+      headers: { Allow: "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT" },
+    });
+  }
   // Cookie-authenticated writes, including login/logout, must come from our UI.
   if (writing && !sameOrigin) {
     return NextResponse.json(
@@ -29,6 +41,7 @@ export async function proxyApiRequest(
       { status: 403 },
     );
   }
+  const backend = new URL(backendAddress);
   const target = new URL(path + request.nextUrl.search, backend);
   const headers = new Headers();
   for (const name of [
@@ -42,7 +55,7 @@ export async function proxyApiRequest(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const token = request.cookies.get(COOKIE)?.value;
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -79,12 +92,7 @@ export async function proxyApiRequest(
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict" as const,
-    path: "/",
-  };
+  const cookieOptions = sessionCookieOptions();
   let response: NextResponse;
   if ([204, 205].includes(upstream.status) || request.method === "HEAD") {
     response = new NextResponse(null, {
@@ -111,14 +119,14 @@ export async function proxyApiRequest(
       { headers: responseHeaders },
     );
     if (result.access_token) {
-      response.cookies.set(COOKIE, result.access_token, {
+      response.cookies.set(SESSION_COOKIE, result.access_token, {
         ...cookieOptions,
         maxAge: result.expires_in,
       });
     } else {
       response = NextResponse.json(result, { headers: responseHeaders });
       // Password verification alone must never grant/retain editor access.
-      response.cookies.set(COOKIE, "", { ...cookieOptions, maxAge: 0 });
+      response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
     }
   } else if (
     upstream.headers.get("content-type")?.includes("application/json")
@@ -163,7 +171,7 @@ export async function proxyApiRequest(
     upstream.status === 401 ||
     (path === "/api/v1/auth/logout" && upstream.ok)
   ) {
-    response.cookies.set(COOKIE, "", { ...cookieOptions, maxAge: 0 });
+    response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
   }
   return response;
 }

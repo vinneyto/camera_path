@@ -58,6 +58,7 @@ from camera_path.services import (
 from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
+from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.hermes_chat import HermesTurnStore
@@ -305,6 +306,11 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
+    )
+    application.state.authentik_editor = (
+        AuthentikEditor(application.state.auth_service)
+        if configured.auth_second_factor == "authentik"
+        else None
     )
     application.state.telegram_enrollment = TelegramEnrollment(
         application.state.auth_service, dependencies.telegram_bot

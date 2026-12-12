@@ -7,7 +7,11 @@ import { useState } from "react";
 import { ApiKeysPanel } from "./api-keys-panel";
 import { TelegramLinkPanel } from "./telegram-link-panel";
 
-export function ProfileAccount() {
+export function ProfileAccount({
+  allowLocalCredentials,
+}: {
+  allowLocalCredentials: boolean;
+}) {
   const auth = useAuth();
   const closeModal = useModalClose();
   const [showKeys, setShowKeys] = useState(false);
@@ -27,14 +31,18 @@ export function ProfileAccount() {
         API keys
       </Button>
       {showKeys && <ApiKeysPanel />}
-      <TelegramLinkPanel />
-      <Link
-        href="/change-password"
-        onNavigate={closeModal}
-        className="self-start text-sm text-primary underline underline-offset-4"
-      >
-        Change password
-      </Link>
+      {allowLocalCredentials && (
+        <>
+          <TelegramLinkPanel />
+          <Link
+            href="/change-password"
+            onNavigate={closeModal}
+            className="self-start text-sm text-primary underline underline-offset-4"
+          >
+            Change password
+          </Link>
+        </>
+      )}
       <Button
         className="self-start"
         size="sm"

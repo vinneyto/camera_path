@@ -160,6 +160,12 @@ def stop_processes(processes):
 
 
 def start_infrastructure():
+    config = effective_env(BACKEND_ENV)
+    factor = config.get("CAMERA_PATH_AUTH_SECOND_FACTOR", "email")
+    if factor == "off" and config.get("CAMERA_PATH_ENVIRONMENT", "development") != "development":
+        raise SystemExit("Disabling two-factor sign-in is only supported in local development.")
+    if factor != "email" or config.get("CAMERA_PATH_AUTH_EMAIL_DELIVERY", "smtp") != "smtp":
+        return False
     require("docker")
     # Reuse the standalone Mailpit container from the previous local instructions.
     legacy = subprocess.run(
@@ -171,8 +177,9 @@ def start_infrastructure():
     mailpit_ports = {"1025/tcp -> 127.0.0.1:1025", "8025/tcp -> 127.0.0.1:8025"}
     if legacy.returncode == 0 and mailpit_ports.issubset(legacy.stdout.splitlines()):
         print("Using the existing camera-path-mailpit container.", flush=True)
-        return
+        return True
     run(*COMPOSE, "up", "-d", "--wait", "mailpit")
+    return True
 
 
 def service_command(service):
@@ -266,10 +273,11 @@ def start():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, interrupt)
-    start_infrastructure()
+    mailpit = start_infrastructure()
     frontend_port = os.getenv("CAMERA_PATH_DEV_FRONTEND_PORT", "3000")
     print(
-        f"Frontend http://127.0.0.1:{frontend_port} · Mailpit http://127.0.0.1:8025",
+        f"Frontend http://127.0.0.1:{frontend_port}"
+        + (" · Mailpit http://127.0.0.1:8025" if mailpit else ""),
         flush=True,
     )
     processes = []

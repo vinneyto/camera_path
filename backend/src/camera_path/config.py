@@ -94,7 +94,13 @@ class Settings(BaseSettings):
     dev_user_id: str = Field(default="dev-user", min_length=1, max_length=128)
     jwt_secret: SecretStr | None = None
     environment: Literal["development", "production"] = "development"
-    auth_second_factor: Literal["email", "telegram", "off"] = "email"
+    auth_second_factor: Literal["email", "telegram", "authentik", "off"] = "email"
+    auth_authentik_issuer: str = ""
+    auth_authentik_client_id: str = ""
+    auth_authentik_client_secret: SecretStr = SecretStr("")
+    auth_authentik_redirect_uri: str = ""
+    auth_authentik_subject: str = ""
+    auth_authentik_editor: str = ""
     auth_email_delivery: Literal["smtp", "ses"] = "smtp"
     auth_email_from: str = "noreply@camerapath.dev"
     auth_smtp_host: Literal["localhost", "127.0.0.1", "::1"] = "127.0.0.1"
@@ -137,7 +143,12 @@ class Settings(BaseSettings):
             self.auth_second_factor == "off"
             or (self.auth_second_factor == "email" and self.auth_email_delivery != "ses")
         ):
-            raise ValueError("Production requires email with SES or Telegram as a second factor")
+            raise ValueError("Production requires Authentik, Telegram or email with SES")
+        if self.auth_second_factor == "authentik":
+            from camera_path.services.authentik_oidc import AuthentikOIDC
+
+            self.auth_authentik_editor = normalize_email(self.auth_authentik_editor)
+            AuthentikOIDC.from_settings(self)
         telegram_values = (
             self.auth_telegram_bot_username,
             self.auth_telegram_bot_token,

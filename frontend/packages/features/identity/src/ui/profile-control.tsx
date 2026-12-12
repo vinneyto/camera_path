@@ -4,10 +4,13 @@ import { UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useAuthMethod } from "@camera-path/api/identity/use-auth-method";
 import { Button, Input, Modal } from "@camera-path/ui-kit";
+import { AuthentikSignIn } from "./authentik-sign-in";
 
 export function ProfileControl() {
   const auth = useAuth();
+  const method = useAuthMethod();
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState("");
   const [code, setCode] = useState("");
@@ -32,7 +35,7 @@ export function ProfileControl() {
     <Button
       aria-label="Sign in"
       className="h-9 px-3"
-      disabled={auth.loading || auth.pending}
+      disabled={auth.loading || auth.pending || method.data !== "password"}
       size="sm"
       title={auth.username ? `Profile: ${auth.username}` : "Sign in"}
       variant="outline"
@@ -44,6 +47,7 @@ export function ProfileControl() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (method.data !== "password") return;
     try {
       if (auth.challenge) {
         await auth.verify(code);
@@ -56,11 +60,34 @@ export function ProfileControl() {
     }
   }
 
-  if (auth.canEdit) return <ProfileAccount />;
+  if (auth.canEdit) {
+    return (
+      <ProfileAccount allowLocalCredentials={method.data === "password"} />
+    );
+  }
+  if (!auth.loading && method.data === "authentik") return <AuthentikSignIn />;
+  if (!method.data && method.isError) {
+    return (
+      <div className="space-y-2">
+        <p className="text-xs text-destructive" role="alert">
+          Could not load the sign-in method.
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={method.isFetching}
+          onClick={() => void method.refetch()}
+        >
+          Retry
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <Modal
-      open={open}
+      open={open && method.data === "password"}
       onOpenChange={(next) => {
         if (auth.pending) return;
         setOpen(next);

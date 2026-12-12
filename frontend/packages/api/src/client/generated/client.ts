@@ -106,6 +106,7 @@ import type {
   ScenePointCreate,
   ScenePointUpdate,
   SessionResponse,
+  SignInMethod,
   SpeedKeyframe,
   SpeedKeyframeCreate,
   SpeedKeyframeUpdate,
@@ -1207,6 +1208,120 @@ export const useLogoutEditor = <TError = void,
       > => {
       return useMutation(getLogoutEditorMutationOptions(options), queryClient);
     }
+
+export type getEditorSignInMethodResponse200 = {
+  data: SignInMethod
+  status: 200
+}
+
+export type getEditorSignInMethodResponseSuccess = (getEditorSignInMethodResponse200) & {
+  headers: Headers;
+};
+;
+
+export type getEditorSignInMethodResponse = (getEditorSignInMethodResponseSuccess)
+
+export const getGetEditorSignInMethodUrl = () => {
+
+
+
+
+  return `/api/v1/auth/method`
+}
+
+/**
+ * Select Authentik or the built-in password sign-in without exposing configuration secrets.
+ * @summary Read the editor sign-in method
+ */
+export const getEditorSignInMethod = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getEditorSignInMethodResponse> => {
+
+  return orvalFetch<getEditorSignInMethodResponse>(getGetEditorSignInMethodUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEditorSignInMethodQueryKey = () => {
+    return [
+    `/api/v1/auth/method`
+    ] as const;
+    }
+
+
+export const getGetEditorSignInMethodQueryOptions = <TData = Awaited<ReturnType<typeof getEditorSignInMethod>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEditorSignInMethodQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEditorSignInMethod>>> = ({ signal }) => getEditorSignInMethod({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEditorSignInMethodQueryResult = NonNullable<Awaited<ReturnType<typeof getEditorSignInMethod>>>
+export type GetEditorSignInMethodQueryError = unknown
+
+
+export function useGetEditorSignInMethod<TData = Awaited<ReturnType<typeof getEditorSignInMethod>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEditorSignInMethod>>,
+          TError,
+          Awaited<ReturnType<typeof getEditorSignInMethod>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEditorSignInMethod<TData = Awaited<ReturnType<typeof getEditorSignInMethod>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEditorSignInMethod>>,
+          TError,
+          Awaited<ReturnType<typeof getEditorSignInMethod>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEditorSignInMethod<TData = Awaited<ReturnType<typeof getEditorSignInMethod>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the editor sign-in method
+ */
+
+export function useGetEditorSignInMethod<TData = Awaited<ReturnType<typeof getEditorSignInMethod>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSignInMethod>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEditorSignInMethodQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type resendEditorCodeResponse200 = {
   data: ChallengeResponse

@@ -37,7 +37,9 @@ function mount() {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  window.history.replaceState({}, "", "/");
 });
 
 it("issues a scoped API key, copies it, and revokes it from the editor profile", async () => {
@@ -57,6 +59,8 @@ it("issues a scoped API key, copies it, and revokes it from the editor profile",
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith("/auth/method"))
+        return Response.json({ method: "password" });
       if (url.endsWith("/session"))
         return Response.json({ username: "leo@example.com" });
       if (url.endsWith("/api-keys")) {
@@ -109,6 +113,8 @@ it("keeps the sign-in modal open until a correct email code, then shows the edit
     "fetch",
     vi.fn(async (url: string, options: RequestInit) => {
       requests.push(url);
+      if (url.endsWith("/auth/method"))
+        return Response.json({ method: "password" });
       if (url.endsWith("/session"))
         return verified
           ? Response.json({ username: "leo@example.com" })
@@ -192,15 +198,16 @@ it("keeps the sign-in modal open until a correct email code, then shows the edit
 it("clears a pending challenge when the dialog is cancelled", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) =>
-      url.endsWith("/session")
-        ? Response.json({}, { status: 401 })
-        : Response.json({
-            challenge_id: "pending",
-            expires_in: 300,
-            resend_after: 60,
-          }),
-    ),
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/method"))
+        return Response.json({ method: "password" });
+      if (url.endsWith("/session")) return Response.json({}, { status: 401 });
+      return Response.json({
+        challenge_id: "pending",
+        expires_in: 300,
+        resend_after: 60,
+      });
+    }),
   );
   const client = mount();
   const profile = screen.getByRole("button", {
@@ -233,6 +240,8 @@ it("shows the signed-in account, retains it on logout failure and returns to sig
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/method"))
+        return Response.json({ method: "password" });
       if (url.endsWith("/session"))
         return signedIn
           ? Response.json({ username: "leo@example.com" })
@@ -264,5 +273,100 @@ it("shows the signed-in account, retains it on logout failure and returns to sig
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByRole("button", { name: "Sign in" });
   expect(screen.queryByText("leo@example.com")).toBeNull();
+  client.clear();
+});
+
+it("uses Authentik from the CLI authorize page without exposing a password form", async () => {
+  const returnPath = "/cli/authorize?user_code=ABCD-2345";
+  const authorizeUrl =
+    "https://idp.example.test/application/o/authorize/?state=state";
+  window.history.replaceState({}, "", returnPath);
+  const navigate = vi
+    .spyOn(window.location, "assign")
+    .mockImplementation(() => {});
+  const start = vi.fn();
+  let upstreamAvailable = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/method")
+        return Response.json({ method: "authentik" });
+      if (path === "/api/v1/auth/session")
+        return new Response(null, { status: 401 });
+      expect(path).toBe("/api/v1/auth/authentik/start");
+      expect(init?.method).toBe("POST");
+      expect(new Headers(init?.headers).get("content-type")).toBe(
+        "application/json",
+      );
+      start(JSON.parse(String(init?.body)));
+      return upstreamAvailable
+        ? Response.json({ authorize_url: authorizeUrl })
+        : Response.json({ detail: "backend detail" }, { status: 502 });
+    }),
+  );
+  const client = mount();
+  const button = await screen.findByRole("button", {
+    name: "Sign in with Authentik",
+  });
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  fireEvent.click(button);
+  expect(
+    await screen.findByText("Could not start sign-in. Try again."),
+  ).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+  upstreamAvailable = true;
+  fireEvent.click(button);
+  await waitFor(() =>
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(authorizeUrl),
+  );
+  expect(start.mock.calls).toEqual([
+    [{ return_path: returnPath }],
+    [{ return_path: returnPath }],
+  ]);
+  client.clear();
+});
+
+it("keeps API keys and sign-out for an Authentik editor without loading Telegram or offering local password changes", async () => {
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === "/api/v1/auth/method")
+      return Response.json({ method: "authentik" });
+    if (path === "/api/v1/auth/session")
+      return Response.json({ username: "editor@example.test" });
+    return Response.json({
+      webgpu_tile_renderer: false,
+      show_grid: true,
+      gaussian_dpr: 1,
+    });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const client = mount();
+  await screen.findByText("editor@example.test");
+  await waitFor(() =>
+    expect(client.getQueryData(["auth-method"])).toBe("authentik"),
+  );
+  expect(screen.getByRole("button", { name: "API keys" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Change password" })).toBeNull();
+  expect(screen.queryByText(/Telegram/)).toBeNull();
+  expect(fetchMock.mock.calls.some(([path]) => path.includes("telegram"))).toBe(
+    false,
+  );
+  client.clear();
+});
+
+it("does not fall back to password sign-in if the method cannot be verified", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/v1/auth/method")
+        return Response.json({ method: "unknown" });
+      return new Response(null, { status: 401 });
+    }),
+  );
+  const client = mount();
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(screen.queryByLabelText("Password")).toBeNull();
   client.clear();
 });
