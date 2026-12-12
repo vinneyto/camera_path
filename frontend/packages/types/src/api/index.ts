@@ -173,6 +173,8 @@ export * from './scenePointCreate';
 export * from './scenePointDepthOfFieldFocus';
 export * from './scenePointUpdate';
 export * from './sessionResponse';
+export * from './signInMethod';
+export * from './signInMethodMethod';
 export * from './speedKeyframe';
 export * from './speedKeyframeCreate';
 export * from './speedKeyframeCreateInterpolationToNext';

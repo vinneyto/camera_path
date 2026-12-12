@@ -4999,6 +4999,23 @@
         "title": "SessionResponse",
         "type": "object"
       },
+      "SignInMethod": {
+        "properties": {
+          "method": {
+            "enum": [
+              "password",
+              "authentik"
+            ],
+            "title": "Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "title": "SignInMethod",
+        "type": "object"
+      },
       "SpeedKeyframe": {
         "properties": {
           "id": {
@@ -6190,6 +6207,28 @@
           }
         ],
         "summary": "Sign out",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/method": {
+      "get": {
+        "description": "Select Authentik or the built-in password sign-in without exposing configuration secrets.",
+        "operationId": "getEditorSignInMethod",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInMethod"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read the editor sign-in method",
         "tags": [
           "Auth"
         ]

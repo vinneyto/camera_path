@@ -1,7 +1,7 @@
 from collections.abc import Callable
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
@@ -12,6 +12,7 @@ from camera_path.services.auth import (
     MIN_EDITOR_PASSWORD_LENGTH,
     AuthService,
 )
+from camera_path.services.authentik_editor import BINDING_COOKIE
 from camera_path.services.second_factor import SecondFactorChannel
 
 bearer = HTTPBearer(auto_error=False)
@@ -145,6 +146,76 @@ class SessionResponse(BaseModel):
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
+
+
+class SignInMethod(BaseModel):
+    method: Literal["password", "authentik"]
+
+
+class AuthentikStartRequest(BaseModel):
+    return_path: str = Field(default="/", min_length=1, max_length=2048)
+
+
+class AuthentikStartResponse(BaseModel):
+    authorize_url: str
+    browser_binding: str
+
+
+class AuthentikCallbackResponse(TokenResponse):
+    return_path: str
+
+
+@router.get(
+    "/method", operation_id="getEditorSignInMethod", summary="Read the editor sign-in method"
+)
+async def sign_in_method(service: AuthServiceDep, response: Response) -> SignInMethod:
+    """Select Authentik or the built-in password sign-in without exposing configuration secrets."""
+    response.headers["Cache-Control"] = "no-store"
+    return SignInMethod(method="authentik" if service.second_factor == "authentik" else "password")
+
+
+@router.post(
+    "/authentik/start",
+    operation_id="startEditorAuthentikSignIn",
+    summary="Start Authentik sign-in",
+    include_in_schema=False,
+)
+async def authentik_start(
+    data: AuthentikStartRequest, request: Request, response: Response
+) -> AuthentikStartResponse:
+    """Create a browser-bound single-use sign-in for the frontend server."""
+    authentik = request.app.state.authentik_editor
+    if authentik is None:
+        raise HTTPException(404, "Authentik sign-in is disabled")
+    response.headers["Cache-Control"] = "no-store"
+    return AuthentikStartResponse(
+        **await authentik.start(data.return_path, request_source(request))
+    )
+
+
+@router.get(
+    "/authentik/callback",
+    operation_id="completeEditorAuthentikSignIn",
+    summary="Complete Authentik sign-in",
+    include_in_schema=False,
+)
+async def authentik_callback(request: Request, response: Response) -> AuthentikCallbackResponse:
+    """Consume the browser-bound flow and exchange an approved identity for an editor session."""
+    authentik = request.app.state.authentik_editor
+    if authentik is None:
+        raise HTTPException(404, "Authentik sign-in is disabled")
+    query = request.query_params
+    if any(len(query.getlist(key)) > 1 for key in ("code", "state", "iss", "error")):
+        raise HTTPException(400, "Invalid sign-in callback")
+    response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    return AuthentikCallbackResponse(
+        **await authentik.complete(
+            code="" if "error" in query else query.get("code", ""),
+            state=query.get("state", ""),
+            binding=request.cookies.get(BINDING_COOKIE, ""),
+            issuer=query.get("iss"),
+        )
+    )
 
 
 @router.post(
