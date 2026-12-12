@@ -1147,6 +1147,8 @@
         "packages/api/src/config.ts",
         "packages/api/src/constants.ts",
         "packages/api/src/identity/auth-provider.tsx",
+        "packages/api/src/identity/start-authentik-sign-in.ts",
+        "packages/api/src/identity/use-auth-method.ts",
         "packages/api/src/index.ts",
         "packages/api/src/inference/decide-cli-authorization.ts",
         "packages/api/src/inference/use-inference-status.ts",
@@ -1208,7 +1210,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7753,
+            "line": 7868,
             "column": 1
           },
           "usages": [
@@ -1232,7 +1234,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14722,
+            "line": 14837,
             "column": 1
           },
           "usages": [
@@ -1256,7 +1258,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8122,
+            "line": 8237,
             "column": 1
           },
           "usages": [
@@ -1280,7 +1282,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4241,
+            "line": 4356,
             "column": 1
           },
           "usages": [
@@ -1298,7 +1300,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5829,
+            "line": 5944,
             "column": 1
           },
           "usages": [
@@ -1316,7 +1318,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9238,
+            "line": 9353,
             "column": 1
           },
           "usages": [
@@ -1340,7 +1342,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9607,
+            "line": 9722,
             "column": 1
           },
           "usages": [
@@ -1364,7 +1366,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6746,
+            "line": 6861,
             "column": 1
           },
           "usages": [
@@ -1382,7 +1384,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12330,
+            "line": 12445,
             "column": 1
           },
           "usages": [
@@ -1406,7 +1408,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14591,
+            "line": 14706,
             "column": 1
           },
           "usages": [
@@ -1430,7 +1432,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6996,
+            "line": 7111,
             "column": 1
           },
           "usages": [
@@ -1454,7 +1456,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10701,
+            "line": 10816,
             "column": 1
           },
           "usages": [
@@ -1478,7 +1480,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11194,
+            "line": 11309,
             "column": 1
           },
           "usages": [
@@ -1496,7 +1498,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3854,
+            "line": 3969,
             "column": 1
           },
           "usages": [
@@ -1514,7 +1516,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5373,
+            "line": 5488,
             "column": 1
           },
           "usages": [
@@ -1532,7 +1534,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12090,
+            "line": 12205,
             "column": 1
           },
           "usages": [
@@ -1550,7 +1552,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6383,
+            "line": 6498,
             "column": 1
           },
           "usages": [
@@ -1574,7 +1576,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13080,
+            "line": 13195,
             "column": 1
           },
           "usages": [
@@ -1592,7 +1594,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13582,
+            "line": 13697,
             "column": 1
           },
           "usages": [
@@ -3518,6 +3520,7 @@
       "files": [
         "packages/features/identity/src/index.ts",
         "packages/features/identity/src/ui/api-keys-panel.tsx",
+        "packages/features/identity/src/ui/authentik-sign-in.tsx",
         "packages/features/identity/src/ui/change-password-page.tsx",
         "packages/features/identity/src/ui/profile-account.tsx",
         "packages/features/identity/src/ui/profile-control.tsx",
@@ -3530,7 +3533,7 @@
               {
                 "name": "ChangePasswordPage",
                 "file": "packages/features/identity/src/ui/change-password-page.tsx",
-                "line": 10,
+                "line": 11,
                 "column": 1
               }
             ],
@@ -3549,7 +3552,7 @@
             {
               "name": "ProfileControl",
               "file": "packages/features/identity/src/ui/profile-control.tsx",
-              "line": 9,
+              "line": 11,
               "column": 1
             }
           ]
@@ -3569,21 +3572,45 @@
           "usages": [
             {
               "file": "packages/features/identity/src/ui/change-password-page.tsx",
-              "line": 11,
+              "line": 12,
               "column": 16,
               "expression": "useAuth()"
             },
             {
               "file": "packages/features/identity/src/ui/profile-account.tsx",
-              "line": 11,
+              "line": 15,
               "column": 16,
               "expression": "useAuth()"
             },
             {
               "file": "packages/features/identity/src/ui/profile-control.tsx",
-              "line": 10,
+              "line": 12,
               "column": 16,
               "expression": "useAuth()"
+            }
+          ]
+        },
+        {
+          "name": "useAuthMethod",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/identity/use-auth-method.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/identity/src/ui/change-password-page.tsx",
+              "line": 13,
+              "column": 18,
+              "expression": "useAuthMethod()"
+            },
+            {
+              "file": "packages/features/identity/src/ui/profile-control.tsx",
+              "line": 13,
+              "column": 18,
+              "expression": "useAuthMethod()"
             }
           ]
         },
@@ -3593,7 +3620,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1501,
+            "line": 1616,
             "column": 1
           },
           "usages": [
@@ -3611,7 +3638,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 228,
+            "line": 229,
             "column": 1
           },
           "usages": [
@@ -4694,7 +4721,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6746,
+            "line": 6861,
             "column": 1
           },
           "usages": [
@@ -5976,8 +6003,11 @@
         "apps/host/src/providers/application-ui.tsx",
         "apps/host/src/providers/project-providers.tsx",
         "apps/host/src/providers/user-settings-provider.tsx",
+        "apps/host/src/server/normalize-authentik-return-path.ts",
         "apps/host/src/server/project-share-metadata.ts",
         "apps/host/src/server/proxy-api-request.ts",
+        "apps/host/src/server/proxy-authentik-request.ts",
+        "apps/host/src/server/session-cookie.ts",
         "apps/host/src/testing/editor-host.tsx",
         "apps/host/src/ui/app-shell/app-shell.tsx",
         "apps/host/src/ui/app-shell/app-sidebar.tsx",

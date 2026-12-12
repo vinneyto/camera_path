@@ -175,7 +175,10 @@ async def sign_in_method(service: AuthServiceDep, response: Response) -> SignInM
 
 
 @router.post(
-    "/authentik/start", operation_id="startEditorAuthentikSignIn", summary="Start Authentik sign-in"
+    "/authentik/start",
+    operation_id="startEditorAuthentikSignIn",
+    summary="Start Authentik sign-in",
+    include_in_schema=False,
 )
 async def authentik_start(
     data: AuthentikStartRequest, request: Request, response: Response
@@ -194,6 +197,7 @@ async def authentik_start(
     "/authentik/callback",
     operation_id="completeEditorAuthentikSignIn",
     summary="Complete Authentik sign-in",
+    include_in_schema=False,
 )
 async def authentik_callback(request: Request, response: Response) -> AuthentikCallbackResponse:
     """Consume the browser-bound flow and exchange an approved identity for an editor session."""

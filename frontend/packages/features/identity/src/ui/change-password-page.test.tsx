@@ -27,7 +27,11 @@ afterEach(() => {
 it("asks guests to sign in and hides both password fields", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(null, { status: 401 })),
+    vi.fn(async (path: string) =>
+      path === "/api/v1/auth/method"
+        ? Response.json({ method: "password" })
+        : new Response(null, { status: 401 }),
+    ),
   );
   const client = mount();
   await screen.findByText("Sign in to change your password.");
@@ -42,6 +46,8 @@ it("submits both passwords in a single authenticated request and keeps the edito
   vi.stubGlobal(
     "fetch",
     vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/v1/auth/method")
+        return Response.json({ method: "password" });
       if (path === "/api/v1/auth/session")
         return Response.json({ username: "editor@example.test" });
       expect(path).toBe("/api/v1/auth/change-password");
@@ -69,3 +75,28 @@ it("submits both passwords in a single authenticated request and keeps the edito
   expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
   client.clear();
 });
+
+it.each([true, false])(
+  "does not render a local form in Authentik mode (signed in: %s)",
+  async (signedIn) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/v1/auth/method")
+          return Response.json({ method: "authentik" });
+        expect(path).toBe("/api/v1/auth/session");
+        return signedIn
+          ? Response.json({ username: "editor@example.test" })
+          : new Response(null, { status: 401 });
+      }),
+    );
+    const client = mount();
+    expect(
+      await screen.findByText("Manage your password in Authentik."),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Current password")).toBeNull();
+    expect(screen.queryByLabelText("New password")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save password" })).toBeNull();
+    client.clear();
+  },
+);

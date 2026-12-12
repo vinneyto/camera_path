@@ -535,65 +535,6 @@
         "title": "AttemptRequest",
         "type": "object"
       },
-      "AuthentikCallbackResponse": {
-        "properties": {
-          "access_token": {
-            "title": "Access Token",
-            "type": "string"
-          },
-          "expires_in": {
-            "title": "Expires In",
-            "type": "integer"
-          },
-          "return_path": {
-            "title": "Return Path",
-            "type": "string"
-          },
-          "token_type": {
-            "default": "bearer",
-            "title": "Token Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "expires_in",
-          "return_path"
-        ],
-        "title": "AuthentikCallbackResponse",
-        "type": "object"
-      },
-      "AuthentikStartRequest": {
-        "properties": {
-          "return_path": {
-            "default": "/",
-            "maxLength": 2048,
-            "minLength": 1,
-            "title": "Return Path",
-            "type": "string"
-          }
-        },
-        "title": "AuthentikStartRequest",
-        "type": "object"
-      },
-      "AuthentikStartResponse": {
-        "properties": {
-          "authorize_url": {
-            "title": "Authorize Url",
-            "type": "string"
-          },
-          "browser_binding": {
-            "title": "Browser Binding",
-            "type": "string"
-          }
-        },
-        "required": [
-          "authorize_url",
-          "browser_binding"
-        ],
-        "title": "AuthentikStartResponse",
-        "type": "object"
-      },
       "BoundingBox": {
         "additionalProperties": false,
         "properties": {
@@ -6002,70 +5943,6 @@
         "summary": "Revoke Key",
         "tags": [
           "API keys"
-        ]
-      }
-    },
-    "/api/v1/auth/authentik/callback": {
-      "get": {
-        "description": "Consume the browser-bound flow and exchange an approved identity for an editor session.",
-        "operationId": "completeEditorAuthentikSignIn",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthentikCallbackResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Complete Authentik sign-in",
-        "tags": [
-          "Auth"
-        ]
-      }
-    },
-    "/api/v1/auth/authentik/start": {
-      "post": {
-        "description": "Create a browser-bound single-use sign-in for the frontend server.",
-        "operationId": "startEditorAuthentikSignIn",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AuthentikStartRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuthentikStartResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Start Authentik sign-in",
-        "tags": [
-          "Auth"
         ]
       }
     },
