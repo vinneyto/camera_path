@@ -53,5 +53,8 @@ def test_openapi_inventory_and_cors(public_backend):
         headers={"Origin": "https://not-allowed.example", "Access-Control-Request-Method": "POST"},
     )
     assert b.request("GET", "/api/v1/projects/missing", 404).json()["code"] == "project_not_found"
+    sign_in = b.request("GET", "/api/v1/auth/method", auth=False)
+    assert sign_in.json() == {"method": "password"}
+    assert sign_in.headers["cache-control"] == "no-store"
     b.request("GET", "/api/v1/auth/session", 401)
     assert b.request("GET", "/api/v1/profile/settings").json()["show_grid"] is True
