@@ -10,12 +10,17 @@ import hmac
 import re
 import secrets
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 import jwt
 
 FLOW_TTL_SECONDS = 300
+CALLBACK_PATH = "/api/v1/auth/authentik/callback"
+
+if TYPE_CHECKING:
+    from camera_path.config import Settings
 
 
 class AuthentikSignInError(Exception):
@@ -51,6 +56,19 @@ class AuthentikOIDC:
     client_secret: str = field(repr=False)
     redirect_uri: str
     subject: str
+
+    @classmethod
+    def from_settings(cls, settings: "Settings") -> "AuthentikOIDC":
+        provider = cls(
+            settings.auth_authentik_issuer,
+            settings.auth_authentik_client_id,
+            settings.auth_authentik_client_secret.get_secret_value(),
+            settings.auth_authentik_redirect_uri,
+            settings.auth_authentik_subject,
+        )
+        if urlsplit(provider.redirect_uri).path != CALLBACK_PATH:
+            raise ValueError("An exact Camera Path callback route is required")
+        return provider
 
     def __post_init__(self) -> None:
         issuer = urlsplit(self.issuer)

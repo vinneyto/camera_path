@@ -242,6 +242,7 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
                 "/auth/login",
                 "/auth/verify",
                 "/auth/resend",
+                "/auth/authentik/start",
             }:
                 continue
             for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}:

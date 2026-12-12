@@ -569,8 +569,24 @@ Use this only with the loopback-bound local launcher (`./scripts/dev.sh start`);
 do not expose or proxy that instance publicly. The launcher skips Mailpit in this
 mode. Email/password remain required; SMTP and SES are not called. Off-mode tokens are
 rejected when the backend requires a second factor. Production accepts email through
-SES or a configured Telegram bot. Switching storage or browser hostnames is independent
-of the selected sign-in channel.
+SES, a configured Telegram bot, or Authentik. Switching storage or browser hostnames is
+independent of the selected sign-in channel except that Authentik uses an exact callback.
+
+For Authentik, set `CAMERA_PATH_AUTH_SECOND_FACTOR=authentik` and the
+`CAMERA_PATH_AUTH_AUTHENTIK_` settings `ISSUER`, `CLIENT_ID`, `CLIENT_SECRET`,
+`REDIRECT_URI`, `SUBJECT`, and `EDITOR`. Use a confidential application-specific client
+restricted to Authorization Code with S256 PKCE, a signed ID token, and a policy binding
+only the approved IdP account. `SUBJECT` is its immutable OIDC subject; `EDITOR` is the
+existing local editor email, not a value accepted from Authentik claims. `REDIRECT_URI`
+must be the HTTPS frontend origin plus `/api/v1/auth/authentik/callback`. Terminate
+that callback in the frontend BFF; don't expose its upstream token response via public
+ingress. Run a single API worker in this mode: short-lived pending sign-ins are held in
+memory and restarting invalidates them. Use a private secret mount for `CLIENT_SECRET`.
+Never log the callback query or token responses. Legacy password and OTP endpoints do
+not authenticate in this mode, even when Authentik is unavailable. App logout revokes
+the Camera Path session, not the shared Authentik SSO session. Keep worker/API keys
+separate and pointed at the existing API; set the CLI web URL to the Authentik-enabled
+frontend origin for browser-based approval.
 
 ### Optional real SES test from a local backend
 
