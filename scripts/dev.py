@@ -113,7 +113,7 @@ def setup_inference():
 
 
 def setup():
-    require("uv", "node", "npm", "rustup", "cargo", "rustc")
+    require("uv", "node", "npm")
     if (
         int(
             subprocess.check_output(
@@ -123,17 +123,11 @@ def setup():
         < 24
     ):
         raise SystemExit("Install Node.js 24 or newer.")
-    version = subprocess.check_output(["rustc", "--version"], text=True).split()[1]
-    if tuple(map(int, version.split(".")[:2])) < (1, 95):
-        raise SystemExit("Install Rust 1.95 or newer.")
     state = BACKEND / ".dev"
     state.mkdir(exist_ok=True)
     with (state / "setup.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         configure_env()
-        run("rustup", "target", "add", "wasm32-unknown-unknown")
-        if shutil.which("wasm-pack") is None:
-            run("cargo", "install", "wasm-pack", "--version", "0.15.0", "--locked")
         run("npm", "ci", cwd=FRONTEND)
         migrate()
         create_editor()
@@ -211,7 +205,7 @@ def service_command(service):
             ],
         )
     if service == "frontend":
-        require("npm", "wasm-pack")
+        require("npm")
         if not (FRONTEND / "node_modules").is_dir():
             raise SystemExit("Run ./scripts/dev.sh setup first.")
         frontend_env = os.environ.copy()

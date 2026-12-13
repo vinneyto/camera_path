@@ -52,6 +52,9 @@ it("opens the dropdown, highlights the current section and closes after navigati
   );
   const library = screen.getByRole("link", { name: "Library" });
   expect(library.getAttribute("aria-current")).toBe("page");
+  expect(
+    screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).not.toContain("/sift");
   fireEvent.click(library);
   expect(screen.queryByRole("dialog")).toBeNull();
 });

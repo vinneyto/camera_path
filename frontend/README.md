@@ -80,8 +80,7 @@ publish changed fields to the backend. Failed saves show an error without revert
 The desktop sidebar and the mobile navigation menu both contain **Profile & settings** and
 the theme toggle. The settings modal can be closed with its close button or Escape.
 
-Local development uses Node.js 24 and the [SIFT toolchain](../rust/sift/README.md#local-browser-demo).
-Install Rust 1.95 or newer, the WebAssembly target and `wasm-pack` before starting the frontend.
+Local development uses Node.js 24.
 
 Start the backend first, then:
 
@@ -141,8 +140,7 @@ LOD while preparing the new cloud's target cut, then activates it atomically.
 Removing a cloud hides only its own active slots and retains the surviving clouds'
 detail while preparing any refined replacement cut.
 The first view-dependent selection uses the actual drawing-buffer dimensions.
-Its npm package includes the compiled WASM and inline worker. The separate SIFT module builds
-from Rust during `predev` and `prebuild`. On Vercel, the SIFT build script prepares its toolchain.
+Its npm package includes the compiled WASM and inline worker; no local Rust toolchain is needed.
 The diagnostic mode `?gaussianBackendDebug` wraps the same worker backend. GPU capacity is negotiated by
 the Gaussian pass from renderer capabilities.
 
