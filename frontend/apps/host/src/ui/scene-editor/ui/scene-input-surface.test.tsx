@@ -10,6 +10,21 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 
 afterEach(cleanup);
 
+it("scopes the touch policy to the scene and overrides renderer canvas defaults", () => {
+  render(
+    <>
+      <SceneInputSurface>
+        <canvas aria-label="Scene" style={{ touchAction: "auto" }} />
+      </SceneInputSurface>
+      <button>Toolbar action</button>
+    </>,
+  );
+  const surface = screen.getByLabelText("Scene").parentElement!;
+  expect(surface.classList.contains("touch-none")).toBe(true);
+  expect(surface.classList.contains("[&_canvas]:touch-none!")).toBe(true);
+  expect(surface.contains(screen.getByRole("button"))).toBe(false);
+});
+
 it("suppresses the native menu on touch-origin canvas gestures only", () => {
   render(
     <>

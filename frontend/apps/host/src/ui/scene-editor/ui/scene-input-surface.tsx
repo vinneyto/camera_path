@@ -9,9 +9,8 @@ export function SceneInputSurface({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className={
-        touchViewport ? "touch-scene-surface h-full w-full" : "h-full w-full"
-      }
+      // Some renderer controls reset the canvas's inline touchAction to auto.
+      className={`h-full w-full touch-none [&_canvas]:touch-none!${touchViewport ? " touch-scene-surface" : ""}`}
       onPointerDownCapture={(event) => {
         canvasTouch.current =
           event.target instanceof HTMLCanvasElement &&
