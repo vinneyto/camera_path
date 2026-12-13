@@ -6,7 +6,116 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "./command-palette";
 import type { CommandPaletteCommand } from "../types";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("mobile command palette", () => {
+  function renderFloatingPalette() {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const resetCamera = vi.fn();
+    const removeCloud = vi.fn();
+    render(
+      <>
+        <div data-testid="scene" />
+        <CommandPalette
+          floatingOnMobile
+          commands={[
+            { id: "reset", label: "Reset camera", onSelect: resetCamera },
+            {
+              id: "remove",
+              label: "Remove cloud",
+              searchText: "delete",
+              items: [
+                { id: "first", label: "First instance" },
+                { id: "second", label: "Second instance" },
+              ],
+              onSelectItem: removeCloud,
+              emptyMessage: "No clouds.",
+            },
+          ]}
+        />
+      </>,
+    );
+    return { resetCamera, removeCloud };
+  }
+
+  it("opens the default list and focuses the field before the launch click bubbles", () => {
+    renderFloatingPalette();
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const focusDuringClick = vi.fn(() => document.activeElement);
+    document.addEventListener("click", focusDuringClick, { once: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open command search" }),
+    );
+
+    const input = screen.getByRole("combobox", { name: "Search commands" });
+    expect(focusDuringClick.mock.results[0]?.value).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
+  it("filters existing commands and arguments, supports Back, and collapses after execution", () => {
+    const { resetCamera, removeCloud } = renderFloatingPalette();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open command search" }),
+    );
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "delete" },
+    });
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("option", { name: "Remove cloud" }));
+    const argumentInput = screen.getByRole("combobox", {
+      name: "Search Remove cloud",
+    });
+    expect(document.activeElement).toBe(argumentInput);
+    fireEvent.click(screen.getByRole("button", { name: "Back to commands" }));
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("option", { name: "Remove cloud" }));
+    fireEvent.change(argumentInput, { target: { value: "second" } });
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("option", { name: "Second instance" }));
+    expect(removeCloud).toHaveBeenCalledExactlyOnceWith("second");
+    expect(screen.queryByRole("combobox")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open command search" }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Reset camera" }));
+    expect(resetCamera).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+
+  it("dismisses on outside press, Escape, or Close and resets the search", () => {
+    const { resetCamera, removeCloud } = renderFloatingPalette();
+    const launcher = () =>
+      screen.getByRole("button", { name: "Open command search" });
+    fireEvent.click(launcher());
+    fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "reset" },
+    });
+    fireEvent.pointerDown(screen.getByTestId("scene"));
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.click(launcher());
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    expect(document.activeElement).toBe(launcher());
+    fireEvent.click(launcher());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close command search" }),
+    );
+    expect(document.activeElement).toBe(launcher());
+    expect(resetCamera).not.toHaveBeenCalled();
+    expect(removeCloud).not.toHaveBeenCalled();
+  });
+});
 
 describe("CommandPalette", () => {
   it("selects the first command whenever the list opens again", () => {

@@ -1,0 +1,31 @@
+"use client";
+
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useRef, type ReactNode } from "react";
+
+export function SceneInputSurface({ children }: { children: ReactNode }) {
+  const touchViewport = useMobileScene();
+  const canvasTouch = useRef(false);
+
+  return (
+    <div
+      // Some renderer controls reset the canvas's inline touchAction to auto.
+      className={`h-full w-full touch-none [&_canvas]:touch-none!${touchViewport ? " touch-scene-surface" : ""}`}
+      onPointerDownCapture={(event) => {
+        canvasTouch.current =
+          event.target instanceof HTMLCanvasElement &&
+          event.pointerType === "touch";
+      }}
+      onContextMenuCapture={(event) => {
+        if (
+          touchViewport &&
+          canvasTouch.current &&
+          event.target instanceof HTMLCanvasElement
+        )
+          event.preventDefault();
+      }}
+    >
+      {children}
+    </div>
+  );
+}

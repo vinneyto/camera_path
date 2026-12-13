@@ -16,5 +16,7 @@ export interface JobDefinition {
      * @maxItems 100
      */
   passes: (GenerateImagePass | EditImagePass | Generate3dgsPass | ReplaceAnchorPass)[];
+  /** Project whose editor should show this job. */
+  project_id?: string | null;
   schema_version?: 1;
 }

@@ -1,14 +1,13 @@
 "use client";
 import { EditorOnly } from "../ports/editor-only";
 
-import Link from "next/link";
 import { useState } from "react";
 
 import { useDeleteLibraryAssetsMutation } from "@camera-path/actions";
 import { useLibraryCatalog } from "@camera-path/api/resources";
 import { LibrarySelectionActions } from "@camera-path/feature-library/ui/library-selection-actions";
-import { LibraryAssetThumbnail } from "./library-asset-thumbnail";
-import { Card, Checkbox } from "@camera-path/ui-kit";
+import { Checkbox } from "@camera-path/ui-kit";
+import { ListCard } from "@camera-path/ui-kit/list-card";
 
 export function LibraryAssetList() {
   const library = useLibraryCatalog();
@@ -63,8 +62,11 @@ export function LibraryAssetList() {
       <ul className="space-y-2">
         {assets.map((asset) => (
           <li key={asset.id}>
-            <Card className="relative isolate p-3 transition-colors hover:border-primary/40 hover:bg-accent/50">
-              <div className="flex items-center gap-3">
+            <ListCard
+              href={`/library/${asset.id}`}
+              title={asset.name}
+              thumbnailUrl={asset.thumbnail_url}
+              leading={
                 <EditorOnly>
                   <label className="relative z-20 flex shrink-0 items-center self-stretch px-1">
                     <Checkbox
@@ -81,43 +83,32 @@ export function LibraryAssetList() {
                     />
                   </label>
                 </EditorOnly>
-                <LibraryAssetThumbnail
-                  url={asset.thumbnail_url}
-                  name={asset.name}
-                />
-                <div className="min-w-0">
-                  <Link
-                    className="block truncate text-xs font-medium after:absolute after:inset-0 after:z-10 after:rounded-lg after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-offset-2 focus-visible:after:ring-offset-background"
-                    href={`/library/${asset.id}`}
+              }
+            >
+              <p className="text-[11px] text-muted-foreground">
+                {asset.format.toUpperCase()} ·{" "}
+                {(asset.size_bytes / 1024 / 1024).toFixed(1)} MB ·{" "}
+                {new Date(asset.created_at).toLocaleDateString()}
+              </p>
+              {["ply", "sog", "glb"].includes(asset.format) && (
+                <p className="text-[11px] text-muted-foreground">
+                  Rotation XYZ: {asset.default_rotation_deg.join("°, ")}° ·
+                  Scale: {asset.default_scale}
+                  {asset.default_offset.some((value) => value !== 0) &&
+                    ` · Offset XYZ: ${asset.default_offset.join(", ")}`}
+                </p>
+              )}
+              <div className="mt-1 flex flex-wrap gap-1">
+                {asset.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded bg-muted px-1.5 text-[10px]"
                   >
-                    {asset.name}
-                  </Link>
-                  <p className="text-[11px] text-muted-foreground">
-                    {asset.format.toUpperCase()} ·{" "}
-                    {(asset.size_bytes / 1024 / 1024).toFixed(1)} MB ·{" "}
-                    {new Date(asset.created_at).toLocaleDateString()}
-                  </p>
-                  {["ply", "sog", "glb"].includes(asset.format) && (
-                    <p className="text-[11px] text-muted-foreground">
-                      Rotation XYZ: {asset.default_rotation_deg.join("°, ")}° ·
-                      Scale: {asset.default_scale}
-                      {asset.default_offset.some((value) => value !== 0) &&
-                        ` · Offset XYZ: ${asset.default_offset.join(", ")}`}
-                    </p>
-                  )}
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {asset.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded bg-muted px-1.5 text-[10px]"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                    {tag}
+                  </span>
+                ))}
               </div>
-            </Card>
+            </ListCard>
           </li>
         ))}
       </ul>

@@ -24,12 +24,16 @@ export function SceneObjectsPanel() {
 
   return (
     <details className="relative">
-      <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-2 text-xs font-medium [&::-webkit-details-marker]:hidden">
-        <Layers className="size-3.5" aria-hidden /> Scene objects
+      <summary
+        aria-label="Scene objects"
+        className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border bg-background px-2 text-xs font-medium max-md:size-11 max-md:justify-center max-md:rounded-full max-md:p-0 [&::-webkit-details-marker]:hidden"
+      >
+        <Layers className="size-3.5 max-md:size-4.5" aria-hidden />
+        <span className="max-md:hidden">Scene objects</span>
       </summary>
       <section
         aria-label="Scene objects"
-        className="absolute right-0 top-full mt-2 max-h-[min(65vh,28rem)] w-64 overflow-auto rounded-md border bg-background p-3 text-xs shadow-lg"
+        className="absolute right-0 top-full mt-2 max-h-[min(65vh,28rem)] w-64 overflow-auto rounded-md border bg-background p-3 text-xs shadow-lg max-md:right-full max-md:top-0 max-md:mt-0 max-md:mr-2 max-md:max-w-[calc(100vw-5rem)]"
       >
         {models.isPending && (
           <p className="text-muted-foreground">Loading objects…</p>

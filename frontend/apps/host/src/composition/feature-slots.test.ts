@@ -10,10 +10,14 @@ it("preserves scene, timeline, settings and header order from the previous host 
     "SceneGrid",
     "SceneModels",
     "AnchorsScene",
+    "MobilePointsScene",
     "TrajectoryScene",
     "DepthOfFieldScene",
     "LidarScene",
   ]);
+  expect(
+    features.flatMap((f) => f.project?.sceneOverlay ?? []).map((c) => c.name),
+  ).toEqual(["MobilePointOverlay"]);
   expect(
     features.flatMap((f) => f.timeline?.tracks ?? []).map((c) => c.name),
   ).toEqual([

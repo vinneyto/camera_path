@@ -3,6 +3,7 @@ import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
   EditorTool,
+  MobilePointSelection,
   SceneWidgetMode,
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
@@ -86,6 +87,7 @@ export function createEditorActions(store: EditorStoreApi) {
         ...(cameraMode === "trajectory"
           ? {
               tool: { activeTool: null, pendingCloud: null },
+              mobilePointSelection: null,
               sceneInteraction: {
                 ...state.sceneInteraction,
                 hoveredObjectId: null,
@@ -99,11 +101,30 @@ export function createEditorActions(store: EditorStoreApi) {
           activeTool,
           pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
         },
+        mobilePointSelection: null,
       })),
+    selectMobilePoint: (selection: MobilePointSelection) =>
+      store.setState((state) => {
+        if (
+          state.tool.activeTool !== null ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing ||
+          (selection.kind === "surface" && state.mobilePointSelection)
+        )
+          return state;
+        return { mobilePointSelection: selection };
+      }),
+    closeMobilePoint: (selection: MobilePointSelection) =>
+      store.setState((state) =>
+        state.mobilePointSelection === selection
+          ? { mobilePointSelection: null }
+          : state,
+      ),
     startCloudPlacement: (asset: LibraryAsset) =>
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },
         tool: { activeTool: "cloud", pendingCloud: { ...asset } },
+        mobilePointSelection: null,
         sceneInteraction: { ...state.sceneInteraction, hoveredObjectId: null },
       })),
     resetPlayback: () =>
@@ -121,7 +142,10 @@ export function createEditorActions(store: EditorStoreApi) {
         playback: { ...state.playback, pathPosition, elapsed },
       })),
     setPlaying: (playing: boolean) =>
-      store.setState((state) => ({ playback: { ...state.playback, playing } })),
+      store.setState((state) => ({
+        playback: { ...state.playback, playing },
+        ...(playing ? { mobilePointSelection: null } : {}),
+      })),
   };
 }
 export type EditorActions = ReturnType<typeof createEditorActions>;

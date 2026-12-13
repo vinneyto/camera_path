@@ -46,7 +46,10 @@ def test_project_chat_submits_one_pass_job_and_worker_replaces_anchor(editor):
     history = p.get("/chat/messages").json()
     (job_id,) = history[0]["job_ids"]
     assert [job["id"] for job in b.request("GET", JOBS).json()] == [job_id]
-    assert p.get("/generation-jobs").json() == []
+    (project_job,) = p.get("/generation-jobs").json()
+    assert project_job["id"] == job_id
+    assert project_job["status"] == "queued"
+    assert p.get("/scene-objects").json() == []
     assert b.request("GET", f"{JOBS}/{job_id}").json()["definition"] == plan
     b.stop()
     b.start()

@@ -39,6 +39,8 @@ it("reports streamed byte progress below completion until the renderer is ready"
 it.each([
   new Headers(),
   new Headers({ "Content-Length": "2", "Content-Encoding": "gzip" }),
+  new Headers({ "Content-Length": "2147483649" }),
+  new Headers({ "Content-Length": "1e6" }),
 ])(
   "uses indeterminate progress if decoded size is unknown: %j",
   async (headers) => {
@@ -65,7 +67,10 @@ it("cancels an unfinished stream and rejects when its final scene owner releases
   const cancelled = vi.fn();
   vi.stubGlobal(
     "fetch",
-    async () => new Response(new ReadableStream({ cancel: cancelled })),
+    async () =>
+      new Response(new ReadableStream({ cancel: cancelled }), {
+        headers: { "Content-Length": "4" },
+      }),
   );
   const controller = new AbortController();
   const result = downloadGaussianCloud("/slow.sog", controller.signal);
@@ -74,6 +79,40 @@ it("cancels an unfinished stream and rejects when its final scene owner releases
   controller.abort();
   await rejected;
   expect(cancelled).toHaveBeenCalledOnce();
+});
+
+it.each(["2", "6"])(
+  "rejects a payload that differs from the declared byte count (%s)",
+  async (declared) => {
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          headers: { "Content-Length": declared },
+        }),
+    );
+    await expect(
+      downloadGaussianCloud("/model.sog", new AbortController().signal),
+    ).rejects.toThrow("Scene file length did not match Content-Length");
+  },
+);
+
+it("rejects a buffered download when cancelled before it finishes", async () => {
+  const buffer = Promise.withResolvers<ArrayBuffer>();
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    headers: new Headers(),
+    arrayBuffer: () => buffer.promise,
+  }));
+  const controller = new AbortController();
+  const download = downloadGaussianCloud("/model.sog", controller.signal);
+  const rejected = expect(download).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  await Promise.resolve();
+  controller.abort();
+  buffer.resolve(new ArrayBuffer(4));
+  await rejected;
 });
 
 it("reports HTTP failures instead of passing an error page to the parser", async () => {

@@ -4,6 +4,7 @@ import { Slot } from "@camera-path/slots";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { FLOATING_UI_Z_INDEX_MIN } from "@camera-path/ui-kit";
 import { useTheme } from "@camera-path/ui-kit/theme/theme-provider";
+import { SceneInputSurface } from "./scene-input-surface";
 import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
 const DARK_BACKGROUND = [12 / 255, 16 / 255, 23 / 255, 1] as const;
@@ -22,12 +23,12 @@ export function SceneViewportFrame({
     >
       <ViewportProvider>
         {available && (
-          <div className="h-full w-full touch-none [&_canvas]:touch-none">
+          <SceneInputSurface>
             {renderScene({
               background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
               dark,
             })}
-          </div>
+          </SceneInputSurface>
         )}
         {available === false && <SceneMessage message={unavailableMessage} />}
         {available && (
@@ -37,12 +38,15 @@ export function SceneViewportFrame({
         )}
         {available && (
           <div
-            className="absolute right-3 top-3 flex items-center gap-2"
+            role="group"
+            aria-label="Scene controls"
+            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col"
             style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
           >
             <Slot name="project.toolbar" />
           </div>
         )}
+        {available && <Slot name="project.sceneOverlay" />}
       </ViewportProvider>
     </div>
   );

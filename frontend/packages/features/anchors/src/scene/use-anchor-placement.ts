@@ -8,6 +8,7 @@ import { useCameraState } from "@camera-path/store";
 import { useSetActiveEditorTool } from "@camera-path/actions";
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import type { Vec3 } from "@camera-path/types/project";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { useActiveEditorTool } from "../ports/use-active-editor-tool";
 
@@ -18,6 +19,7 @@ interface UseAnchorPlacementOptions {
 }
 
 export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
+  const mobile = useMobileScene();
   const { cameraMode } = useCameraState();
   const activeTool = useActiveEditorTool();
   const setActiveTool = useSetActiveEditorTool();
@@ -51,6 +53,7 @@ export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
     event: ThreeEvent<PointerEvent>,
   ) {
     const pointerType = event.nativeEvent.pointerType;
+    if (mobile && pointerType === "touch") return;
     const modifierPressed = getAnchorToolModifier(event.nativeEvent).pressed;
     const enabled =
       activeTool === "anchor" || modifierPressed || pointerType === "touch";
@@ -67,6 +70,7 @@ export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
     hit: SceneSurfaceHit,
     event: ThreeEvent<PointerEvent>,
   ) {
+    if (mobile && event.nativeEvent.pointerType === "touch") return;
     if (
       activeTool === "anchor" ||
       getAnchorToolModifier(event.nativeEvent).pressed
@@ -86,6 +90,7 @@ export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
     _hit: SceneSurfaceHit,
     event: ThreeEvent<PointerEvent>,
   ) {
+    if (mobile && event.nativeEvent.pointerType === "touch") return;
     (event.target as Element | null)?.releasePointerCapture?.(event.pointerId);
     const enabled =
       activeTool === "anchor" ||
@@ -111,7 +116,8 @@ export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
   function handlePointerCancel(event: ThreeEvent<PointerEvent>) {
     cancelPointerTap();
     setPreviewHit(null);
-    if (event.nativeEvent.pointerType === "touch") setActiveTool(null);
+    if (!mobile && event.nativeEvent.pointerType === "touch")
+      setActiveTool(null);
   }
 
   return {

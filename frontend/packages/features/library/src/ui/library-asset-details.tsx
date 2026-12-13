@@ -4,7 +4,7 @@ import { EditorOnly } from "../ports/editor-only";
 
 import { useLibraryAssetResource } from "@camera-path/api/resources";
 import { LibraryAssetDefaults } from "@camera-path/feature-library/ui/library-asset-defaults";
-import { LibraryAssetThumbnail } from "./library-asset-thumbnail";
+import { ListThumbnail } from "@camera-path/ui-kit/list-thumbnail";
 
 interface LibraryAssetDetailsProps {
   assetId: string;
@@ -32,7 +32,7 @@ export function LibraryAssetDetails({ assetId }: LibraryAssetDetailsProps) {
           </p>
         ) : (
           <>
-            <LibraryAssetThumbnail
+            <ListThumbnail
               url={current.thumbnail_url}
               name={current.name}
               large={!isModel}

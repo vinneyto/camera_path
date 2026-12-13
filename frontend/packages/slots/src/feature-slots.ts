@@ -20,8 +20,10 @@ export interface FeatureSlots {
   readonly project?: {
     readonly root?: SlotComponents;
     readonly scene?: SlotComponents;
+    readonly sceneOverlay?: SlotComponents;
     readonly sidebar?: SlotComponents;
     readonly headerStatus?: SlotComponents;
+    readonly settings?: SlotComponents;
     /** Components returning Command elements under the shared CommandsProvider. */
     readonly commands?: SlotComponents;
     readonly hints?: SlotComponents;

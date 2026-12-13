@@ -1,0 +1,91 @@
+"use client";
+
+import { type MobilePointSelection } from "@camera-path/types/editor-state";
+import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useThree } from "@react-three/fiber";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { flushSync } from "react-dom";
+import type { Object3D } from "three";
+import { createPointLongPress } from "./create-point-long-press";
+
+export function useMobilePointGesture(
+  enabled: boolean,
+  canStart: boolean,
+  select: (value: MobilePointSelection) => void,
+) {
+  const canvas = useThree((state) => state.gl.domElement);
+  const { events } = useViewportServices();
+  const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
+  const canStartHold = useEffectEvent(() => canStart);
+  const open = useEffectEvent(select);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const hold = createPointLongPress(
+      (point) => flushSync(() => open(point)),
+      // Window capture runs before the scene raycast. A synchronous change from
+      // flushing damping happens before the current hit can arm the hold.
+      () => events.emit("stopOrbitInertia", undefined),
+    );
+    gesture.current = hold;
+    const window = canvas.ownerDocument.defaultView!;
+    let released: ReturnType<typeof hold.release> = null;
+    const down = (event: PointerEvent) => {
+      released = null;
+      hold.down(event, event.target === canvas && canStartHold());
+    };
+    const release = (event: PointerEvent) => {
+      released = hold.release(event);
+    };
+    const touchEnd = (event: TouchEvent) => {
+      if (!released) return;
+      const point = released;
+      released = null;
+      // Focus within the native release to allow the iOS software keyboard.
+      // Suppress the compatibility mouse event that could move focus to the scene.
+      event.preventDefault();
+      events.emit("focusMobilePoint", point);
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", hold.move, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("touchend", touchEnd, {
+      capture: true,
+      passive: false,
+    });
+    window.addEventListener("pointercancel", hold.end, true);
+    window.addEventListener("lostpointercapture", hold.end, true);
+    window.addEventListener("blur", hold.reset);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", hold.move, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("touchend", touchEnd, true);
+      window.removeEventListener("pointercancel", hold.end, true);
+      window.removeEventListener("lostpointercapture", hold.end, true);
+      window.removeEventListener("blur", hold.reset);
+      hold.reset();
+      gesture.current = null;
+    };
+  }, [canvas, enabled, events]);
+
+  useSceneEvent("surfacePointerDown", ({ hit, event }) => {
+    for (
+      let object: Object3D | null = event.object;
+      object;
+      object = object.parent
+    ) {
+      const id = object.userData.sceneObjectID;
+      if (typeof id === "string") {
+        gesture.current?.hit(event.nativeEvent, {
+          kind: "surface",
+          modelId: id,
+          hit,
+        });
+        return;
+      }
+    }
+  });
+  useSceneEvent("controlsChange", () => gesture.current?.cancel());
+}

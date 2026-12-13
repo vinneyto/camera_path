@@ -8,6 +8,7 @@
 
 export interface ProjectMetadata {
   anchor_count: number;
+  cover_version?: string | null;
   id: string;
   name: string;
   revision: number;

@@ -1,10 +1,16 @@
 "use client";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import { Button } from "@camera-path/ui-kit/button";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit/z-order";
+
+const ModalCloseContext = createContext<(() => void) | undefined>(undefined);
+
+export function useModalClose() {
+  return useContext(ModalCloseContext);
+}
 
 interface ModalProps {
   open: boolean;
@@ -49,7 +55,9 @@ export function Modal({
               </Button>
             </Dialog.Close>
           </div>
-          {children}
+          <ModalCloseContext.Provider value={() => onOpenChange(false)}>
+            {children}
+          </ModalCloseContext.Provider>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

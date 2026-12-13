@@ -36,3 +36,18 @@ it("hides from guests and reports connected capabilities, then reports disconnec
     "Inference worker offline",
   );
 });
+
+it("only shows pass-capable workers once split status is available", () => {
+  state.canEdit = true;
+  state.status = {
+    connected: true,
+    capabilities: ["generate_image", "generate_model"],
+    available_capabilities: ["generate_image"],
+    pass_jobs_connected: false,
+    pass_jobs_capabilities: [],
+  };
+  render(<InferenceWorkerIndicator />);
+  expect(screen.getByRole("status").getAttribute("aria-label")).toBe(
+    "Inference worker offline",
+  );
+});

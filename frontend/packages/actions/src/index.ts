@@ -41,3 +41,5 @@ export { useSceneObjectTransform } from "./mutations/scene-models/use-scene-obje
 export { useSceneObjectLifecycle } from "./mutations/scene-models/use-scene-object-lifecycle";
 export { useGenerationPlacementUpdates } from "./mutations/chat-agent/use-generation-placement-updates";
 export { useChatJobResults } from "./mutations/chat-agent/use-chat-job-results";
+
+export { useSetProjectCover } from "./mutations/projects/use-set-project-cover";

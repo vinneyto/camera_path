@@ -1,0 +1,112 @@
+"use client";
+
+import { Send } from "lucide-react";
+import type { FormEvent, ReactNode, Ref } from "react";
+import { AutoGrowingTextarea } from "./auto-growing-textarea";
+import { Button } from "./button";
+import { cn } from "./lib/cn";
+
+export interface MessageComposerAction {
+  id: string;
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+}
+
+interface MessageComposerProps {
+  message: string;
+  disabled: boolean;
+  label: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  content?: ReactNode;
+  actions?: readonly MessageComposerAction[];
+  inputRef?: Ref<HTMLTextAreaElement>;
+  maxLength?: number;
+  sendLabel?: string;
+  submitOnEnter?: boolean;
+  className?: string;
+}
+
+export function MessageComposer({
+  message,
+  disabled,
+  label,
+  placeholder,
+  onChange,
+  onSubmit,
+  content,
+  actions,
+  inputRef,
+  maxLength,
+  sendLabel = "Send message",
+  submitOnEnter = false,
+  className,
+}: MessageComposerProps) {
+  const canSend = !disabled && Boolean(message.trim());
+
+  return (
+    <form
+      className={cn(
+        "shrink-0 space-y-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+        className,
+      )}
+      onSubmit={onSubmit}
+    >
+      {content}
+      <div className="rounded-xl border border-input bg-transparent shadow-xs focus-within:ring-2 focus-within:ring-ring">
+        <AutoGrowingTextarea
+          ref={inputRef}
+          aria-label={label}
+          className="text-base md:text-xs min-h-10 rounded-none border-0 px-2.5 pb-1 pt-2.5 shadow-none focus-visible:ring-0"
+          disabled={disabled}
+          maxLength={maxLength}
+          onChange={(event) => onChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (
+              submitOnEnter &&
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              if (canSend) event.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder={placeholder}
+          value={message}
+        />
+        <div className="flex items-center justify-end gap-1.5 px-1.5 pb-1.5">
+          {actions?.map((action) => (
+            <Button
+              key={action.id}
+              aria-label={action.label}
+              disabled={disabled || action.disabled}
+              onClick={action.onClick}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <span aria-hidden="true">{action.icon}</span>
+            </Button>
+          ))}
+          <Button
+            aria-label={sendLabel}
+            disabled={!canSend}
+            size="icon"
+            type="submit"
+          >
+            <Send aria-hidden="true" className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+      {submitOnEnter && (
+        <p className="text-[9px] text-muted-foreground">
+          Enter to send · Shift+Enter for a new line
+        </p>
+      )}
+    </form>
+  );
+}

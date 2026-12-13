@@ -181,9 +181,15 @@ Code and tables have local horizontal scroll; formatting uses the existing theme
 The same renderer handles partial content updates and saved history without changing message
 content or the existing chat request transport.
 
-### Email confirmation during editor sign-in
+### Editor sign-in
 
-Profile sign-in asks for the editor email/password, then a six-digit code delivered by the configured email or Telegram provider.
+The backend selects the sign-in method. In Authentik mode, **Sign in with Authentik**
+returns to the current Camera Path page after sign-in, including a CLI device approval
+page. Use Authentik to manage your password. The HTTPS callback is
+`/api/v1/auth/authentik/callback` on the frontend origin. The proxy keeps both the
+short-lived browser binding and the app session in HttpOnly cookies.
+
+In password mode, profile sign-in asks for the editor email/password, then a six-digit code delivered by the configured email or Telegram provider when required.
 The challenge step shows expiry and resend cooldown, handles incorrect codes and
 allows starting again or cancellation without retaining the password. The proxy
 exposes no JWT to browser JavaScript: it creates the HttpOnly session cookie only

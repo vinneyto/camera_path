@@ -1,9 +1,21 @@
 import importlib.util
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from dotenv import dotenv_values
+
+from camera_path import main
+
+
+def load_dev():
+    source = Path(__file__).resolve().parents[2] / "scripts/dev.py"
+    spec = importlib.util.spec_from_file_location("dev_setup_test", source)
+    assert spec is not None and spec.loader is not None
+    dev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(dev)
+    return dev
 
 
 @pytest.mark.parametrize(
@@ -17,10 +29,7 @@ from dotenv import dotenv_values
 def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
     tmp_path, monkeypatch, configured, expected
 ):
-    source = Path(__file__).resolve().parents[2] / "scripts/dev.py"
-    spec = importlib.util.spec_from_file_location("dev_setup_test", source)
-    dev = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dev)
+    dev = load_dev()
     monkeypatch.delenv("CAMERA_PATH_GENERATION_DEFAULT_ROTATION_DEG", raising=False)
     for folder in ("backend", "frontend"):
         (tmp_path / folder).mkdir()
@@ -52,8 +61,14 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
     backend_dir, backend_env, backend_command = dev.service_command("backend")
     assert backend_dir == dev.BACKEND
     assert backend_env["CAMERA_PATH_CLI_WEB_URL"] == "http://127.0.0.1:3019"
-    assert backend_command[:3] == [sys.executable, "-m", "uvicorn"]
-    assert backend_command[-1] == "8019"
+    assert backend_command == [
+        sys.executable,
+        "-m",
+        "camera_path.main",
+        "--reload",
+        "--port",
+        "8019",
+    ]
 
     worker_dir, worker_env, worker_command = dev.service_command("inference")
     assert worker_dir == dev.ROOT
@@ -69,3 +84,43 @@ def test_dev_setup_writes_active_rotation_and_preserves_custom_settings(
         "dev",
         "worker",
     ]
+
+
+def test_dev_backend_reloads_on_loopback_without_proxy_headers(monkeypatch):
+    run_uvicorn = Mock()
+    monkeypatch.setattr(main.uvicorn, "run", run_uvicorn)
+    monkeypatch.setattr(sys, "argv", ["camera_path.main", "--reload", "--port", "8019"])
+
+    main.run()
+
+    run_uvicorn.assert_called_once()
+    assert run_uvicorn.call_args.args == ("camera_path.api:app",)
+    options = run_uvicorn.call_args.kwargs
+    assert options["host"] == "127.0.0.1"
+    assert options["port"] == 8019
+    assert options["reload"] is True
+    assert options["proxy_headers"] is False
+
+
+@pytest.mark.parametrize("factor", ["off", "telegram", "authentik"])
+def test_dev_launch_does_not_require_mailpit_for_non_email_sign_in(factor, monkeypatch):
+    dev = load_dev()
+    monkeypatch.setattr(dev, "effective_env", lambda _: {"CAMERA_PATH_AUTH_SECOND_FACTOR": factor})
+    require = Mock(side_effect=AssertionError("Docker is not needed for this auth mode"))
+    monkeypatch.setattr(dev, "require", require)
+    assert dev.start_infrastructure() is False
+    require.assert_not_called()
+
+
+def test_dev_launcher_rejects_production_without_second_factor(monkeypatch):
+    dev = load_dev()
+    monkeypatch.setattr(
+        dev,
+        "effective_env",
+        lambda _: {
+            "CAMERA_PATH_AUTH_SECOND_FACTOR": "off",
+            "CAMERA_PATH_ENVIRONMENT": "production",
+        },
+    )
+    with pytest.raises(SystemExit, match="only supported in local development"):
+        dev.start_infrastructure()

@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     Text,
     UniqueConstraint,
     false,
@@ -83,6 +84,8 @@ class ProjectRecord(Base):
     id: Mapped[str] = mapped_column(Text, primary_key=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cover_version: Mapped[str | None] = mapped_column(Text)
+    cover_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     scene_object_sequence: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -333,6 +336,18 @@ class AnchorRecord(ProjectChildRecord, Base):
     lift_axis: Mapped[LiftAxis] = mapped_column(
         enum_column(LiftAxis, "ck_anchors_lift_axis"), nullable=False
     )
+
+
+class CommentPinRecord(ProjectChildRecord, Base):
+    __tablename__ = "comment_pins"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[Vector3] = composite(
+        mapped_column("position_x", Float, nullable=False),
+        mapped_column("position_y", Float, nullable=False),
+        mapped_column("position_z", Float, nullable=False),
+    )
+    text: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class ScenePointRecord(ProjectChildRecord, Base):

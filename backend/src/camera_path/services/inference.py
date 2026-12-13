@@ -40,6 +40,8 @@ class TransportStatus(Contract):
     connected: bool
     capabilities: list[Command]
     available_capabilities: list[Command]
+    pass_jobs_connected: bool = False
+    pass_jobs_capabilities: list[Command] = Field(default_factory=list)
 
 
 class ClaimRequest(Contract):
@@ -168,8 +170,13 @@ class InferenceService:
                     )
                 )
             )
+        pass_workers = self.pass_workers.intersection(connected)
         return TransportStatus(
             connected=bool(connected),
+            pass_jobs_connected=bool(pass_workers),
+            pass_jobs_capabilities=sorted(
+                set().union(*(connected[worker] for worker in pass_workers))
+            ),
             capabilities=sorted(set().union(*connected.values())),
             available_capabilities=sorted(
                 set().union(

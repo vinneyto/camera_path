@@ -17,6 +17,7 @@ from camera_path.persistence.records import (
     JobRecord,
     LibraryAssetFileRecord,
     LibraryAssetRecord,
+    ProjectRecord,
     SceneObjectRecord,
 )
 from camera_path.services.anchor_replacement import replace_anchor
@@ -406,6 +407,11 @@ class PassJobService:
         *,
         skip: set[str] | frozenset[str] = frozenset(),
     ) -> None:
+        if (
+            definition.project_id
+            and await session.get(ProjectRecord, str(definition.project_id)) is None
+        ):
+            raise invalid([*path[:-1], "project_id"], "Project does not exist.")
         earlier = {}
         for index, item in enumerate(definition.passes):
             if item.id in earlier:

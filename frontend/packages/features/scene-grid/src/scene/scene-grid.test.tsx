@@ -8,17 +8,33 @@ import {
   Scene,
   type WebGLRenderer,
 } from "three";
+import { float, screenUV } from "three/tsl";
+import { LineBasicNodeMaterial } from "three/webgpu";
 import { WebGLRenderLists } from "three/src/renderers/webgl/WebGLRenderLists.js";
 import { WebGLProperties } from "three/src/renderers/webgl/WebGLProperties.js";
 import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
 import { SceneGrid } from "./scene-grid";
 import { RENDER_PIPELINE_DECORATION_LAYER } from "@camera-path/render-pipeline";
 
-const pipeline = vi.hoisted(() => ({ enabled: false }));
+const pipeline = vi.hoisted(() => ({
+  enabled: false,
+  effect: undefined as (() => void | (() => void)) | undefined,
+  getOpaqueViewDepth: vi.fn(),
+}));
 
-vi.mock("@camera-path/render-pipeline", async (original) => ({
-  ...(await original<typeof import("@camera-path/render-pipeline")>()),
-  useOptionalRenderPipeline: () => (pipeline.enabled ? {} : null),
+vi.mock("react", async (original) => ({
+  ...(await original<typeof import("react")>()),
+  useRef: (initial: unknown) => ({ current: initial }),
+  useEffect: (effect: () => void | (() => void)) => {
+    pipeline.effect = effect;
+  },
+}));
+
+vi.mock("../../../../render-pipeline/src/render-pipeline-provider", () => ({
+  useOptionalRenderPipeline: () =>
+    pipeline.enabled
+      ? { getOpaqueViewDepth: pipeline.getOpaqueViewDepth }
+      : null,
 }));
 
 vi.mock("@sparkjsdev/spark", async (original) => {
@@ -90,6 +106,8 @@ it("sorts grid, Spark and transparent helpers independently of camera distance a
     expect(backend.container.material.depthTest).toBe(true);
     expect(backend.container.material.depthWrite).toBe(false);
     expect(planeMesh.material.depthWrite).toBe(false);
+    expect(gridLines.material.depthTest).toBe(true);
+    expect(gridLines.material.depthWrite).toBe(false);
     for (const depths of [
       [1, 2, 100, 500, 600, 700],
       [100, 90, 1, 2, 3, 4],
@@ -144,7 +162,30 @@ it("keeps WebGPU grid depth and ordering while rendering on the non-pickable dec
     expect(plane.props.renderOrder).toBe(-2);
     expect(lines.props.renderOrder).toBe(-1);
     expect(plane.props.children[1].props.depthWrite).toBe(true);
-    expect(lines.props.children.props.depthWrite).toBe(false);
+    const material = lines.props.children;
+    expect(material.props.depthTest).toBe(true);
+    expect(material.props.depthWrite).toBe(false);
+
+    const fallback = new LineBasicMaterial(material.props);
+    const gridLines = new LineSegments(undefined, fallback);
+    lines.props.ref.current = gridLines;
+    pipeline.getOpaqueViewDepth.mockReturnValue(float(5));
+    const dispose = pipeline.effect?.();
+    try {
+      expect(pipeline.getOpaqueViewDepth).toHaveBeenCalledWith(screenUV);
+      expect(gridLines.material).toBeInstanceOf(LineBasicNodeMaterial);
+      const gpuMaterial =
+        gridLines.material as unknown as LineBasicNodeMaterial;
+      expect(gpuMaterial.maskNode).not.toBeNull();
+      expect(gpuMaterial.depthTest).toBe(true);
+      expect(gpuMaterial.depthWrite).toBe(false);
+    } finally {
+      dispose?.();
+      expect(gridLines.material).toBe(fallback);
+      gridLines.geometry.dispose();
+      fallback.dispose();
+    }
+
     for (const element of [plane, lines]) {
       expect(
         element.props.layers.isEnabled(RENDER_PIPELINE_DECORATION_LAYER),

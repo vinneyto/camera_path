@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, FiniteFloat, field_validator
 
@@ -256,6 +256,7 @@ class ChatHistoryMessage(BaseModel):
 
 
 class Project(BaseModel):
+    cover_version: str | None = None
     id: str = Field(default_factory=new_id)
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
     revision: int = 0
@@ -275,12 +276,17 @@ class ProjectUpdate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
 
 
+class ProjectCoverUpdate(BaseModel):
+    asset_id: UUID | None
+
+
 class ProjectMetadata(BaseModel):
     id: str
     name: str
     revision: int
     anchor_count: int
     segment_count: int
+    cover_version: str | None = None
 
 
 class Trajectory(BaseModel):

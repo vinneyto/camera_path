@@ -7,13 +7,19 @@ import {
   ChatPanel,
   type ChatPanelProps,
 } from "@camera-path/feature-chat-agent/ui/chat-panel";
-import { Button, CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit";
+import { useMobilePointSelection } from "@camera-path/store";
+import {
+  Button,
+  CONTEXT_MENU_Z_INDEX,
+  FLOATING_UI_Z_INDEX_MIN,
+} from "@camera-path/ui-kit";
 
 const MOBILE_QUERY = "(width < 768px)";
 
 export function ResponsiveChatPanel(props: ChatPanelProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const pointSelection = useMobilePointSelection();
   const mobile = useSyncExternalStore(
     (notify) => {
       const query = window.matchMedia(MOBILE_QUERY);
@@ -53,20 +59,18 @@ export function ResponsiveChatPanel(props: ChatPanelProps) {
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <div className="shrink-0 border-t bg-background p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <Dialog.Trigger asChild>
-          <Button
-            aria-label="Open trajectory chat"
-            className="h-11 w-full justify-start rounded-xl text-xs text-muted-foreground"
-            variant="outline"
-          >
-            <MessageCircle className="size-4 shrink-0" />
-            <span className="truncate">
-              {props.composer.message || "Ask the trajectory agent…"}
-            </span>
-          </Button>
-        </Dialog.Trigger>
-      </div>
+      <Dialog.Trigger asChild>
+        <Button
+          aria-label="Open trajectory chat"
+          className="absolute bottom-[calc(max(var(--project-bottom-overlay,0px),env(safe-area-inset-bottom))+0.75rem)] right-[calc(env(safe-area-inset-right)+0.75rem)] size-12 rounded-full shadow-lg"
+          hidden={open || pointSelection !== null}
+          size="icon"
+          style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
+          variant="outline"
+        >
+          <MessageCircle aria-hidden="true" className="size-5" />
+        </Button>
+      </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay
           className="fixed inset-0 bg-black/40 backdrop-blur-sm"

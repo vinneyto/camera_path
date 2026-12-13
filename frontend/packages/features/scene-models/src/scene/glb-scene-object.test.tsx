@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
+import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import type { SceneObject } from "@camera-path/types/api";
+import { createRoot, extend } from "@react-three/fiber";
+import { act } from "react";
+import {
+  BoxGeometry,
+  Group,
+  Matrix4,
+  Mesh,
+  Quaternion,
+  Scene,
+  type WebGLRenderer,
+} from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { GlbSceneObject } from "./glb-scene-object";
+
+vi.mock("@camera-path/scene-runtime/surface/model/download-scene-file");
+vi.mock("./cloud-loading-ring", () => ({
+  CloudLoadingRing: ({ position }: { position: [number, number, number] }) => (
+    <group name="loading" position={position} />
+  ),
+}));
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function model(id: string, x: number): SceneObject {
+  return {
+    id,
+    name: id,
+    project_id: "project",
+    library_asset_id: id,
+    library_asset_file_id: "main",
+    download_url: `/${id}.glb`,
+    format: "glb",
+    sort_order: x,
+    parent_id: null,
+    visible: true,
+    position: [x, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    scale: [1, 1, 1],
+  };
+}
+
+it("renders GLBs independently and drops failed and removed loading rings", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  extend({ Group });
+  const scene = new Scene();
+  const canvas = document.createElement("canvas");
+  const root = createRoot(canvas);
+  await root.configure({
+    scene,
+    frameloop: "never",
+    size: { width: 100, height: 100, top: 0, left: 0 },
+    gl: {
+      render: vi.fn(),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      domElement: canvas,
+    } as unknown as WebGLRenderer,
+  });
+  const loaded = new Group();
+  loaded.name = "loaded-model";
+  loaded.add(new Mesh(new BoxGeometry()));
+  let completeDecode: (() => void) | undefined;
+  const decode = vi
+    .spyOn(GLTFLoader.prototype, "parseAsync")
+    .mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          completeDecode = () =>
+            resolve({ scene: loaded, scenes: [loaded] } as Awaited<
+              ReturnType<GLTFLoader["parseAsync"]>
+            >);
+        }),
+    );
+  const downloads = new Map<
+    string,
+    { signal: AbortSignal; finish: () => void; fail: () => void }
+  >();
+  vi.mocked(downloadSceneFile).mockImplementation(
+    (url, signal, onProgress) =>
+      new Promise((resolve, reject) => {
+        onProgress?.({
+          phase: "download",
+          fraction: 0.5,
+          loadedBytes: 1,
+          totalBytes: 2,
+        });
+        downloads.set(url, {
+          signal,
+          finish: () => resolve(new ArrayBuffer(2)),
+          fail: () => reject(new Error("Download failed")),
+        });
+      }),
+  );
+  const store = createEditorStore();
+  const entries = [model("ready", 1), model("failed", 2), model("removed", 3)];
+  const didLoad = vi.fn();
+  const didFail = vi.fn();
+  const progress = vi.fn();
+  const show = (clouds: SceneObject[]) =>
+    root.render(
+      <EditorStoreProvider store={store}>
+        {clouds.map((cloud) => (
+          <GlbSceneObject
+            key={cloud.id}
+            cloud={cloud}
+            effectiveVisible
+            parentMatrix={new Matrix4()}
+            parentRotation={new Quaternion()}
+            worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
+            onReady={() => didLoad(cloud.id)}
+            onError={(error) => didFail(cloud.id, error.message)}
+            onProgress={(event) => progress(cloud.id, event.fraction)}
+          />
+        ))}
+      </EditorStoreProvider>,
+    );
+  const rings = () =>
+    scene
+      .getObjectsByProperty("name", "loading")
+      .map((ring) => ring.position.x);
+
+  try {
+    await act(async () => {
+      show(entries);
+    });
+    expect(rings()).toEqual([1, 2, 3]);
+    expect(progress).toHaveBeenCalledWith("ready", 0.5);
+    await act(async () => downloads.get("/ready.glb")?.finish());
+    expect(rings()).toEqual([1, 2, 3]);
+    await act(async () => completeDecode?.());
+    expect(rings()).toEqual([2, 3]);
+    expect(didLoad.mock.calls).toEqual([["ready"]]);
+    expect(scene.getObjectByName("loaded-model")).toBe(loaded);
+
+    await act(async () => downloads.get("/failed.glb")?.fail());
+    expect(rings()).toEqual([3]);
+    expect(didFail.mock.calls).toEqual([["failed", "Download failed"]]);
+    await act(async () => {
+      show(entries.slice(0, 2));
+    });
+    expect(rings()).toEqual([]);
+    expect(downloads.get("/removed.glb")?.signal.aborted).toBe(true);
+    await act(async () => downloads.get("/removed.glb")?.finish());
+    expect(decode).toHaveBeenCalledOnce();
+    expect(didLoad).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -34,7 +34,6 @@ export function useAnchorToolShortcut() {
     function handleBlur() {
       setActiveTool(null);
     }
-
     window.addEventListener("keydown", handleKeyDown);
     window.addEventListener("keyup", handleKeyUp);
     window.addEventListener("blur", handleBlur);

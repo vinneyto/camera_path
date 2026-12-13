@@ -86,6 +86,13 @@ class ProjectRepository:
             ids = list(await session.scalars(select(ProjectRecord.id).order_by(ProjectRecord.id)))
             return [await self._load(session, project_id) for project_id in ids]
 
+    async def get_revision(self, project_id: str) -> int | None:
+        await self.initialize()
+        async with self.session_factory() as session:
+            return await session.scalar(
+                select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
+            )
+
     async def list_metadata(self) -> list[ProjectMetadata]:
         await self.initialize()
         async with self.session_factory() as session:
@@ -119,6 +126,7 @@ class ProjectRepository:
                 ProjectRecord.id,
                 ProjectRecord.name,
                 ProjectRecord.revision,
+                ProjectRecord.cover_version,
                 func.coalesce(anchors.c.anchor_count, 0).label("anchor_count"),
                 func.coalesce(segments.c.segment_count, 0).label("segment_count"),
             )
@@ -188,6 +196,7 @@ class ProjectRepository:
         return Project(
             id=record.id,
             name=record.name,
+            cover_version=record.cover_version,
             revision=record.revision,
             anchors=anchors,
             scene_points=scene_points,

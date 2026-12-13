@@ -12,10 +12,12 @@ interface ConfirmationDialogProps {
   description: string;
   children?: ReactNode;
   confirmLabel?: string;
+  confirmVariant?: "destructive-outline";
   pending?: boolean;
   error?: string;
   onConfirm: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  zIndex?: number;
 }
 
 export function ConfirmationDialog({
@@ -25,10 +27,12 @@ export function ConfirmationDialog({
   description,
   children,
   confirmLabel = "Confirm",
+  confirmVariant,
   pending = false,
   error,
   onConfirm,
   returnFocusRef,
+  zIndex = CONTEXT_MENU_Z_INDEX + 2,
 }: ConfirmationDialogProps) {
   return (
     <AlertDialog.Root
@@ -40,11 +44,11 @@ export function ConfirmationDialog({
       <AlertDialog.Portal>
         <AlertDialog.Overlay
           className="fixed inset-0 bg-black/50"
-          style={{ zIndex: CONTEXT_MENU_Z_INDEX + 1 }}
+          style={{ zIndex: zIndex - 1 }}
         />
         <AlertDialog.Content
           className="fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border bg-popover p-5 text-popover-foreground shadow-xl"
-          style={{ zIndex: CONTEXT_MENU_Z_INDEX + 2 }}
+          style={{ zIndex }}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();
           }}
@@ -74,7 +78,12 @@ export function ConfirmationDialog({
               </Button>
             </AlertDialog.Cancel>
             <Button
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant={confirmVariant}
+              className={
+                confirmVariant
+                  ? undefined
+                  : "bg-destructive text-white hover:bg-destructive/90"
+              }
               disabled={pending}
               onClick={onConfirm}
               type="button"

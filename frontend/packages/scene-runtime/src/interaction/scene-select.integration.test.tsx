@@ -66,20 +66,25 @@ async function createScene() {
         );
       });
     },
-    async pointer(type: string, options: PointerEventInit = {}) {
+    async pointer(
+      type: string,
+      options: PointerEventInit = {},
+      timeStamp?: number,
+    ) {
       await act(async () => {
-        canvas.dispatchEvent(
-          new PointerEvent(type, {
-            bubbles: true,
-            pointerId: 1,
-            isPrimary: true,
-            clientX: 60,
-            clientY: 70,
-            button: 0,
-            pointerType: "mouse",
-            ...options,
-          }),
-        );
+        const pointer = new PointerEvent(type, {
+          bubbles: true,
+          pointerId: 1,
+          isPrimary: true,
+          clientX: 60,
+          clientY: 70,
+          button: 0,
+          pointerType: "mouse",
+          ...options,
+        });
+        if (timeStamp !== undefined)
+          Object.defineProperty(pointer, "timeStamp", { value: timeStamp });
+        canvas.dispatchEvent(pointer);
       });
     },
     selected() {
@@ -322,6 +327,36 @@ it("retains logical selection when the Three.js object is recreated", async () =
     expect(test.scene.getObjectByName("model")).not.toBe(old);
     expect(test.selected()).toBe("model");
     expect(state).toHaveBeenLastCalledWith({ hovered: false, selected: true });
+  } finally {
+    await test.unmount();
+  }
+});
+
+it("reserves a mobile touch hold for the point sheet and still selects on taps", async () => {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const test = await createScene();
+  try {
+    await test.render(
+      <SceneObject sceneObjectID="model">
+        {() => (
+          <mesh>
+            <boxGeometry />
+            <meshBasicMaterial />
+          </mesh>
+        )}
+      </SceneObject>,
+    );
+    const touch = { pointerType: "touch" };
+    await test.pointer("pointerdown", touch, 100);
+    await test.pointer("pointerup", touch, 600);
+    expect(test.onSelect).not.toHaveBeenCalled();
+    await test.pointer("pointerdown", touch, 700);
+    await test.pointer("pointerup", touch, 800);
+    expect(test.selected()).toBe("model");
   } finally {
     await test.unmount();
   }

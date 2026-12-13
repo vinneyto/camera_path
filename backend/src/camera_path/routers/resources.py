@@ -42,6 +42,7 @@ from camera_path.models import (
     MotionProfileUpdate,
     OrientationTimeline,
     Project,
+    ProjectCoverUpdate,
     ProjectCreate,
     ProjectMetadata,
     ProjectUpdate,
@@ -58,6 +59,7 @@ from camera_path.models import (
     Trajectory,
 )
 from camera_path.repositories import ProjectNotFoundError
+from camera_path.request_logging import log_request_failure
 from camera_path.routers.auth import (
     AuthenticatedRoute,
     ClientDestructivePermission,
@@ -81,7 +83,9 @@ from camera_path.routers.dependencies import (
     TrajectoryServiceDep,
     parse_if_match,
 )
+from camera_path.routers.resource_events import ResourceEventResponse
 from camera_path.services.anchors import AnchorAssetReplacement, AnchorReplacementResult
+from camera_path.services.project_covers import get_cover, set_cover
 
 router = APIRouter(route_class=AuthenticatedRoute)
 
@@ -90,6 +94,7 @@ def _metadata(project: Project) -> ProjectMetadata:
     return ProjectMetadata(
         id=project.id,
         name=project.name,
+        cover_version=project.cover_version,
         revision=project.revision,
         anchor_count=len(project.anchors),
         segment_count=len(project.segments),
@@ -156,6 +161,56 @@ async def get_project(
     project = await service.get_project_metadata(project_id)
     _with_revision(response, project)
     return project
+
+
+@router.put(
+    "/projects/{project_id}/cover",
+    response_model=ProjectMetadata,
+    tags=["Projects"],
+    summary="Set or remove the project cover",
+    description="Attach a ready PNG, JPEG or WebP library image up to 20 MiB. Null removes it.",
+    operation_id="setProjectCover",
+    responses=MUTATION_ERROR_RESPONSES,
+)
+@client_authenticated
+async def set_project_cover(
+    project_id: str,
+    data: ProjectCoverUpdate,
+    service: ProjectServiceDep,
+    request: Request,
+    response: Response,
+    _guard: MutationGuard,
+) -> ProjectMetadata:
+    project = await set_cover(
+        service.repository,
+        request.app.state.library_service,
+        project_id,
+        request.state.project_write_revision,
+        str(data.asset_id) if data.asset_id else None,
+    )
+    _with_revision(response, project)
+    return project
+
+
+@router.get(
+    "/projects/{project_id}/cover/{version}",
+    response_class=Response,
+    tags=["Projects"],
+    summary="Read the current public project cover",
+    description="Return the JPEG copy attached to the public project at this version.",
+    operation_id="getProjectCover",
+    responses={
+        200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+        404: ERROR_RESPONSES[404],
+    },
+)
+async def get_project_cover(project_id: str, version: str, service: ProjectServiceDep) -> Response:
+    image = await get_cover(service.repository, project_id, version)
+    return Response(
+        image,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.patch(
@@ -1311,11 +1366,36 @@ async def stream_chat_message(
                 else:
                     payload = {"text": event["text"]}
                 yield _sse(event["type"], payload)
-        except (ProjectNotFoundError, RuntimeError) as error:
-            yield _sse("error", {"code": "stream_error", "detail": str(error)})
+        except ProjectNotFoundError:
+            yield _sse("error", {"code": "stream_error", "detail": "Project not found."})
+        except RuntimeError as error:
+            status = 502 if isinstance(error, AgentUpstreamError) else 500
+            log_request_failure(request, error, status)
+            yield _sse(
+                "error",
+                {"code": "stream_error", "detail": "Chat response failed. Please try again."},
+            )
         finally:
             if close := getattr(stream, "aclose", None):
                 with CancelScope(shield=True):
                     await close()
 
     return ChatStreamingResponse(events())
+
+
+@router.get(
+    "/projects/{project_id}/events",
+    tags=["Projects"],
+    summary="Stream committed project updates",
+    description="Send the current project revision on connection and after committed edits.",
+    operation_id="streamProjectUpdates",
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        404: ERROR_RESPONSES[404],
+        429: {"description": "Too many concurrent project update streams."},
+    },
+)
+async def stream_project_updates(project_id: str, request: Request) -> StreamingResponse:
+    service = request.app.state.project_event_streams
+    return ResourceEventResponse(service, await service.subscribe(project_id))

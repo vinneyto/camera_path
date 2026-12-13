@@ -20,4 +20,9 @@ it("clears damping without moving the camera or target", () => {
   expect(camera.position.distanceTo(position)).toBeLessThan(1e-10);
   expect(1 - Math.abs(camera.quaternion.dot(quaternion))).toBeLessThan(1e-10);
   expect(controls.target.distanceTo(target)).toBeLessThan(1e-10);
+  expect(controls.enableDamping).toBe(true);
+  controls.setAzimuthalAngle(controls.getAzimuthalAngle() + 0.5);
+  const afterNewGesture = camera.position.clone();
+  controls.update();
+  expect(camera.position.distanceTo(afterNewGesture)).toBeGreaterThan(1e-4);
 });

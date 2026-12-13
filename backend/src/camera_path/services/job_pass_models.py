@@ -157,6 +157,11 @@ JOB_DEFINITION_EXAMPLE = {
 
 
 class JobDefinition(ContractModel):
+    project_id: UUID | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Project whose editor should show this job.",
+    )
     schema_version: Literal[1] = 1
     passes: list[JobPass] = Field(
         max_length=100,

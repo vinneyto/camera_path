@@ -88,6 +88,16 @@ export class SparkGaussianRenderingBackend implements GaussianRenderingBackend {
           }
         : { fileBytes: source.buffer, fileName: source.name }),
       raycastable: true,
+      onProgress: ({ lengthComputable, loaded, total }) => {
+        if (options.signal?.aborted) return;
+        const totalBytes = lengthComputable && total > 0 ? total : null;
+        options.onProgress?.({
+          phase: "download",
+          loadedBytes: loaded,
+          totalBytes,
+          fraction: totalBytes ? Math.min(loaded / totalBytes, 1) * 0.9 : null,
+        });
+      },
     });
     mesh.name =
       options.name ??

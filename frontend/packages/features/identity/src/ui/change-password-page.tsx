@@ -2,6 +2,7 @@
 
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useAuthMethod } from "@camera-path/api/identity/use-auth-method";
 import { Button, Input } from "@camera-path/ui-kit";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
@@ -9,6 +10,7 @@ import { ProfileControl } from "./profile-control";
 
 export function ChangePasswordPage() {
   const auth = useAuth();
+  const method = useAuthMethod();
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [saved, setSaved] = useState(false);
@@ -16,7 +18,7 @@ export function ChangePasswordPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!auth.canEdit || auth.pending) return;
+    if (method.data !== "password" || !auth.canEdit || auth.pending) return;
     setError("");
     setSaved(false);
     if (current === password) {
@@ -49,7 +51,17 @@ export function ChangePasswordPage() {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-5 px-5 py-12">
       <h1 className="text-xl font-semibold">Change password</h1>
-      {auth.loading ? (
+      {method.data === "authentik" ? (
+        <p className="text-sm text-muted-foreground">
+          Manage your password in Authentik.
+        </p>
+      ) : !method.data && method.isError ? (
+        <p role="alert">
+          Could not load the sign-in method. Reload to try again.
+        </p>
+      ) : !method.data ? (
+        <p role="status">Checking the sign-in method…</p>
+      ) : auth.loading ? (
         <p role="status">Checking your session…</p>
       ) : auth.canEdit ? (
         <form className="space-y-4" method="post" onSubmit={submit}>

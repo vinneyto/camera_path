@@ -105,7 +105,7 @@ class AuthService:
     def issue_token(self, session, editor) -> dict:
         now = self.now()
         expires = now + self.ttl
-        if editor.temporary_password_expires_at is not None:
+        if self.second_factor != "authentik" and editor.temporary_password_expires_at is not None:
             expires = min(expires, editor.temporary_password_expires_at)
             if expires <= now:
                 raise self.unauthorized()
@@ -216,6 +216,7 @@ class AuthService:
         *,
         session_id: str | None = None,
     ) -> dict:
+        self.require_local_password()
         self.signing_secret()
         # Legacy non-email editor records cannot authenticate; replace them explicitly via CLI.
         try:
@@ -325,6 +326,7 @@ class AuthService:
         return editor
 
     async def verify(self, challenge_id: str, code: str, source: str) -> dict:
+        self.require_local_password()
         self.signing_secret()
         await self.throttle("verify", source)
         async with self.repository.sessions.begin() as session:
@@ -336,6 +338,7 @@ class AuthService:
         raise HTTPException(401, "Invalid or expired code; retry or start again")
 
     async def resend(self, challenge_id: str, source: str) -> dict:
+        self.require_local_password()
         self.signing_secret()
         await self.throttle("resend", source)
         now = self.now()
@@ -411,6 +414,7 @@ class AuthService:
             await self.repository.revoke_session(session, session_id)
 
     async def change_password(self, token: str | None, current: str, new: str, source: str) -> dict:
+        self.require_local_password()
         username, session_id = await self.principal(token)
         if not MIN_EDITOR_PASSWORD_LENGTH <= len(new) <= MAX_EDITOR_PASSWORD_LENGTH:
             raise HTTPException(400, "Invalid new password length")
@@ -435,6 +439,10 @@ class AuthService:
             editor.temporary_password_expires_at = None
             await self.repository.revoke_credentials(session)
             return self.issue_token(session, editor)
+
+    def require_local_password(self) -> None:
+        if self.second_factor == "authentik":
+            raise HTTPException(409, "Sign in with Authentik")
 
     @staticmethod
     def password_hash_for_verification(editor: EditorRecord | None) -> str:

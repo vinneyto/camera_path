@@ -12,7 +12,13 @@ const CommandRegistrationContext = createContext<CommandRegistration | null>(
   null,
 );
 
-export function CommandsProvider({ children }: { children: ReactNode }) {
+export function CommandsProvider({
+  children,
+  floatingOnMobile,
+}: {
+  children: ReactNode;
+  floatingOnMobile?: boolean;
+}) {
   const [entries, setEntries] = useState(new Map<string, CommandState>());
   // Registrars must not subscribe to the changing list they publish into.
   const [registration] = useState<CommandRegistration>(() => ({
@@ -44,7 +50,12 @@ export function CommandsProvider({ children }: { children: ReactNode }) {
   return (
     <CommandRegistrationContext value={registration}>
       {children}
-      {commands.length > 0 && <CommandPalette commands={commands} />}
+      {commands.length > 0 && (
+        <CommandPalette
+          commands={commands}
+          floatingOnMobile={floatingOnMobile}
+        />
+      )}
       {[...entries].map(([owner, entry]) =>
         entry.error ? (
           <p key={owner} role="alert" className="text-xs text-destructive">

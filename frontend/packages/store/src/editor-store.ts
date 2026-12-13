@@ -1,5 +1,6 @@
 import type {
   CameraMode,
+  MobilePointSelection,
   PlaybackState,
   ToolState,
   SceneWidgetMode,
@@ -9,6 +10,7 @@ export interface EditorState {
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
   tool: ToolState;
+  mobilePointSelection: MobilePointSelection | null;
   chatComposer: { message: string };
   sceneInteraction: {
     hoveredObjectId: string | null;
@@ -23,6 +25,7 @@ export function createEditorStore(): EditorStoreApi {
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },
+    mobilePointSelection: null,
     chatComposer: { message: "" },
     sceneInteraction: {
       hoveredObjectId: null,

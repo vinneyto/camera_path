@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { getProjectCover } from "@camera-path/api/client/generated/client";
+
 import {
   forgetProjectRevision,
   orvalFetch,
@@ -58,4 +60,25 @@ describe("resource revision transport", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(result.data).toEqual([{ id: "a" }]);
   });
+});
+
+it("returns the project cover as a JPEG blob through the generated client", async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response(jpeg, {
+      headers: { "Content-Type": "image/jpeg" },
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+
+  const result = await getProjectCover(projectId, "cover-version");
+  expect(fetcher).toHaveBeenCalledWith(
+    `/api/v1/projects/${projectId}/cover/cover-version`,
+    expect.objectContaining({ method: "GET" }),
+  );
+  expect(result.status).toBe(200);
+  expect(result.data).toBeInstanceOf(Blob);
+  const blob = result.data as Blob;
+  expect(blob.type).toBe("image/jpeg");
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(jpeg);
 });

@@ -14,6 +14,8 @@ import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surfac
 const sparkState = vi.hoisted(() => ({
   disposedMeshes: 0,
   disposedRenderers: 0,
+  onProgress: undefined as
+    ((event: Partial<ProgressEvent>) => void) | undefined,
 }));
 
 vi.mock("@sparkjsdev/spark", async () => {
@@ -43,8 +45,15 @@ vi.mock("@sparkjsdev/spark", async () => {
     },
     SplatMesh: class extends Object3D {
       initialized = Promise.resolve(this);
-      constructor(readonly options: { url: string; raycastable: boolean }) {
+      constructor(
+        readonly options: {
+          url: string;
+          raycastable: boolean;
+          onProgress: (event: Partial<ProgressEvent>) => void;
+        },
+      ) {
         super();
+        sparkState.onProgress = options.onProgress;
       }
       getBoundingBox() {
         return new Box3(new Vector3(-1, -1, -1), new Vector3(1, 1, 1));
@@ -100,10 +109,20 @@ describe("Spark reference backend", () => {
     } as unknown as WebGLRenderer;
     const backend = new SparkGaussianRenderingBackend({ renderer });
 
+    const onProgress = vi.fn();
+    const controller = new AbortController();
     const cloud = await backend.createCloud(
       { kind: "url", url: "/api/v1/library/asset/content", format: "sog" },
-      { name: "cloud-1" },
+      { name: "cloud-1", onProgress, signal: controller.signal },
     );
+    sparkState.onProgress?.({ loaded: 10, total: 20, lengthComputable: true });
+    sparkState.onProgress?.({ loaded: 10, total: 0, lengthComputable: false });
+    controller.abort();
+    sparkState.onProgress?.({ loaded: 20, total: 20, lengthComputable: true });
+    expect(onProgress.mock.calls.map(([event]) => event.fraction)).toEqual([
+      0.45,
+      null,
+    ]);
     expect(cloud.object).toMatchObject({ options: { fileType: "pcsogszip" } });
     expect(cloud.object.parent).toBeNull();
     expect(cloud.object.name).toBe("cloud-1");

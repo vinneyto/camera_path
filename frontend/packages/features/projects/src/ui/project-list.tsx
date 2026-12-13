@@ -1,16 +1,13 @@
 "use client";
 import { EditorOnly } from "../ports/editor-only";
 
-import { ArrowRight, Box, LoaderCircle } from "lucide-react";
-import Link from "next/link";
+import { LoaderCircle } from "lucide-react";
 import { useState } from "react";
 
 import type { ProjectMetadata } from "@camera-path/types/api";
-import {
-  Card,
-  ContextMenu,
-  type ContextMenuPosition,
-} from "@camera-path/ui-kit";
+import { getGetProjectCoverUrl } from "@camera-path/api/client/generated/client";
+import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
+import { ListCard } from "@camera-path/ui-kit/list-card";
 
 interface ProjectListProps {
   deletingProjectId?: string;
@@ -47,36 +44,34 @@ export function ProjectList({
 
   return (
     <>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {projects.map((project) => (
-          <Link
-            href={`/projects/${project.id}`}
-            key={project.id}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setMenu({ project, x: event.clientX, y: event.clientY });
-            }}
-          >
-            <Card className="group flex items-center gap-3 p-3 transition-colors hover:bg-accent">
-              <div className="flex size-8 items-center justify-center rounded-md bg-secondary">
-                {deletingProjectId === project.id ? (
-                  <LoaderCircle className="size-4 animate-spin" />
-                ) : (
-                  <Box className="size-4" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-medium">{project.name}</p>
-                <p className="text-[10px] text-muted-foreground">
-                  {project.anchor_count} anchors · {project.segment_count}{" "}
-                  segments
-                </p>
-              </div>
-              <ArrowRight className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-            </Card>
-          </Link>
+          <li key={project.id}>
+            <ListCard
+              href={`/projects/${project.id}`}
+              title={project.name}
+              thumbnailUrl={
+                project.cover_version
+                  ? getGetProjectCoverUrl(
+                      encodeURIComponent(project.id),
+                      encodeURIComponent(project.cover_version),
+                    )
+                  : null
+              }
+              busy={deletingProjectId === project.id}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenu({ project, x: event.clientX, y: event.clientY });
+              }}
+            >
+              <p className="text-[11px] text-muted-foreground">
+                {project.anchor_count} anchors · {project.segment_count}{" "}
+                segments
+              </p>
+            </ListCard>
+          </li>
         ))}
-      </div>
+      </ul>
       <EditorOnly>
         <ContextMenu
           items={

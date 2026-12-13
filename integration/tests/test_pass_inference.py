@@ -239,6 +239,8 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
         ),
     )
     job_id = b.request("POST", JOBS, 201, json={"definition": plan}).json()["id"]
+    rows = b.request("GET", project.path + "/generation-jobs", auth=False).json()
+    assert [(job["id"], job["pass_based"]) for job in rows] == [(job_id, True)]
     b.request("POST", f"{JOBS}/{job_id}/start")
     path = attempt_path(job_id)
     bearer = pair(b)
@@ -246,6 +248,7 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
     url = b.url.replace("http:", "ws:", 1) + WORKERS + "/commands"
     with connect(url, additional_headers=bearer, open_timeout=5) as socket:
         assert json.loads(socket.recv(timeout=5))["job_id"] == job_id
+        assert b.request("GET", WORKERS + "/status").json()["pass_jobs_connected"]
         claim = worker_request(
             b, bearer, "POST", path + "/claim", json={"claim_id": str(uuid4())}
         ).json()
@@ -288,9 +291,21 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
             worker_request(b, bearer, "POST", route + "/start", json=attempt)
             revision = worker_request(b, bearer, "GET", project.path).headers["etag"]
             headers = {**bearer, "If-Match": revision}
-            result = worker_request(
-                b, headers, "POST", route + "/replace-anchor", json=attempt
-            ).json()
+            with b.client.stream("GET", project.path + "/events") as stream:
+                assert stream.status_code == 200
+                updates = stream.iter_lines()
+                current = int(revision.strip('"'))
+                assert next(updates) == "event: project-revision"
+                assert json.loads(next(updates).removeprefix("data: ")) == {"revision": current}
+                assert next(updates) == ""
+                result = worker_request(
+                    b, headers, "POST", route + "/replace-anchor", json=attempt
+                ).json()
+                assert next(updates) == "event: project-revision"
+                assert json.loads(next(updates).removeprefix("data: ")) == {"revision": current + 1}
+            if placement != place_ids[-1]:
+                assert result["status"] == "running"
+                assert len(project.get("/scene-objects").json()) == place_ids.index(placement) + 1
             assert (
                 worker_request(b, headers, "POST", route + "/replace-anchor", json=attempt).json()
                 == result

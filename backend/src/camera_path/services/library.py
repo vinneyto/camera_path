@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from asyncio import Lock
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
@@ -116,6 +119,10 @@ class LibraryService:
     def __init__(self, repository: LibraryRepository, storage: LibraryStorage) -> None:
         self.repository, self.storage = repository, storage
         self.clouds = SceneObjectRepository(repository.sessions)
+        self._asset_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
+
+    def _asset_lock(self, asset_id: str) -> Lock:
+        return self._asset_locks.setdefault(asset_id, Lock())
 
     async def _model(self, record: LibraryAssetRecord, request: Request) -> LibraryAsset:
         ready = record.status == LibraryAssetStatus.READY
@@ -191,6 +198,13 @@ class LibraryService:
         await self.delete_many([asset_id])
 
     async def delete_many(self, asset_ids: list[str]) -> None:
+        # Acquire these before SQLite so a deletion waiting for promotion cannot block writers.
+        async with AsyncExitStack() as locks:
+            for asset_id in sorted(set(asset_ids)):
+                await locks.enter_async_context(self._asset_lock(asset_id))
+            await self._delete_many(asset_ids)
+
+    async def _delete_many(self, asset_ids: list[str]) -> None:
         async with self.repository.sessions.begin() as session:
             await session.execute(text("BEGIN IMMEDIATE"))
             records = []
@@ -315,6 +329,12 @@ class LibraryService:
         request: Request,
         *,
         project_revision: tuple[str, int] | None = None,
+    ) -> LibraryAsset:
+        async with self._asset_lock(asset_id):
+            return await self._complete(asset_id, request, project_revision)
+
+    async def _complete(
+        self, asset_id: str, request: Request, project_revision: tuple[str, int] | None
     ) -> LibraryAsset:
         async with self.repository.sessions() as session:
             if project_revision is not None:

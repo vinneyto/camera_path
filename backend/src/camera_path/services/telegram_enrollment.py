@@ -40,7 +40,7 @@ class TelegramEnrollment:
 
     @property
     def available(self) -> bool:
-        return self.bot is not None and self.auth.second_factor != "off"
+        return self.bot is not None and self.auth.second_factor in {"email", "telegram"}
 
     @property
     def can_unlink(self) -> bool:

@@ -30,11 +30,13 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.user_settings import UserSettingsRepository
+from camera_path.request_logging import RequestFailureLogging, log_request_failure
 from camera_path.routers.api import router as business_router
 from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
+from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
 from camera_path.routers.jobs import router as jobs_router
@@ -56,12 +58,14 @@ from camera_path.services import (
 from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
+from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
+from camera_path.services.comment_pins import CommentPins
 from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
-from camera_path.services.job_events import JobEventStreams
+from camera_path.services.job_events import JobEventStreams, ResourceEventStreams
 from camera_path.services.job_pass_models import PASS_OUTPUTS
 from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
@@ -83,12 +87,17 @@ ETAG_OPERATION_IDS = {
     "getProject",
     "listAnchors",
     "updateProject",
+    "setProjectCover",
     "resetProject",
     "createAnchor",
     "updateAnchor",
     "deleteAnchor",
     "replaceAnchorWithAsset",
     "listScenePoints",
+    "listCommentPins",
+    "createCommentPin",
+    "updateCommentPin",
+    "deleteCommentPin",
     "createScenePoint",
     "updateScenePoint",
     "deleteScenePoint",
@@ -240,6 +249,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         openapi_tags=[
             {"name": "Projects", "description": "Project lifecycle and metadata."},
             {"name": "Anchors", "description": "Lifted trajectory anchors."},
+            {
+                "name": "Comment pins",
+                "description": "Plain-text comments at world-space positions.",
+            },
             {"name": "Scene points", "description": "Named world-space reference points."},
             {"name": "Trajectory", "description": "Trajectory segments and compilation."},
             {"name": "Timelines", "description": "Motion and camera control timelines."},
@@ -259,30 +272,45 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         ],
     )
     application.state.project_service = project_service
+    application.state.comment_pins = CommentPins(project_repository)
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)
     async def library_error(request: Request, error: LibraryError) -> JSONResponse:
+        if error.status >= 500:
+            log_request_failure(request, error, error.status)
         return JSONResponse(
             status_code=error.status,
             content=_error_content(request, error.code, error.code, error.field_errors),
         )
 
     @application.exception_handler(LibraryStorageError)
-    async def storage_error(request: Request, _: LibraryStorageError) -> JSONResponse:
+    async def storage_error(request: Request, error: LibraryStorageError) -> JSONResponse:
+        log_request_failure(request, error, 502)
         return JSONResponse(
             status_code=502,
             content=_error_content(request, "storage_unavailable", "Library storage unavailable"),
         )
 
     application.state.job_service = job_service
-    application.state.job_event_streams = JobEventStreams(job_service.status)
+    application.state.job_event_streams = JobEventStreams(job_service.event_snapshot)
+    application.state.project_event_streams = ResourceEventStreams(
+        project_repository.get_revision,
+        "project-revision",
+        lambda revision: {"revision": revision},
+        lambda _revision: True,
+    )
     application.state.pass_job_service = pass_job_service
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
+    )
+    application.state.authentik_editor = (
+        AuthentikEditor(application.state.auth_service)
+        if configured.auth_second_factor == "authentik"
+        else None
     )
     application.state.telegram_enrollment = TelegramEnrollment(
         application.state.auth_service, dependencies.telegram_bot
@@ -315,6 +343,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         else None
     )
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
+    application.add_middleware(RequestFailureLogging)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=configured.cors_origin_list,
@@ -409,6 +438,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
 
     @application.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:
+        if error.status_code >= 500:
+            log_request_failure(request, error, error.status_code)
         codes = {
             404: "not_found",
             409: "reference_conflict",
@@ -434,6 +465,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(chat_attachment_router, prefix=API_PREFIX)
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
+    application.include_router(comment_pin_router, prefix=API_PREFIX)
     application.include_router(profile_router, prefix=API_PREFIX)
     application.include_router(business_router, include_in_schema=False)
 
@@ -457,7 +489,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if not path.startswith(f"{API_PREFIX}/"):
                 continue
             for method, operation in path_item.items():
-                if method not in {"post", "patch", "delete"} or (
+                if method not in {"post", "put", "patch", "delete"} or (
                     "{project_id}" not in path
                     and operation.get("operationId") != "replaceInferencePassAnchor"
                 ):

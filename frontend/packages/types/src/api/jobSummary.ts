@@ -23,6 +23,7 @@ export interface JobSummary {
   inference_command?: JobSummaryInferenceCommand;
   /** Explicit job name or an automatic name saved at creation. */
   name: string | null;
+  pass_based?: boolean;
   prompt: string | null;
   scene_placement?: JobScenePlacement | null;
   started_at: string | null;

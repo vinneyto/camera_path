@@ -79,12 +79,11 @@ Explain every resulting change briefly after the tools finish."""
 
 
 @contextmanager
-def _openai_errors(*, streaming: bool = False) -> Iterator[None]:
+def _openai_errors() -> Iterator[None]:
     try:
         yield
     except OpenAIError as error:
-        detail = str(error) if streaming else "OpenAI request failed"
-        raise AgentUpstreamError(detail) from error
+        raise AgentUpstreamError("OpenAI request failed") from error
 
 
 class TrajectoryAgent:
@@ -256,7 +255,7 @@ class TrajectoryAgent:
         access = CommandAccess(CommandCaller.CHAT, project_id, True, allow_destructive)
         expected_revision = draft.revision
         baseline = draft.model_copy(deep=True)
-        with _openai_errors(streaming=True):
+        with _openai_errors():
             client = AsyncOpenAI(api_key=self.api_key)
         inputs: list[Any] = await self._inputs(draft)
         answer_parts: list[str] = []
@@ -264,7 +263,7 @@ class TrajectoryAgent:
         for _ in range(MAX_TOOL_ROUNDS):
             round_start = len(answer_parts)
             response = None
-            with _openai_errors(streaming=True):
+            with _openai_errors():
                 stream = await client.responses.create(
                     model=self.model,
                     instructions=SYSTEM_PROMPT + (JOB_PROMPT if self.scene_tools else ""),

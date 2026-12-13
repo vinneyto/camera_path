@@ -18,4 +18,5 @@ export function stopOrbitControlsInertia(controls: OrbitControls): void {
   controls.target.copy(target);
   controls.update();
   controls.enableDamping = enableDamping;
+  camera.updateMatrixWorld();
 }

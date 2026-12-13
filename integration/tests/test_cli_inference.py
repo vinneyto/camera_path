@@ -129,6 +129,8 @@ def test_cli_inference_survives_restart_and_publishes_each_job_once(tmp_path):
             "connected": False,
             "capabilities": [],
             "available_capabilities": [],
+            "pass_jobs_connected": False,
+            "pass_jobs_capabilities": [],
         }
         bearer, other = pair(backend), pair(backend)
         backend.stop()
@@ -144,6 +146,7 @@ def test_cli_inference_survives_restart_and_publishes_each_job_once(tmp_path):
             claim = turn(backend, socket, bearer, painter)
             status = backend.request("GET", WORKERS + "/status").json()
             assert status["connected"] and not status["available_capabilities"]
+            assert not status["pass_jobs_connected"]
             put_id = stage(backend, bearer, painter, claim, "png", PNG)
             base = attempt_path(painter["id"])
             manifest = {"attempt_id": claim["attempt_id"], "image_upload_id": put_id}

@@ -13,7 +13,7 @@ import {
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { Anchor, Vec3 } from "@camera-path/types/project";
+import type { Anchor } from "@camera-path/types/project";
 import { useEffect } from "react";
 import { getAnchorLabel } from "../lib/get-anchor-label";
 import { useActiveEditorTool } from "../ports/use-active-editor-tool";
@@ -24,8 +24,7 @@ import { AnchorMarker } from "./anchor-marker";
 import { AnchorPlacementPreview } from "./anchor-placement-preview";
 import { useAnchorHeightEditing } from "./use-anchor-height-editing";
 import { useAnchorPlacement } from "./use-anchor-placement";
-import { ANCHOR_TRANSFORM_PRECISION } from "../constants";
-import { ANCHOR_PLACEMENT_HEIGHT } from "./anchor-placement-constants";
+import { createSurfaceAnchor } from "./create-surface-anchor";
 const EMPTY: Anchor[] = [];
 export function AnchorsScene() {
   const query = useAnchors();
@@ -43,17 +42,7 @@ export function AnchorsScene() {
   const placement = useAnchorPlacement({
     onPlace: (position, normal) => {
       if (!busy && canEdit)
-        add.mutate({
-          label: getAnchorLabel(items),
-          surface_position: position.map((v) =>
-            Number(v.toFixed(ANCHOR_TRANSFORM_PRECISION)),
-          ) as Vec3,
-          surface_normal: normal.map((v) =>
-            Number(v.toFixed(ANCHOR_TRANSFORM_PRECISION)),
-          ) as Vec3,
-          lift: ANCHOR_PLACEMENT_HEIGHT,
-          lift_axis: "world_up",
-        });
+        add.mutate(createSurfaceAnchor(items, position, normal));
     },
   });
   const height = useAnchorHeightEditing({
