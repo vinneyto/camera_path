@@ -22,7 +22,12 @@ export function ThemeProvider({
   const [theme, setTheme] = useState<Theme>("dark");
 
   useEffect(() => {
-    const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    let storedTheme = null;
+    try {
+      storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    } catch {
+      // Storage can be blocked; keep the application mounted with the default.
+    }
     const initialTheme = storedTheme === "light" ? "light" : "dark";
     applyTheme(initialTheme);
     const updateTheme = window.setTimeout(() => setTheme(initialTheme), 0);
@@ -34,7 +39,11 @@ export function ThemeProvider({
     toggleTheme: () => {
       setTheme((currentTheme) => {
         const nextTheme = currentTheme === "dark" ? "light" : "dark";
-        window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+        try {
+          window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+        } catch {
+          // Apply the theme for this session even if persistence is unavailable.
+        }
         applyTheme(nextTheme);
         return nextTheme;
       });

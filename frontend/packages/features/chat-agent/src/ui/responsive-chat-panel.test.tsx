@@ -4,9 +4,15 @@ import { useChatComposer } from "@camera-path/feature-chat-agent/model/use-chat-
 import { ResponsiveChatPanel } from "@camera-path/feature-chat-agent/ui/responsive-chat-panel";
 import {
   createEditorActions,
+  createUserSettingsActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  createUserSettingsStore,
+  EditorStoreProvider,
+  UserSettingsStoreProvider,
+} from "@camera-path/store";
 import { useState } from "react";
 import {
   act,
@@ -27,6 +33,7 @@ const media = new EventTarget();
 const viewport = new EventTarget();
 let viewportHeight = 800;
 let viewportTop = 0;
+let settings: ReturnType<typeof createUserSettingsStore>;
 const onSend = vi.fn<
   (id: string, message: string, onAccepted: () => void) => Promise<void>
 >(async () => {});
@@ -41,11 +48,13 @@ function Panel({
   const [store] = useState(() => providedStore ?? createEditorStore());
   const [actions] = useState(() => createEditorActions(store));
   return (
-    <EditorStoreProvider store={store}>
-      <EditorActionsProvider actions={actions}>
-        <ComposerPanel pending={pending} />
-      </EditorActionsProvider>
-    </EditorStoreProvider>
+    <UserSettingsStoreProvider store={settings}>
+      <EditorStoreProvider store={store}>
+        <EditorActionsProvider actions={actions}>
+          <ComposerPanel pending={pending} />
+        </EditorActionsProvider>
+      </EditorStoreProvider>
+    </UserSettingsStoreProvider>
   );
 }
 
@@ -54,7 +63,15 @@ function ComposerPanel({ pending = false }: { pending?: boolean }) {
   return (
     <ResponsiveChatPanel
       anchors={[]}
-      messages={[]}
+      messages={[
+        {
+          role: "user",
+          content: "Earlier message",
+          id: "earlier",
+          attachments: [],
+          selected_object: null,
+        },
+      ]}
       error={null}
       pending={pending}
       composer={composer}
@@ -64,6 +81,8 @@ function ComposerPanel({ pending = false }: { pending?: boolean }) {
 
 beforeEach(() => {
   mobile = true;
+  settings = createUserSettingsStore();
+  window.localStorage.clear();
   viewportHeight = 800;
   viewportTop = 0;
   vi.stubGlobal("matchMedia", () => ({
@@ -190,6 +209,33 @@ it("shows the desktop chat directly without a drawer launcher", () => {
   expect(
     screen.queryByRole("button", { name: "Open trajectory chat" }),
   ).toBeNull();
+});
+
+it("keeps the desktop panel mounted with its draft and history while hidden", () => {
+  mobile = false;
+  render(<Panel />);
+  const input = screen.getByRole("textbox");
+  const message = screen.getByText("Earlier message");
+  const actions = createUserSettingsActions(settings);
+  fireEvent.change(input, { target: { value: "Keep this draft" } });
+
+  act(() => actions.toggleDesktopChatVisibility());
+  expect(input.closest("[inert]")).toBeTruthy();
+  expect(document.body.contains(message)).toBe(true);
+
+  act(() => actions.toggleDesktopChatVisibility());
+  expect(input.closest("[inert]")).toBeNull();
+  expect(screen.getByRole("textbox")).toBe(input);
+  expect(input).toHaveProperty("value", "Keep this draft");
+  expect(screen.getByText("Earlier message")).toBe(message);
+});
+
+it("still launches the mobile chat when the desktop preference is hidden", async () => {
+  createUserSettingsActions(settings).toggleDesktopChatVisibility();
+  render(<Panel />);
+  fireEvent.click(screen.getByRole("button", { name: "Open trajectory chat" }));
+  expect(await screen.findByRole("textbox")).toBeTruthy();
+  expect(screen.getByText("Earlier message")).toBeTruthy();
 });
 
 it("keeps keyboard focus in the drawer while an agent request is pending", async () => {

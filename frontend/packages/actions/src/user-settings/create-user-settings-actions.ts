@@ -10,6 +10,8 @@ import type { UserSettings, UserSettingsUpdate } from "@camera-path/types/api";
 import { EDITOR_SETTINGS_KEY } from "./editor-settings-key";
 import { readEditorSettings } from "./read-editor-settings";
 
+const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
+
 /** Persistence, mutation status and renderer reloads belong to actions, not selectors. */
 export function createUserSettingsActions(store: UserSettingsStoreApi) {
   let canEdit = false;
@@ -120,6 +122,27 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     load,
     retry: load,
     save,
+    restoreDesktopChatVisibility() {
+      try {
+        const saved = window.localStorage.getItem(CHAT_VISIBILITY_KEY);
+        patch({ desktopChatVisible: saved !== "false" });
+      } catch {
+        // The default and in-memory state remain usable without storage.
+      }
+    },
+    toggleDesktopChatVisibility() {
+      const desktopChatVisible =
+        !store.getState().userSettings.desktopChatVisible;
+      patch({ desktopChatVisible });
+      try {
+        window.localStorage.setItem(
+          CHAT_VISIBILITY_KEY,
+          String(desktopChatVisible),
+        );
+      } catch {
+        // The user's choice still applies for this application session.
+      }
+    },
     setCanEdit(value: boolean) {
       if (value !== canEdit) {
         canEdit = value;

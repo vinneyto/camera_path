@@ -2,6 +2,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 export interface UserSettingsState {
   userSettings: {
+    desktopChatVisible: boolean;
     webGpuTileRenderer: boolean;
     showGrid: boolean;
     gaussianDpr: "1x" | "system";
@@ -17,6 +18,7 @@ export type UserSettingsStoreApi = StoreApi<UserSettingsState>;
 export function createUserSettingsStore(): UserSettingsStoreApi {
   return createStore<UserSettingsState>(() => ({
     userSettings: {
+      desktopChatVisible: true,
       webGpuTileRenderer: false,
       showGrid: true,
       gaussianDpr: "1x",

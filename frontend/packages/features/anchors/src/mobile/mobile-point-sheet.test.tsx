@@ -14,6 +14,7 @@ import { MobilePointSheet } from "./mobile-point-sheet";
 
 const state = vi.hoisted(() => ({
   canEdit: true,
+  text: "<b>Note</b>",
   comment: vi.fn(),
   object: vi.fn(),
   reset: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
   useCommentPins: () => ({
     data: {
       status: 200,
-      data: [{ id: "pin", position: [1, 2, 3], text: "<b>Note</b>" }],
+      data: [{ id: "pin", position: [1, 2, 3], text: state.text }],
     },
   }),
 }));
@@ -68,6 +69,7 @@ function open(selection = surface) {
 beforeEach(() => {
   vi.clearAllMocks();
   state.canEdit = true;
+  state.text = "<b>Note</b>";
 });
 afterEach(() => {
   cleanup();
@@ -186,6 +188,7 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
     position: [1, 2, 3],
     top: 40,
     bottom: 350,
+    markerHalfHeight: 14,
   });
   act(() => {
     viewport.offsetTop = 70;
@@ -197,6 +200,7 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
     position: [1, 2, 3],
     top: 70,
     bottom: 210,
+    markerHalfHeight: 14,
   });
   unmount();
   expect(onFrameChange).toHaveBeenLastCalledWith(null);
@@ -213,8 +217,10 @@ it("discards an unsaved draft on close", () => {
 it("shows the saved text to a viewer without mutation actions", () => {
   state.canEdit = false;
   open(pin);
-  expect(screen.getByText("<b>Note</b>")).toBeTruthy();
+  expect(screen.getByText("<b>Note</b>").tagName).toBe("P");
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /note/i })).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "More" })).toBeNull();
 });
 
@@ -238,10 +244,17 @@ it("uses More to delete the pin without removing a scene object", async () => {
 });
 
 it("edits a saved pin through the existing pin composer", async () => {
+  state.text = `<b>Note</b>\n${"long".repeat(40)}`;
   const close = open(pin);
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  const frame = screen.getByRole("button", { name: /note/i });
+  expect(frame.textContent).toContain(state.text);
+  const focusedDuringClick = vi.fn(() => document.activeElement);
+  document.addEventListener("click", focusedDuringClick, { once: true });
+  fireEvent.click(frame);
   const field = screen.getByRole<HTMLTextAreaElement>("textbox");
-  expect(field.value).toBe("<b>Note</b>");
+  expect(focusedDuringClick.mock.results[0]?.value).toBe(field);
+  expect(field.value).toBe(state.text);
   fireEvent.change(field, { target: { value: "Updated note" } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());

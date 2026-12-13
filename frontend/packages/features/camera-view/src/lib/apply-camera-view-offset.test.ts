@@ -67,7 +67,7 @@ describe("applyCameraViewOffset", () => {
     const pin = new Vector3(0.5, -1.5, -5).applyMatrix4(camera.matrixWorld);
     const pose = camera.matrixWorld.clone();
     const before = pin.clone().project(camera);
-    const focus = { position: pin, top: 60, bottom: 300 };
+    const focus = { position: pin, top: 60, bottom: 300, markerHalfHeight: 14 };
 
     applyCameraViewOffset(camera, VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 200, focus);
     applyCameraViewOffset(camera, VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 200, focus);
@@ -79,23 +79,61 @@ describe("applyCameraViewOffset", () => {
     expect(camera.matrixWorld.equals(pose)).toBe(true);
   });
 
-  it("recalculates after the visible bounds change and restores timeline-only framing", () => {
-    const camera = new PerspectiveCamera(42, 1.5, 0.01, 100);
-    const position = new Vector3(0, 0.5, -2);
-    const screenY = () => (1 - position.clone().project(camera).y) * 400;
-    applyCameraViewOffset(camera, VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 200, {
-      position,
-      top: 0,
-      bottom: 760,
-    });
-    expect(screenY()).toBeCloseTo(300); // Timeline clips the bottom at 600.
-    applyCameraViewOffset(camera, VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 200, {
-      position,
-      top: 80,
-      bottom: 360,
-    });
-    expect(screenY()).toBeCloseTo(220); // Sheet already covers the timeline.
-    applyCameraViewOffset(camera, VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 200);
-    expect(projectedScreenY(camera)).toBeCloseTo(300);
-  });
+  it.each([
+    { bottomInset: 0, markerHalfHeight: 16 },
+    { bottomInset: 200, markerHalfHeight: 14 },
+  ])(
+    "shifts only a clipped marker and restores baseline (timeline inset $bottomInset)",
+    ({ bottomInset, markerHalfHeight }) => {
+      const camera = new PerspectiveCamera(42, 1.5, 0.01, 100);
+      const position = new Vector3(0, -0.3, -2);
+      const screenY = () => (1 - position.clone().project(camera).y) * 400;
+      const project = (top: number, bottom: number) =>
+        applyCameraViewOffset(
+          camera,
+          VIEWPORT_WIDTH,
+          VIEWPORT_HEIGHT,
+          bottomInset,
+          {
+            position,
+            top,
+            bottom,
+            markerHalfHeight,
+          },
+        );
+
+      applyCameraViewOffset(
+        camera,
+        VIEWPORT_WIDTH,
+        VIEWPORT_HEIGHT,
+        bottomInset,
+      );
+      const baseline = camera.projectionMatrix.clone();
+      const baselineY = screenY();
+
+      project(0, baselineY + markerHalfHeight + 1);
+      expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+
+      // The center still fits, but the lower edge is behind the sheet.
+      const sheetTop = baselineY + markerHalfHeight - 1;
+      project(0, sheetTop);
+      expect(screenY()).toBeCloseTo(sheetTop / 2);
+      project(0, sheetTop);
+      expect(screenY()).toBeCloseTo(sheetTop / 2);
+
+      project(50, sheetTop - 60);
+      expect(screenY()).toBeCloseTo((sheetTop - 10) / 2);
+      project(0, baselineY + markerHalfHeight + 1);
+      expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+
+      project(0, sheetTop);
+      applyCameraViewOffset(
+        camera,
+        VIEWPORT_WIDTH,
+        VIEWPORT_HEIGHT,
+        bottomInset,
+      );
+      expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+    },
+  );
 });

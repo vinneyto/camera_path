@@ -2,7 +2,10 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { UserSettingsActions } from "./create-user-settings-actions";
 
-type PublicActions = Pick<UserSettingsActions, "save" | "retry">;
+type PublicActions = Pick<
+  UserSettingsActions,
+  "save" | "retry" | "toggleDesktopChatVisibility"
+>;
 const Context = createContext<PublicActions | null>(null);
 
 export function UserSettingsActionsProvider({

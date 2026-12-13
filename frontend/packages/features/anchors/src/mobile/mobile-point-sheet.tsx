@@ -16,7 +16,8 @@ import {
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, X } from "lucide-react";
 import { useId, useRef, useState, type Ref } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
+import { MOBILE_POINT_MARKER_SIZE } from "../constants";
 import { usePointSheetPosition } from "./use-point-sheet-position";
 
 // Clear the standard portaled app dialogs as well as the scene controls.
@@ -37,6 +38,7 @@ export function MobilePointSheet({
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
+  const savedCommentInput = useRef<HTMLTextAreaElement>(null);
   const titleId = useId();
 
   const models = useSceneModels();
@@ -55,6 +57,7 @@ export function MobilePointSheet({
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
+    MOBILE_POINT_MARKER_SIZE[selection.kind] / 2,
     onFrameChange,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);
@@ -180,7 +183,7 @@ export function MobilePointSheet({
             label="Comment text"
             placeholder="Write a comment"
             sendLabel="Send comment"
-            inputRef={inputRef}
+            inputRef={surface ? inputRef : savedCommentInput}
             disabled={busy}
             maxLength={2000}
             onChange={setDraft}
@@ -189,22 +192,22 @@ export function MobilePointSheet({
               void save().catch(() => {});
             }}
           />
+        ) : pin && canEdit ? (
+          <button
+            type="button"
+            className="block min-h-10 w-full whitespace-pre-wrap rounded-xl border border-input px-2.5 py-2 text-left text-base wrap-anywhere shadow-xs focus-visible:outline-2 focus-visible:outline-ring"
+            disabled={busy}
+            onClick={() => {
+              // The composer must mount and focus inside this gesture for iOS.
+              flushSync(() => setDraft(pin.text));
+              savedCommentInput.current?.focus({ preventScroll: true });
+            }}
+          >
+            <span className="sr-only">Edit comment: </span>
+            {pin.text}
+          </button>
         ) : pin ? (
-          <div className="space-y-2">
-            <p className="whitespace-pre-wrap break-words text-sm">
-              {pin.text}
-            </p>
-            {canEdit && (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11"
-                onClick={() => setDraft(pin.text)}
-              >
-                Edit
-              </Button>
-            )}
-          </div>
+          <p className="whitespace-pre-wrap break-words text-sm">{pin.text}</p>
         ) : !surface ? (
           <p className="text-sm text-muted-foreground">
             {pins.isPending ? "Loading comment…" : "Comment unavailable."}
