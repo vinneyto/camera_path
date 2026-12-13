@@ -30,6 +30,8 @@ export interface PointFrame {
   /** Bounds in layout viewport CSS pixels. */
   top: number;
   bottom: number;
+  /** Half the visible marker height in CSS pixels, excluding its hit area. */
+  markerHalfHeight: number;
 }
 const PointFrameContext = createContext<PointFrame | null>(null);
 export function ViewportProvider({ children }: { children: ReactNode }) {

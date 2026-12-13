@@ -5,7 +5,12 @@ export function applyCameraViewOffset(
   viewportWidth: number,
   viewportHeight: number,
   bottomInset: number,
-  focus?: { position: Vector3; top: number; bottom: number },
+  focus?: {
+    position: Vector3;
+    top: number;
+    bottom: number;
+    markerHalfHeight: number;
+  },
 ) {
   if (viewportWidth <= 0 || viewportHeight <= 0) {
     if (camera.view?.enabled) camera.clearViewOffset();
@@ -24,11 +29,18 @@ export function applyCameraViewOffset(
       const cameraY = m[1] * x + m[5] * y + m[9] * z + m[13];
       const depth = -(m[2] * x + m[6] * y + m[10] * z + m[14]);
       if (depth >= camera.near && depth <= camera.far) {
-        // Project using the symmetric lens so the previous offset cannot feed back.
+        // Start from the symmetric lens, then apply only the timeline offset
+        // for the coverage test. The previous comment offset must not feed back.
         const slope =
           Math.tan(MathUtils.degToRad(camera.fov) / 2) / camera.zoom;
         const pinY = ((1 - cameraY / (depth * slope)) * viewportHeight) / 2;
-        offset = pinY - (top + bottom) / 2;
+        const baselineY = pinY - offset;
+        if (
+          baselineY - focus.markerHalfHeight < top ||
+          baselineY + focus.markerHalfHeight > bottom
+        ) {
+          offset = pinY - (top + bottom) / 2;
+        }
       }
     }
   }

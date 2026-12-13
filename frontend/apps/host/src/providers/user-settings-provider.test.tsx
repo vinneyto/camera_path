@@ -16,6 +16,9 @@ import {
 } from "@camera-path/api/client/generated/client";
 import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
 import { RendererSettings } from "@camera-path/feature-renderer-preferences/ui/renderer-settings";
+import { slots } from "@camera-path/feature-chat-agent";
+import { Slot, SlotProvider } from "@camera-path/slots";
+import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "./project-providers";
 import { UserSettingsProvider } from "./user-settings-provider";
 
@@ -101,4 +104,69 @@ it("connects feature controls to a read-only selector and actions, across projec
   fireEvent.click(grid);
   expect(screen.getByText("grid-on:system:data-only")).toBeTruthy();
   expect(updateUserSettings).toHaveBeenCalledTimes(1);
+});
+
+it("keeps desktop chat visibility across project switches and reloads without a backend write", async () => {
+  canEdit = true;
+  const tree = (projectId: string) => (
+    <StrictMode>
+      <UserSettingsProvider>
+        <ProjectProviders key={projectId} projectId={projectId}>
+          <SlotProvider features={[slots]}>
+            <Slot name="project.headerStatus" />
+          </SlotProvider>
+        </ProjectProviders>
+      </UserSettingsProvider>
+    </StrictMode>
+  );
+  const view = render(tree("one"));
+  const toggle = screen.getByRole("button", { name: "Hide chat" });
+  expect(toggle.textContent).toBe("");
+  toggle.focus();
+  fireEvent.click(toggle);
+  expect(screen.getByRole("button", { name: "Show chat" })).toBe(toggle);
+  expect(document.activeElement).toBe(toggle);
+  view.rerender(tree("two"));
+  expect(screen.getByRole("button", { name: "Show chat" })).toBeTruthy();
+  view.unmount();
+
+  const reloaded = render(tree("two"));
+  fireEvent.click(screen.getByRole("button", { name: "Show chat" }));
+  expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
+  reloaded.unmount();
+
+  render(tree("two"));
+  expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
+  await act(async () => {});
+  expect(updateUserSettings).not.toHaveBeenCalled();
+});
+
+it("toggles desktop chat with blocked storage and keeps the editor permission gate", async () => {
+  const storage = vi
+    .spyOn(window, "localStorage", "get")
+    .mockImplementation(() => {
+      throw new Error("Storage blocked");
+    });
+  const tree = (
+    <ThemeProvider>
+      <UserSettingsProvider>
+        <SlotProvider features={[slots]}>
+          <Slot name="project.headerStatus" />
+        </SlotProvider>
+      </UserSettingsProvider>
+    </ThemeProvider>
+  );
+  try {
+    canEdit = true;
+    const view = render(tree);
+    fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show chat" }));
+    expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
+    canEdit = false;
+    view.rerender(<StrictMode>{tree}</StrictMode>);
+    expect(screen.queryByRole("button", { name: /chat/i })).toBeNull();
+    await act(async () => {});
+  } finally {
+    storage.mockRestore();
+  }
 });

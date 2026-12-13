@@ -5,7 +5,8 @@ import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-pr
 
 export function usePointSheetPosition(
   ref: RefObject<HTMLElement | null>,
-  position?: PointFrame["position"],
+  position: PointFrame["position"] | undefined,
+  markerHalfHeight: number,
   onFrameChange?: (frame: PointFrame | null) => void,
 ) {
   useLayoutEffect(() => {
@@ -31,7 +32,7 @@ export function usePointSheetPosition(
         // Use the docked edge, not the sheet's transient entrance transform.
         const bottom = dockBottom - sheet.offsetHeight;
         if (previous?.top !== top || previous.bottom !== bottom) {
-          previous = { position, top, bottom };
+          previous = { position, top, bottom, markerHalfHeight };
           onFrameChange(previous);
         }
       }
@@ -50,5 +51,5 @@ export function usePointSheetPosition(
       window.removeEventListener("resize", measure);
       if (previous) onFrameChange?.(null);
     };
-  }, [ref, position, onFrameChange]);
+  }, [ref, position, markerHalfHeight, onFrameChange]);
 }

@@ -7,12 +7,13 @@ import {
   ChatPanel,
   type ChatPanelProps,
 } from "@camera-path/feature-chat-agent/ui/chat-panel";
-import { useMobilePointSelection } from "@camera-path/store";
+import { useMobilePointSelection, useUserSettings } from "@camera-path/store";
 import {
   Button,
   CONTEXT_MENU_Z_INDEX,
   FLOATING_UI_Z_INDEX_MIN,
 } from "@camera-path/ui-kit";
+import { DESKTOP_CHAT_PANEL_ID } from "../constants";
 
 const MOBILE_QUERY = "(width < 768px)";
 
@@ -20,6 +21,7 @@ export function ResponsiveChatPanel(props: ChatPanelProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const pointSelection = useMobilePointSelection();
+  const { desktopChatVisible } = useUserSettings();
   const mobile = useSyncExternalStore(
     (notify) => {
       const query = window.matchMedia(MOBILE_QUERY);
@@ -55,7 +57,22 @@ export function ResponsiveChatPanel(props: ChatPanelProps) {
     };
   }, [mobile, open]);
 
-  if (!mobile) return <ChatPanel {...props} />;
+  if (!mobile) {
+    return (
+      <div
+        id={DESKTOP_CHAT_PANEL_ID}
+        inert={!desktopChatVisible}
+        className={
+          desktopChatVisible
+            ? "min-h-0 min-w-0"
+            : "invisible absolute inset-y-0 right-0 w-[300px]"
+        }
+      >
+        {/* Keep the panel laid out while hidden, including a growing draft. */}
+        <ChatPanel {...props} />
+      </div>
+    );
+  }
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

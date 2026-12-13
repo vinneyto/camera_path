@@ -16,6 +16,9 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [actions] = useState(() => createUserSettingsActions(store));
   const { canEdit } = useAuth();
   useLayoutEffect(() => {
+    actions.restoreDesktopChatVisibility();
+  }, [actions]);
+  useLayoutEffect(() => {
     actions.setCanEdit(canEdit);
   }, [actions, canEdit]);
   useEffect(() => {

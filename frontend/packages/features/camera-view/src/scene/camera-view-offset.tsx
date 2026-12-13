@@ -58,6 +58,7 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
         position: position.fromArray(frame.position),
         top: (frame.top - rect.top) * scale,
         bottom: (frame.bottom - rect.top) * scale,
+        markerHalfHeight: frame.markerHalfHeight * scale,
       },
     );
   }, -0.5);

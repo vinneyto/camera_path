@@ -92,25 +92,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-            "line": 6,
+            "line": 9,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-              "line": 15,
+              "line": 18,
               "column": 11,
               "expression": "Context"
             },
             {
               "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-              "line": 15,
+              "line": 18,
               "column": 56,
               "expression": "Context"
             },
             {
               "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-              "line": 19,
+              "line": 22,
               "column": 30,
               "expression": "Context"
             }
@@ -146,19 +146,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 42,
+            "line": 44,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 75,
+              "line": 77,
               "column": 9,
               "expression": "apply"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 101,
+              "line": 103,
               "column": 9,
               "expression": "apply"
             }
@@ -458,19 +458,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 49,
+            "line": 51,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 80,
+              "line": 82,
               "column": 19,
               "expression": "failure"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 113,
+              "line": 115,
               "column": 21,
               "expression": "failure"
             }
@@ -482,19 +482,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 54,
+            "line": 56,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 120,
+              "line": 122,
               "column": 5,
               "expression": "load"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 121,
+              "line": 123,
               "column": 12,
               "expression": "load"
             }
@@ -530,37 +530,49 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 23,
+            "line": 25,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 29,
+              "line": 31,
               "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 43,
+              "line": 45,
               "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 58,
+              "line": 60,
               "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 77,
+              "line": 79,
               "column": 7,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 81,
+              "line": 83,
+              "column": 7,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 128,
+              "column": 9,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 136,
               "column": 7,
               "expression": "patch"
             }
@@ -572,13 +584,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 34,
+            "line": 36,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 88,
+              "line": 90,
               "column": 22,
               "expression": "preferences"
             }
@@ -596,7 +608,7 @@
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 73,
+              "line": 75,
               "column": 26,
               "expression": "readEditorSettings"
             }
@@ -608,13 +620,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 85,
+            "line": 87,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 122,
+              "line": 124,
               "column": 5,
               "expression": "save"
             }
@@ -716,37 +728,37 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 28,
+            "line": 30,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 59,
+              "line": 61,
               "column": 5,
               "expression": "status"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 83,
+              "line": 85,
               "column": 34,
               "expression": "status"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 97,
+              "line": 99,
               "column": 5,
               "expression": "status"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 116,
+              "line": 118,
               "column": 7,
               "expression": "status"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 129,
+              "line": 152,
               "column": 7,
               "expression": "status"
             }
@@ -1097,6 +1109,7 @@
           },
           "statePaths": [
             "userSettings",
+            "userSettings.desktopChatVisible",
             "userSettings.gaussianDpr",
             "userSettings.ready",
             "userSettings.showGrid",
@@ -1105,33 +1118,39 @@
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 35,
+              "line": 37,
               "column": 19,
               "expression": "store.getState().userSettings"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 37,
+              "line": 39,
               "column": 29,
               "expression": "state.webGpuTileRenderer"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 38,
+              "line": 40,
               "column": 18,
               "expression": "state.showGrid"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 39,
+              "line": 41,
               "column": 21,
               "expression": "state.gaussianDpr"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 86,
+              "line": 88,
               "column": 10,
               "expression": "store.getState().userSettings.ready"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 135,
+              "column": 10,
+              "expression": "store.getState().userSettings.desktopChatVisible"
             }
           ]
         }
@@ -1978,7 +1997,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 44,
+              "line": 46,
               "column": 19,
               "expression": "useCommentPinMutation"
             }
@@ -2050,7 +2069,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 45,
+              "line": 47,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2148,7 +2167,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 36,
+              "line": 37,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2184,7 +2203,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 43,
+              "line": 45,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2226,7 +2245,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 42,
+              "line": 44,
               "column": 18,
               "expression": "useSceneModels()"
             }
@@ -2918,6 +2937,7 @@
         "packages/features/chat-agent/src/ui/chat-message-group.tsx",
         "packages/features/chat-agent/src/ui/chat-message.tsx",
         "packages/features/chat-agent/src/ui/chat-panel.tsx",
+        "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
         "packages/features/chat-agent/src/ui/responsive-chat-panel.tsx",
         "packages/features/chat-agent/src/ui/sidebar.tsx"
       ],
@@ -2934,6 +2954,14 @@
               "name": "ChatJobsEffect",
               "file": "packages/features/chat-agent/src/effects/chat-jobs-effect.tsx",
               "line": 7,
+              "column": 1
+            }
+          ],
+          "headerStatus": [
+            {
+              "name": "DesktopChatToggle",
+              "file": "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
+              "line": 9,
               "column": 1
             }
           ],
@@ -2999,6 +3027,24 @@
               "line": 67,
               "column": 5,
               "expression": "referenceChatObject"
+            }
+          ]
+        },
+        {
+          "name": "createUserSettingsActions.toggleDesktopChatVisibility",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 133,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
+              "line": 27,
+              "column": 16,
+              "expression": "toggleDesktopChatVisibility"
             }
           ]
         },
@@ -3073,6 +3119,24 @@
               "expression": "useSendChatMessageMutation"
             }
           ]
+        },
+        {
+          "name": "useUserSettingsActions",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
+            "line": 21,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
+              "line": 12,
+              "column": 43,
+              "expression": "useUserSettingsActions"
+            }
+          ]
         }
       ],
       "selectors": [
@@ -3114,6 +3178,12 @@
               "file": "packages/features/chat-agent/src/ports/editor-only.tsx",
               "line": 12,
               "column": 10,
+              "expression": "useAuth()"
+            },
+            {
+              "file": "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
+              "line": 10,
+              "column": 23,
               "expression": "useAuth()"
             },
             {
@@ -3204,7 +3274,7 @@
           "usages": [
             {
               "file": "packages/features/chat-agent/src/ui/responsive-chat-panel.tsx",
-              "line": 22,
+              "line": 23,
               "column": 26,
               "expression": "useMobilePointSelection()"
             }
@@ -3226,6 +3296,31 @@
               "line": 14,
               "column": 47,
               "expression": "useProjectId()"
+            }
+          ]
+        },
+        {
+          "name": "useUserSettings",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-user-settings.ts",
+            "line": 4,
+            "column": 1
+          },
+          "statePaths": ["userSettings"],
+          "usages": [
+            {
+              "file": "packages/features/chat-agent/src/ui/desktop-chat-toggle.tsx",
+              "line": 11,
+              "column": 34,
+              "expression": "useUserSettings()"
+            },
+            {
+              "file": "packages/features/chat-agent/src/ui/responsive-chat-panel.tsx",
+              "line": 24,
+              "column": 34,
+              "expression": "useUserSettings()"
             }
           ]
         }
@@ -4825,7 +4920,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 121,
+            "line": 123,
             "column": 5
           },
           "usages": [
@@ -4843,7 +4938,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 122,
+            "line": 124,
             "column": 5
           },
           "usages": [
@@ -4867,7 +4962,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-            "line": 18,
+            "line": 21,
             "column": 1
           },
           "usages": [
@@ -4956,7 +5051,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 122,
+            "line": 124,
             "column": 5
           },
           "usages": [
@@ -4980,7 +5075,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
-            "line": 18,
+            "line": 21,
             "column": 1
           },
           "usages": [
@@ -6171,15 +6266,33 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 131,
+            "line": 154,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 23,
+              "line": 26,
               "column": 12,
               "expression": "actions.cancel"
+            }
+          ]
+        },
+        {
+          "name": "createUserSettingsActions.restoreDesktopChatVisibility",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 125,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/providers/user-settings-provider.tsx",
+              "line": 19,
+              "column": 5,
+              "expression": "actions.restoreDesktopChatVisibility"
             }
           ]
         },
@@ -6189,13 +6302,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 123,
+            "line": 146,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 19,
+              "line": 22,
               "column": 5,
               "expression": "actions.setCanEdit"
             }
@@ -6207,7 +6320,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 14,
+            "line": 16,
             "column": 1
           },
           "usages": [
@@ -6231,13 +6344,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 120,
+            "line": 122,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 22,
+              "line": 25,
               "column": 10,
               "expression": "actions.load"
             }

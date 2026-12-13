@@ -4,6 +4,7 @@ import { Html } from "@react-three/drei";
 import { MessageSquare, MapPin } from "lucide-react";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
+import { MOBILE_POINT_MARKER_SIZE } from "../constants";
 
 export function MobilePointMarker({
   position,
@@ -34,14 +35,24 @@ export function MobilePointMarker({
             onOpen?.();
           }}
         >
-          <span className="grid size-7 place-items-center rounded-full bg-primary text-primary-foreground shadow-md">
+          <span
+            className="grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md"
+            style={{
+              width: MOBILE_POINT_MARKER_SIZE.comment,
+              height: MOBILE_POINT_MARKER_SIZE.comment,
+            }}
+          >
             <MessageSquare aria-hidden="true" className="size-4" />
           </span>
         </button>
       ) : (
         <span
           aria-hidden="true"
-          className="pointer-events-none block rounded-full bg-background p-1.5 text-primary shadow-lg"
+          className="pointer-events-none grid place-items-center rounded-full bg-background text-primary shadow-lg"
+          style={{
+            width: MOBILE_POINT_MARKER_SIZE.surface,
+            height: MOBILE_POINT_MARKER_SIZE.surface,
+          }}
         >
           <MapPin className="size-5" />
         </span>
