@@ -95,6 +95,7 @@ def _metadata(project: Project) -> ProjectMetadata:
         id=project.id,
         name=project.name,
         cover_version=project.cover_version,
+        bbox=project.bbox,
         revision=project.revision,
         anchor_count=len(project.anchors),
         segment_count=len(project.segments),
@@ -151,7 +152,7 @@ async def list_projects(service: ProjectServiceDep) -> list[ProjectMetadata]:
     response_model=ProjectMetadata,
     tags=["Projects"],
     summary="Get project metadata",
-    description="Return project metadata and its project-level revision ETag.",
+    description="Return project metadata including stored model bounds and its revision ETag.",
     operation_id="getProject",
     responses=ERROR_RESPONSES,
 )

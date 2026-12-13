@@ -85,6 +85,7 @@ class ProjectRecord(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cover_version: Mapped[str | None] = mapped_column(Text)
+    bbox: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     cover_image: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     scene_object_sequence: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

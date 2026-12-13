@@ -286,7 +286,8 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
         )
         assert project.get("/scene-objects").json() == []
 
-        for placement in place_ids:
+        assert project.get().json()["bbox"] is None
+        for index, placement in enumerate(place_ids):
             route = f"{path}/passes/{placement}"
             worker_request(b, bearer, "POST", route + "/start", json=attempt)
             revision = worker_request(b, bearer, "GET", project.path).headers["etag"]
@@ -303,6 +304,12 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
                 ).json()
                 assert next(updates) == "event: project-revision"
                 assert json.loads(next(updates).removeprefix("data: ")) == {"revision": current + 1}
+            metadata = project.get()
+            assert metadata.headers["etag"] == f'"{current + 1}"'
+            assert metadata.json()["bbox"] == {
+                "min": [-0.5, 0, -0.5],
+                "max": [index + 0.5, 1, 0.5],
+            }
             if placement != place_ids[-1]:
                 assert result["status"] == "running"
                 assert len(project.get("/scene-objects").json()) == place_ids.index(placement) + 1
