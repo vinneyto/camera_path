@@ -6811,7 +6811,7 @@ export const getGetProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Return project metadata and its project-level revision ETag.
+ * Return project metadata including stored model bounds and its revision ETag.
  * @summary Get project metadata
  */
 export const getProject = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectResponse> => {

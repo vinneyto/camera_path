@@ -3,6 +3,47 @@ import math
 import pytest
 
 
+def test_project_metadata_bounds_follow_model_geometry(editor):
+    p = editor.project()
+    p.anchor(position=[100, 200, 300])
+    assert p.get().json()["bbox"] is None
+
+    def add(position, **kwargs):
+        return p.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"primitive": '{"type":"cube"}', "position": position, **kwargs},
+        )
+
+    def check(mutation, minimum, maximum):
+        # Only project metadata is fetched; no scene object or model URL is needed.
+        metadata = p.get()
+        assert metadata.headers["etag"] == mutation.headers["etag"]
+        bbox = metadata.json()["bbox"]
+        assert bbox["min"] == pytest.approx(minimum, abs=1e-12)
+        assert bbox["max"] == pytest.approx(maximum, abs=1e-12)
+
+    parent = add([0, 0, 0])
+    check(parent, [-0.5, -0.5, -0.5], [0.5, 0.5, 0.5])
+    parent_path = f"/scene-objects/{parent.json()['id']}"
+    child = add([2, 0, 0], parent_id=parent.json()["id"])
+    check(child, [-0.5, -0.5, -0.5], [2.5, 0.5, 0.5])
+    child_path = f"/scene-objects/{child.json()['id']}"
+    moved = p.mutate(
+        "PATCH",
+        parent_path,
+        json={"position": [5, 7, 9], "quaternion": [0, 0, 1, 1], "scale": [2, 4, 6]},
+    )
+    check(moved, [3, 6, 6], [7, 12, 12])
+    detached = p.mutate("PATCH", child_path, json={"parent_id": None, "visible": False})
+    check(detached, [1.5, -0.5, -0.5], [7, 8, 12])
+    check(p.mutate("DELETE", child_path, 204), [3, 6, 6], [7, 8, 12])
+    removed = p.mutate("DELETE", parent_path, 204)
+    assert p.get().headers["etag"] == removed.headers["etag"]
+    assert p.get().json()["bbox"] is None
+
+
 def test_anchor_point_crud_references_and_cascades(editor):
     p = editor.project()
     a = p.anchor(position=[1, 2, 3])

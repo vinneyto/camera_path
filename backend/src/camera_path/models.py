@@ -3,10 +3,23 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, FiniteFloat, field_validator
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
 
 Vec3 = tuple[float, float, float]
 Interpolation = Literal["smoothstep", "linear", "hold"]
+
+
+class BoundingBox(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+    max: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+    @model_validator(mode="after")
+    def validate_order(self):
+        if any(lower > upper for lower, upper in zip(self.min, self.max, strict=True)):
+            raise ValueError("Bounding box min must not exceed max")
+        return self
 
 
 def new_id() -> str:
@@ -257,6 +270,7 @@ class ChatHistoryMessage(BaseModel):
 
 class Project(BaseModel):
     cover_version: str | None = None
+    bbox: BoundingBox | None = None
     id: str = Field(default_factory=new_id)
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
     revision: int = 0
@@ -287,6 +301,10 @@ class ProjectMetadata(BaseModel):
     anchor_count: int
     segment_count: int
     cover_version: str | None = None
+    bbox: BoundingBox | None = Field(
+        default=None,
+        description="Stored world-space bounds of all model instances; null if empty or unknown.",
+    )
 
 
 class Trajectory(BaseModel):

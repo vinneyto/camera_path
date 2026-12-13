@@ -211,6 +211,24 @@ children or detach them before deleting it; otherwise deletion returns `409`.
 The same restriction protects surviving children during single/bulk asset deletion.
 Mutations use the project revision in `If-Match`. Reset/delete clears the whole graph.
 
+`GET /api/v1/projects/{id}` returns the stored world-space `bbox` with the project revision, without
+opening model files. It encloses the transformed local boxes of all model instances (including
+hidden instances), not paths, anchors or pins. Scene geometry changes and project-wide resets
+update the box in their write transaction. An empty project, or a project with even one model
+without usable local bounds, gets `bbox: null`.
+
+Cube, sphere and cone have local bounds of `[-0.5, 0.5]` on each axis. Library instances use the
+asset's optional `bbox`, shared by its file representations. Trellis produces PLY point-position
+bounds; its corresponding SOG representation shares those bounds when the result manifest provides
+them. Ordinary PLY, SOG and GLB uploads do not write bounds (GLB validation does not extract them),
+and legacy imports and worker manifests can also lack bounds. The backfill does not read or infer
+bounds from asset files.
+
+Migration `20261213_0045` backfills from SQLite metadata without changing scene revisions. Back up
+the database and pause writers before upgrading: older binaries can ignore the new column but do not
+maintain it, so do not mix writer versions. When rolling back to an old writer, downgrade first (it
+drops only the derived column), then re-run the upgrade/backfill before returning to the new writer.
+
 Run `uv run alembic upgrade head` before starting against an existing database.
 Migration `20261104_0016` preserves object IDs/order/visibility and rendered transforms,
 converts Euler XYZ to quaternions, expands uniform scales and folds model offsets

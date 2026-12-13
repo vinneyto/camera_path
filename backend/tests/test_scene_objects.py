@@ -28,6 +28,62 @@ async def mutate(client, url, method="POST", data=None, expected=201):
     return response
 
 
+async def test_project_bounds_follow_ready_models_and_library_delete(completion_setup, monkeypatch):  # noqa: F811
+    app, client, root = completion_setup
+    payload = await message(app, root)
+    payload["assets"][0]["bbox"] = {"min": [-1, -2, -3], "max": [3, 2, 1]}
+    await process(app, payload)
+    bounded = (await first_asset(client, payload["job_id"]))["id"]
+    upload = (
+        await client.post(
+            "/api/v1/library/uploads", json={"name": "Unbounded PLY", "size_bytes": 4}
+        )
+    ).json()
+    await client.put(upload["upload_url"], content=b"ply\n")
+    assert (await client.post(f"/api/v1/library/{upload['id']}/complete")).status_code == 200
+    project = (await client.post("/api/v1/projects", json={"name": "Bounds"})).json()
+    url = f"/api/v1/projects/{project['id']}"
+    objects = url + "/scene-objects"
+    assert project["bbox"] is None
+    first = await mutate(client, objects, data={"library_asset_id": bounded})
+    # A non-primary PLY file is another representation of the same model-local bounds.
+    outer = await mutate(
+        client,
+        objects,
+        data={"library_asset_id": bounded, "library_asset_file_id": "ply", "position": [10, 0, 0]},
+    )
+
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("Project metadata must not resolve or read a model file")
+
+    with monkeypatch.context() as storage:
+        storage.setattr(app.state.library_service.storage, "download_url", forbidden)
+        storage.setattr(app.state.library_service.storage, "file_download_url", forbidden)
+        result = await client.get(url)
+    assert result.headers["etag"] == outer.headers["etag"]
+    assert result.json()["bbox"] == {"min": [-1, -2, -3], "max": [13, 2, 1]}
+    await mutate(client, objects, data={"library_asset_id": upload["id"]})
+    before_delete = await client.get(url)
+    assert before_delete.json()["bbox"] is None
+    assert (await client.delete(f"/api/v1/library/{upload['id']}")).status_code == 204
+    after_delete = await client.get(url)
+    assert after_delete.json()["revision"] == before_delete.json()["revision"] + 1
+    assert after_delete.json()["bbox"] == result.json()["bbox"]
+    remove_outer = await mutate(client, f"{objects}/{outer.json()['id']}", "DELETE", expected=204)
+    remaining = await client.get(url)
+    assert remaining.headers["etag"] == remove_outer.headers["etag"]
+    assert remaining.json()["bbox"] == payload["assets"][0]["bbox"]
+    assert (await client.get(objects)).json() == [first.json()]
+
+    # The scene API replaces geometry by adding the new source and removing the old instance.
+    await mutate(client, objects, data={"primitive": '{"type":"sphere"}', "scale": [2, 2, 2]})
+    await mutate(client, f"{objects}/{first.json()['id']}", "DELETE", expected=204)
+    renamed = await mutate(client, url, "PATCH", data={"name": "Replacement"}, expected=200)
+    assert renamed.json()["bbox"] == {"min": [-1, -1, -1], "max": [1, 1, 1]}
+    reset = await mutate(client, url + "/reset", expected=200)
+    assert reset.json()["bbox"] is None and (await client.get(url)).json()["bbox"] is None
+
+
 async def test_local_transforms_selected_file_and_persistence(scene):
     app, client, asset, url = scene
     parent = (

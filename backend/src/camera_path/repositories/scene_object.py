@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import ProjectRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
 
@@ -15,12 +16,18 @@ class SceneObjectRepository:
 
     async def list(self, project_id: str) -> tuple[list[SceneObjectRecord], int]:
         async with self.sessions() as session:
-            revision = await session.scalar(
-                select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
-            )
-            if revision is None:
+            # A single read keeps the scene and its revision in the same SQLite snapshot.
+            rows = (
+                await session.execute(
+                    select(ProjectRecord.revision, SceneObjectRecord)
+                    .outerjoin(SceneObjectRecord, SceneObjectRecord.project_id == ProjectRecord.id)
+                    .where(ProjectRecord.id == project_id)
+                    .order_by(SceneObjectRecord.sort_order)
+                )
+            ).all()
+            if not rows:
                 raise ProjectNotFoundError(project_id)
-            return await self._list(session, project_id), revision
+            return [record for _, record in rows if record is not None], rows[0][0]
 
     @staticmethod
     async def _list(session: AsyncSession, project_id: str) -> list[SceneObjectRecord]:
@@ -89,7 +96,7 @@ class SceneObjectRepository:
         self._validate_parent(objects, record.id, parent_id)
         self._set_transform(record, transform)
         session.add(record)
-        await session.flush()
+        await refresh_project_bbox(session, project_id)
         return record
 
     async def update(
@@ -115,6 +122,8 @@ class SceneObjectRepository:
         if "name" in values:
             record.name = values["name"]
         self._set_transform(record, values)
+        if values.keys() & {"parent_id", "position", "quaternion", "scale"}:
+            await refresh_project_bbox(session, project_id)
         return record
 
     async def remove(self, session: AsyncSession, project_id: str, object_id: str) -> None:
@@ -127,6 +136,16 @@ class SceneObjectRepository:
         await session.delete(record)
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
+        await refresh_project_bbox(session, project_id)
+
+    @staticmethod
+    async def clear_project(session: AsyncSession, project_id: str) -> None:
+        await session.execute(
+            delete(SceneObjectRecord).where(SceneObjectRecord.project_id == project_id)
+        )
+        await session.execute(
+            update(ProjectRecord).where(ProjectRecord.id == project_id).values(bbox=None)
+        )
 
     async def remove_library_assets(self, session: AsyncSession, asset_ids: list[str]) -> None:
         # Validate all affected projects before storage staging/SQL commit can publish a deletion.
@@ -163,6 +182,7 @@ class SceneObjectRepository:
                 )
             )
             await self._reorder(session, project_id, await self._list(session, project_id))
+            await refresh_project_bbox(session, project_id)
 
     @staticmethod
     async def _reorder(session: AsyncSession, project_id: str, objects: list[SceneObjectRecord]):

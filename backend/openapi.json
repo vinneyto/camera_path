@@ -4125,6 +4125,17 @@
             "title": "Anchor Count",
             "type": "integer"
           },
+          "bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stored world-space bounds of all model instances; null if empty or unknown."
+          },
           "cover_version": {
             "anyOf": [
               {
@@ -8793,7 +8804,7 @@
         ]
       },
       "get": {
-        "description": "Return project metadata and its project-level revision ETag.",
+        "description": "Return project metadata including stored model bounds and its revision ETag.",
         "operationId": "getProject",
         "parameters": [
           {

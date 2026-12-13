@@ -19,7 +19,6 @@ from camera_path.persistence.records import (
     AnchorRecord,
     Base,
     ProjectRecord,
-    SceneObjectRecord,
     TrajectorySegmentRecord,
 )
 from camera_path.repositories.aim_timeline import AimTimelineRepository
@@ -34,6 +33,7 @@ from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import (
     OrientationTimelineRepository,
 )
+from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.scene_point import ScenePointRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
@@ -127,6 +127,7 @@ class ProjectRepository:
                 ProjectRecord.name,
                 ProjectRecord.revision,
                 ProjectRecord.cover_version,
+                ProjectRecord.bbox,
                 func.coalesce(anchors.c.anchor_count, 0).label("anchor_count"),
                 func.coalesce(segments.c.segment_count, 0).label("segment_count"),
             )
@@ -170,9 +171,8 @@ class ProjectRepository:
             committed.revision = next_revision
             previous = await self._load(session, draft.id)
             if clear_clouds:
-                await session.execute(
-                    delete(SceneObjectRecord).where(SceneObjectRecord.project_id == draft.id)
-                )
+                await SceneObjectRepository.clear_project(session, draft.id)
+            committed.bbox = None if clear_clouds else previous.bbox
             await self._sync_project_changes(session, previous, committed)
         return committed.model_copy(deep=True)
 
@@ -197,6 +197,7 @@ class ProjectRepository:
             id=record.id,
             name=record.name,
             cover_version=record.cover_version,
+            bbox=record.bbox,
             revision=record.revision,
             anchors=anchors,
             scene_points=scene_points,
