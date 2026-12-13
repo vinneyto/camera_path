@@ -48,7 +48,6 @@ it.each([
   ["/library/cloud", "Library"],
   ["/jobs", "Jobs"],
   ["/jobs/job-1", "Jobs"],
-  ["/sift", "SIFT lab"],
   ["/unknown", null],
 ])("highlights the current section at %s", (pathname, active) => {
   route.pathname = pathname;
@@ -61,7 +60,6 @@ it.each([
     Projects: "/",
     Library: "/library",
     Jobs: "/jobs",
-    "SIFT lab": "/sift",
   };
   for (const [label, href] of Object.entries(links)) {
     const link = screen.getByRole("link", { name: label });
@@ -71,6 +69,18 @@ it.each([
     expect(link.getAttribute("href")).toBe(href);
   }
   expect(screen.getAllByRole("link", { name: "Jobs" })).toHaveLength(1);
+});
+
+it("does not offer the retired SIFT Lab in desktop navigation", () => {
+  route.pathname = "/";
+  render(
+    <SlotProvider features={[]}>
+      <AppSidebar />
+    </SlotProvider>,
+  );
+  expect(
+    screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).not.toContain("/sift");
 });
 
 it("opens account and settings contributions together from the persistent sidebar", async () => {

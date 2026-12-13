@@ -108,12 +108,17 @@ Provider — общая инфраструктура. Фичи не получа
 
 ```tsx
 import type { FeatureSlots } from "@camera-path/slots";
-import { ScanSearch } from "lucide-react";
-import { SiftPage } from "./ui/sift-page";
+import { Info } from "lucide-react";
+import { ExamplePage } from "./ui/example-page";
 
 export const slots = {
   pages: [
-    { path: "/sift", label: "SIFT lab", icon: ScanSearch, component: SiftPage },
+    {
+      path: "/tools/example",
+      label: "Example",
+      icon: Info,
+      component: ExamplePage,
+    },
   ],
 } as const satisfies FeatureSlots;
 ```
@@ -125,8 +130,8 @@ export const slots = {
 После обычного подключения объекта фичи в каталог отдельные кнопки и Next-файлы
 для её страниц не нужны. Порядок пунктов совпадает с порядком каталога и массива.
 
-Пути — абсолютные статические URL из строчных slug-сегментов, например `/sift`
-или `/tools/example`. Общий Next-маршрут `src/app/[...featurePath]/page.tsx`
+Пути — абсолютные статические URL из строчных slug-сегментов, например
+`/tools/example`. Общий Next-маршрут `src/app/[...featurePath]/page.tsx`
 выбирает объявленную страницу на сервере; неизвестный путь возвращает 404.
 Прямые ссылки, обновление и история браузера используют обычную маршрутизацию.
 Host отклоняет повторяющиеся пути, пустые подписи и конфликты с родными
@@ -136,7 +141,6 @@ Entrypoints и каталог содержат статические объяв
 один контракт читали сервер и клиент. Компоненты страниц, иконки с hooks и
 компоненты родных слотов сохраняют собственную клиентскую границу. `pages` не
 является контейнером `<Slot>`; тип `SlotName` включает только родные слоты.
-SIFT использует этот контракт вместо специального `sift.content`.
 
 ## Команды и жизненный цикл
 

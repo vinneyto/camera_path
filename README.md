@@ -12,8 +12,7 @@ camera_path/
 ├── cli/         # Agent and inference worker CLIs
 ├── job_worker/  # Local pass worker, ComfyUI, Trellis and legacy Painter
 ├── infra/       # AWS deployment
-├── integration/ # HTTP integration and legacy compatibility tests
-└── rust/sift/   # SIFT detector, WASM module and native CLI
+└── integration/ # HTTP integration and legacy compatibility tests
 ```
 
 ## Run the published container images
@@ -55,11 +54,11 @@ packages.
 
 ## Local development
 
-Install `uv`, Node.js 24 or newer, Rust 1.95 or newer via `rustup`, and Docker
+Install `uv`, Node.js 24 or newer, and Docker
 with Compose. Open the repository root in VS Code and choose **Tasks: Run Task**.
 
-1. **Dev Setup** installs the Python and npm dependencies, prepares the WASM
-   toolchain, creates missing environment files and runs the database migrations.
+1. **Dev Setup** installs the Python and npm dependencies, creates missing
+   environment files and runs the database migrations.
    For a new database it prompts for the editor's email and password. On Apple
    Silicon it offers to prepare the ComfyUI and Trellis model environments and weights.
 2. **Dev Start** launches **Dev Frontend**, **Dev Backend**, and Mailpit. Inference
@@ -167,9 +166,3 @@ and project ETags on mutations. Existing projects start without a sensor.
 Alembic migration `20261011_0012` adds its normalized singleton record. Deletion,
 configuration changes, unmount and backend replacement release pass, texture,
 compute, geometry and material resources, after pending GPU readbacks settle.
-
-## SIFT detection lab
-
-The standalone **SIFT lab** page ports the notebook detector to Burn WebGPU/WASM,
-with a Three.js camera preview and a native JSON CLI. See
-[`rust/sift/README.md`](rust/sift/README.md) for setup, timing metrics and checks.

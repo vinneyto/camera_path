@@ -28,18 +28,33 @@ case "$service" in
     docker network create "$name" >/dev/null
     docker run -d --name "$proxy_target" --network "$name" --entrypoint node "$image" -e '
       require("node:http").createServer((request, response) => {
-        if (request.url !== "/api/v1/projects") { response.writeHead(404).end(); return; }
+        const projects = "/api/v1/projects";
+        let payload;
+        if (request.url === projects) payload = {via: "container-smoke"};
+        else if (request.url === `${projects}/smoke-scene`) {
+          payload = {name: "Smoke scene", cover_version: "smoke-cover"};
+        } else { response.writeHead(404).end(); return; }
         response.writeHead(200, {"content-type": "application/json"});
-        response.end(JSON.stringify({via: "container-smoke"}));
+        response.end(JSON.stringify(payload));
       }).listen(8000, "0.0.0.0");' >/dev/null
     docker run -d --name "$container" --network "$name" -p 127.0.0.1::3000 \
       -e "CAMERA_PATH_BACKEND_URL=http://$proxy_target:8000" "$image" >/dev/null
     base="http://$(docker port "$container" 3000/tcp)"
     html=$(curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 10 "$base/")
+    [[ "$html" == *'>Projects</h1>'* ]]
     [[ "$html" =~ /_next/static/[^\"[:space:]]+\.js ]]
     curl -fsS "$base${BASH_REMATCH[0]}" -o /dev/null
-    curl -fsS "$base/sift/camera_path_sift.js" -o /dev/null
-    [[ $(curl -fsS --range 0-3 "$base/sift/camera_path_sift_bg.wasm" | od -An -v -tx1 | xargs) == '00 61 73 6d' ]]
+    library=$(curl -fsS --max-time 10 "$base/library")
+    [[ "$library" == *'>Library</h1>'* ]]
+    scene=$(curl -fsS --max-time 10 -A TelegramBot "$base/projects/smoke-scene")
+    [[ "$scene" == *'property="og:title" content="Smoke scene"'* ]]
+    for path in /sift /sift/camera_path_sift.js /sift/camera_path_sift_bg.wasm; do
+      status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$base$path")
+      if [[ "$status" != 404 ]]; then
+        printf 'Expected 404 for %s, got %s\n' "$path" "$status" >&2
+        exit 1
+      fi
+    done
     [[ $(curl -fsS "$base/api/v1/projects") == '{"via":"container-smoke"}' ]]
     ;;
   backend)
