@@ -81,7 +81,7 @@ export function useMobilePointGesture(
         gesture.current?.hit(event.nativeEvent, {
           kind: "surface",
           modelId: id,
-          hit,
+          hit: { position: hit.position, normal: hit.normal },
         });
         return;
       }

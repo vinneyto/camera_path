@@ -98,7 +98,7 @@ it("opens directly, closes without writing, and allows repeated placement after 
     const event = new PointerEvent("pointerdown", { ...touch, bubbles: true });
     canvas.dispatchEvent(event);
     scene.events!.emit("surfacePointerDown", {
-      hit: point.hit,
+      hit: { ...point.hit, resolveSurfaceNormal: () => [0, 0, 1] },
       event: {
         object: { userData: { sceneObjectID: point.modelId } },
         nativeEvent: event,
@@ -132,6 +132,7 @@ it("opens directly, closes without writing, and allows repeated placement after 
   expect(store.getState().tool.activeTool).toBeNull();
   expect(screen.queryByRole("button", { name: "Place point" })).toBeNull();
   hold();
+  expect(store.getState().mobilePointSelection).toEqual(point);
   expect(screen.getByTestId("surface-marker")).toBeTruthy();
   expect(screen.getByRole("dialog", { name: "Chair" })).toBeTruthy();
   const field = screen.getByRole("textbox");
