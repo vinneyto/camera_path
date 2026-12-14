@@ -19,12 +19,15 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
   const setActiveTool = useSetActiveEditorTool();
   const desktopPlacement = !mobile && !playing && cameraMode === "orbit";
   const overCanvas = useRef(false);
+  const shiftCancelled = useRef(false);
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape") {
+      shiftCancelled.current = event.shiftKey;
       setActiveTool(null);
       return;
     }
+    if (event.key === "Shift" && !event.repeat) shiftCancelled.current = false;
     // Hover, not retained textarea focus, determines whether the desktop scene
     // can use the modifier. Never consume the browser's keyboard event.
     if (
@@ -57,9 +60,36 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
       event.key === getAnchorToolModifier(event).key &&
       activeTool === "anchor"
     )
-      setActiveTool(desktopPlacement && event.shiftKey ? "comment" : null);
-    if (event.key === "Shift" && !event.shiftKey && activeTool === "comment")
-      setActiveTool(null);
+      setActiveTool(
+        desktopPlacement && event.shiftKey && !shiftCancelled.current
+          ? "comment"
+          : null,
+      );
+    if (event.key === "Shift" && !event.shiftKey) {
+      shiftCancelled.current = false;
+      if (activeTool === "comment") setActiveTool(null);
+    }
+  });
+
+  const track = useEffectEvent((event: PointerEvent) => {
+    const primaryDesktopPointer =
+      event.isPrimary &&
+      (event.pointerType === "mouse" || event.pointerType === "pen");
+    overCanvas.current = primaryDesktopPointer && event.target === canvas;
+    if (primaryDesktopPointer && !event.shiftKey)
+      shiftCancelled.current = false;
+    // Shift may have been pressed off canvas while a text field was focused.
+    // Arm from the current hover, but don't undo Escape or steal an active drag.
+    if (
+      overCanvas.current &&
+      event.shiftKey &&
+      !shiftCancelled.current &&
+      event.buttons === 0 &&
+      !getAnchorToolModifier(event).pressed &&
+      desktopPlacement &&
+      activeTool === null
+    )
+      setActiveTool("comment");
   });
 
   useEffect(() => {
@@ -69,12 +99,6 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
   useEffect(() => {
     if (mobile || !canvas) return;
     const view = canvas.ownerDocument.defaultView!;
-    function track(event: PointerEvent) {
-      overCanvas.current =
-        event.target === canvas &&
-        event.isPrimary &&
-        (event.pointerType === "mouse" || event.pointerType === "pen");
-    }
     function leave() {
       overCanvas.current = false;
     }
@@ -93,6 +117,7 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
 
   useEffect(() => {
     function handleBlur() {
+      shiftCancelled.current = true;
       setActiveTool(null);
     }
     window.addEventListener("keydown", handleKeyDown);

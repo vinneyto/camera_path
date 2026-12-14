@@ -26,13 +26,15 @@ export function DesktopCommentOverlay() {
   }, [available, closeDesktopComment, selection]);
   if (!available) return null;
   if (!selection) {
-    return canEdit && submission.attempt ? (
+    return canEdit && (submission.attempt || submission.deletedPin) ? (
       <div
         className="absolute top-3 left-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <DesktopCommentRecovery
           attempt={submission.attempt}
+          deletedPin={submission.deletedPin}
+          onDismiss={submission.dismissDeletedPin}
           onRetry={() => void submission.retry()}
         />
       </div>

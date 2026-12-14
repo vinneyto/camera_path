@@ -82,7 +82,7 @@ function Scene() {
 
 function setup() {
   let revision = 4;
-  let nextError: "network" | "server" | "stale" | undefined;
+  let nextError: "network" | "server" | "stale" | "missing" | undefined;
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -155,16 +155,21 @@ function setup() {
             409,
           );
         }
+        if (error === "missing") {
+          return json({ code: "not_found", detail: "Not Found" }, 404);
+        }
         const previous = submission.get(body.client_message_id);
-        if (previous) return json(previous, 201);
+        if (previous) {
+          return threads.has(previous.pin.id)
+            ? json(previous, 201)
+            : json({ code: "not_found", detail: "Comment pin not found" }, 404);
+        }
         const saved = message(`msg-${writes.length}`, body.text);
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         const pin = pinId
           ? threads.get(pinId)!.pin
           : {
-              id: threads.has("new-pin")
-                ? `new-pin-${writes.length}`
-                : "new-pin",
+              id: submission.size ? `new-pin-${writes.length}` : "new-pin",
               position: body.position as CommentPin["position"],
               text: body.text,
             };
@@ -240,6 +245,10 @@ function setup() {
     },
     fail(error: NonNullable<typeof nextError>) {
       nextError = error;
+    },
+    deletePin(id: string) {
+      expect(threads.delete(id)).toBe(true);
+      act(() => TestEventSource.current.revision(++revision));
     },
     workerUpdate(id: string, status: "claimed" | "succeeded", text: string) {
       const thread = threads.get(id)!;
@@ -427,29 +436,83 @@ it("keeps a pending first submission recoverable across pin switches and closing
   expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
 });
 
-it("keeps the original attempt when a replay is rejected for a stale revision", async () => {
-  const test = setup();
-  test.create();
-  type("Fix with a concurrent edit");
-  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
-  test.fail("network");
-  fireEvent.click(send());
-  await screen.findByRole("alert");
+it.each(["stale", "missing"] as const)(
+  "keeps the original attempt when a replay gets a %s response without the deleted-pin detail",
+  async (error) => {
+    const test = setup();
+    test.create();
+    type("Fix with a concurrent edit");
+    fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+    test.fail("network");
+    fireEvent.click(send());
+    await screen.findByRole("alert");
+    test.fail(error);
+    fireEvent.click(send());
+    await screen.findByRole("alert");
+    type("Changed after uncertain replay");
+    expect(send().disabled).toBe(true);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry original comment" }),
+    );
+    await screen.findByText("Fix queued");
+    expect(test.writes.map(({ body }) => body)).toEqual(
+      Array(3).fill(test.writes[0].body),
+    );
+    expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+  },
+);
 
-  test.fail("stale");
-  fireEvent.click(send());
-  await screen.findByRole("alert");
-  type("Changed after conflict");
-  expect(send().disabled).toBe(true);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Retry original comment" }),
-  );
-  await screen.findByText("Fix queued");
-  expect(test.writes.map(({ body }) => body)).toEqual(
-    Array(3).fill(test.writes[0].body),
-  );
-  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
-});
+it.each(["composer", "closed-panel recovery"])(
+  "unblocks a new comment after a lost response and deleted pin from %s",
+  async (from) => {
+    const test = setup();
+    test.create();
+    type("Original note");
+    fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+    test.fail("network");
+    fireEvent.click(send());
+    await screen.findByText(/could not confirm the save/i);
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+    expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+    test.workerUpdate("new-pin", "succeeded", "Finished the original fix");
+    test.deletePin("new-pin");
+
+    if (from === "closed-panel recovery") {
+      fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry original comment" }),
+      );
+    } else {
+      fireEvent.click(send());
+    }
+    const notice = await screen.findByText(
+      /original comment pin no longer exists/i,
+    );
+    expect(notice.getAttribute("role")).toBe("alert");
+    expect(screen.queryByText(/was not saved/i)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry original comment" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(2);
+    expect(test.writes[1].url).toBe(test.writes[0].url);
+    expect(test.writes[1].body).toEqual(test.writes[0].body);
+    expect([...test.threads.keys()]).toEqual([pinA.id, pinB.id]);
+
+    if (from === "closed-panel recovery") test.create();
+    expect(field().value).toBe("");
+    expect(mode().value).toBe("add_message");
+    type("New comment after deletion");
+    expect(send().disabled).toBe(false);
+    fireEvent.click(send());
+    await screen.findByText("New comment after deletion");
+    expect(test.writes).toHaveLength(3);
+    expect(test.writes[2].body.client_message_id).not.toBe(
+      test.writes[0].body.client_message_id,
+    );
+    expect(test.threads.get("new-pin-3")?.requests).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);
 
 it("does not lock a draft when the client could not send without a project revision", async () => {
   const test = setup();

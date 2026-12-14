@@ -103,3 +103,80 @@ it.each([
     }
   },
 );
+
+it.each(["mouse", "pen"])(
+  "arms on entering the canvas with a primary %s and Shift held from a textarea",
+  (pointerType) => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Windows");
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const canvas = document.body.appendChild(document.createElement("canvas"));
+    const field = document.body.appendChild(document.createElement("textarea"));
+    const hover = { pointerType, isPrimary: true };
+    try {
+      renderHook(() => useAnchorToolShortcut(canvas), {
+        wrapper: ({ children }) => (
+          <EditorStoreProvider store={store}>
+            <EditorActionsProvider actions={actions}>
+              {children}
+            </EditorActionsProvider>
+          </EditorStoreProvider>
+        ),
+      });
+      field.focus();
+      fireEvent.pointerMove(field, hover);
+      expect(fireEvent.keyDown(field, { key: "Shift", shiftKey: true })).toBe(
+        true,
+      );
+      expect(store.getState().tool.activeTool).toBeNull();
+
+      for (const ineligiblePointer of [
+        hover,
+        { ...hover, shiftKey: true, isPrimary: false },
+        { ...hover, shiftKey: true, pointerType: "touch" },
+        { ...hover, shiftKey: true, ctrlKey: true },
+        { ...hover, shiftKey: true, buttons: 1 },
+      ]) {
+        fireEvent.pointerMove(canvas, ineligiblePointer);
+        expect(store.getState().tool.activeTool).toBeNull();
+      }
+
+      const shiftHover = { ...hover, shiftKey: true };
+      act(() => actions.setCameraMode("trajectory"));
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBeNull();
+      act(() => actions.setCameraMode("orbit"));
+      act(() => actions.setActiveTool("anchor-height"));
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBe("anchor-height");
+      act(() => actions.setActiveTool(null));
+
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBe("comment");
+      expect(document.activeElement).toBe(field);
+      fireEvent.keyDown(field, { key: "Escape", shiftKey: true });
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBeNull();
+
+      fireEvent.pointerMove(field, shiftHover);
+      fireEvent.keyUp(field, { key: "Shift" });
+      fireEvent.keyDown(field, { key: "Shift", shiftKey: true });
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBe("comment");
+      fireEvent.keyUp(field, { key: "Shift" });
+      fireEvent.pointerMove(canvas, hover);
+      expect(store.getState().tool.activeTool).toBeNull();
+
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBe("comment");
+      fireEvent.blur(window);
+      fireEvent.pointerMove(canvas, shiftHover);
+      expect(store.getState().tool.activeTool).toBeNull();
+      fireEvent.pointerMove(canvas, hover);
+      expect(store.getState().tool.activeTool).toBeNull();
+    } finally {
+      field.remove();
+      canvas.remove();
+    }
+  },
+);

@@ -30,6 +30,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
   const [attempt, setAttempt] = useState<Attempt>();
+  const [deletedPin, setDeletedPin] = useState(false);
   const current = useRef<Attempt | undefined>(undefined);
 
   function track(next: Attempt | undefined) {
@@ -56,6 +57,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     submission: Submission,
     replay: boolean,
   ) {
+    setDeletedPin(false);
     track({ selection, submission, pending: true });
     try {
       const saved = await mutation.submit(submission);
@@ -64,6 +66,18 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
         completeDesktopComment(selection, saved.pin.id);
       return "saved";
     } catch (error) {
+      // The backend retains the receipt after deleting the pin. This particular
+      // 404 ends recovery without issuing another ID or recreating the pin.
+      if (
+        replay &&
+        error instanceof ApiError &&
+        error.status === 404 &&
+        error.payload?.detail === "Comment pin not found"
+      ) {
+        track(undefined);
+        setDeletedPin(true);
+        return "deleted";
+      }
       // Rejection of a retry does not prove that the original attempt failed.
       const rejected =
         error instanceof ProjectRevisionUnavailableError ||
@@ -117,6 +131,8 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
 
   return {
     attempt,
+    deletedPin,
+    dismissDeletedPin: () => setDeletedPin(false),
     submit,
     retry,
     blocks: (

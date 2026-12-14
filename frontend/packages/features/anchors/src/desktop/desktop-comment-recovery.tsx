@@ -4,14 +4,31 @@ import { Button } from "@camera-path/ui-kit";
 import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
 
 interface DesktopCommentRecoveryProps {
-  attempt: NonNullable<DesktopCommentSubmission["attempt"]>;
+  attempt: DesktopCommentSubmission["attempt"];
+  deletedPin: boolean;
+  onDismiss: () => void;
   onRetry: () => void;
 }
 
 export function DesktopCommentRecovery({
   attempt,
+  deletedPin,
+  onDismiss,
   onRetry,
 }: DesktopCommentRecoveryProps) {
+  if (deletedPin) {
+    return (
+      <div className="space-y-1 text-xs">
+        <p role="alert" className="text-muted-foreground">
+          The original comment pin no longer exists. You can send a new comment.
+        </p>
+        <Button type="button" size="sm" variant="outline" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </div>
+    );
+  }
+  if (!attempt) return null;
   if (attempt.pending) {
     return (
       <p role="status" className="text-xs">

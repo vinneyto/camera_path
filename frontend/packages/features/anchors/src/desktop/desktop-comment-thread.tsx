@@ -29,7 +29,7 @@ export function DesktopCommentThread({
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
-  const { attempt } = submission;
+  const { attempt, deletedPin } = submission;
   const [message, setMessage] = useState("");
   const [mode, setMode] =
     useState<CommentThreadMessageCreateMode>("add_message");
@@ -57,7 +57,7 @@ export function DesktopCommentThread({
   async function send() {
     setSendError(undefined);
     const result = await submission.submit(selection, message.trim(), mode);
-    if (result === "saved") {
+    if (result === "saved" || result === "deleted") {
       setMessage("");
       setMode("add_message");
     } else if (result === "conflict" || result === "rejected") {
@@ -119,9 +119,11 @@ export function DesktopCommentThread({
         sendLabel="Send comment"
         maxLength={2000}
         content={
-          attempt ? (
+          attempt || deletedPin ? (
             <DesktopCommentRecovery
               attempt={attempt}
+              deletedPin={deletedPin}
+              onDismiss={submission.dismissDeletedPin}
               onRetry={() => void (blocksSend ? submission.retry() : send())}
             />
           ) : (
