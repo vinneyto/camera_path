@@ -82,7 +82,7 @@ function Scene() {
 
 function setup() {
   let revision = 4;
-  let nextError: "network" | "stale" | undefined;
+  let nextError: "network" | "server" | "stale" | undefined;
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -162,7 +162,9 @@ function setup() {
         const pin = pinId
           ? threads.get(pinId)!.pin
           : {
-              id: "new-pin",
+              id: threads.has("new-pin")
+                ? `new-pin-${writes.length}`
+                : "new-pin",
               position: body.position as CommentPin["position"],
               text: body.text,
             };
@@ -187,6 +189,7 @@ function setup() {
         const result = { pin, message: saved, request };
         submission.set(body.client_message_id, result);
         if (error === "network") throw new TypeError("Network disconnected");
+        if (error === "server") return json({ detail: "Bad gateway" }, 502);
         return json(result, 201);
       }
       throw Error(`Unexpected request: ${options.method} ${input}`);
@@ -351,6 +354,118 @@ it("keeps the unsent draft and retries an ambiguously committed save with the sa
   expect(test.writes).toHaveLength(2);
   expect(test.writes[1].body).toEqual(test.writes[0].body);
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+});
+
+it("replays a committed fix receipt after switching send mode and text back", async () => {
+  const test = setup();
+  test.create();
+  type("Fix the new pin");
+  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+
+  fireEvent.change(mode(), { target: { value: "add_message" } });
+  type("Another draft");
+  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  type("Fix the new pin");
+  fireEvent.click(send());
+
+  await screen.findByText("Fix queued");
+  expect(test.writes).toHaveLength(2);
+  expect(test.writes[1].body).toEqual(test.writes[0].body);
+  expect([...test.threads.keys()]).toEqual([pinA.id, pinB.id, "new-pin"]);
+  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+});
+
+it("blocks a different submission until an ambiguous server failure is reconciled", async () => {
+  const test = setup();
+  test.create();
+  type("Original note");
+  test.fail("server");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+
+  type("Different note");
+  expect(send().disabled).toBe(true);
+  fireEvent.submit(send().form!);
+  expect(test.writes).toHaveLength(1);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  await screen.findByText("Original note");
+  expect(test.writes).toHaveLength(2);
+  expect(test.writes[1].body).toEqual(test.writes[0].body);
+});
+
+it("keeps a pending first submission recoverable across pin switches and closing the panel", async () => {
+  const test = setup();
+  test.create();
+  type("Original fix");
+  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  test.fail("network");
+  fireEvent.click(send());
+  test.open(pinB.id);
+  await screen.findByText("Private reply B");
+  type("New pin B reply");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  expect(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  ).toBeTruthy();
+  test.create();
+  type("Different pin draft");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  await waitFor(() => expect(send().disabled).toBe(false));
+  expect(field().value).toBe("Different pin draft");
+  expect(test.writes).toHaveLength(2);
+  expect(test.writes[1].body).toEqual(test.writes[0].body);
+  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+});
+
+it("keeps the original attempt when a replay is rejected for a stale revision", async () => {
+  const test = setup();
+  test.create();
+  type("Fix with a concurrent edit");
+  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+
+  test.fail("stale");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  type("Changed after conflict");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  await screen.findByText("Fix queued");
+  expect(test.writes.map(({ body }) => body)).toEqual(
+    Array(3).fill(test.writes[0].body),
+  );
+  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+});
+
+it("does not lock a draft when the client could not send without a project revision", async () => {
+  const test = setup();
+  forgetProjectRevision(projectId);
+  test.create();
+  type("Draft before loading a revision");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  expect(test.writes).toEqual([]);
+
+  rememberProjectRevision(projectId, 4);
+  type("Edited draft with a revision");
+  expect(send().disabled).toBe(false);
+  fireEvent.click(send());
+  await screen.findByText("Edited draft with a revision");
+  expect(test.writes).toHaveLength(1);
 });
 
 it("refreshes a stale thread without resubmitting; an edited draft uses a new ID", async () => {

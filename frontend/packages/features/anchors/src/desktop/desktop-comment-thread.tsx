@@ -1,6 +1,5 @@
 "use client";
 
-import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
 import type {
@@ -10,77 +9,65 @@ import type {
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { DesktopCommentHistory } from "./desktop-comment-history";
+import { DesktopCommentRecovery } from "./desktop-comment-recovery";
+import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
 
 interface DesktopCommentThreadProps {
   selection: DesktopCommentSelection;
   pin: CommentPin | undefined;
   canEdit: boolean;
-  onPinCreated: (id: string) => void;
+  submission: DesktopCommentSubmission;
 }
 
 export function DesktopCommentThread({
   selection,
   pin,
   canEdit,
-  onPinCreated,
+  submission,
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
-  const mutation = useSubmitCommentThreadMessage();
+  const { attempt } = submission;
   const [message, setMessage] = useState("");
   const [mode, setMode] =
     useState<CommentThreadMessageCreateMode>("add_message");
-  const messageId = useRef<string | null>(null);
-  const inFlight = useRef(false);
+  const [sendError, setSendError] = useState<"conflict" | "rejected">();
   const missing =
     history.error instanceof ApiError && history.error.status === 404;
   const thread =
     !missing && history.data?.status === 200 ? history.data.data : undefined;
-  const disabled = mutation.isPending || (pinId !== undefined && !thread);
+  const disabled =
+    Boolean(attempt?.pending) || (pinId !== undefined && !thread);
+  const blocksSend = submission.blocks(selection, message.trim(), mode);
 
   function changeMessage(value: string) {
-    if (inFlight.current) return;
-    if (value.trim() !== message.trim()) {
-      messageId.current = null;
-      mutation.reset();
-    }
+    if (disabled) return;
+    if (value.trim() !== message.trim()) setSendError(undefined);
     setMessage(value);
   }
 
   function changeMode(value: string) {
-    if (inFlight.current || value === mode) return;
-    messageId.current = null;
-    mutation.reset();
+    if (disabled || value === mode) return;
+    setSendError(undefined);
     setMode(value === "start_fixing_now" ? "start_fixing_now" : "add_message");
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = message.trim();
-    if (!canEdit || disabled || inFlight.current || !text) return;
-    const id = (messageId.current ??= crypto.randomUUID());
-    const body = { text, mode, client_message_id: id };
-    inFlight.current = true;
-    try {
-      const saved = await mutation.submit(
-        selection.kind === "surface"
-          ? {
-              kind: "create",
-              body: { ...body, position: selection.hit.position },
-            }
-          : { kind: "append", pinId: selection.id, body },
-      );
-      messageId.current = null;
+  async function send() {
+    setSendError(undefined);
+    const result = await submission.submit(selection, message.trim(), mode);
+    if (result === "saved") {
       setMessage("");
       setMode("add_message");
-      if (selection.kind === "surface") onPinCreated(saved.pin.id);
-    } catch {
-      // Keep the draft and its ID until it changes or this selection is closed.
-    } finally {
-      inFlight.current = false;
+    } else if (result === "conflict" || result === "rejected") {
+      setSendError(result);
     }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (canEdit && !disabled && !blocksSend) void send();
   }
 
   if (!canEdit) {
@@ -126,18 +113,25 @@ export function DesktopCommentThread({
         onChange={changeMessage}
         onSubmit={submit}
         disabled={disabled}
+        sendDisabled={blocksSend}
         label="Comment message"
         placeholder={pinId ? "Reply to this pin…" : "Leave a note on this pin…"}
         sendLabel="Send comment"
         maxLength={2000}
         content={
-          mutation.error && (
-            <p role="alert" className="text-xs text-destructive">
-              {mutation.error instanceof ApiError &&
-              mutation.error.payload?.code === "revision_conflict"
-                ? "The project changed. Review the latest data, then send again."
-                : "Could not confirm the save. Your draft is still here; try sending again."}
-            </p>
+          attempt ? (
+            <DesktopCommentRecovery
+              attempt={attempt}
+              onRetry={() => void (blocksSend ? submission.retry() : send())}
+            />
+          ) : (
+            sendError && (
+              <p role="alert" className="text-xs text-destructive">
+                {sendError === "conflict"
+                  ? "The project changed. Review the latest data, then send again."
+                  : "The comment was not saved. Your draft is still here."}
+              </p>
+            )
           )
         }
         sendOptions={

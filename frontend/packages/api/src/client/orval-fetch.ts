@@ -13,6 +13,8 @@ export class ApiError extends Error {
   }
 }
 
+export class ProjectRevisionUnavailableError extends Error {}
+
 export function rememberProjectRevision(projectId: string, revision: number) {
   revisions.set(projectId, Math.max(revision, revisions.get(projectId) ?? -1));
 }
@@ -34,7 +36,7 @@ export async function orvalFetch<T>(
   if (projectId && !["GET", "HEAD"].includes(method)) {
     const revision = revisions.get(projectId);
     if (revision === undefined) {
-      throw new Error(
+      throw new ProjectRevisionUnavailableError(
         "Project revision is unavailable; reload the project before editing.",
       );
     }

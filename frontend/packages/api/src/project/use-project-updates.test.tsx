@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { ResourceScopeProvider } from "@camera-path/store";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { getListSceneObjectsQueryKey } from "../client/generated/client";
+import { forgetProjectRevision } from "../client/orval-fetch";
+import { useCommentThread } from "../resources/use-comment-thread";
 import { projectKeys } from "./project-keys";
 import { useProjectUpdates } from "./use-project-updates";
 
@@ -89,4 +92,116 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
   unmount();
   expect(third.readyState).toBe(ProjectEventSource.CLOSED);
   client.clear();
+});
+
+it.each([
+  { scene: "uncached", firstRevision: 4, secondRevision: 5, reads: 2 },
+  { scene: "current", firstRevision: 4, secondRevision: 5, reads: 2 },
+  { scene: "current", firstRevision: 5, secondRevision: 5, reads: 1 },
+  { scene: "current", firstRevision: 4, secondRevision: 4, reads: 2 },
+])(
+  "makes $reads thread reads for revisions $firstRevision/$secondRevision ($scene scene queries)",
+  async ({ scene, firstRevision, secondRevision, reads }) => {
+    vi.stubGlobal("EventSource", ProjectEventSource);
+    const client = new QueryClient();
+    const id = "thread-project";
+    const key = projectKeys.commentThread(id, "pin");
+    const response = (revision: number) =>
+      Response.json(
+        { messages: [`revision ${revision}`] },
+        {
+          headers: { ETag: `"${revision}"` },
+        },
+      );
+    const first = Promise.withResolvers<Response>();
+    const fetch = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(response(secondRevision))
+      .mockImplementation(() => Promise.resolve(response(5)));
+    vi.stubGlobal("fetch", fetch);
+    if (scene === "current") {
+      client.setQueryData(projectKeys.detail(id), {
+        headers: new Headers({ ETag: '"5"' }),
+      });
+    }
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>
+        <ResourceScopeProvider projectId={id}>{children}</ResourceScopeProvider>
+      </QueryClientProvider>
+    );
+    const { result, unmount } = renderHook(
+      () => {
+        useProjectUpdates(id, true);
+        return useCommentThread("pin", true);
+      },
+      { wrapper },
+    );
+    try {
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(client.getQueryData(key)).toBeUndefined();
+      act(() => ProjectEventSource.latest.revision(5));
+      await act(async () => first.resolve(response(firstRevision)));
+
+      await waitFor(() => {
+        expect(fetch).toHaveBeenCalledTimes(reads);
+        expect(result.current.fetchStatus).toBe("idle");
+        expect(result.current.data?.headers.get("ETag")).toBe(
+          `"${reads === 1 ? firstRevision : secondRevision}"`,
+        );
+      });
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual(
+        Array(reads).fill(key[0]),
+      );
+    } finally {
+      unmount();
+      client.clear();
+      forgetProjectRevision(id);
+    }
+  },
+);
+
+it("does not refresh an old project's thread after switching streams", async () => {
+  vi.stubGlobal("EventSource", ProjectEventSource);
+  const client = new QueryClient();
+  const id = "old-project";
+  const first = Promise.withResolvers<Response>();
+  const fetch = vi.fn().mockReturnValue(first.promise);
+  vi.stubGlobal("fetch", fetch);
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId={id}>{children}</ResourceScopeProvider>
+    </QueryClientProvider>
+  );
+  // Keep the thread observed while switching the SSE project, so an effect
+  // without a cleanup guard could still start a follow-up fetch.
+  const { result, rerender, unmount } = renderHook(
+    ({ streamId }) => {
+      useProjectUpdates(streamId, true);
+      return useCommentThread("pin", true);
+    },
+    { wrapper, initialProps: { streamId: id } },
+  );
+  try {
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const old = ProjectEventSource.latest;
+    act(() => old.revision(5));
+    rerender({ streamId: "new-project" });
+    expect(old.readyState).toBe(ProjectEventSource.CLOSED);
+    expect(ProjectEventSource.latest.url).toBe(
+      "/api/v1/projects/new-project/events",
+    );
+    await act(async () => {
+      first.resolve(
+        Response.json({ messages: [] }, { headers: { ETag: '"4"' } }),
+      );
+    });
+    await waitFor(() => expect(result.current.fetchStatus).toBe("idle"));
+    await act(async () => old.revision(6));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    unmount();
+    client.clear();
+    forgetProjectRevision(id);
+  }
 });

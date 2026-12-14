@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { getListSceneObjectsQueryKey } from "../client/generated/client";
 import { API_URL } from "../config";
@@ -23,9 +23,49 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let requestedRevision = -1;
+    let disposed = false;
+    let retryRevision = false;
+
+    function cachedRevision(queryKey: QueryKey) {
+      const cached = client.getQueryData<{ headers?: Headers }>(queryKey);
+      const etag = cached?.headers?.get("ETag");
+      const value = etag && /^"(\d+)"$/.exec(etag)?.[1];
+      return value ? Number(value) : -1;
+    }
+
+    async function refreshThread(queryKey: QueryKey, revision: number) {
+      const exact = { queryKey, exact: true } as const;
+      const options = { throwOnError: true } as const;
+      const active = { ...exact, type: "active" } as const;
+      function shouldRefresh() {
+        return (
+          !disposed &&
+          revision === requestedRevision &&
+          cachedRevision(queryKey) < revision &&
+          client.getQueryCache().find(active) !== undefined
+        );
+      }
+
+      await client.invalidateQueries(exact, options);
+      // An uncached GET already in flight is joined, not restarted. Its
+      // snapshot may predate the event, so check the returned ETag and make
+      // at most one targeted follow-up for this event.
+      if (shouldRefresh()) {
+        await client.refetchQueries(active, {
+          ...options,
+          cancelRefetch: false,
+        });
+      }
+      return !shouldRefresh();
+    }
 
     function refresh(event: Event) {
-      if (!(event instanceof MessageEvent)) return;
+      if (
+        disposed ||
+        event.currentTarget !== source ||
+        !(event instanceof MessageEvent)
+      )
+        return;
       let revision: unknown;
       try {
         revision = JSON.parse(event.data)?.revision;
@@ -35,7 +75,8 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       if (
         typeof revision !== "number" ||
         !Number.isSafeInteger(revision) ||
-        revision <= requestedRevision
+        revision < requestedRevision ||
+        (revision === requestedRevision && !retryRevision)
       ) {
         return;
       }
@@ -44,55 +85,56 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       // same stream without making an extra request for a revision already loaded.
       // Receiver events advance the project revision too. Only an open editor
       // thread needs a live refresh; closed threads refetch when reopened.
-      const affected = [
-        ...queries,
-        ...client
-          .getQueryCache()
-          .findAll({
-            type: "active",
-            predicate: ({ meta }) => meta?.commentThreadProjectId === projectId,
-          })
-          .map(({ queryKey }) => queryKey),
-      ];
-      const cachedRevisions = affected.flatMap((queryKey) => {
-        const cached = client.getQueryData<{ headers?: Headers }>(queryKey);
-        const etag = cached?.headers?.get("ETag");
-        const value = etag && /^"(\d+)"$/.exec(etag)?.[1];
-        return value ? [Number(value)] : [];
-      });
-      if (
-        cachedRevisions.length > 0 &&
-        cachedRevisions.every((cached) => cached >= revision)
-      ) {
-        return;
-      }
-
       requestedRevision = revision;
-      void Promise.allSettled(
-        affected.map((queryKey) =>
+      retryRevision = false;
+      const cachedRevisions = queries
+        .map(cachedRevision)
+        .filter((value) => value >= 0);
+      const refreshScene =
+        cachedRevisions.length === 0 ||
+        cachedRevisions.some((cached) => cached < revision);
+      const activeThreads = client.getQueryCache().findAll({
+        type: "active",
+        predicate: ({ meta }) => meta?.commentThreadProjectId === projectId,
+      });
+      void Promise.allSettled([
+        ...(refreshScene ? queries : []).map((queryKey) =>
           client.invalidateQueries({ queryKey }, { throwOnError: true }),
         ),
-      ).then((results) => {
+        ...activeThreads
+          .filter(({ queryKey }) => cachedRevision(queryKey) < revision)
+          .map(({ queryKey }) => refreshThread(queryKey, revision)),
+      ]).then((results) => {
         if (
+          !disposed &&
           revision === requestedRevision &&
-          results.some(({ status }) => status === "rejected")
+          results.some(
+            (result) => result.status === "rejected" || result.value === false,
+          )
         ) {
-          // A reconnect can retry a revision whose fetch failed.
-          requestedRevision = -1;
+          // A reconnect can retry a revision that did not finish loading.
+          retryRevision = true;
         }
       });
     }
 
     function connect() {
+      if (disposed) return;
       retry = undefined;
-      source = new EventSource(
+      source?.removeEventListener("project-revision", refresh);
+      const stream = new EventSource(
         `${API_URL}/api/v1/projects/${encodeURIComponent(projectId)}/events`,
       );
-      source.addEventListener("project-revision", refresh);
-      source.onerror = () => {
+      source = stream;
+      stream.addEventListener("project-revision", refresh);
+      stream.onerror = () => {
         // EventSource retries interruptions. HTTP errors such as a temporary
         // server limit can permanently close the stream.
-        if (source.readyState === EventSource.CLOSED) {
+        if (
+          !disposed &&
+          source === stream &&
+          stream.readyState === EventSource.CLOSED
+        ) {
           retry ??= setTimeout(connect, 5000);
         }
       };
@@ -100,7 +142,9 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
 
     connect();
     return () => {
+      disposed = true;
       clearTimeout(retry);
+      source.removeEventListener("project-revision", refresh);
       source.close();
     };
   }, [client, enabled, projectId]);

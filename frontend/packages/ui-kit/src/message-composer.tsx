@@ -17,6 +17,7 @@ export interface MessageComposerAction {
 interface MessageComposerProps {
   message: string;
   disabled: boolean;
+  sendDisabled?: boolean;
   label: string;
   placeholder: string;
   onChange: (value: string) => void;
@@ -34,6 +35,7 @@ interface MessageComposerProps {
 export function MessageComposer({
   message,
   disabled,
+  sendDisabled,
   label,
   placeholder,
   onChange,
@@ -47,7 +49,7 @@ export function MessageComposer({
   submitOnEnter = false,
   className,
 }: MessageComposerProps) {
-  const canSend = !disabled && Boolean(message.trim());
+  const canSend = !disabled && !sendDisabled && Boolean(message.trim());
 
   return (
     <form

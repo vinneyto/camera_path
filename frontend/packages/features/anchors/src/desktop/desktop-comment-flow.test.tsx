@@ -8,7 +8,12 @@ import {
   useViewportServices,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { SceneEvents } from "@camera-path/scene-runtime/viewport/scene-events";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  ResourceScopeProvider,
+} from "@camera-path/store";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ThreeEvent } from "@react-three/fiber";
 import {
   act,
@@ -104,12 +109,16 @@ function mount() {
   render(
     <EditorStoreProvider store={store}>
       <EditorActionsProvider actions={actions}>
-        <ViewportProvider>
-          <Connect>
-            <DesktopCommentsScene />
-            <DesktopCommentOverlay />
-          </Connect>
-        </ViewportProvider>
+        <QueryClientProvider client={new QueryClient()}>
+          <ResourceScopeProvider projectId="project">
+            <ViewportProvider>
+              <Connect>
+                <DesktopCommentsScene />
+                <DesktopCommentOverlay />
+              </Connect>
+            </ViewportProvider>
+          </ResourceScopeProvider>
+        </QueryClientProvider>
       </EditorActionsProvider>
     </EditorStoreProvider>,
   );
