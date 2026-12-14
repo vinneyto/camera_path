@@ -11533,7 +11533,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Atomically create a pin, first message and optional start_fixing_now request. Retry with the same project-scoped client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Atomically create a pin and its first plain-text message. Retry with the same project-scoped client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
@@ -11905,7 +11905,7 @@ export const getGetCommentThreadUrl = (projectId: string,
 }
 
 /**
- * Read the pin's ordered conversation and fix statuses as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
+ * Read the pin's messages in order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
  * @summary Read a comment thread
  */
 export const getCommentThread = async (projectId: string,
@@ -12054,7 +12054,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Save a note silently by default, or enqueue a fix with start_fixing_now. Use the same client_message_id and original or current If-Match to safely retry.
+ * Append a plain-text message as an authenticated editor. Use the same client_message_id and original or current If-Match to safely retry.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,

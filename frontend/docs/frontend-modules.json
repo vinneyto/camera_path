@@ -1990,7 +1990,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 66,
+              "line": 64,
               "column": 9,
               "expression": "completeDesktopComment"
             }
@@ -2104,7 +2104,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 63,
+              "line": 61,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -2188,7 +2188,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 28,
+              "line": 27,
               "column": 38,
               "expression": "useEditorActions"
             },
@@ -2278,7 +2278,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 29,
+              "line": 28,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -2430,7 +2430,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 31,
+              "line": 28,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             }
