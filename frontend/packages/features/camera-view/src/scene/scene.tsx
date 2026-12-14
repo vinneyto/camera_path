@@ -18,7 +18,7 @@ export function CameraViewScene() {
   const trajectory = useCompiledTrajectoryResource().data?.data;
   const playback = usePlaybackState();
   const tool = useEditorTool().activeTool;
-  const canOrbit = tool === null;
+  const canOrbit = tool === null || tool === "comment";
   const { cameraMode, setCameraMode } = useCameraMode();
   const services = useSceneServices();
   const controls = useRef<OrbitControlsImpl>(null);

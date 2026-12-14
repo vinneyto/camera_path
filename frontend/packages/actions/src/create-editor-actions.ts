@@ -2,6 +2,7 @@ import type { EditorStoreApi } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
+  DesktopCommentSelection,
   EditorTool,
   MobilePointSelection,
   SceneWidgetMode,
@@ -88,6 +89,7 @@ export function createEditorActions(store: EditorStoreApi) {
           ? {
               tool: { activeTool: null, pendingCloud: null },
               mobilePointSelection: null,
+              desktopCommentSelection: null,
               sceneInteraction: {
                 ...state.sceneInteraction,
                 hoveredObjectId: null,
@@ -102,7 +104,42 @@ export function createEditorActions(store: EditorStoreApi) {
           pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
         },
         mobilePointSelection: null,
+        ...(activeTool !== null && activeTool !== "comment"
+          ? { desktopCommentSelection: null }
+          : {}),
       })),
+    selectDesktopComment: (selection: DesktopCommentSelection) =>
+      store.setState((state) => {
+        const { activeTool } = state.tool;
+        if (
+          (activeTool !== null && activeTool !== "comment") ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing ||
+          (selection.kind === "surface" &&
+            (activeTool !== "comment" ||
+              state.desktopCommentSelection?.kind === "surface")) ||
+          (selection.kind === "comment" &&
+            state.desktopCommentSelection?.kind === "comment" &&
+            selection.id === state.desktopCommentSelection.id)
+        )
+          return state;
+        return { desktopCommentSelection: selection };
+      }),
+    closeDesktopComment: (selection: DesktopCommentSelection) =>
+      store.setState((state) =>
+        state.desktopCommentSelection === selection
+          ? { desktopCommentSelection: null }
+          : state,
+      ),
+    completeDesktopComment: (
+      draft: Extract<DesktopCommentSelection, { kind: "surface" }>,
+      id: string,
+    ) =>
+      store.setState((state) =>
+        state.desktopCommentSelection === draft
+          ? { desktopCommentSelection: { kind: "comment", id } }
+          : state,
+      ),
     selectMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) => {
         if (
@@ -125,6 +162,7 @@ export function createEditorActions(store: EditorStoreApi) {
         camera: { cameraMode: "orbit" },
         tool: { activeTool: "cloud", pendingCloud: { ...asset } },
         mobilePointSelection: null,
+        desktopCommentSelection: null,
         sceneInteraction: { ...state.sceneInteraction, hoveredObjectId: null },
       })),
     resetPlayback: () =>
@@ -144,7 +182,15 @@ export function createEditorActions(store: EditorStoreApi) {
     setPlaying: (playing: boolean) =>
       store.setState((state) => ({
         playback: { ...state.playback, playing },
-        ...(playing ? { mobilePointSelection: null } : {}),
+        ...(playing
+          ? {
+              mobilePointSelection: null,
+              desktopCommentSelection: null,
+              ...(state.tool.activeTool === "comment"
+                ? { tool: { ...state.tool, activeTool: null } }
+                : {}),
+            }
+          : {}),
       })),
   };
 }

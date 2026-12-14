@@ -51,7 +51,11 @@ export function AnchorsScene() {
       await update.mutateAsync({ anchorId, lift }).catch(() => undefined);
     },
   });
-  const enabled = canEdit && mode === "orbit" && activeTool !== "cloud";
+  const enabled =
+    canEdit &&
+    mode === "orbit" &&
+    activeTool !== "cloud" &&
+    activeTool !== "comment";
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
     if (enabled) placement.surfaceEventProps.onSurfacePointerDown(hit, event);
   });

@@ -1,5 +1,8 @@
 "use client";
-import { usePointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import {
+  useDesktopCommentFrame,
+  usePointFrame,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useState } from "react";
 import { Vector3, type PerspectiveCamera } from "three";
@@ -16,7 +19,9 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
   const height = useThree((state) => state.size.height);
   const invalidate = useThree((state) => state.invalidate);
   const frame = usePointFrame();
+  const panel = useDesktopCommentFrame();
   const [position] = useState(() => new Vector3());
+  const [desktopPosition] = useState(() => new Vector3());
 
   useLayoutEffect(() => {
     if (
@@ -29,7 +34,12 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
   }, [camera]);
 
   useLayoutEffect(() => {
-    if (!frame && "isPerspectiveCamera" in camera && camera.isPerspectiveCamera)
+    if (
+      !frame &&
+      !panel &&
+      "isPerspectiveCamera" in camera &&
+      camera.isPerspectiveCamera
+    )
       applyCameraViewOffset(
         camera as PerspectiveCamera,
         width,
@@ -37,29 +47,43 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
         bottomInset,
       );
     invalidate();
-  }, [bottomInset, camera, frame, height, invalidate, width]);
+  }, [bottomInset, camera, frame, height, invalidate, panel, width]);
 
   // OrbitControls runs at -1; project the marker with that frame's updated camera.
   useFrame(({ camera: currentCamera, size: currentSize, gl }) => {
     if (
-      !frame ||
+      (!frame && !panel) ||
       !("isPerspectiveCamera" in currentCamera) ||
       !currentCamera.isPerspectiveCamera
     )
       return;
     const rect = gl.domElement.getBoundingClientRect();
-    const scale = rect.height > 0 ? currentSize.height / rect.height : 0;
+    const scaleY = rect.height > 0 ? currentSize.height / rect.height : 0;
+    const scaleX = rect.width > 0 ? currentSize.width / rect.width : 0;
     applyCameraViewOffset(
       currentCamera as PerspectiveCamera,
       currentSize.width,
       currentSize.height,
       bottomInset,
-      {
-        position: position.fromArray(frame.position),
-        top: (frame.top - rect.top) * scale,
-        bottom: (frame.bottom - rect.top) * scale,
-        markerHalfHeight: frame.markerHalfHeight * scale,
-      },
+      frame
+        ? {
+            position: position.fromArray(frame.position),
+            top: (frame.top - rect.top) * scaleY,
+            bottom: (frame.bottom - rect.top) * scaleY,
+            markerHalfHeight: frame.markerHalfHeight * scaleY,
+          }
+        : undefined,
+      !frame && panel
+        ? {
+            position: desktopPosition.fromArray(panel.position),
+            left: (panel.left - rect.left) * scaleX,
+            right: (panel.right - rect.left) * scaleX,
+            top: (panel.top - rect.top) * scaleY,
+            bottom: (panel.bottom - rect.top) * scaleY,
+            markerHalfWidth: panel.markerHalfExtent * scaleX,
+            markerHalfHeight: panel.markerHalfExtent * scaleY,
+          }
+        : undefined,
     );
   }, -0.5);
 

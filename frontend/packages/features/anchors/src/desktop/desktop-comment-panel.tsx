@@ -1,0 +1,65 @@
+"use client";
+
+import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
+import { X } from "lucide-react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  type ReactNode,
+} from "react";
+import type { Vec3 } from "@camera-path/types/project";
+import { useDesktopCommentPanelBounds } from "./use-desktop-comment-panel-bounds";
+
+interface DesktopCommentPanelProps {
+  children: ReactNode;
+  title: string;
+  position?: Vec3;
+  markerHalfExtent: number;
+  onClose: () => void;
+}
+
+export function DesktopCommentPanel({
+  children,
+  title,
+  position,
+  markerHalfExtent,
+  onClose,
+}: DesktopCommentPanelProps) {
+  const panel = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useDesktopCommentPanelBounds(panel, position, markerHalfExtent);
+  const close = useEffectEvent(onClose);
+  useEffect(() => {
+    function keyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented) close();
+    }
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  }, []);
+  return (
+    <aside
+      ref={panel}
+      aria-labelledby={titleId}
+      className="absolute top-3 bottom-[max(0.75rem,var(--project-bottom-overlay,0px))] left-3 flex w-[min(22rem,55%)] min-h-0 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl"
+      style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
+    >
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
+        <h2 id={titleId} className="text-sm font-semibold">
+          {title}
+        </h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Close comment"
+          onClick={onClose}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </Button>
+      </header>
+      {children}
+    </aside>
+  );
+}

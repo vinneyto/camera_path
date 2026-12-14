@@ -1,5 +1,6 @@
 import type {
   CameraMode,
+  DesktopCommentSelection,
   MobilePointSelection,
   PlaybackState,
   ToolState,
@@ -11,6 +12,7 @@ export interface EditorState {
   playback: PlaybackState;
   tool: ToolState;
   mobilePointSelection: MobilePointSelection | null;
+  desktopCommentSelection: DesktopCommentSelection | null;
   chatComposer: { message: string };
   sceneInteraction: {
     hoveredObjectId: string | null;
@@ -26,6 +28,7 @@ export function createEditorStore(): EditorStoreApi {
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },
     mobilePointSelection: null,
+    desktopCommentSelection: null,
     chatComposer: { message: "" },
     sceneInteraction: {
       hoveredObjectId: null,

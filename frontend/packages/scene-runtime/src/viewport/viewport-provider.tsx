@@ -19,6 +19,7 @@ interface ViewportMessage {
 interface ViewportServices {
   events: SceneEvents;
   setPointFrame: (frame: PointFrame | null) => void;
+  setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
   closeMenu: () => void;
   setCursor: (id: string, cursor: string | null) => void;
@@ -34,9 +35,23 @@ export interface PointFrame {
   markerHalfHeight: number;
 }
 const PointFrameContext = createContext<PointFrame | null>(null);
+export interface DesktopCommentFrame {
+  position: Vec3;
+  /** Panel bounds and marker extent in layout viewport CSS pixels. */
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  markerHalfExtent: number;
+}
+const DesktopCommentFrameContext = createContext<DesktopCommentFrame | null>(
+  null,
+);
 export function ViewportProvider({ children }: { children: ReactNode }) {
   const [events] = useState(() => new SceneEvents());
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
+  const [desktopCommentFrame, setDesktopCommentFrame] =
+    useState<DesktopCommentFrame | null>(null);
   const [cursors, setCursors] = useState<Record<string, string>>({});
   const cursor = Object.values(cursors).at(-1);
   useEffect(() => {
@@ -56,6 +71,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   const [services] = useState<ViewportServices>(() => ({
     events,
     setPointFrame,
+    setDesktopCommentFrame,
     openMenu: (items, position) => setMenu({ items, position }),
     closeMenu: () => setMenu(null),
     setCursor: (id, cursor) =>
@@ -78,7 +94,9 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider value={services}>
       <PointFrameContext.Provider value={pointFrame}>
-        {children}
+        <DesktopCommentFrameContext.Provider value={desktopCommentFrame}>
+          {children}
+        </DesktopCommentFrameContext.Provider>
       </PointFrameContext.Provider>
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1">
         {Object.entries(messages).map(([id, message]) => (
@@ -110,4 +128,7 @@ export function useViewportServices() {
 }
 export function usePointFrame() {
   return useContext(PointFrameContext);
+}
+export function useDesktopCommentFrame() {
+  return useContext(DesktopCommentFrameContext);
 }

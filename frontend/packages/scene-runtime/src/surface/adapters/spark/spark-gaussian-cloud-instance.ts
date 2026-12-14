@@ -2,6 +2,7 @@ import type { SplatMesh } from "@sparkjsdev/spark";
 import type { Intersection, Object3D, Ray } from "three";
 import { Sphere } from "three";
 import { selectGaussianInteractionGain } from "../../select-gaussian-interaction-gain";
+import { estimateRaycastSurfaceNormal } from "../../../picking/estimate-raycast-surface-normal";
 
 import type { GaussianCloudInstance } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type {
@@ -49,6 +50,8 @@ export class SparkGaussianCloudInstance implements GaussianCloudInstance {
     return {
       normal: ray.direction.clone().negate().normalize().toArray(),
       position: intersection.point.toArray(),
+      resolveSurfaceNormal: () =>
+        estimateRaycastSurfaceNormal(this.object, ray, intersection.point),
     };
   }
 }
