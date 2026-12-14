@@ -53,6 +53,9 @@ export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
       style={
         {
           "--project-bottom-overlay": `${bottomOverlayHeight}px`,
+          "--project-timeline-inset": height
+            ? `calc(${height}px + var(--spacing) * 3)`
+            : undefined,
         } as CSSProperties
       }
     >

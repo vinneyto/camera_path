@@ -6,8 +6,9 @@ import {
   ApiError,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
+import { useDesktopCommentSelection } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
@@ -25,16 +26,31 @@ export type DesktopCommentSubmission = ReturnType<
 
 export function useDesktopCommentSubmission(canEdit: boolean) {
   const { completeDesktopComment } = useEditorActions();
+  const activeSelection = useDesktopCommentSelection();
   const mutation = useSubmitCommentThreadMessage();
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
   const [attempt, setAttempt] = useState<Attempt>();
   const [deletedPin, setDeletedPin] = useState(false);
   const current = useRef<Attempt | undefined>(undefined);
+  const committedSelection = useRef(activeSelection);
+  const completedDraftPin = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    committedSelection.current = activeSelection;
+    // The keyed thread has already read the handoff in its layout effect.
+    completedDraftPin.current = undefined;
+  }, [activeSelection]);
 
   function track(next: Attempt | undefined) {
     current.current = next;
     setAttempt(next);
+  }
+
+  function targets(previous: Attempt, selection: DesktopCommentSelection) {
+    return previous.selection.kind === "comment" && selection.kind === "comment"
+      ? previous.selection.id === selection.id
+      : previous.selection === selection;
   }
 
   function matches(
@@ -42,12 +58,9 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     selection: DesktopCommentSelection,
     text: string,
   ) {
-    const { body } = previous.submission;
-    const sameTarget =
-      previous.selection.kind === "comment" && selection.kind === "comment"
-        ? previous.selection.id === selection.id
-        : previous.selection === selection;
-    return sameTarget && body.text === text;
+    return (
+      targets(previous, selection) && previous.submission.body.text === text
+    );
   }
 
   async function send(
@@ -60,8 +73,11 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     try {
       const saved = await mutation.submit(submission);
       track(undefined);
-      if (selection.kind === "surface")
+      if (selection.kind === "surface") {
+        if (committedSelection.current === selection)
+          completedDraftPin.current = saved.pin.id;
         completeDesktopComment(selection, saved.pin.id);
+      }
       return "saved";
     } catch (error) {
       // The backend retains the receipt after deleting the pin. This particular
@@ -129,6 +145,11 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     dismissDeletedPin: () => setDeletedPin(false),
     submit,
     retry,
+    isSaveHandoff: (selection: DesktopCommentSelection) =>
+      selection.kind === "comment" &&
+      selection.id === completedDraftPin.current,
+    isSubmitting: (selection: DesktopCommentSelection) =>
+      attempt?.pending === true && targets(attempt, selection),
     blocks: (selection: DesktopCommentSelection, text: string) =>
       attempt !== undefined && !matches(attempt, selection, text),
   };

@@ -10,10 +10,12 @@ export function MobilePointMarker({
   position,
   text,
   onOpen,
+  buttonId,
 }: {
   position: Vec3;
   text?: string;
   onOpen?: () => void;
+  buttonId?: string;
 }) {
   return (
     <Html
@@ -24,6 +26,7 @@ export function MobilePointMarker({
     >
       {text !== undefined ? (
         <button
+          id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
           disabled={!onOpen}

@@ -51,6 +51,11 @@ export function DesktopCommentOverlay() {
       title={draft ? "New comment" : "Comment thread"}
       position={draft?.hit.position ?? pin?.position}
       markerHalfExtent={MOBILE_POINT_MARKER_SIZE[selection.kind] / 2}
+      returnFocusId={
+        selection.kind === "comment"
+          ? `desktop-comment-pin-${selection.id}`
+          : undefined
+      }
       onClose={() => closeDesktopComment(selection)}
     >
       <DesktopCommentThread

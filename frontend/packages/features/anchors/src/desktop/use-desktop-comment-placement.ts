@@ -5,9 +5,16 @@ import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-eve
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Matrix4 } from "three";
 import { getAnchorToolModifier } from "../lib/get-anchor-tool-modifier";
+import { createDesktopCommentCursor } from "./create-desktop-comment-cursor";
 
 type SurfacePreview = Pick<SceneSurfaceHit, "position" | "normal">;
 
@@ -20,6 +27,8 @@ export function useDesktopCommentPlacement(
   const size = useThree((state) => state.size);
   const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
   const idlePointer = useRef<PointerEvent | null>(null);
+  const lastPointer = useRef<PointerEvent | null>(null);
+  const syncCursor = useRef<((pointerChanged: boolean) => void) | null>(null);
   const replaying = useRef(false);
   const sampledView = useRef<{
     pointer: PointerEvent;
@@ -89,16 +98,57 @@ export function useDesktopCommentPlacement(
     }
   });
 
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const doc = canvas.ownerDocument;
+    const view = doc.defaultView!;
+    const indicator = createDesktopCommentCursor(doc);
+    let frame = 0;
+    let anchorPressed = false;
+    let displayed: PointerEvent | null = null;
+    function sync(pointerChanged: boolean) {
+      const pointer = lastPointer.current;
+      if (pointerChanged)
+        anchorPressed =
+          pointer !== null && getAnchorToolModifier(pointer).pressed;
+      const next =
+        pointer &&
+        !anchorPressed &&
+        doc.elementFromPoint(pointer.clientX, pointer.clientY) === canvas
+          ? pointer
+          : null;
+      if (displayed === next) return;
+      displayed = next;
+      indicator.move(next);
+    }
+    function tick() {
+      // DOM overlays can move under a stationary cursor without a pointer event.
+      sync(false);
+      frame = view.requestAnimationFrame(tick);
+    }
+    syncCursor.current = sync;
+    // Keydown can arm placement without a new move. Trust the current tool,
+    // not the modifier flags stored on that earlier pointer event.
+    tick();
+    return () => {
+      syncCursor.current = null;
+      view.cancelAnimationFrame(frame);
+      indicator.dispose();
+    };
+  }, [canvas, enabled]);
+
   useEffect(() => {
     const view = canvas.ownerDocument.defaultView!;
     function track(event: PointerEvent) {
-      idlePointer.current =
-        event.target === canvas &&
+      lastPointer.current =
         event.isPrimary &&
         (event.pointerType === "mouse" || event.pointerType === "pen") &&
         event.buttons === 0
           ? event
           : null;
+      idlePointer.current =
+        event.target === canvas ? lastPointer.current : null;
+      syncCursor.current?.(true);
       if (idlePointer.current && event.type === "pointermove")
         recordPointerMove(event);
     }
@@ -106,13 +156,22 @@ export function useDesktopCommentPlacement(
       idlePointer.current = null;
       reset();
     }
+    function exitViewport() {
+      lastPointer.current = null;
+      syncCursor.current?.(true);
+      leave();
+    }
     view.addEventListener("pointermove", track, true);
     view.addEventListener("pointerdown", track, true);
     view.addEventListener("pointerup", track, true);
     // Canvas R3F listeners receive pointerup first; a missed release must still disarm.
     view.addEventListener("pointerup", clearTap);
-    view.addEventListener("pointercancel", leave);
-    view.addEventListener("blur", leave);
+    view.addEventListener("pointercancel", exitViewport);
+    view.addEventListener("blur", exitViewport);
+    canvas.ownerDocument.documentElement.addEventListener(
+      "pointerleave",
+      exitViewport,
+    );
     canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("lostpointercapture", clearTap);
     return () => {
@@ -120,11 +179,16 @@ export function useDesktopCommentPlacement(
       view.removeEventListener("pointerdown", track, true);
       view.removeEventListener("pointerup", track, true);
       view.removeEventListener("pointerup", clearTap);
-      view.removeEventListener("pointercancel", leave);
-      view.removeEventListener("blur", leave);
+      view.removeEventListener("pointercancel", exitViewport);
+      view.removeEventListener("blur", exitViewport);
+      canvas.ownerDocument.documentElement.removeEventListener(
+        "pointerleave",
+        exitViewport,
+      );
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("lostpointercapture", clearTap);
       idlePointer.current = null;
+      lastPointer.current = null;
     };
   }, [canvas]);
 

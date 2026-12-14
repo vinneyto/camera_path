@@ -17,6 +17,7 @@ interface DesktopCommentPanelProps {
   title: string;
   position?: Vec3;
   markerHalfExtent: number;
+  returnFocusId?: string;
   onClose: () => void;
 }
 
@@ -25,12 +26,20 @@ export function DesktopCommentPanel({
   title,
   position,
   markerHalfExtent,
+  returnFocusId,
   onClose,
 }: DesktopCommentPanelProps) {
   const panel = useRef<HTMLElement>(null);
   const titleId = useId();
   useDesktopCommentPanelBounds(panel, position, markerHalfExtent);
-  const close = useEffectEvent(onClose);
+  function closePanel() {
+    const doc = panel.current?.ownerDocument;
+    if (returnFocusId && doc && panel.current?.contains(doc.activeElement)) {
+      doc.getElementById(returnFocusId)?.focus({ preventScroll: true });
+    }
+    onClose();
+  }
+  const close = useEffectEvent(closePanel);
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && !event.defaultPrevented) close();
@@ -42,7 +51,7 @@ export function DesktopCommentPanel({
     <aside
       ref={panel}
       aria-labelledby={titleId}
-      className="absolute top-3 bottom-[max(0.75rem,var(--project-bottom-overlay,0px))] left-3 flex w-[min(22rem,55%)] min-h-0 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl"
+      className="absolute top-3 bottom-[calc(var(--project-timeline-inset,0px)+var(--spacing)*3)] left-3 flex w-[min(22rem,55%)] min-h-0 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl"
       style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
@@ -54,7 +63,7 @@ export function DesktopCommentPanel({
           variant="ghost"
           size="icon"
           aria-label="Close comment"
-          onClick={onClose}
+          onClick={closePanel}
         >
           <X aria-hidden="true" className="size-4" />
         </Button>

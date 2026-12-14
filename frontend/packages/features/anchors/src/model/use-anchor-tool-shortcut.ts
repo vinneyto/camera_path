@@ -56,15 +56,20 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
   });
 
   const handleKeyUp = useEffectEvent((event: KeyboardEvent) => {
+    const resumeComment =
+      desktopPlacement && event.shiftKey && !shiftCancelled.current;
     if (
       event.key === getAnchorToolModifier(event).key &&
       activeTool === "anchor"
     )
-      setActiveTool(
-        desktopPlacement && event.shiftKey && !shiftCancelled.current
-          ? "comment"
-          : null,
-      );
+      setActiveTool(resumeComment ? "comment" : null);
+    else if (
+      event.key === getAnchorToolModifier(event).key &&
+      activeTool === null &&
+      overCanvas.current &&
+      resumeComment
+    )
+      setActiveTool("comment");
     if (event.key === "Shift" && !event.shiftKey) {
       shiftCancelled.current = false;
       if (activeTool === "comment") setActiveTool(null);
@@ -78,6 +83,16 @@ export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
     overCanvas.current = primaryDesktopPointer && event.target === canvas;
     if (primaryDesktopPointer && !event.shiftKey)
       shiftCancelled.current = false;
+    if (
+      overCanvas.current &&
+      event.buttons === 0 &&
+      desktopPlacement &&
+      activeTool === "comment" &&
+      getAnchorToolModifier(event).pressed
+    ) {
+      setActiveTool("anchor");
+      return;
+    }
     // Shift may have been pressed off canvas while a text field was focused.
     // Arm from the current hover, but don't undo Escape or steal an active drag.
     if (
