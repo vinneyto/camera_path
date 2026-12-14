@@ -14,7 +14,6 @@ from camera_path.models import (
     Project,
     ProjectMetadata,
 )
-from camera_path.persistence.comment_threads import pending_comment_fixes
 from camera_path.persistence.database import create_engine_and_session_factory
 from camera_path.persistence.records import (
     AnchorRecord,
@@ -29,11 +28,7 @@ from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.repositories.depth_of_field_timeline import (
     DepthOfFieldTimelineRepository,
 )
-from camera_path.repositories.exceptions import (
-    ProjectNotFoundError,
-    ReferenceConflictError,
-    RevisionConflictError,
-)
+from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
 from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import (
     OrientationTimelineRepository,
@@ -144,17 +139,10 @@ class ProjectRepository:
         await self.initialize()
         async with self.session_factory.begin() as session:
             result = await session.execute(
-                # The predicate and FK cascades are evaluated in the same writer statement.
-                delete(ProjectRecord).where(
-                    ProjectRecord.id == project_id, ~pending_comment_fixes(project_id).exists()
-                )
+                delete(ProjectRecord).where(ProjectRecord.id == project_id)
             )
             if result.rowcount == 0:
-                if await session.get(ProjectRecord, project_id) is None:
-                    raise ProjectNotFoundError(project_id)
-                raise ReferenceConflictError(
-                    "Cannot delete a project while a fix request is queued or claimed"
-                )
+                raise ProjectNotFoundError(project_id)
 
     async def commit(
         self, draft: Project, expected_revision: int, *, clear_clouds: bool = False

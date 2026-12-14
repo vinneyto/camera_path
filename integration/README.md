@@ -138,6 +138,14 @@ coverage error about tests that never ran. The full successful run still enforce
 
 Task: https://docs.google.com/document/d/1CqaWyve6LW1tY7ra4lRSYRnQ8I9SzgVkSo-IgYPUaZM
 
+## Comment pin threads
+
+`tests/test_comment_threads.py` covers plain notes and manual replies using the existing signed-in
+editor session. Public pin reads expose only the first note; anonymous users, agent keys and
+worker keys cannot read or append to threads. It also checks legacy mobile edits, per-pin history,
+revision and retry behavior, rejected dispatch fields, and deletion/reset. No automated runner is
+started or needed.
+
 ## Worker inference and job completion
 
 The suite runs the worker protocol over WebSocket and HTTP. It covers authorization, job claims,

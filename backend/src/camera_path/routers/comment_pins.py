@@ -151,7 +151,7 @@ async def delete_comment_pin(
     "/{pin_id}/thread",
     operation_id="getCommentThread",
     summary="Read a comment thread",
-    description="Read the pin's ordered conversation and fix statuses as an authenticated editor. "
+    description="Read the pin's messages in order as an authenticated editor. "
     "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
     responses={404: {"description": "Project or pin not found."}},
 )
@@ -172,7 +172,7 @@ async def get_comment_thread(
     "/thread",
     operation_id="createCommentThread",
     summary="Create a pin with its first thread message",
-    description="Atomically create a pin, first message and optional start_fixing_now request. "
+    description="Atomically create a pin and its first plain-text message. "
     "Retry with the same project-scoped client_message_id and original or current If-Match "
     "to get the stored IDs and current state without a second write.",
     status_code=201,
@@ -193,7 +193,7 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Save a note silently by default, or enqueue a fix with start_fixing_now. "
+    description="Append a plain-text message as an authenticated editor. "
     "Use the same client_message_id and original or current If-Match to safely retry.",
     status_code=201,
     responses=MUTATION_ERROR_RESPONSES,

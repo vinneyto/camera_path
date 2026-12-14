@@ -30,29 +30,32 @@ def app(tmp_path):
     return create_app(settings, ProjectRepository(database_url))
 
 
-@pytest.mark.parametrize("method,suffix", [("POST", "/reset"), ("DELETE", "")])
-async def test_project_removal_cannot_cascade_a_queued_fix(app, method, suffix):
+@pytest.mark.parametrize("mode", ["add_message", "start_fixing_now"])
+async def test_comment_thread_creation_rejects_old_mode(app, mode):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        project = await client.post("/api/v1/projects", json={"name": "Project with queued work"})
-        path = f"/api/v1/projects/{project.json()['id']}"
-        submitted = await client.post(
-            path + "/comment-pins/thread",
+        project = await client.post("/api/v1/projects", json={"name": "Pin validation"})
+        path = f"/api/v1/projects/{project.json()['id']}/comment-pins"
+        response = await client.post(
+            path + "/thread",
             headers={"If-Match": project.headers["etag"]},
             json={
                 "position": [0, 0, 0],
-                "text": "A fix",
+                "text": "Must not be saved",
                 "client_message_id": str(uuid4()),
-                "mode": "start_fixing_now",
+                "mode": mode,
             },
         )
-        assert submitted.status_code == 201
-        etag = submitted.headers["etag"]
-        response = await client.request(method, path + suffix, headers={"If-Match": etag})
-        assert response.status_code == 409
-        pin_id = submitted.json()["pin"]["id"]
-        thread = await client.get(path + f"/comment-pins/{pin_id}/thread")
-        assert thread.headers["etag"] == etag
-        assert thread.json()["requests"][0]["status"] == "queued"
+        assert response.status_code == 422
+        pins = await client.get(path)
+        assert pins.headers["etag"] == project.headers["etag"]
+        assert pins.json() == []
+
+
+async def test_internal_comment_namespace_is_not_routed(app):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        path = "/api/v1/internal/comment-fixes/projects/unused"
+        assert (await client.get(path + "/requests")).status_code == 404
+        assert (await client.post(path + "/requests/unused/claim")).status_code == 404
 
 
 async def test_upload_staging_quota_rolls_back_rejected_reservation(app, monkeypatch):

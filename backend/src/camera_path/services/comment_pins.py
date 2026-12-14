@@ -6,10 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import new_id
-from camera_path.persistence.comment_threads import CommentMessageRecord, pending_comment_fixes
+from camera_path.persistence.comment_threads import CommentMessageRecord
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, Vector3
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
-from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.revisions import advance_project_revision
 
 CommentText = Annotated[
@@ -50,7 +49,7 @@ async def insert_pin(
     await session.flush()
     # Pin ID doubles as the stable initial message ID, including migrated pins.
     message = CommentMessageRecord(
-        id=pin_id, pin_id=pin_id, text=data.text, kind="comment", created_at=comment_time()
+        id=pin_id, pin_id=pin_id, text=data.text, created_at=comment_time()
     )
     session.add(message)
     return pin, message
@@ -114,9 +113,5 @@ class CommentPins:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             row = await scoped_pin(session, project_id, pin_id)
-            if await session.scalar(pending_comment_fixes(project_id, pin_id).exists().select()):
-                raise ReferenceConflictError(
-                    "Cannot delete a pin while a fix request is queued or claimed"
-                )
             await session.delete(row)
         return revision

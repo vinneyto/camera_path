@@ -1,18 +1,16 @@
-import asyncio
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from alembic import command
 from camera_path.config import settings
-from camera_path.repositories import ProjectRepository
-from camera_path.services.comment_fixes import CommentFixes, FixClaimInput
 
 PRIOR = "20261213_0045"
+HEAD = "20261214_0046"
 
 
 @pytest.fixture
@@ -24,14 +22,23 @@ def migration_config():
     return config
 
 
-def test_backfill_existing_pins_without_changing_scene_revision(
+def test_backfill_existing_pins_and_preserve_first_note_on_roundtrip(
     tmp_path, monkeypatch, migration_config
 ):
     path = tmp_path / "comments.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     config = migration_config
+    assert ScriptDirectory.from_config(config).get_heads() == [HEAD]
     command.upgrade(config, PRIOR)
-    with sqlite3.connect(path) as connection:
+
+    def tables(connection):
+        return {
+            name
+            for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        }
+
+    with closing(sqlite3.connect(path)) as connection, connection:
+        baseline = tables(connection)
         connection.executemany(
             "INSERT INTO projects (id,name,revision) VALUES (?,?,7)", [("A", "A"), ("B", "B")]
         )
@@ -40,74 +47,43 @@ def test_backfill_existing_pins_without_changing_scene_revision(
 
     for _ in range(2):
         command.upgrade(config, "head")
-        with sqlite3.connect(path) as connection:
-            assert connection.execute(
-                "SELECT pin_id, kind, text, created_at FROM comment_messages ORDER BY pin_id"
-            ).fetchall() == [
-                ("pin-a", "comment", "Legacy A", None),
-                ("pin-b", "comment", "Legacy B", None),
+        with closing(sqlite3.connect(path)) as connection, connection:
+            assert tables(connection) - baseline == {"comment_messages", "comment_submissions"}
+            assert [
+                col[1] for col in connection.execute("PRAGMA table_info(comment_messages)")
+            ] == [
+                "sequence",
+                "id",
+                "pin_id",
+                "text",
+                "created_at",
+                "edited_at",
             ]
+            assert connection.execute(
+                "SELECT id, pin_id, text, created_at, edited_at "
+                "FROM comment_messages ORDER BY pin_id"
+            ).fetchall() == [(pin[0], pin[0], pin[-1], None, None) for pin in pins]
             assert connection.execute(
                 "SELECT id, revision FROM projects ORDER BY id"
             ).fetchall() == [("A", 7), ("B", 7)]
-            assert connection.execute("SELECT COUNT(*) FROM comment_fix_requests").fetchone() == (
-                0,
+            assert connection.execute("SELECT * FROM comment_submissions").fetchall() == []
+            connection.execute("UPDATE comment_pins SET text = 'Edited A' WHERE id = 'pin-a'")
+            connection.execute(
+                "UPDATE comment_messages SET text = 'Edited A', edited_at = 99 WHERE id = 'pin-a'"
+            )
+            connection.execute(
+                "INSERT INTO comment_messages (id, pin_id, text, created_at) "
+                "VALUES ('reply', 'pin-a', 'Private reply', 100)"
+            )
+            connection.execute(
+                "INSERT INTO comment_submissions VALUES ('A','client','hash','reply',7)"
             )
             assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         command.downgrade(config, PRIOR)
-        with sqlite3.connect(path) as connection:
+        pins[0] = (*pins[0][:-1], "Edited A")
+        with closing(sqlite3.connect(path)) as connection:
+            assert tables(connection) == baseline
             assert connection.execute("SELECT * FROM comment_pins ORDER BY id").fetchall() == pins
-            assert not connection.execute(
-                "SELECT name FROM sqlite_master WHERE name = 'comment_messages'"
-            ).fetchall()
-
-
-def test_execution_receipts_upgrade_and_rollback_preserve_legacy_claim(
-    tmp_path, monkeypatch, migration_config
-):
-    db = tmp_path / "legacy-claim.sqlite3"
-    url = f"sqlite+aiosqlite:///{db}"
-    monkeypatch.setattr(settings, "database_url", url)
-    config = migration_config
-    prior = "20261214_0046"
-    command.upgrade(config, prior)
-    claim_id = str(uuid4())
-    with closing(sqlite3.connect(db)) as connection, connection:
-        connection.execute("INSERT INTO projects (id, name, revision) VALUES ('p', 'p', 7)")
-        connection.execute("INSERT INTO comment_pins VALUES ('pin', 'p', 0, 0, 0, 'Legacy')")
-        connection.execute(
-            "INSERT INTO comment_messages (id, pin_id, text, kind) "
-            "VALUES ('note', 'pin', 'Legacy', 'comment')"
-        )
-        connection.execute(
-            "INSERT INTO comment_fix_requests VALUES "
-            "('fix', 'note', 'Legacy', 0, 'claimed', 'receiver', ?)",
-            (claim_id,),
-        )
-    for _ in range(2):
-        command.upgrade(config, "head")
-        with closing(sqlite3.connect(db)) as connection:
-            assert connection.execute(
-                "SELECT status, claim_id, execution_token_sha256 FROM comment_fix_requests"
-            ).fetchone() == ("claimed", claim_id, None)
-            assert connection.execute("SELECT id, revision FROM projects").fetchall() == [("p", 7)]
-            assert connection.execute("SELECT * FROM comment_fix_operations").fetchall() == []
-            assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
-
-        async def recover():
-            repository = ProjectRepository(url)
-            try:
-                fixes = CommentFixes(repository)
-                assert await fixes.held("p", "receiver", None) == ["fix"]
-                retry = await fixes.claim("p", "fix", "receiver", FixClaimInput(claim_id=claim_id))
-                assert not retry.execute and retry.execution_token is None
-                assert retry.work.operation is None
-            finally:
-                await repository.close()
-
-        asyncio.run(recover())
-        command.downgrade(config, prior)
-        with closing(sqlite3.connect(db)) as connection:
-            assert connection.execute(
-                "SELECT status, claim_id FROM comment_fix_requests"
-            ).fetchone() == ("claimed", claim_id)
+            assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
+                (PRIOR,)
+            ]

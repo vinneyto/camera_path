@@ -1,6 +1,6 @@
 import re
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Literal
 
 from pydantic import (
     AliasChoices,
@@ -10,23 +10,12 @@ from pydantic import (
     Field,
     FiniteFloat,
     SecretStr,
-    StringConstraints,
     field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = f"sqlite+aiosqlite:///{Path.home() / '.camera-path' / 'camera_path.sqlite3'}"
-
-
-ReceiverId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
-
-
-class CommentReceiver(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-    project_id: str = Field(min_length=1, max_length=128)
-    token_sha256: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
 
 
 class HermesProfile(BaseModel):
@@ -67,7 +56,6 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.6-luna"
     hermes_chat_enabled: bool = False
     hermes_profiles: dict[str, HermesProfile] = Field(default_factory=dict)
-    comment_receivers: dict[ReceiverId, CommentReceiver] = Field(default_factory=dict)
     openai_image_model: str = "gpt-image-1.5"
     image_generation_provider: Literal["openai", "painter", "none"] = "painter"
     painter_model: str = "black-forest-labs/FLUX.2-klein-4B"
@@ -122,13 +110,6 @@ class Settings(BaseSettings):
     auth_telegram_transport: Literal["webhook", "polling"] = "webhook"
     auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
-
-    @model_validator(mode="after")
-    def validate_comment_receiver_tokens(self) -> "Settings":
-        digests = {receiver.token_sha256 for receiver in self.comment_receivers.values()}
-        if len(digests) != len(self.comment_receivers):
-            raise ValueError("A comment receiver bearer must belong to exactly one receiver")
-        return self
 
     @model_validator(mode="after")
     def validate_hermes_profiles(self) -> "Settings":

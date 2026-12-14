@@ -36,7 +36,6 @@ from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
-from camera_path.routers.comment_fixes import router as comment_fix_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
@@ -61,7 +60,6 @@ from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
-from camera_path.services.comment_fixes import CommentFixes
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.hermes_chat import HermesTurnStore
@@ -280,8 +278,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
     application.state.comment_threads = CommentThreads(project_repository)
-    application.state.comment_fixes = CommentFixes(project_repository)
-    application.state.comment_receivers = configured.comment_receivers
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)
@@ -475,7 +471,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
-    application.include_router(comment_fix_router, prefix=API_PREFIX)
     application.include_router(profile_router, prefix=API_PREFIX)
     application.include_router(business_router, include_in_schema=False)
 
