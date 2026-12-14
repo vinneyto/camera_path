@@ -13,6 +13,7 @@ import {
   EditorStoreProvider,
   ResourceScopeProvider,
 } from "@camera-path/store";
+import type { CommentPin, CommentThread } from "@camera-path/types/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ThreeEvent } from "@react-three/fiber";
 import {
@@ -24,15 +25,15 @@ import {
 } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useAnchorToolShortcut } from "../model/use-anchor-tool-shortcut";
 import { useAnchorPlacement } from "../scene/use-anchor-placement";
+import { AnchorToolShortcut } from "../ui/anchor-tool-shortcut";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 import { DesktopCommentsScene } from "./desktop-comments-scene";
 
-vi.mock("./desktop-comment-thread", () => ({
-  DesktopCommentThread: ({ pin }: { pin?: { text: string } }) =>
-    pin ? <p>{pin.text}</p> : null,
-}));
+const pins: CommentPin[] = [
+  { id: "pin-a", position: [-1, 0, 0], text: "First message" },
+  { id: "pin-b", position: [1, 0, 0], text: "Second message" },
+];
 
 const mock = vi.hoisted(() => ({
   canEdit: true,
@@ -45,15 +46,20 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: mock.canEdit }),
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
-  useCommentPins: () => ({
-    data: {
-      status: 200,
-      data: [
-        { id: "pin-a", position: [-1, 0, 0], text: "First message" },
-        { id: "pin-b", position: [1, 0, 0], text: "Second message" },
+  useCommentPins: () => ({ data: { status: 200, data: pins } }),
+}));
+vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
+  useCommentThread: (pinId?: string) => {
+    const pin = pins.find(({ id }) => id === pinId);
+    if (!pin) return {};
+    const thread: CommentThread = {
+      pin,
+      messages: [
+        { id: pin.id, text: pin.text, created_at: null, edited_at: null },
       ],
-    },
-  }),
+    };
+    return { data: { status: 200, data: thread } };
+  },
 }));
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => mock.mobile,
@@ -72,7 +78,6 @@ vi.mock("@react-three/fiber", async (original) => ({
 
 function Connect({ children }: { children: React.ReactNode }) {
   const { events } = useViewportServices();
-  useAnchorToolShortcut();
   const anchor = useAnchorPlacement({ onPlace: mock.anchor });
   useEffect(() => {
     mock.events = events;
@@ -112,6 +117,7 @@ function mount() {
         <QueryClientProvider client={new QueryClient()}>
           <ResourceScopeProvider projectId="project">
             <ViewportProvider>
+              {mock.canEdit && <AnchorToolShortcut />}
               <Connect>
                 <DesktopCommentsScene />
                 <DesktopCommentOverlay />
@@ -165,6 +171,7 @@ afterEach(() => {
   mock.canEdit = true;
   mock.mobile = false;
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("opens a transient draft on a valid Shift click and leaves it open when Shift is released", () => {
@@ -222,6 +229,59 @@ it("lets the platform anchor shortcut win the combined chord without making a co
   expect(store.getState().desktopCommentSelection).toBeNull();
 });
 
+it.each([
+  ["Windows", "Control", { ctrlKey: true }],
+  ["Macintosh", "Meta", { metaKey: true }],
+] as const)(
+  "keeps a focused draft through %s select-all and lets a modified canvas click place only an anchor",
+  (userAgent, key, modifier) => {
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+    const { store } = mount();
+    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    surface("pointerdown", { buttons: 1 });
+    surface("pointerup");
+    fireEvent.keyUp(window, { key: "Shift" });
+    const draft = store.getState().desktopCommentSelection;
+    const panel = screen.getByRole("complementary", { name: "New comment" });
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Comment message",
+    });
+    field.focus();
+    fireEvent.change(field, { target: { value: "Unsent draft" } });
+    surface("pointermove", { shiftKey: false });
+
+    expect(fireEvent.keyDown(field, { key, ...modifier })).toBe(true);
+    expect(store.getState().tool.activeTool).toBe("anchor");
+    expect(screen.queryByRole("complementary", { name: "New comment" })).toBe(
+      panel,
+    );
+    expect(document.activeElement).toBe(field);
+    expect(fireEvent.keyDown(field, { key: "a", ...modifier })).toBe(true);
+    fireEvent.keyUp(field, { key: "a", ...modifier });
+    fireEvent.keyUp(field, { key });
+    expect(store.getState().tool.activeTool).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe("Unsent draft");
+    expect(mock.anchor).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(field, { key: "Shift", shiftKey: true });
+    expect(store.getState().tool.activeTool).toBe("comment");
+    const chord = { shiftKey: true, ...modifier };
+    fireEvent.keyDown(field, { key, ...chord });
+    surface("pointerdown", { buttons: 1, ...chord });
+    surface("pointerup", chord);
+    expect(mock.anchor).toHaveBeenCalledExactlyOnceWith(
+      hit.position,
+      hit.normal,
+    );
+    expect(store.getState().desktopCommentSelection).toBe(draft);
+    expect(screen.getByRole("textbox", { name: "Comment message" })).toBe(
+      field,
+    );
+    expect(field.value).toBe("Unsent draft");
+  },
+);
+
 it("selects and switches existing pins even with Shift held, without placing a draft", () => {
   const { store, actions } = mount();
   fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
@@ -274,8 +334,7 @@ it("keeps the active comment when its composer uses native typing modifiers", ()
   fireEvent.click(
     screen.getByRole("button", { name: "Open comment: First message" }),
   );
-  const field = document.createElement("textarea");
-  screen.getByRole("complementary").appendChild(field);
+  const field = screen.getByRole("textbox", { name: "Comment message" });
   field.focus();
   const apple = /Macintosh|Mac OS|iPhone|iPad|iPod/.test(navigator.userAgent);
   fireEvent.keyDown(field, { key: "Shift", shiftKey: true });

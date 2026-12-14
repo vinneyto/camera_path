@@ -104,7 +104,7 @@ export function createEditorActions(store: EditorStoreApi) {
           pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
         },
         mobilePointSelection: null,
-        ...(activeTool !== null && activeTool !== "comment"
+        ...(activeTool && activeTool !== "comment" && activeTool !== "anchor"
           ? { desktopCommentSelection: null }
           : {}),
       })),
