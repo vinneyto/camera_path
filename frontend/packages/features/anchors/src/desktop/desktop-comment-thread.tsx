@@ -2,10 +2,7 @@
 
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
-import type {
-  CommentPin,
-  CommentThreadMessageCreateMode,
-} from "@camera-path/types/api";
+import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
@@ -31,8 +28,6 @@ export function DesktopCommentThread({
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin } = submission;
   const [message, setMessage] = useState("");
-  const [mode, setMode] =
-    useState<CommentThreadMessageCreateMode>("add_message");
   const [sendError, setSendError] = useState<"conflict" | "rejected">();
   const missing =
     history.error instanceof ApiError && history.error.status === 404;
@@ -40,7 +35,7 @@ export function DesktopCommentThread({
     !missing && history.data?.status === 200 ? history.data.data : undefined;
   const disabled =
     Boolean(attempt?.pending) || (pinId !== undefined && !thread);
-  const blocksSend = submission.blocks(selection, message.trim(), mode);
+  const blocksSend = submission.blocks(selection, message.trim());
 
   function changeMessage(value: string) {
     if (disabled) return;
@@ -48,18 +43,11 @@ export function DesktopCommentThread({
     setMessage(value);
   }
 
-  function changeMode(value: string) {
-    if (disabled || value === mode) return;
-    setSendError(undefined);
-    setMode(value === "start_fixing_now" ? "start_fixing_now" : "add_message");
-  }
-
   async function send() {
     setSendError(undefined);
-    const result = await submission.submit(selection, message.trim(), mode);
+    const result = await submission.submit(selection, message.trim());
     if (result === "saved" || result === "deleted") {
       setMessage("");
-      setMode("add_message");
     } else if (result === "conflict" || result === "rejected") {
       setSendError(result);
     }
@@ -119,34 +107,30 @@ export function DesktopCommentThread({
         sendLabel="Send comment"
         maxLength={2000}
         content={
-          attempt || deletedPin ? (
-            <DesktopCommentRecovery
-              attempt={attempt}
-              deletedPin={deletedPin}
-              onDismiss={submission.dismissDeletedPin}
-              onRetry={() => void (blocksSend ? submission.retry() : send())}
-            />
-          ) : (
-            sendError && (
-              <p role="alert" className="text-xs text-destructive">
-                {sendError === "conflict"
-                  ? "The project changed. Review the latest data, then send again."
-                  : "The comment was not saved. Your draft is still here."}
+          <>
+            {pinId === undefined && (
+              <p className="text-xs text-muted-foreground">
+                Your first message is public and visible to anyone who can view
+                this project.
               </p>
-            )
-          )
-        }
-        sendOptions={
-          <select
-            aria-label="Send mode"
-            className="max-w-full rounded-md bg-background px-1.5 py-1 text-xs text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            disabled={disabled}
-            value={mode}
-            onChange={(event) => changeMode(event.target.value)}
-          >
-            <option value="add_message">Add message</option>
-            <option value="start_fixing_now">Start fixing now</option>
-          </select>
+            )}
+            {attempt || deletedPin ? (
+              <DesktopCommentRecovery
+                attempt={attempt}
+                deletedPin={deletedPin}
+                onDismiss={submission.dismissDeletedPin}
+                onRetry={() => void (blocksSend ? submission.retry() : send())}
+              />
+            ) : (
+              sendError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {sendError === "conflict"
+                    ? "The project changed. Review the latest data, then send again."
+                    : "The comment was not saved. Your draft is still here."}
+                </p>
+              )
+            )}
+          </>
         }
       />
     </>

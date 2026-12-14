@@ -52,8 +52,6 @@ function message(id: string, text: string): CommentThreadMessage {
   return {
     id,
     text,
-    kind: "comment",
-    reply_to_message_id: null,
     created_at: null,
     edited_at: null,
   };
@@ -90,9 +88,8 @@ function setup() {
         pin: pinA,
         messages: [
           message("msg-a", pinA.text),
-          message("reply-a", "Private reply A"),
+          message("reply-a", "Editor reply A"),
         ],
-        requests: [],
       },
     ],
     [
@@ -101,9 +98,8 @@ function setup() {
         pin: pinB,
         messages: [
           message("msg-b", pinB.text),
-          message("reply-b", "Private reply B"),
+          message("reply-b", "Editor reply B"),
         ],
-        requests: [],
       },
     ],
   ]);
@@ -114,7 +110,6 @@ function setup() {
     body: {
       text: string;
       position?: number[];
-      mode?: string;
       client_message_id: string;
     };
   }[] = [];
@@ -176,22 +171,11 @@ function setup() {
         const thread = threads.get(pin.id) ?? {
           pin,
           messages: [],
-          requests: [],
         };
-        const request =
-          body.mode === "start_fixing_now"
-            ? {
-                id: `fix-${writes.length}`,
-                message_id: saved.id,
-                status: "queued" as const,
-                created_at: 5,
-              }
-            : null;
         thread.messages.push(saved);
-        if (request) thread.requests.push(request);
         threads.set(pin.id, thread);
         revision++;
-        const result = { pin, message: saved, request };
+        const result = { pin, message: saved };
         submission.set(body.client_message_id, result);
         if (error === "network") throw new TypeError("Network disconnected");
         if (error === "server") return json({ detail: "Bad gateway" }, 502);
@@ -250,14 +234,9 @@ function setup() {
       expect(threads.delete(id)).toBe(true);
       act(() => TestEventSource.current.revision(++revision));
     },
-    workerUpdate(id: string, status: "claimed" | "succeeded", text: string) {
+    replyFromAnotherEditor(id: string, text: string) {
       const thread = threads.get(id)!;
-      thread.requests[0].status = status;
-      thread.messages.push({
-        ...message(`agent-${revision}`, text),
-        kind: status === "claimed" ? "progress" : "result",
-        reply_to_message_id: thread.requests[0].message_id,
-      });
+      thread.messages.push(message(`external-${revision}`, text));
       act(() => TestEventSource.current.revision(++revision));
     },
   };
@@ -265,8 +244,6 @@ function setup() {
 
 const field = () =>
   screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Comment message" });
-const mode = () =>
-  screen.getByRole<HTMLSelectElement>("combobox", { name: "Send mode" });
 const send = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" });
 function type(text: string) {
@@ -281,7 +258,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("creates the first message with a pin, sends silently by default and ignores an immediate second submit", async () => {
+it("creates a pin with a public first message and ignores an immediate second submit", async () => {
   const test = setup();
   test.client.setQueryData(projectKeys.detail(projectId), {
     status: 200,
@@ -289,7 +266,8 @@ it("creates the first message with a pin, sends silently by default and ignores 
   });
   test.create();
   expect(test.writes).toEqual([]);
-  expect(mode().value).toBe("add_message");
+  expect(screen.getByText(/first message is public/i)).toBeTruthy();
+  expect(screen.queryByRole("combobox")).toBeNull();
   type("  New scene note  ");
   const form = send().form!;
   act(() => {
@@ -308,45 +286,53 @@ it("creates the first message with a pin, sends silently by default and ignores 
       body: {
         position: [3, 4, 5],
         text: "New scene note",
-        mode: "add_message",
         client_message_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
       },
     },
   ]);
-  expect(test.threads.get("new-pin")?.requests).toEqual([]);
+  expect(test.threads.get("new-pin")?.pin.text).toBe("New scene note");
+  expect(screen.queryByText(/first message is public/i)).toBeNull();
   expect(
     test.client.getQueryState(projectKeys.detail(projectId))?.isInvalidated,
   ).toBe(true);
   expect(test.reads).toContain(`${pinsUrl}/new-pin/thread`);
 });
 
-it("appends to the selected pin, explicitly queues work and follows status and results over project events", async () => {
+it("appends an ordinary reply and follows another editor's reply without refreshing a closed thread", async () => {
   const test = setup();
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
   test.open(pinA.id);
-  await screen.findByText("Private reply A");
-  type("Queue this fix");
-  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  await screen.findByText("Editor reply A");
+  type("Please check the light");
   fireEvent.click(send());
-  await screen.findByText("Fix queued");
+  await screen.findByText("Please check the light");
   expect(test.writes).toEqual([
     {
       url: `${pinsUrl}/pin-a/thread`,
       revision: '"4"',
       body: {
-        text: "Queue this fix",
-        mode: "start_fixing_now",
+        text: "Please check the light",
         client_message_id: expect.any(String),
       },
     },
   ]);
-  await waitFor(() => expect(mode().value).toBe("add_message"));
-  test.workerUpdate(pinA.id, "claimed", "Looking at the scene");
-  expect(await screen.findByText("Fix in progress")).toBeTruthy();
-  expect(screen.getByText("Looking at the scene")).toBeTruthy();
-  test.workerUpdate(pinA.id, "succeeded", "Adjusted the scene");
-  expect(await screen.findByText("Fix completed")).toBeTruthy();
-  expect(screen.getByText("Adjusted the scene")).toBeTruthy();
-  expect(test.reads).not.toContain(`${pinsUrl}/pin-b/thread`);
+  await waitFor(() => expect(field().value).toBe(""));
+  type("Unsent follow-up");
+  test.replyFromAnotherEditor(pinA.id, "Adjusted the light");
+  await screen.findByText("Adjusted the light");
+  expect(screen.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+    [
+      pinA.text,
+      "Editor reply A",
+      "Please check the light",
+      "Adjusted the light",
+    ],
+  );
+  expect(field().value).toBe("Unsent follow-up");
+  expect(test.reads.filter((url) => url === `${pinsUrl}/pin-b/thread`)).toEqual(
+    [`${pinsUrl}/pin-b/thread`],
+  );
 });
 
 it("keeps the unsent draft and retries an ambiguously committed save with the same client message ID", async () => {
@@ -365,26 +351,34 @@ it("keeps the unsent draft and retries an ambiguously committed save with the sa
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
 
-it("replays a committed fix receipt after switching send mode and text back", async () => {
+it("replays a committed reply to its original pin after switching pins", async () => {
   const test = setup();
-  test.create();
-  type("Fix the new pin");
-  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  type("Reply with a lost response");
   test.fail("network");
   fireEvent.click(send());
   await screen.findByRole("alert");
 
-  fireEvent.change(mode(), { target: { value: "add_message" } });
-  type("Another draft");
-  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
-  type("Fix the new pin");
-  fireEvent.click(send());
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(screen.queryByText("Reply with a lost response")).toBeNull();
+  type("Draft on B");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 
-  await screen.findByText("Fix queued");
+  expect(field().value).toBe("Draft on B");
   expect(test.writes).toHaveLength(2);
+  expect(test.writes.map(({ url }) => url)).toEqual(
+    Array(2).fill(`${pinsUrl}/pin-a/thread`),
+  );
   expect(test.writes[1].body).toEqual(test.writes[0].body);
-  expect([...test.threads.keys()]).toEqual([pinA.id, pinB.id, "new-pin"]);
-  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+  expect(test.threads.get(pinB.id)?.messages).toHaveLength(2);
+  test.open(pinA.id);
+  await screen.findByText("Reply with a lost response");
+  expect(screen.getAllByText("Reply with a lost response")).toHaveLength(1);
 });
 
 it("blocks a different submission until an ambiguous server failure is reconciled", async () => {
@@ -411,12 +405,11 @@ it("blocks a different submission until an ambiguous server failure is reconcile
 it("keeps a pending first submission recoverable across pin switches and closing the panel", async () => {
   const test = setup();
   test.create();
-  type("Original fix");
-  fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+  type("Original note");
   test.fail("network");
   fireEvent.click(send());
   test.open(pinB.id);
-  await screen.findByText("Private reply B");
+  await screen.findByText("Editor reply B");
   type("New pin B reply");
   expect(send().disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
@@ -433,7 +426,7 @@ it("keeps a pending first submission recoverable across pin switches and closing
   expect(field().value).toBe("Different pin draft");
   expect(test.writes).toHaveLength(2);
   expect(test.writes[1].body).toEqual(test.writes[0].body);
-  expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
 
 it.each(["stale", "missing"] as const)(
@@ -441,8 +434,7 @@ it.each(["stale", "missing"] as const)(
   async (error) => {
     const test = setup();
     test.create();
-    type("Fix with a concurrent edit");
-    fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
+    type("Note with a concurrent edit");
     test.fail("network");
     fireEvent.click(send());
     await screen.findByRole("alert");
@@ -454,11 +446,11 @@ it.each(["stale", "missing"] as const)(
     fireEvent.click(
       screen.getByRole("button", { name: "Retry original comment" }),
     );
-    await screen.findByText("Fix queued");
+    await screen.findByText("Note with a concurrent edit");
     expect(test.writes.map(({ body }) => body)).toEqual(
       Array(3).fill(test.writes[0].body),
     );
-    expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
   },
 );
 
@@ -468,13 +460,10 @@ it.each(["composer", "closed-panel recovery"])(
     const test = setup();
     test.create();
     type("Original note");
-    fireEvent.change(mode(), { target: { value: "start_fixing_now" } });
     test.fail("network");
     fireEvent.click(send());
     await screen.findByText(/could not confirm the save/i);
     expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
-    expect(test.threads.get("new-pin")?.requests).toHaveLength(1);
-    test.workerUpdate("new-pin", "succeeded", "Finished the original fix");
     test.deletePin("new-pin");
 
     if (from === "closed-panel recovery") {
@@ -500,7 +489,6 @@ it.each(["composer", "closed-panel recovery"])(
 
     if (from === "closed-panel recovery") test.create();
     expect(field().value).toBe("");
-    expect(mode().value).toBe("add_message");
     type("New comment after deletion");
     expect(send().disabled).toBe(false);
     fireEvent.click(send());
@@ -509,7 +497,7 @@ it.each(["composer", "closed-panel recovery"])(
     expect(test.writes[2].body.client_message_id).not.toBe(
       test.writes[0].body.client_message_id,
     );
-    expect(test.threads.get("new-pin-3")?.requests).toEqual([]);
+    expect(test.threads.get("new-pin-3")?.messages).toHaveLength(1);
     expect(screen.queryByRole("alert")).toBeNull();
   },
 );
@@ -534,7 +522,7 @@ it("does not lock a draft when the client could not send without a project revis
 it("refreshes a stale thread without resubmitting; an edited draft uses a new ID", async () => {
   const test = setup();
   test.open(pinA.id);
-  await screen.findByText("Private reply A");
+  await screen.findByText("Editor reply A");
   type("First draft");
   test.fail("stale");
   fireEvent.click(send());
@@ -551,17 +539,17 @@ it("refreshes a stale thread without resubmitting; an edited draft uses a new ID
   );
 });
 
-it("switches independent histories/drafts and never displays cached private replies to a viewer", async () => {
+it("switches independent histories and drafts and never displays cached editor replies to a viewer", async () => {
   const test = setup();
   test.open(pinA.id);
-  await screen.findByText("Private reply A");
+  await screen.findByText("Editor reply A");
   type("Draft A");
   test.open(pinB.id);
-  expect(screen.queryByText("Private reply A")).toBeNull();
-  await screen.findByText("Private reply B");
+  expect(screen.queryByText("Editor reply A")).toBeNull();
+  await screen.findByText("Editor reply B");
   expect(field().value).toBe("");
   test.readOnly();
-  expect(screen.queryByText("Private reply B")).toBeNull();
+  expect(screen.queryByText("Editor reply B")).toBeNull();
   expect(screen.getByText("Note B")).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
   const priorReads = test.reads.filter((url) => url.endsWith("/thread"));
@@ -570,7 +558,7 @@ it("switches independent histories/drafts and never displays cached private repl
   expect(test.reads.filter((url) => url.endsWith("/thread"))).toEqual(
     priorReads,
   );
-  expect(screen.queryByText("Private reply A")).toBeNull();
+  expect(screen.queryByText("Editor reply A")).toBeNull();
 });
 
 it("never fetches a transcript when opening a pin as a viewer", async () => {

@@ -36,7 +36,7 @@ export function DesktopCommentRecovery({
       </p>
     );
   }
-  const { text, mode } = attempt.submission.body;
+  const { text } = attempt.submission.body;
   return (
     <div className="space-y-1 text-xs">
       <p role="alert" className="text-destructive">
@@ -44,8 +44,7 @@ export function DesktopCommentRecovery({
         another one.
       </p>
       <p className="line-clamp-2 wrap-anywhere" title={text}>
-        {mode === "start_fixing_now" ? "Start fixing now" : "Add message"}: “
-        {text}”
+        “{text}”
       </p>
       <Button type="button" size="sm" variant="outline" onClick={onRetry}>
         Retry original comment

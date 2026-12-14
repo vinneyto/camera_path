@@ -6,7 +6,6 @@ import {
   ApiError,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
-import type { CommentThreadMessageCreateMode } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useRef, useState } from "react";
 
@@ -42,14 +41,13 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     previous: Attempt,
     selection: DesktopCommentSelection,
     text: string,
-    mode: CommentThreadMessageCreateMode,
   ) {
     const { body } = previous.submission;
     const sameTarget =
       previous.selection.kind === "comment" && selection.kind === "comment"
         ? previous.selection.id === selection.id
         : previous.selection === selection;
-    return sameTarget && body.text === text && body.mode === mode;
+    return sameTarget && body.text === text;
   }
 
   async function send(
@@ -98,18 +96,14 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     }
   }
 
-  async function submit(
-    selection: DesktopCommentSelection,
-    text: string,
-    mode: CommentThreadMessageCreateMode,
-  ) {
+  async function submit(selection: DesktopCommentSelection, text: string) {
     const previous = current.current;
     if (!canEdit || !text || previous?.pending) return "blocked";
     if (previous) {
-      if (!matches(previous, selection, text, mode)) return "blocked";
+      if (!matches(previous, selection, text)) return "blocked";
       return send(previous.selection, previous.submission, true);
     }
-    const body = { text, mode, client_message_id: crypto.randomUUID() };
+    const body = { text, client_message_id: crypto.randomUUID() };
     return send(
       selection,
       selection.kind === "surface"
@@ -135,10 +129,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     dismissDeletedPin: () => setDeletedPin(false),
     submit,
     retry,
-    blocks: (
-      selection: DesktopCommentSelection,
-      text: string,
-      mode: CommentThreadMessageCreateMode,
-    ) => attempt !== undefined && !matches(attempt, selection, text, mode),
+    blocks: (selection: DesktopCommentSelection, text: string) =>
+      attempt !== undefined && !matches(attempt, selection, text),
   };
 }
