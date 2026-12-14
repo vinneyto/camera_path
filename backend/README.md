@@ -42,6 +42,66 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Comment threads and fix receivers
+
+Under `/api/v1/projects/{project_id}/comment-pins`, existing clients still list public pins as
+`{id, position, text}`, create a silent pin with `POST`, and edit its initial text with
+`PATCH /{pin_id}`. These writes still use the existing editor/agent permissions and `If-Match`.
+That initial text is visible to the public viewer; replies and processing status are not. Mobile
+edits update the same first message (with `edited_at`) and never enqueue a request.
+
+| Editor-only route | Body | Response |
+| --- | --- | --- |
+| `GET /{pin_id}/thread` | — | `200 {pin, messages, requests}` in thread order |
+| `POST /thread` | `{position, text, client_message_id, mode?}` | `201 {pin, message, request}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, mode?}` | `201 {pin, message, request}` |
+
+`mode` defaults to `add_message` (no dispatch, `request: null`); only `start_fixing_now` queues a
+request in the same transaction. Both writes require the project's `If-Match`; all three return
+the project `ETag`. A retry uses the same UUID `client_message_id`, identical normalized payload,
+and the original or current ETag. It returns the same saved IDs and current state without
+another write. Changing the mode, text or target for the same ID conflicts; a retry after pin
+deletion cannot recreate it. Messages have `kind` (`comment`, `progress`, `result`) and
+`reply_to_message_id` for receiver updates. Timestamps are Unix milliseconds; the original time
+of a legacy message is unknown. A pin with a queued or claimed request cannot be deleted without
+first resolving the request. This queue is independent of Jobs and project chat.
+
+The provider-neutral receiver protocol is private and not included in the editor OpenAPI/client.
+Use a private network/ingress; the application also checks a separate project-bound bearer on
+every call, never an editor JWT, agent key, or worker key. The server defaults to no active
+receiver; this does not prevent explicit editor requests from being saved. Configure
+`CAMERA_PATH_COMMENT_RECEIVERS` as a JSON map from a stable receiver ID to
+`{"project_id":"<project-id>","token_sha256":"<64 lowercase hex characters>"}`. The digest is
+SHA-256 of the entire `cpfix_` bearer (prefix plus a 32-byte random URL-safe token without
+padding). Use a distinct bearer per receiver. Rotate or revoke via configuration and restart;
+retain the same receiver ID for the same principal's audited recovery, never reuse it for a
+different principal. This credential grants no scene edit, general agent, or account permissions.
+
+Receiver base: `/api/v1/internal/comment-fixes/projects/{project_id}`. Send
+`Authorization: Bearer <receiver token>` to the backend directly, not the browser proxy.
+
+1. `GET /requests` returns up to 50 queued request IDs, oldest first. Polling grants no execution.
+   `GET /threads/{pin_id}` returns that project's individual thread, including silent notes, for
+   explicitly requested review. Pin IDs can be found through the existing project pin list.
+2. Before claiming, durably record the request ID and a new UUID `claim_id` in the receiver's
+   own journal. `POST /requests/{request_id}/claim` with `{claim_id}` returns
+   `{execute, work: {request, pin, submitted_text, claim_id}}`. `execute: true` is returned only
+   on the initial committed claim, not on any retry. The saved instruction is unaffected by
+   later mobile edits. A competing claim receives `409`. No lease or timeout reassigns it.
+3. `GET /requests/{request_id}` returns `work` to the claiming receiver only. If a response or
+   receiver is lost, reconcile with the receiver's journal and the actual outcome; do not
+   re-execute on a claim retry or an ambiguous failure. If unresolved, report `failed` with a
+   plain-text explanation after operator reconciliation, rather than automatically requeueing.
+4. `POST /requests/{request_id}/events` with `{claim_id, event_id, status, text}` writes to the
+   originating thread. Persist a UUID `event_id` and reuse that same ID and body on report retries.
+   `progress` adds a message while the request remains `claimed`; `succeeded` and `failed` append
+   a terminal result and close it. The response is the current request `{id, message_id, status,
+   created_at}`. No response or report grants general edit access.
+
+Test a receiver and its project scope in isolation before configuring deployment. Downgrading
+the thread migration preserves pins and current initial text but drops replies, dispatch records,
+and idempotency receipts; back up the database before rollback.
+
 ### Local 3DGS library
 
 The library stores file metadata in the database and PLY, SOG or original image files in

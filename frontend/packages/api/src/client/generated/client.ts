@@ -56,6 +56,10 @@ import type {
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
+  CommentThread,
+  CommentThreadCreate,
+  CommentThreadMessageCreate,
+  CommentThreadSubmission,
   CompiledTrajectory,
   CompleteRequest,
   DeleteScenePointParams,
@@ -11481,6 +11485,135 @@ export const useCreateCommentPin = <TError = void | ErrorResponse,
       return useMutation(getCreateCommentPinMutationOptions(options), queryClient);
     }
 
+export type createCommentThreadResponse201 = {
+  data: CommentThreadSubmission
+  status: 201
+}
+
+export type createCommentThreadResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createCommentThreadResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createCommentThreadResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type createCommentThreadResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createCommentThreadResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type createCommentThreadResponseSuccess = (createCommentThreadResponse201) & {
+  headers: Headers;
+};
+export type createCommentThreadResponseError = (createCommentThreadResponse401 | createCommentThreadResponse404 | createCommentThreadResponse409 | createCommentThreadResponse422 | createCommentThreadResponse428) & {
+  headers: Headers;
+};
+
+export type createCommentThreadResponse = (createCommentThreadResponseSuccess | createCommentThreadResponseError)
+
+export const getCreateCommentThreadUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/thread`
+}
+
+/**
+ * Atomically create a pin, first message and optional start_fixing_now request. Retry with the same project-scoped client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * @summary Create a pin with its first thread message
+ */
+export const createCommentThread = async (projectId: string,
+    commentThreadCreate: CommentThreadCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createCommentThreadResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createCommentThreadResponse>(getCreateCommentThreadUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentThreadCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateCommentThreadMutationKey = () => ['createCommentThread'] as const;
+
+export const getCreateCommentThreadMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentThread>>, TError,CreateCommentThreadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createCommentThread>>, TError,CreateCommentThreadMutationVariables, TContext> => {
+
+const mutationKey = getCreateCommentThreadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCommentThread>>, CreateCommentThreadMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createCommentThread(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateCommentThreadMutationResult = NonNullable<Awaited<ReturnType<typeof createCommentThread>>>
+    export type CreateCommentThreadMutationBody = CommentThreadCreate
+    export type CreateCommentThreadMutationError = void | ErrorResponse
+    export type CreateCommentThreadMutationVariables = {projectId: string;data: CommentThreadCreate}
+
+    /**
+ * @summary Create a pin with its first thread message
+ */
+export const useCreateCommentThread = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentThread>>, TError,CreateCommentThreadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createCommentThread>>,
+        TError,
+        CreateCommentThreadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateCommentThreadMutationOptions(options), queryClient);
+    }
+
 export type deleteCommentPinResponse204 = {
   data: void
   status: 204
@@ -11731,6 +11864,276 @@ export const useUpdateCommentPin = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getUpdateCommentPinMutationOptions(options), queryClient);
+    }
+
+export type getCommentThreadResponse200 = {
+  data: CommentThread
+  status: 200
+}
+
+export type getCommentThreadResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentThreadResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getCommentThreadResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCommentThreadResponseSuccess = (getCommentThreadResponse200) & {
+  headers: Headers;
+};
+export type getCommentThreadResponseError = (getCommentThreadResponse401 | getCommentThreadResponse404 | getCommentThreadResponse422) & {
+  headers: Headers;
+};
+
+export type getCommentThreadResponse = (getCommentThreadResponseSuccess | getCommentThreadResponseError)
+
+export const getGetCommentThreadUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread`
+}
+
+/**
+ * Read the pin's ordered conversation and fix statuses as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
+ * @summary Read a comment thread
+ */
+export const getCommentThread = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentThreadResponse> => {
+
+  return orvalFetch<getCommentThreadResponse>(getGetCommentThreadUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentThreadQueryKey = (projectId: string,
+    pinId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread`
+    ] as const;
+    }
+
+
+export const getGetCommentThreadQueryOptions = <TData = Awaited<ReturnType<typeof getCommentThread>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentThreadQueryKey(projectId,pinId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentThread>>> = ({ signal }) => getCommentThread(projectId,pinId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentThreadQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentThread>>>
+export type GetCommentThreadQueryError = void | HTTPValidationError
+
+
+export function useGetCommentThread<TData = Awaited<ReturnType<typeof getCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentThread>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentThread>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentThread<TData = Awaited<ReturnType<typeof getCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentThread>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentThread>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentThread<TData = Awaited<ReturnType<typeof getCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a comment thread
+ */
+
+export function useGetCommentThread<TData = Awaited<ReturnType<typeof getCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentThreadQueryOptions(projectId,pinId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type appendCommentThreadMessageResponse201 = {
+  data: CommentThreadSubmission
+  status: 201
+}
+
+export type appendCommentThreadMessageResponse401 = {
+  data: void
+  status: 401
+}
+
+export type appendCommentThreadMessageResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type appendCommentThreadMessageResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type appendCommentThreadMessageResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type appendCommentThreadMessageResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type appendCommentThreadMessageResponseSuccess = (appendCommentThreadMessageResponse201) & {
+  headers: Headers;
+};
+export type appendCommentThreadMessageResponseError = (appendCommentThreadMessageResponse401 | appendCommentThreadMessageResponse404 | appendCommentThreadMessageResponse409 | appendCommentThreadMessageResponse422 | appendCommentThreadMessageResponse428) & {
+  headers: Headers;
+};
+
+export type appendCommentThreadMessageResponse = (appendCommentThreadMessageResponseSuccess | appendCommentThreadMessageResponseError)
+
+export const getAppendCommentThreadMessageUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread`
+}
+
+/**
+ * Save a note silently by default, or enqueue a fix with start_fixing_now. Use the same client_message_id and original or current If-Match to safely retry.
+ * @summary Append a message to a comment thread
+ */
+export const appendCommentThreadMessage = async (projectId: string,
+    pinId: string,
+    commentThreadMessageCreate: CommentThreadMessageCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<appendCommentThreadMessageResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<appendCommentThreadMessageResponse>(getAppendCommentThreadMessageUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentThreadMessageCreate)
+  }
+);}
+
+
+
+
+
+export const getAppendCommentThreadMessageMutationKey = () => ['appendCommentThreadMessage'] as const;
+
+export const getAppendCommentThreadMessageMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof appendCommentThreadMessage>>, TError,AppendCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof appendCommentThreadMessage>>, TError,AppendCommentThreadMessageMutationVariables, TContext> => {
+
+const mutationKey = getAppendCommentThreadMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof appendCommentThreadMessage>>, AppendCommentThreadMessageMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  appendCommentThreadMessage(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AppendCommentThreadMessageMutationResult = NonNullable<Awaited<ReturnType<typeof appendCommentThreadMessage>>>
+    export type AppendCommentThreadMessageMutationBody = CommentThreadMessageCreate
+    export type AppendCommentThreadMessageMutationError = void | ErrorResponse
+    export type AppendCommentThreadMessageMutationVariables = {projectId: string;pinId: string;data: CommentThreadMessageCreate}
+
+    /**
+ * @summary Append a message to a comment thread
+ */
+export const useAppendCommentThreadMessage = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof appendCommentThreadMessage>>, TError,AppendCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof appendCommentThreadMessage>>,
+        TError,
+        AppendCommentThreadMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAppendCommentThreadMessageMutationOptions(options), queryClient);
     }
 
 export type setProjectCoverResponse200 = {
