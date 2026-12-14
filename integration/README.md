@@ -41,6 +41,8 @@ CP_TEST_AUTH_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pypro
 ```
 
 For a focused run, omit `--require-api-coverage` and select a test or module normally.
+On a contended host, `CP_TEST_STARTUP_TIMEOUT=90` extends disposable backend and bootstrap
+startup deadlines without changing application or authentication timeouts.
 The full run creates a JSON operation/status inventory; it deliberately never records request
 bodies, tokens, passwords or email codes. Do not infer complete semantic coverage from merely
 hitting a route: the scenarios below explain what is actually verified.

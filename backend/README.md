@@ -63,8 +63,11 @@ and the original or current ETag. It returns the same saved IDs and current stat
 another write. Changing the mode, text or target for the same ID conflicts; a retry after pin
 deletion cannot recreate it. Messages have `kind` (`comment`, `progress`, `result`) and
 `reply_to_message_id` for receiver updates. Timestamps are Unix milliseconds; the original time
-of a legacy message is unknown. A pin with a queued or claimed request cannot be deleted without
-first resolving the request. This queue is independent of Jobs and project chat.
+of a legacy message is unknown. Pin deletion, project reset and project deletion return `409`
+while they would remove a queued or claimed fix. This check is inside the writer transaction.
+After the fixes are closed, these explicit destructive operations can remove thread history and
+receipts; archive the recovery record before proceeding. This queue is independent of Jobs and
+project chat.
 
 The provider-neutral receiver protocol is private and not included in the editor OpenAPI/client.
 Use a private network/ingress; the application also checks a separate project-bound bearer on
@@ -75,7 +78,8 @@ receiver; this does not prevent explicit editor requests from being saved. Confi
 SHA-256 of the entire `cpfix_` bearer (prefix plus a 32-byte random URL-safe token without
 padding). Use a distinct bearer per receiver. Rotate or revoke via configuration and restart;
 retain the same receiver ID for the same principal's audited recovery, never reuse it for a
-different principal. This credential grants no scene edit, general agent, or account permissions.
+different principal. This credential does not grant normal scene/editor, MCP, agent or account
+permissions; a first claim can grant one allowlisted edit through the private transport only.
 
 Receiver base: `/api/v1/internal/comment-fixes/projects/{project_id}`. Send
 `Authorization: Bearer <receiver token>` to the backend directly, not the browser proxy.
@@ -83,24 +87,63 @@ Receiver base: `/api/v1/internal/comment-fixes/projects/{project_id}`. Send
 1. `GET /requests` returns up to 50 queued request IDs, oldest first. Polling grants no execution.
    `GET /threads/{pin_id}` returns that project's individual thread, including silent notes, for
    explicitly requested review. Pin IDs can be found through the existing project pin list.
-2. Before claiming, durably record the request ID and a new UUID `claim_id` in the receiver's
-   own journal. `POST /requests/{request_id}/claim` with `{claim_id}` returns
-   `{execute, work: {request, pin, submitted_text, claim_id}}`. `execute: true` is returned only
-   on the initial committed claim, not on any retry. The saved instruction is unaffected by
-   later mobile edits. A competing claim receives `409`. No lease or timeout reassigns it.
-3. `GET /requests/{request_id}` returns `work` to the claiming receiver only. If a response or
-   receiver is lost, reconcile with the receiver's journal and the actual outcome; do not
-   re-execute on a claim retry or an ambiguous failure. If unresolved, report `failed` with a
-   plain-text explanation after operator reconciliation, rather than automatically requeueing.
-4. `POST /requests/{request_id}/events` with `{claim_id, event_id, status, text}` writes to the
-   originating thread. Persist a UUID `event_id` and reuse that same ID and body on report retries.
-   `progress` adds a message while the request remains `claimed`; `succeeded` and `failed` append
-   a terminal result and close it. The response is the current request `{id, message_id, status,
-   created_at}`. No response or report grants general edit access.
+2. Before claiming, durably journal the project, receiver, request and new UUID `claim_id`.
+   `POST /requests/{request_id}/claim` with `{claim_id}` returns `{execute, execution_token,
+   work: {request, pin, submitted_text, claim_id, operation}}`. Only the first committed claim
+   returns `execute: true` and a token. Exact claim retries return `execute: false` and a null
+   token, even if the original response never arrived. Competing claims conflict; nothing is
+   automatically expired or reassigned. Later mobile edits do not change the saved instruction.
+3. Optional live progress: `POST /requests/{request_id}/events` with `{claim_id, event_id,
+   status: "progress", text}` writes to the originating thread. For a live edit, resolve the
+   requested object's exact ID and current `ETag` via the project's `/scene-objects` read; a pin
+   stores a position, not an object ID. Do not guess if the target or intended edit is unclear.
+   `POST /requests/{request_id}/operation` accepts `{claim_id, operation_id, operation:
+   "rename_scene_object", object_id, name}`, `If-Match: <scene ETag>`, and
+   `X-Comment-Fix-Grant: <execution_token>`. Only that receiver/claim can rename one object in
+   the same project. The edit, project revision and receipt commit in a single transaction.
+   The receipt records `{operation_id, operation, object_id, before_name, name, revision}`.
+   An exact committed operation replay returns only that receipt; other payloads/operation IDs
+   conflict. Recovery should use the read below, **not retry the operation**. Do not reuse this
+   adapter for external or non-transactional effects.
+4. **Recover held work.** On restart, or if a claim/edit response is missing, pause that runner
+   and reconcile rather than execute. `GET /held` lists up to 50 IDs of this receiver's still-held
+   requests in ID order, with `?after=<last-id>` for the next page. It returns IDs only.
+   `GET /requests/{request_id}` returns the owning receiver's saved `work`, including the claim ID
+   and any committed operation, but never a token. Match the receipt to the journal and inspect
+   the current scene; a receipt proves what committed at that revision, not the current name.
+   If there is no receipt, do not assume there is no in-flight writer; stop it and use the
+   disposition below. If a claim response is lost while the request still appears queued,
+   do not start an edit from a retry; operators may claim it for disposition only.
+5. **Disposition.** `POST /requests/{request_id}/disposition` takes `{claim_id, event_id,
+   disposition, observed_operation_id, text}`. Supply the observed receipt ID (or explicit `null`
+   if no receipt was found). `confirm_applied` requires a matching receipt and closes as
+   `succeeded`. `stop` closes as `failed` and can be used with or without a matching receipt;
+   it does not undo a committed edit. A receipt that appeared since inspection causes `409`;
+   inspect again instead of retrying blindly. Both dispositions append one result to the original
+   message's thread. Persist each UUID `event_id` with its exact body and reuse both on report
+   retries. The response is the current request `{id, message_id, status, created_at}`. A finished
+   request cannot reopen. Only after an operator independently verifies side effects and decides
+   a new attempt is safe should the editor submit a **new** request with a new `client_message_id`.
 
-Test a receiver and its project scope in isolation before configuring deployment. Downgrading
-the thread migration preserves pins and current initial text but drops replies, dispatch records,
-and idempotency receipts; back up the database before rollback.
+Keep the receiver journal on durable, owner-only storage. Record project/receiver/request/claim IDs,
+whether a grant was received, and before sending an edit record the operation UUID, target, intended
+name and revision. Record the observed receipt and each pending event/disposition UUID and body
+before reporting; mark it complete after reading back the terminal status. Keep bearer and execution
+tokens out of logs and the journal (the grant is only required by the original live runner). If a
+receiver is no longer reachable, restore a private recovery session for that same principal/ID
+through the authorized operator, or leave its claims held. Do not reassign the ID, edit the database
+to clear a claim, or automate a replacement request after a timeout.
+
+Rollout gates: test the actual dedicated receiver in private staging, with the narrow credentials
+only; the local loopback harness is not a Hermes profile test. Deny the exact private prefix and
+all descendants at **every** public edge, including the browser front proxy (stripping the inbound
+`Authorization` header is not sufficient if a client supplies its own session cookie). The checked-in
+HTTPS Nginx template denies it; externally managed production Caddy rules are a separate rollout
+prerequisite. Verify public rejection with a valid synthetic staging bearer and direct/private
+success before enabling a receiver. Do not expose the backend listener itself on the public network.
+Before a migration rollback, quiesce receivers, reconcile and archive their journals, then back up
+the database. Downgrading 0047 drops execution grants/receipts but does not undo scene edits;
+downgrading 0046 preserves pins and their current initial text but drops replies and dispatch history.
 
 ### Local 3DGS library
 

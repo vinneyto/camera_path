@@ -11,12 +11,14 @@ from camera_path.models import (
     ProjectUpdate,
     new_id,
 )
+from camera_path.persistence.comment_threads import pending_comment_fixes
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
 from camera_path.repositories.camera_track import CameraTrackRepository
 from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.repositories.depth_of_field_timeline import DepthOfFieldTimelineRepository
+from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import OrientationTimelineRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -70,6 +72,10 @@ class ProjectService(ServiceBase):
             cover_version=current.cover_version,
         )
         async with self._transaction(draft, current.revision) as session:
+            if await session.scalar(pending_comment_fixes(project_id).exists().select()):
+                raise ReferenceConflictError(
+                    "Cannot reset a project while a fix request is queued or claimed"
+                )
             await SceneObjectRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)

@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 from collections.abc import AsyncIterator
+from uuid import uuid4
 
 import pytest
 from conftest import create_editor_app as create_app
@@ -27,6 +28,31 @@ def app(tmp_path):
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     settings = Settings(_env_file=None, database_url=database_url)
     return create_app(settings, ProjectRepository(database_url))
+
+
+@pytest.mark.parametrize("method,suffix", [("POST", "/reset"), ("DELETE", "")])
+async def test_project_removal_cannot_cascade_a_queued_fix(app, method, suffix):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        project = await client.post("/api/v1/projects", json={"name": "Project with queued work"})
+        path = f"/api/v1/projects/{project.json()['id']}"
+        submitted = await client.post(
+            path + "/comment-pins/thread",
+            headers={"If-Match": project.headers["etag"]},
+            json={
+                "position": [0, 0, 0],
+                "text": "A fix",
+                "client_message_id": str(uuid4()),
+                "mode": "start_fixing_now",
+            },
+        )
+        assert submitted.status_code == 201
+        etag = submitted.headers["etag"]
+        response = await client.request(method, path + suffix, headers={"If-Match": etag})
+        assert response.status_code == 409
+        pin_id = submitted.json()["pin"]["id"]
+        thread = await client.get(path + f"/comment-pins/{pin_id}/thread")
+        assert thread.headers["etag"] == etag
+        assert thread.json()["requests"][0]["status"] == "queued"
 
 
 async def test_upload_staging_quota_rolls_back_rejected_reservation(app, monkeypatch):

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import new_id
-from camera_path.persistence.comment_threads import CommentFixRequestRecord, CommentMessageRecord
+from camera_path.persistence.comment_threads import CommentMessageRecord, pending_comment_fixes
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, Vector3
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
@@ -114,19 +114,7 @@ class CommentPins:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             row = await scoped_pin(session, project_id, pin_id)
-            pending = await session.scalar(
-                select(CommentFixRequestRecord.id)
-                .join(
-                    CommentMessageRecord,
-                    CommentMessageRecord.id == CommentFixRequestRecord.message_id,
-                )
-                .where(
-                    CommentMessageRecord.pin_id == pin_id,
-                    CommentFixRequestRecord.status.in_(("queued", "claimed")),
-                )
-                .limit(1)
-            )
-            if pending is not None:
+            if await session.scalar(pending_comment_fixes(project_id, pin_id).exists().select()):
                 raise ReferenceConflictError(
                     "Cannot delete a pin while a fix request is queued or claimed"
                 )

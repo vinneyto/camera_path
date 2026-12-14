@@ -48,6 +48,9 @@ server {{
     ssl_certificate_key /etc/letsencrypt/live/{domain}/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 2m;
+    # Receiver credentials are only accepted on the direct/private backend transport.
+    location = /api/v1/internal/comment-fixes {{ return 404; }}
+    location ^~ /api/v1/internal/comment-fixes/ {{ return 404; }}
     location = /api/v1/inference/commands {{
         proxy_pass http://127.0.0.1:8000;
         proxy_http_version 1.1;

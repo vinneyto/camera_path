@@ -1,9 +1,14 @@
+import asyncio
 import sqlite3
+from contextlib import closing
+from uuid import uuid4
 
 from alembic.config import Config
 
 from alembic import command
 from camera_path.config import settings
+from camera_path.repositories import ProjectRepository
+from camera_path.services.comment_fixes import CommentFixes, FixClaimInput
 
 PRIOR = "20261213_0045"
 
@@ -42,3 +47,52 @@ def test_backfill_existing_pins_without_changing_scene_revision(tmp_path, monkey
             assert not connection.execute(
                 "SELECT name FROM sqlite_master WHERE name = 'comment_messages'"
             ).fetchall()
+
+
+def test_execution_receipts_upgrade_and_rollback_preserve_legacy_claim(tmp_path, monkeypatch):
+    db = tmp_path / "legacy-claim.sqlite3"
+    url = f"sqlite+aiosqlite:///{db}"
+    monkeypatch.setattr(settings, "database_url", url)
+    config = Config("alembic.ini")
+    prior = "20261214_0046"
+    command.upgrade(config, prior)
+    claim_id = str(uuid4())
+    with closing(sqlite3.connect(db)) as connection, connection:
+        connection.execute("INSERT INTO projects (id, name, revision) VALUES ('p', 'p', 7)")
+        connection.execute("INSERT INTO comment_pins VALUES ('pin', 'p', 0, 0, 0, 'Legacy')")
+        connection.execute(
+            "INSERT INTO comment_messages (id, pin_id, text, kind) "
+            "VALUES ('note', 'pin', 'Legacy', 'comment')"
+        )
+        connection.execute(
+            "INSERT INTO comment_fix_requests VALUES "
+            "('fix', 'note', 'Legacy', 0, 'claimed', 'receiver', ?)",
+            (claim_id,),
+        )
+    for _ in range(2):
+        command.upgrade(config, "head")
+        with closing(sqlite3.connect(db)) as connection:
+            assert connection.execute(
+                "SELECT status, claim_id, execution_token_sha256 FROM comment_fix_requests"
+            ).fetchone() == ("claimed", claim_id, None)
+            assert connection.execute("SELECT id, revision FROM projects").fetchall() == [("p", 7)]
+            assert connection.execute("SELECT * FROM comment_fix_operations").fetchall() == []
+            assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+        async def recover():
+            repository = ProjectRepository(url)
+            try:
+                fixes = CommentFixes(repository)
+                assert await fixes.held("p", "receiver", None) == ["fix"]
+                retry = await fixes.claim("p", "fix", "receiver", FixClaimInput(claim_id=claim_id))
+                assert not retry.execute and retry.execution_token is None
+                assert retry.work.operation is None
+            finally:
+                await repository.close()
+
+        asyncio.run(recover())
+        command.downgrade(config, prior)
+        with closing(sqlite3.connect(db)) as connection:
+            assert connection.execute(
+                "SELECT status, claim_id FROM comment_fix_requests"
+            ).fetchone() == ("claimed", claim_id)

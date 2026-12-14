@@ -6,10 +6,11 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    select,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from camera_path.persistence.records import Base
+from camera_path.persistence.records import Base, CommentPinRecord
 
 
 class CommentMessageRecord(Base):
@@ -57,6 +58,34 @@ class CommentFixRequestRecord(Base):
     status: Mapped[str] = mapped_column(Text)
     receiver_id: Mapped[str | None] = mapped_column(Text)
     claim_id: Mapped[str | None] = mapped_column(Text)
+    execution_token_sha256: Mapped[str | None] = mapped_column(Text)
+
+
+class CommentFixOperationRecord(Base):
+    __tablename__ = "comment_fix_operations"
+
+    # One successful edit per request. Keep the receipt even if the scene object is later removed.
+    request_id: Mapped[str] = mapped_column(
+        ForeignKey("comment_fix_requests.id", ondelete="CASCADE"), primary_key=True
+    )
+    operation_id: Mapped[str] = mapped_column(Text)
+    object_id: Mapped[str] = mapped_column(Text)
+    before_name: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer)
+
+
+def pending_comment_fixes(project_id: str, pin_id: str | None = None):
+    query = (
+        select(CommentFixRequestRecord.id)
+        .join(CommentMessageRecord, CommentMessageRecord.id == CommentFixRequestRecord.message_id)
+        .join(CommentPinRecord, CommentPinRecord.id == CommentMessageRecord.pin_id)
+        .where(
+            CommentPinRecord.project_id == project_id,
+            CommentFixRequestRecord.status.in_(("queued", "claimed")),
+        )
+    )
+    return query if pin_id is None else query.where(CommentPinRecord.id == pin_id)
 
 
 class CommentSubmissionRecord(Base):

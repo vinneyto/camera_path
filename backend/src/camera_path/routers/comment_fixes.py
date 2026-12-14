@@ -4,17 +4,21 @@ import hashlib
 import hmac
 import re
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from camera_path.routers.auth import Credentials
-from camera_path.routers.comment_pins import Threads, protect_comment_queries
+from camera_path.routers.comment_pins import ThreadRevision, Threads, protect_comment_queries
 from camera_path.routers.contract import set_revision_etag
 from camera_path.services.comment_fixes import (
     CommentFixes,
     FixClaim,
     FixClaimInput,
+    FixDispositionInput,
     FixEventInput,
+    FixOperationInput,
+    FixOperationReceipt,
     FixWork,
 )
 from camera_path.services.comment_threads import CommentFixRequest, CommentThread
@@ -68,6 +72,13 @@ async def list_queued_fixes(project_id: str, fixes: Fixes, _receiver: Receiver) 
     return await fixes.poll(project_id)
 
 
+@router.get("/held")
+async def list_held_fixes(
+    project_id: str, fixes: Fixes, receiver: Receiver, after: UUID | None = None
+) -> list[str]:
+    return await fixes.held(project_id, receiver, str(after) if after is not None else None)
+
+
 @router.get("/requests/{request_id}")
 async def get_claimed_fix(
     project_id: str, request_id: str, fixes: Fixes, receiver: Receiver
@@ -91,6 +102,32 @@ async def claim_fix(
 @router.post("/requests/{request_id}/events")
 async def report_fix(
     project_id: str, request_id: str, data: FixEventInput, fixes: Fixes, receiver: Receiver
+) -> CommentFixRequest:
+    try:
+        return await fixes.report(project_id, request_id, receiver, data)
+    except KeyError as error:
+        raise HTTPException(404, "Fix request not found") from error
+
+
+@router.post("/requests/{request_id}/operation")
+async def run_fix_operation(
+    project_id: str,
+    request_id: str,
+    data: FixOperationInput,
+    fixes: Fixes,
+    receiver: Receiver,
+    revision: ThreadRevision,
+    token: Annotated[str, Header(alias="X-Comment-Fix-Grant")] = "",
+) -> FixOperationReceipt:
+    try:
+        return await fixes.operate(project_id, request_id, receiver, data, token, revision)
+    except KeyError as error:
+        raise HTTPException(404, "Fix request or scene object not found") from error
+
+
+@router.post("/requests/{request_id}/disposition")
+async def dispose_fix(
+    project_id: str, request_id: str, data: FixDispositionInput, fixes: Fixes, receiver: Receiver
 ) -> CommentFixRequest:
     try:
         return await fixes.report(project_id, request_id, receiver, data)
