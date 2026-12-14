@@ -61,6 +61,7 @@ from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_pins import CommentPins
+from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
@@ -98,6 +99,9 @@ ETAG_OPERATION_IDS = {
     "createCommentPin",
     "updateCommentPin",
     "deleteCommentPin",
+    "getCommentThread",
+    "createCommentThread",
+    "appendCommentThreadMessage",
     "createScenePoint",
     "updateScenePoint",
     "deleteScenePoint",
@@ -273,6 +277,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
+    application.state.comment_threads = CommentThreads(project_repository)
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)

@@ -22,12 +22,13 @@ def generate() -> str:
             continue
         for method, operation in methods.items():
             name = operation["operationId"]
-            if (
-                operation.get("security")
-                and operation["responses"].get("401", {}).get("description")
-                != "Valid editor session or agent API key required."
-            ):
-                raise ValueError(f"Agent API key access is not declared for {name}")
+            if operation.get("security"):
+                auth = operation["responses"].get("401", {}).get("description")
+                # Editor-only routes share project URLs but are not agent commands.
+                if auth == "Valid editor JWT required.":
+                    continue
+                if auth != "Valid editor session or agent API key required.":
+                    raise ValueError(f"Agent API key access is not declared for {name}")
             command = {
                 "method": method.upper(),
                 "path": resource[1:],

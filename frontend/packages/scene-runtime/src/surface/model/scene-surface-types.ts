@@ -16,6 +16,8 @@ export interface SceneSurfaceBounds {
 export interface SceneSurfaceHit {
   normal: SceneSurfacePoint;
   position: SceneSurfacePoint;
+  /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */
+  resolveSurfaceNormal?: () => SceneSurfacePoint | null;
 }
 
 export interface SceneSurfaceReady {

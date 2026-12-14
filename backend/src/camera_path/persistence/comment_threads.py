@@ -1,0 +1,29 @@
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from camera_path.persistence.records import Base
+
+
+class CommentMessageRecord(Base):
+    __tablename__ = "comment_messages"
+    __table_args__ = (Index("ix_comment_messages_pin_sequence", "pin_id", "sequence"),)
+
+    sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[str] = mapped_column(Text, unique=True)
+    pin_id: Mapped[str] = mapped_column(ForeignKey("comment_pins.id", ondelete="CASCADE"))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[int | None] = mapped_column(BigInteger)
+    edited_at: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class CommentSubmissionRecord(Base):
+    __tablename__ = "comment_submissions"
+
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_message_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    payload_hash: Mapped[str] = mapped_column(Text)
+    # Keep receipts until project deletion so retries cannot recreate deleted or reset pins.
+    message_id: Mapped[str] = mapped_column(Text)
+    expected_revision: Mapped[int] = mapped_column(Integer)

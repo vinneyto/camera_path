@@ -1,7 +1,7 @@
 import type { FeatureSlots } from "@camera-path/slots";
 import { expect, it } from "vitest";
 import { featureSlots } from "./feature-slots";
-it("preserves scene, timeline, settings and header order from the previous host composition", () => {
+it("keeps scene, timeline, settings and header contributions in host order", () => {
   const features: readonly FeatureSlots[] = featureSlots;
   expect(
     features.flatMap((f) => f.project?.scene ?? []).map((c) => c.name),
@@ -11,13 +11,14 @@ it("preserves scene, timeline, settings and header order from the previous host 
     "SceneModels",
     "AnchorsScene",
     "MobilePointsScene",
+    "DesktopCommentsScene",
     "TrajectoryScene",
     "DepthOfFieldScene",
     "LidarScene",
   ]);
   expect(
     features.flatMap((f) => f.project?.sceneOverlay ?? []).map((c) => c.name),
-  ).toEqual(["MobilePointOverlay"]);
+  ).toEqual(["MobilePointOverlay", "DesktopCommentOverlay"]);
   expect(
     features.flatMap((f) => f.timeline?.tracks ?? []).map((c) => c.name),
   ).toEqual([

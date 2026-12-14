@@ -45,7 +45,12 @@ export function useAnchorPlacement({ onPlace }: UseAnchorPlacementOptions) {
 
   const cancelTap = useEffectEvent(cancelPointerTap);
   useEffect(() => {
-    if (activeTool === null || cameraMode !== "orbit") cancelTap();
+    if (
+      activeTool === null ||
+      activeTool === "comment" ||
+      cameraMode !== "orbit"
+    )
+      cancelTap();
   }, [activeTool, cameraMode]);
 
   function handlePointerDown(

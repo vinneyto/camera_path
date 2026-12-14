@@ -41,6 +41,8 @@ CP_TEST_AUTH_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pypro
 ```
 
 For a focused run, omit `--require-api-coverage` and select a test or module normally.
+On a contended host, `CP_TEST_STARTUP_TIMEOUT=90` extends disposable backend and bootstrap
+startup deadlines without changing application or authentication timeouts.
 The full run creates a JSON operation/status inventory; it deliberately never records request
 bodies, tokens, passwords or email codes. Do not infer complete semantic coverage from merely
 hitting a route: the scenarios below explain what is actually verified.
@@ -135,6 +137,14 @@ An interrupted or failed run still writes its partial API report, but does not r
 coverage error about tests that never ran. The full successful run still enforces coverage.
 
 Task: https://docs.google.com/document/d/1CqaWyve6LW1tY7ra4lRSYRnQ8I9SzgVkSo-IgYPUaZM
+
+## Comment pin threads
+
+`tests/test_comment_threads.py` covers plain notes and manual replies using the existing signed-in
+editor session. Public pin reads expose only the first note; anonymous users, agent keys and
+worker keys cannot read or append to threads. It also checks legacy mobile edits, per-pin history,
+revision and retry behavior, rejected dispatch fields, and deletion/reset. No automated runner is
+started or needed.
 
 ## Worker inference and job completion
 

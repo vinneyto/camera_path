@@ -42,6 +42,36 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Comment pin threads
+
+Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list still returns
+`{id, position, text}`. The `text` is the first note only. The existing mobile `POST` and
+`PATCH /{pin_id}` keep their permissions and `If-Match` behavior. Creating a mobile pin creates
+its first message; editing the pin edits that same message, without touching any replies.
+
+| Editor-only route | Body | Response |
+| --- | --- | --- |
+| `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
+| `POST /thread` | `{position, text, client_message_id}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id}` | `201 {pin, message}` |
+
+Every message has `{id, text, created_at, edited_at}`. Timestamps are Unix milliseconds;
+the original time of a migrated first note is unknown. Every append is a plain reply, private
+to the editor session. Extra submission fields are rejected. Both writes require the project's
+`If-Match`, and all three return its `ETag`. To retry, send the same UUID `client_message_id`,
+the identical normalized payload and the original or current ETag. The server returns the saved
+IDs and current state without appending again. Changing the payload or target for the same ID
+conflicts; retrying after pin deletion or project reset returns `404` and cannot restore history.
+Pin deletion and project reset remove messages; project deletion also removes submission receipts.
+Downgrading migration 0046 preserves the pins and their current first-note text, but drops replies
+and submission receipts.
+
+A desktop pin message does not trigger a model call, notification, or background work. If the
+owner wants an agent to help, they ask in a separate chat and identify the project and pin. Read
+and post the reply manually on that pin using the existing authenticated editor UI. Generic
+agent and worker keys cannot read or post thread replies. There is no automated runner or separate
+agent credential for pin threads.
+
 ### Local 3DGS library
 
 The library stores file metadata in the database and PLY, SOG or original image files in

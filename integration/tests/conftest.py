@@ -75,6 +75,10 @@ class Backend:
         self.email = "editor@example.test"
         self.password = secrets.token_urlsafe(24)
         self.log = (directory / "backend.log").open("w+")
+        # Allow a slower isolated host without changing the default CI deadlines.
+        timeout = os.environ.get("CP_TEST_STARTUP_TIMEOUT")
+        self.startup_timeout = float(timeout) if timeout else 20
+        self.bootstrap_timeout = float(timeout) if timeout else 30
         # Deliberately do not inherit user .env, provider credentials, proxies or Python paths.
         self.env = {
             key: value
@@ -148,7 +152,7 @@ class Backend:
             check=True,
             stdout=self.log,
             stderr=self.log,
-            timeout=30,
+            timeout=self.bootstrap_timeout,
         )
         if bootstrap_editor:
             self.issue_temporary_editor()
@@ -162,7 +166,7 @@ class Backend:
                 text=True,
                 stdout=self.log,
                 stderr=self.log,
-                timeout=30,
+                timeout=self.bootstrap_timeout,
                 # Detach from the parent's terminal so getpass reads the fixture from stdin.
                 start_new_session=True,
             )
@@ -178,7 +182,7 @@ class Backend:
             stdout=subprocess.PIPE,
             stderr=self.log,
             text=True,
-            timeout=30,
+            timeout=self.bootstrap_timeout,
         )
         match = re.search(r"^Temporary password: ([A-Za-z0-9_-]{43})$", result.stdout, re.M)
         assert match is not None, "CLI did not print a valid temporary password"
@@ -189,7 +193,7 @@ class Backend:
         self.process = subprocess.Popen(
             self.command, cwd=self.directory, env=self.env, stdout=self.log, stderr=self.log
         )
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + self.startup_timeout
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError("Backend exited; inspect the isolated backend.log")

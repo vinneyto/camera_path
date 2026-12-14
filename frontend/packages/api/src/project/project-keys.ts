@@ -1,6 +1,7 @@
 import {
   getGetAimTimelineQueryKey,
   getGetCompiledTrajectoryQueryKey,
+  getGetCommentThreadQueryKey,
   getGetDepthOfFieldTimelineQueryKey,
   getGetLidarTimelineQueryKey,
   getGetOrientationTimelineQueryKey,
@@ -20,6 +21,7 @@ export const projectKeys = {
   detail: getGetProjectQueryKey,
   anchors: getListAnchorsQueryKey,
   commentPins: getListCommentPinsQueryKey,
+  commentThread: getGetCommentThreadQueryKey,
   scenePoints: getListScenePointsQueryKey,
   segments: getGetTrajectoryQueryKey,
   speed: getGetSpeedTimelineQueryKey,

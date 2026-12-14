@@ -1,6 +1,7 @@
 import type { GaussianCloud } from "3dgs-tile-webgpu";
 import type { Intersection, Object3D, Ray } from "three";
 import { Box3, Matrix3, Sphere } from "three/webgpu";
+import { estimateRaycastSurfaceNormal } from "../../../picking/estimate-raycast-surface-normal";
 
 import type { GaussianCloudInstance } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type {
@@ -57,6 +58,16 @@ export class TileGaussianCloudInstance implements GaussianCloudInstance {
     return {
       normal: normal.toArray(),
       position: intersection.point.toArray(),
+      ...(intersection.face
+        ? {}
+        : {
+            resolveSurfaceNormal: () =>
+              estimateRaycastSurfaceNormal(
+                this.object,
+                ray,
+                intersection.point,
+              ),
+          }),
     };
   }
 }

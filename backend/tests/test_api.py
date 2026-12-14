@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 from collections.abc import AsyncIterator
+from uuid import uuid4
 
 import pytest
 from conftest import create_editor_app as create_app
@@ -27,6 +28,34 @@ def app(tmp_path):
     database_url = f"sqlite+aiosqlite:///{tmp_path / 'api.sqlite3'}"
     settings = Settings(_env_file=None, database_url=database_url)
     return create_app(settings, ProjectRepository(database_url))
+
+
+@pytest.mark.parametrize("mode", ["add_message", "start_fixing_now"])
+async def test_comment_thread_creation_rejects_old_mode(app, mode):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        project = await client.post("/api/v1/projects", json={"name": "Pin validation"})
+        path = f"/api/v1/projects/{project.json()['id']}/comment-pins"
+        response = await client.post(
+            path + "/thread",
+            headers={"If-Match": project.headers["etag"]},
+            json={
+                "position": [0, 0, 0],
+                "text": "Must not be saved",
+                "client_message_id": str(uuid4()),
+                "mode": mode,
+            },
+        )
+        assert response.status_code == 422
+        pins = await client.get(path)
+        assert pins.headers["etag"] == project.headers["etag"]
+        assert pins.json() == []
+
+
+async def test_internal_comment_namespace_is_not_routed(app):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        path = "/api/v1/internal/comment-fixes/projects/unused"
+        assert (await client.get(path + "/requests")).status_code == 404
+        assert (await client.post(path + "/requests/unused/claim")).status_code == 404
 
 
 async def test_upload_staging_quota_rolls_back_rejected_reservation(app, monkeypatch):

@@ -44,6 +44,8 @@ export function SceneModels() {
   const { playing } = usePlaybackState();
   const canPickMobilePoint =
     mobile && canEdit && !playing && tool.activeTool === null;
+  const canPickDesktopComment =
+    !mobile && canEdit && !playing && tool.activeTool === "comment";
   const services = useSceneServices();
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
@@ -187,6 +189,7 @@ export function SceneModels() {
         interactive={
           mode === "orbit" &&
           (canPickMobilePoint ||
+            canPickDesktopComment ||
             tool.activeTool === "anchor" ||
             tool.activeTool === "cloud")
         }

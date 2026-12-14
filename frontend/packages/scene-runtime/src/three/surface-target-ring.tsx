@@ -2,12 +2,15 @@ import { useTexture } from "@react-three/drei";
 import { DoubleSide } from "three";
 
 import type { Vec3 } from "@camera-path/types/project";
+import { getSurfaceTargetQuaternion } from "./get-surface-target-quaternion";
 
 export function SurfaceTargetRing({
   position,
+  normal,
   highlighted = false,
 }: {
   position: Vec3;
+  normal?: Vec3;
   highlighted?: boolean;
 }) {
   const texture = useTexture("/anchor-target.png");
@@ -15,7 +18,7 @@ export function SurfaceTargetRing({
     <mesh
       position={position}
       raycast={() => undefined}
-      rotation={[-Math.PI / 2, 0, 0]}
+      quaternion={getSurfaceTargetQuaternion(normal)}
     >
       <planeGeometry args={[0.12, 0.12]} />
       <meshBasicMaterial
