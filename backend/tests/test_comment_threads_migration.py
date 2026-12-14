@@ -1,8 +1,10 @@
 import asyncio
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from alembic.config import Config
 
 from alembic import command
@@ -13,10 +15,21 @@ from camera_path.services.comment_fixes import CommentFixes, FixClaimInput
 PRIOR = "20261213_0045"
 
 
-def test_backfill_existing_pins_without_changing_scene_revision(tmp_path, monkeypatch):
+@pytest.fixture
+def migration_config():
+    # Do not let Alembic's CLI logging config reset pytest capture or disable
+    # application loggers when migrations run inside this test process.
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    return config
+
+
+def test_backfill_existing_pins_without_changing_scene_revision(
+    tmp_path, monkeypatch, migration_config
+):
     path = tmp_path / "comments.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
-    config = Config("alembic.ini")
+    config = migration_config
     command.upgrade(config, PRIOR)
     with sqlite3.connect(path) as connection:
         connection.executemany(
@@ -49,11 +62,13 @@ def test_backfill_existing_pins_without_changing_scene_revision(tmp_path, monkey
             ).fetchall()
 
 
-def test_execution_receipts_upgrade_and_rollback_preserve_legacy_claim(tmp_path, monkeypatch):
+def test_execution_receipts_upgrade_and_rollback_preserve_legacy_claim(
+    tmp_path, monkeypatch, migration_config
+):
     db = tmp_path / "legacy-claim.sqlite3"
     url = f"sqlite+aiosqlite:///{db}"
     monkeypatch.setattr(settings, "database_url", url)
-    config = Config("alembic.ini")
+    config = migration_config
     prior = "20261214_0046"
     command.upgrade(config, prior)
     claim_id = str(uuid4())
