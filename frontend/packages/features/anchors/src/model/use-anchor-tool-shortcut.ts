@@ -6,27 +6,30 @@ import {
 } from "@camera-path/store";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { useSetActiveEditorTool } from "@camera-path/actions";
 import { getAnchorToolModifier } from "@camera-path/feature-anchors/lib/get-anchor-tool-modifier";
 
-export function useAnchorToolShortcut() {
+export function useAnchorToolShortcut(canvas?: HTMLCanvasElement) {
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const { playing } = usePlaybackState();
   const mobile = useMobileScene();
   const setActiveTool = useSetActiveEditorTool();
   const desktopPlacement = !mobile && !playing && cameraMode === "orbit";
+  const overCanvas = useRef(false);
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (event.key === "Escape") {
       setActiveTool(null);
       return;
     }
-    // Let the desktop thread composer use ordinary selection/clipboard keys.
+    // Hover, not retained textarea focus, determines whether the desktop scene
+    // can use the modifier. Never consume the browser's keyboard event.
     if (
       !mobile &&
+      !overCanvas.current &&
       event.target instanceof HTMLElement &&
       event.target.closest("input, textarea, select, [contenteditable]")
     )
@@ -62,6 +65,31 @@ export function useAnchorToolShortcut() {
   useEffect(() => {
     if (!desktopPlacement && activeTool === "comment") setActiveTool(null);
   }, [activeTool, desktopPlacement, setActiveTool]);
+
+  useEffect(() => {
+    if (mobile || !canvas) return;
+    const view = canvas.ownerDocument.defaultView!;
+    function track(event: PointerEvent) {
+      overCanvas.current =
+        event.target === canvas &&
+        event.isPrimary &&
+        (event.pointerType === "mouse" || event.pointerType === "pen");
+    }
+    function leave() {
+      overCanvas.current = false;
+    }
+    view.addEventListener("pointermove", track, true);
+    view.addEventListener("pointercancel", leave);
+    view.addEventListener("blur", leave);
+    canvas.addEventListener("pointerleave", leave);
+    return () => {
+      view.removeEventListener("pointermove", track, true);
+      view.removeEventListener("pointercancel", leave);
+      view.removeEventListener("blur", leave);
+      canvas.removeEventListener("pointerleave", leave);
+      leave();
+    };
+  }, [canvas, mobile]);
 
   useEffect(() => {
     function handleBlur() {

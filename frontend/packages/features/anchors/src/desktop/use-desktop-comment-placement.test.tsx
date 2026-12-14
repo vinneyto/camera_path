@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
+import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
+import {
+  ViewportProvider,
+  useViewportServices,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { advance, type RootState, type ThreeEvent } from "@react-three/fiber";
+import { act, cleanup, fireEvent, renderHook } from "@testing-library/react";
+import { PerspectiveCamera } from "three";
+import { afterEach, expect, it, vi } from "vitest";
+import { useDesktopCommentPlacement } from "./use-desktop-comment-placement";
+
+type CanvasState = Pick<RootState, "camera" | "size"> & {
+  gl: Pick<RootState["gl"], "domElement">;
+  events: Pick<RootState["events"], "update"> & {
+    handlers: Pick<
+      NonNullable<RootState["events"]["handlers"]>,
+      "onPointerMove"
+    >;
+  };
+};
+
+const fiber = vi.hoisted(() => ({ state: null as CanvasState | null }));
+vi.mock("@react-three/fiber", async (original) => ({
+  ...(await original<typeof import("@react-three/fiber")>()),
+  useThree: (selector: (state: CanvasState) => unknown) =>
+    selector(fiber.state!),
+}));
+afterEach(() => {
+  cleanup();
+  fiber.state?.gl.domElement.remove();
+});
+
+const meshHit: SceneSurfaceHit = { position: [1, 2, 3], normal: [0, 0, 1] };
+const press = {
+  pointerId: 1,
+  pointerType: "mouse",
+  isPrimary: true,
+  shiftKey: true,
+};
+
+function mount(enabled = true) {
+  const canvas = document.body.appendChild(document.createElement("canvas"));
+  const camera = new PerspectiveCamera(50, 2);
+  const select = vi.fn();
+  const size = { width: 800, height: 400, top: 0, left: 0 };
+  let lastEvent: ThreeEvent<PointerEvent>;
+  let replayHit: SceneSurfaceHit | null = meshHit;
+  const update = vi.fn((nativeEvent: Event) => {
+    const event = { nativeEvent } as ThreeEvent<PointerEvent>;
+    if (replayHit)
+      result.current.events.onSurfacePointerMove?.(replayHit, event);
+    else result.current.sceneEvents.emit("surfacePointerOut", undefined);
+  });
+  fiber.state = {
+    camera,
+    gl: { domElement: canvas },
+    size,
+    events: {
+      handlers: { onPointerMove: update },
+      update: () => update(lastEvent.nativeEvent),
+    },
+  };
+  const { result, rerender } = renderHook(
+    ({ armed }) => ({
+      preview: useDesktopCommentPlacement(armed, select),
+      events: useSurfaceEvents(),
+      sceneEvents: useViewportServices().events,
+    }),
+    { initialProps: { armed: enabled }, wrapper: ViewportProvider },
+  );
+  function surface(
+    type: "pointermove" | "pointerdown" | "pointerup",
+    hit: SceneSurfaceHit,
+    props: PointerEventInit = {},
+  ) {
+    const name = {
+      pointermove: "onSurfacePointerMove",
+      pointerdown: "onSurfacePointerDown",
+      pointerup: "onSurfacePointerUp",
+    } as const;
+    canvas.addEventListener(
+      type,
+      (nativeEvent) => {
+        lastEvent = { nativeEvent } as ThreeEvent<PointerEvent>;
+        result.current.events[name[type]]?.(hit, lastEvent);
+      },
+      { once: true },
+    );
+    fireEvent(
+      canvas,
+      new PointerEvent(type, { ...press, bubbles: true, ...props }),
+    );
+  }
+  return {
+    result,
+    camera,
+    canvas,
+    surface,
+    select,
+    update,
+    enable: (armed: boolean) => rerender({ armed }),
+    setReplayHit: (hit: SceneSurfaceHit | null) => {
+      replayHit = hit;
+    },
+    wheel: () => {
+      canvas.addEventListener(
+        "wheel",
+        (nativeEvent) => {
+          // R3F's events.update() reuses its last event, which may now be a WheelEvent.
+          lastEvent = { nativeEvent } as unknown as ThreeEvent<PointerEvent>;
+        },
+        { once: true },
+      );
+      fireEvent.wheel(canvas, { deltaY: 10 });
+    },
+    frame: () => act(() => advance(performance.now())),
+  };
+}
+
+it("places a depth-only Gaussian hit without previewing a guessed normal", () => {
+  const { result, select, surface } = mount();
+  const depthOnly = {
+    ...meshHit,
+    normal: [0, 1, 0] as SceneSurfaceHit["normal"],
+    resolveSurfaceNormal: vi.fn(() => null),
+  };
+  surface("pointermove", depthOnly);
+  expect(result.current.preview).toBeNull();
+  depthOnly.resolveSurfaceNormal.mockClear();
+  surface("pointerdown", depthOnly, { buttons: 1 });
+  const downSamples = depthOnly.resolveSurfaceNormal.mock.calls.length;
+  const releasePosition: SceneSurfaceHit["position"] = [2, 3, 4];
+  surface("pointerup", { ...depthOnly, position: releasePosition });
+  expect(select).toHaveBeenCalledExactlyOnceWith({
+    kind: "surface",
+    hit: { position: releasePosition, normal: null },
+  });
+  expect(downSamples).toBe(0);
+  expect(depthOnly.resolveSurfaceNormal).toHaveBeenCalledTimes(1);
+});
+
+it("uses the estimated surface normal rather than the depth ray for the preview", () => {
+  const { result, surface } = mount();
+  surface("pointermove", {
+    ...meshHit,
+    normal: [0, 1, 0],
+    resolveSurfaceNormal: () => meshHit.normal,
+  });
+  expect(result.current.preview).toEqual(meshHit);
+});
+
+it("replays a stationary hover on camera pose, zoom and view-offset changes only", () => {
+  const { camera, frame, result, surface, update, setReplayHit, wheel } =
+    mount();
+  const resolveSurfaceNormal = vi.fn(() => meshHit.normal);
+  surface("pointermove", { ...meshHit, resolveSurfaceNormal });
+  frame();
+  expect(update).not.toHaveBeenCalled();
+
+  const shifted = {
+    ...meshHit,
+    position: [4, 5, 6] as SceneSurfaceHit["position"],
+    resolveSurfaceNormal,
+  };
+  setReplayHit(shifted);
+  camera.position.x = 2;
+  camera.updateMatrixWorld();
+  frame();
+  expect(result.current.preview?.position).toEqual(shifted.position);
+  expect(update).toHaveBeenCalledTimes(1);
+  wheel();
+  camera.zoom = 2;
+  camera.updateProjectionMatrix();
+  frame();
+  expect(result.current.preview?.position).toEqual(shifted.position);
+  camera.setViewOffset(800, 400, 50, 0, 800, 400);
+  frame();
+  frame();
+  frame();
+  expect(update).toHaveBeenCalledTimes(3);
+  expect(resolveSurfaceNormal).toHaveBeenCalledTimes(4);
+
+  setReplayHit(null);
+  camera.clearViewOffset();
+  frame();
+  expect(result.current.preview).toBeNull();
+});
+
+it("re-arms stationary Shift hover without reusing an old anchor modifier", () => {
+  const { result, surface, enable, frame, update } = mount(false);
+  surface("pointermove", meshHit, { ctrlKey: true, metaKey: true });
+  frame();
+  expect(update).not.toHaveBeenCalled();
+  enable(true);
+  frame();
+  expect(result.current.preview).toEqual(meshHit);
+});
+
+it("does not raycast twice for a physical pointer move that missed all surfaces", () => {
+  const { canvas, frame, result, update, setReplayHit } = mount();
+  setReplayHit(null);
+  fireEvent.pointerMove(canvas, press);
+  frame();
+  expect(result.current.preview).toBeNull();
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("does not refresh or sample while dragging or off the scene", () => {
+  const { camera, canvas, frame, result, surface, update } = mount();
+  surface("pointermove", meshHit);
+  surface("pointermove", meshHit, { buttons: 1 });
+  camera.zoom = 2;
+  camera.updateProjectionMatrix();
+  frame();
+  expect(update).not.toHaveBeenCalled();
+  expect(result.current.preview).toBeNull();
+
+  surface("pointermove", meshHit);
+  fireEvent.pointerLeave(canvas, press);
+  camera.zoom = 3;
+  camera.updateProjectionMatrix();
+  frame();
+  expect(update).not.toHaveBeenCalled();
+  expect(result.current.preview).toBeNull();
+});

@@ -4,7 +4,7 @@ import type { Vec3 } from "./project";
 export type EditorTool =
   "anchor" | "anchor-height" | "cloud" | "comment" | "object-transform";
 export type DesktopCommentSelection =
-  | { kind: "surface"; hit: { position: Vec3; normal: Vec3 } }
+  | { kind: "surface"; hit: { position: Vec3; normal: Vec3 | null } }
   | { kind: "comment"; id: string };
 export type MobilePointSelection =
   | { kind: "surface"; modelId: string; hit: { position: Vec3; normal: Vec3 } }

@@ -4,27 +4,41 @@ import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
-import { useThree } from "@react-three/fiber";
+import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Matrix4 } from "three";
 import { getAnchorToolModifier } from "../lib/get-anchor-tool-modifier";
 
-type Surface = Extract<DesktopCommentSelection, { kind: "surface" }>["hit"];
+type SurfacePreview = Pick<SceneSurfaceHit, "position" | "normal">;
 
 export function useDesktopCommentPlacement(
   enabled: boolean,
   select: (selection: DesktopCommentSelection) => void,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
-  const updateHover = useThree((state) => state.events.update);
-  const overCanvas = useRef(false);
-  const [preview, setPreview] = useState<Surface | null>(null);
+  const camera = useThree((state) => state.camera);
+  const size = useThree((state) => state.size);
+  const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
+  const idlePointer = useRef<PointerEvent | null>(null);
+  const replaying = useRef(false);
+  const sampledView = useRef<{
+    pointer: PointerEvent;
+    world: Matrix4;
+    projection: Matrix4;
+    size: RootState["size"];
+  } | null>(null);
+  const [preview, setPreview] = useState<SurfacePreview | null>(null);
   const [wasEnabled, setWasEnabled] = useState(enabled);
   if (wasEnabled !== enabled) {
     setWasEnabled(enabled);
     setPreview(null);
   }
-  const tap = usePointerTap<Surface>({
-    onTap: (hit) => select({ kind: "surface", hit }),
+  const tap = usePointerTap<SceneSurfaceHit>({
+    onTap: (hit) =>
+      select({
+        kind: "surface",
+        hit: { position: hit.position, normal: normalAt(hit) },
+      }),
   });
 
   function clear() {
@@ -33,23 +47,68 @@ export function useDesktopCommentPlacement(
   }
   const reset = useEffectEvent(clear);
   const clearTap = useEffectEvent(tap.cancel);
-  const replayHover = useEffectEvent(() => {
-    if (overCanvas.current) updateHover?.();
+
+  function rememberView(pointer: PointerEvent) {
+    const snapshot = (sampledView.current ??= {
+      pointer,
+      world: new Matrix4(),
+      projection: new Matrix4(),
+      size,
+    });
+    snapshot.pointer = pointer;
+    snapshot.world.copy(camera.matrixWorld);
+    snapshot.projection.copy(camera.projectionMatrix);
+    snapshot.size = size;
+  }
+
+  const recordPointerMove = useEffectEvent((pointer: PointerEvent) => {
+    // R3F samples physical moves even if no surface handler receives the hit.
+    if (enabled && movePointer) rememberView(pointer);
+  });
+
+  const refreshHover = useEffectEvent(() => {
+    const pointer = idlePointer.current;
+    if (!enabled || !pointer || !movePointer) return;
+    const snapshot = sampledView.current;
+    if (
+      snapshot?.pointer === pointer &&
+      snapshot.size === size &&
+      snapshot.world.equals(camera.matrixWorld) &&
+      snapshot.projection.equals(camera.projectionMatrix)
+    )
+      return;
+
+    rememberView(pointer);
+    // Keep the last real scene pointer, not events.update()'s last event (which
+    // can be a wheel event). Replay through R3F without notifying DOM controls.
+    replaying.current = true;
+    try {
+      movePointer(pointer);
+    } finally {
+      replaying.current = false;
+    }
   });
 
   useEffect(() => {
     const view = canvas.ownerDocument.defaultView!;
     function track(event: PointerEvent) {
-      overCanvas.current =
+      idlePointer.current =
         event.target === canvas &&
-        event.pointerType !== "touch" &&
-        event.buttons === 0;
+        event.isPrimary &&
+        (event.pointerType === "mouse" || event.pointerType === "pen") &&
+        event.buttons === 0
+          ? event
+          : null;
+      if (idlePointer.current && event.type === "pointermove")
+        recordPointerMove(event);
     }
     function leave() {
-      overCanvas.current = false;
+      idlePointer.current = null;
       reset();
     }
     view.addEventListener("pointermove", track, true);
+    view.addEventListener("pointerdown", track, true);
+    view.addEventListener("pointerup", track, true);
     // Canvas R3F listeners receive pointerup first; a missed release must still disarm.
     view.addEventListener("pointerup", clearTap);
     view.addEventListener("pointercancel", leave);
@@ -58,23 +117,24 @@ export function useDesktopCommentPlacement(
     canvas.addEventListener("lostpointercapture", clearTap);
     return () => {
       view.removeEventListener("pointermove", track, true);
+      view.removeEventListener("pointerdown", track, true);
+      view.removeEventListener("pointerup", track, true);
       view.removeEventListener("pointerup", clearTap);
       view.removeEventListener("pointercancel", leave);
       view.removeEventListener("blur", leave);
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("lostpointercapture", clearTap);
+      idlePointer.current = null;
     };
   }, [canvas]);
 
   useEffect(() => {
-    if (enabled) {
-      // Models register their surface handlers when the shortcut is armed. Replay
-      // the last scene move so stationary Shift-hover gets a fresh surface hit.
-      const frame = requestAnimationFrame(() => replayHover());
-      return () => cancelAnimationFrame(frame);
-    }
+    // The rendered frame already has the final controls and projection changes.
+    // Comparing that view also prevents a preview render from sampling again.
+    if (enabled && movePointer) return addAfterEffect(() => refreshHover());
+    sampledView.current = null;
     clearTap();
-  }, [enabled]);
+  }, [enabled, movePointer]);
 
   function accepts(event: PointerEvent) {
     return (
@@ -82,15 +142,17 @@ export function useDesktopCommentPlacement(
       event.target === canvas &&
       event.isPrimary &&
       (event.pointerType === "mouse" || event.pointerType === "pen") &&
-      !getAnchorToolModifier(event).pressed
+      (replaying.current || !getAnchorToolModifier(event).pressed)
     );
   }
 
-  function sample(hit: SceneSurfaceHit): Surface | null {
+  function normalAt(hit: SceneSurfaceHit) {
     const normal = hit.resolveSurfaceNormal
       ? hit.resolveSurfaceNormal()
       : hit.normal;
-    return normal ? { position: hit.position, normal } : null;
+    return normal?.every(Number.isFinite) && normal.some((value) => value !== 0)
+      ? normal
+      : null;
   }
 
   useSceneEvent("surfacePointerMove", ({ hit, event: { nativeEvent } }) => {
@@ -105,7 +167,8 @@ export function useDesktopCommentPlacement(
       tap.handlePointerMove(hit, nativeEvent);
     } else {
       tap.cancel();
-      setPreview(sample(hit));
+      const normal = normalAt(hit);
+      setPreview(normal ? { position: hit.position, normal } : null);
     }
   });
   useSceneEvent("surfacePointerDown", ({ hit, event: { nativeEvent } }) => {
@@ -116,8 +179,7 @@ export function useDesktopCommentPlacement(
       nativeEvent.button !== 0
     )
       return;
-    const surface = sample(hit);
-    if (surface) tap.handlePointerDown(surface, nativeEvent);
+    tap.handlePointerDown(hit, nativeEvent);
   });
   useSceneEvent("surfacePointerUp", ({ hit, event: { nativeEvent } }) => {
     if (
@@ -125,11 +187,8 @@ export function useDesktopCommentPlacement(
       nativeEvent.shiftKey &&
       nativeEvent.button === 0
     ) {
-      const surface = sample(hit);
-      if (surface) {
-        tap.handlePointerMove(surface, nativeEvent);
-        tap.handlePointerUp(nativeEvent);
-      }
+      tap.handlePointerMove(hit, nativeEvent);
+      tap.handlePointerUp(nativeEvent);
     }
     clear();
   });
