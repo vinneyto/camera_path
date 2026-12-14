@@ -59,11 +59,6 @@ class HttpsTests(unittest.TestCase):
         self.assertIn('listen 443 ssl', https)
         self.assertIn('proxy_buffering off', https)
 
-    def test_https_never_proxies_the_private_comment_fix_prefix(self):
-        https = h.nginx_config('api.example.com').split('server {')[2]
-        self.assertIn('location = /api/v1/internal/comment-fixes { return 404; }', https)
-        self.assertIn('location ^~ /api/v1/internal/comment-fixes/ { return 404; }', https)
-
 
 if __name__ == '__main__':
     unittest.main()

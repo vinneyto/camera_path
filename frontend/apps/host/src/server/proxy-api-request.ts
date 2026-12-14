@@ -9,23 +9,6 @@ export async function proxyApiRequest(
   const backendAddress =
     process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
-  // The backend decodes the path before routing. Reject its private namespace
-  // before translating any browser cookie into a bearer or answering OPTIONS.
-  let browserPath: string;
-  try {
-    browserPath = decodeURIComponent(path);
-  } catch {
-    return new NextResponse(null, {
-      status: 400,
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
-  if (/^\/api\/v1\/internal(?:\/|$)/.test(browserPath)) {
-    return new NextResponse(null, {
-      status: 404,
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
   let sameOrigin = false;

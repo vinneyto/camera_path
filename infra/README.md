@@ -14,9 +14,7 @@ the deployer's AWS credentials are prerequisites, not application resources.
 - Nginx terminates HTTPS with a Let's Encrypt certificate. Port 80 serves HTTP-01
   challenges and redirects other requests to HTTPS; it never proxies plaintext API
   traffic. Uvicorn binds only to `127.0.0.1:8000`. SSE buffering is disabled; Nginx
-  closes streams idle for 300 seconds. Public HTTPS denies `/api/v1/internal/comment-fixes`
-  and its descendants. Use direct/private transport for [comment-fix receivers](../backend/README.md#comment-threads-and-fix-receivers).
-  Any externally managed Caddy or public front proxy needs an equivalent deny before rollout.
+  closes streams idle for 300 seconds.
 - Encrypted 20 GiB root disk and separate encrypted 10 GiB EBS for SQLite.
 - Private library bucket with `library/` IAM scope, direct browser S3 transfers and
   configurable CORS. An S3 gateway endpoint routes S3 traffic directly.

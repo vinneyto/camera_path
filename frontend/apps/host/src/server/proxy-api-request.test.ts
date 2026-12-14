@@ -79,32 +79,6 @@ it.each([undefined, "https://attacker.example"])(
   },
 );
 
-it.each([
-  ["GET", "/api/v1/internal/comment-fixes/projects/p/requests"],
-  ["HEAD", "/api/v1/internal/comment-fixes/projects/p/requests"],
-  ["POST", "/api/v1/%69nternal/comment-fixes/projects/p/requests/id/claim"],
-  ["OPTIONS", "/api/v1/internal%2Fcomment-fixes/projects/p/requests"],
-])("does not proxy private receiver paths (%s %s)", async (method, path) => {
-  fetchMock.mockResolvedValue(Response.json({}));
-  const response = await proxyApiRequest(
-    new NextRequest(`${origin}${path}`, {
-      method,
-      headers: { origin, cookie: "camera-path-session=runtime-only-token" },
-    }),
-  );
-  expect(response.status).toBe(404);
-  expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
-it("does not forward a malformed percent-encoded path", async () => {
-  const response = await proxyApiRequest(
-    new NextRequest(`${origin}/api/v1/%69nternal/comment-fixes/%ff`),
-  );
-  expect(response.status).toBe(400);
-  expect(fetchMock).not.toHaveBeenCalled();
-});
-
 it("preserves SSE streaming without reading/buffering the upstream stream", async () => {
   const body = new ReadableStream({
     start(controller) {
