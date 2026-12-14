@@ -75,7 +75,14 @@ class TestEventSource extends EventTarget {
 
 function Scene() {
   useProjectUpdates(projectId, true);
-  return <DesktopCommentOverlay />;
+  return (
+    <>
+      <button>Scene control</button>
+      <button>Other control</button>
+      <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
+      <DesktopCommentOverlay />
+    </>
+  );
 }
 
 function setup() {
@@ -114,6 +121,8 @@ function setup() {
     };
   }[] = [];
   const reads: string[] = [];
+  const delayedThreads = new Map<string, Promise<void>>();
+  let delayedWrite: Promise<void> | undefined;
   function json(body: unknown, status = 200) {
     return Response.json(body, { status, headers: { ETag: `"${revision}"` } });
   }
@@ -127,7 +136,11 @@ function setup() {
           return json([...threads.values()].map(({ pin }) => pin));
         if (input === root) return json({ id: projectId, revision });
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
-        if (pinId && threads.has(pinId)) return json(threads.get(pinId));
+        if (pinId && threads.has(pinId)) {
+          const delayed = delayedThreads.get(pinId);
+          if (delayed) await delayed;
+          return json(threads.get(pinId));
+        }
       }
       if (options.method === "POST") {
         const body = JSON.parse(
@@ -138,6 +151,7 @@ function setup() {
           revision: new Headers(options.headers).get("If-Match"),
           body,
         });
+        if (delayedWrite) await delayedWrite;
         const error = nextError;
         nextError = undefined;
         if (error === "stale") {
@@ -211,6 +225,30 @@ function setup() {
     store,
     threads,
     writes,
+    sceneControl: screen.getByRole("button", { name: "Scene control" }),
+    otherControl: screen.getByRole("button", { name: "Other control" }),
+    cacheThread(id: string) {
+      client.setQueryData(projectKeys.commentThread(projectId, id), {
+        status: 200,
+        data: threads.get(id),
+      });
+    },
+    delayThread(id: string) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayedThreads.set(id, promise);
+      return async () => {
+        delayedThreads.delete(id);
+        await act(async () => resolve());
+      };
+    },
+    delayWrite() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayedWrite = promise;
+      return async () => {
+        delayedWrite = undefined;
+        await act(async () => resolve());
+      };
+    },
     open(id: string) {
       act(() => actions.selectDesktopComment({ kind: "comment", id }));
     },
@@ -256,6 +294,160 @@ afterEach(() => {
   forgetProjectRevision(projectId);
   identity.canEdit = true;
   vi.unstubAllGlobals();
+});
+
+it("focuses the new comment field immediately on entering a draft", () => {
+  const test = setup();
+  test.sceneControl.focus();
+  test.create();
+  expect(document.activeElement).toBe(field());
+});
+
+it("focuses a cached reply immediately when its pin is opened", async () => {
+  const test = setup();
+  test.cacheThread(pinA.id);
+  const release = test.delayThread(pinA.id);
+  test.sceneControl.focus();
+  test.open(pinA.id);
+  expect(document.activeElement).toBe(field());
+  await release();
+});
+
+it("focuses an uncached reply once the selected thread is ready", async () => {
+  const test = setup();
+  const release = test.delayThread(pinA.id);
+  test.sceneControl.focus();
+  test.open(pinA.id);
+  expect(field().disabled).toBe(true);
+  expect(document.activeElement).toBe(test.sceneControl);
+  await release();
+  await screen.findByText("Editor reply A");
+  expect(document.activeElement).toBe(field());
+});
+
+it("focuses a different cached reply while a save is in flight without allowing a second send", async () => {
+  const test = setup();
+  test.cacheThread(pinA.id);
+  test.cacheThread(pinB.id);
+  const release = test.delayWrite();
+  try {
+    test.open(pinA.id);
+    type("Reply being saved");
+    fireEvent.submit(send().form!);
+    await waitFor(() => expect(test.writes).toHaveLength(1));
+
+    test.sceneControl.focus();
+    test.open(pinB.id);
+    expect(document.activeElement).toBe(field());
+    type("Another draft");
+    expect(field().value).toBe("Another draft");
+    expect(send().disabled).toBe(true);
+    test.otherControl.focus();
+  } finally {
+    await release();
+  }
+  await waitFor(() => expect(send().disabled).toBe(false));
+  expect(document.activeElement).toBe(test.otherControl);
+  expect(field().value).toBe("Another draft");
+  expect(test.writes).toHaveLength(1);
+});
+
+it("keeps autofocus pending when the sending thread is explicitly reopened", async () => {
+  const test = setup();
+  test.cacheThread(pinA.id);
+  const release = test.delayWrite();
+  try {
+    test.open(pinA.id);
+    type("Reply being saved");
+    fireEvent.submit(send().form!);
+    await waitFor(() => expect(test.writes).toHaveLength(1));
+    fireEvent.keyDown(window, { key: "Escape" });
+    test.sceneControl.focus();
+    test.open(pinA.id);
+    expect(field().disabled).toBe(true);
+    expect(document.activeElement).toBe(test.sceneControl);
+  } finally {
+    await release();
+  }
+  await waitFor(() => expect(document.activeElement).toBe(field()));
+});
+
+it("returns focus to the saved pin on Escape only when focus was in the panel", () => {
+  const test = setup();
+  test.cacheThread(pinA.id);
+  test.open(pinA.id);
+  expect(document.activeElement).toBe(field());
+  fireEvent.keyDown(field(), { key: "Escape" });
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Pin A marker" }),
+  );
+
+  test.open(pinA.id);
+  test.otherControl.focus();
+  fireEvent.keyDown(test.otherControl, { key: "Escape" });
+  expect(document.activeElement).toBe(test.otherControl);
+});
+
+it.each(["leaves it there", "then moves back"])(
+  "does not focus a delayed reply if the user moved focus and %s",
+  async (move) => {
+    const test = setup();
+    const release = test.delayThread(pinA.id);
+    test.sceneControl.focus();
+    test.open(pinA.id);
+    test.otherControl.focus();
+    if (move === "then moves back") test.sceneControl.focus();
+    await release();
+    await screen.findByText("Editor reply A");
+    expect(document.activeElement).toBe(
+      move === "then moves back" ? test.sceneControl : test.otherControl,
+    );
+  },
+);
+
+it("does not focus a stale reply after switching pins", async () => {
+  const test = setup();
+  const release = test.delayThread(pinA.id);
+  test.open(pinA.id);
+  expect(test.reads).toContain(`${pinsUrl}/${pinA.id}/thread`);
+  test.cacheThread(pinB.id);
+  test.open(pinB.id);
+  expect(document.activeElement).toBe(field());
+  test.otherControl.focus();
+  await release();
+  expect(screen.queryByText("Editor reply A")).toBeNull();
+  expect(screen.getByText("Editor reply B")).toBeTruthy();
+  expect(document.activeElement).toBe(test.otherControl);
+});
+
+it("does not focus a reply after dismissing its still-loading pin", async () => {
+  const test = setup();
+  const release = test.delayThread(pinA.id);
+  test.open(pinA.id);
+  expect(test.reads).toContain(`${pinsUrl}/${pinA.id}/thread`);
+  fireEvent.keyDown(window, { key: "Escape" });
+  test.otherControl.focus();
+  await release();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(test.otherControl);
+});
+
+it("does not refocus after saving a draft, but focuses that pin when explicitly reopened", async () => {
+  const test = setup();
+  const release = test.delayThread("new-pin");
+  test.create();
+  type("Draft to save");
+  test.otherControl.focus();
+  fireEvent.submit(send().form!);
+  await screen.findByPlaceholderText("Reply to this pin…");
+  expect(field().disabled).toBe(true);
+  await release();
+  await screen.findByText("Draft to save");
+  expect(document.activeElement).toBe(test.otherControl);
+  fireEvent.keyDown(window, { key: "Escape" });
+  test.open("new-pin");
+  expect(document.activeElement).toBe(field());
 });
 
 it("creates a pin with a public first message and ignores an immediate second submit", async () => {
@@ -305,6 +497,7 @@ it("appends an ordinary reply and follows another editor's reply without refresh
   test.open(pinA.id);
   await screen.findByText("Editor reply A");
   type("Please check the light");
+  test.otherControl.focus();
   fireEvent.click(send());
   await screen.findByText("Please check the light");
   expect(test.writes).toEqual([
@@ -318,6 +511,7 @@ it("appends an ordinary reply and follows another editor's reply without refresh
     },
   ]);
   await waitFor(() => expect(field().value).toBe(""));
+  expect(document.activeElement).toBe(test.otherControl);
   type("Unsent follow-up");
   test.replyFromAnotherEditor(pinA.id, "Adjusted the light");
   await screen.findByText("Adjusted the light");
@@ -330,6 +524,7 @@ it("appends an ordinary reply and follows another editor's reply without refresh
     ],
   );
   expect(field().value).toBe("Unsent follow-up");
+  expect(document.activeElement).toBe(test.otherControl);
   expect(test.reads.filter((url) => url === `${pinsUrl}/pin-b/thread`)).toEqual(
     [`${pinsUrl}/pin-b/thread`],
   );
@@ -564,8 +759,10 @@ it("switches independent histories and drafts and never displays cached editor r
 it("never fetches a transcript when opening a pin as a viewer", async () => {
   identity.canEdit = false;
   const test = setup();
+  test.sceneControl.focus();
   test.open(pinA.id);
   await screen.findByText("Note A");
   expect(test.reads).toEqual([pinsUrl]);
   expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(test.sceneControl);
 });

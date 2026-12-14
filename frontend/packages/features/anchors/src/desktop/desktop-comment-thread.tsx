@@ -6,7 +6,13 @@ import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { useState, type FormEvent } from "react";
+import {
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { DesktopCommentHistory } from "./desktop-comment-history";
 import { DesktopCommentRecovery } from "./desktop-comment-recovery";
 import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
@@ -29,13 +35,48 @@ export function DesktopCommentThread({
   const { attempt, deletedPin } = submission;
   const [message, setMessage] = useState("");
   const [sendError, setSendError] = useState<"conflict" | "rejected">();
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  // The overlay keys this component per selection. Don't rearm on a refresh or send.
+  const focusPending = useRef(true);
   const missing =
     history.error instanceof ApiError && history.error.status === 404;
   const thread =
     !missing && history.data?.status === 200 ? history.data.data : undefined;
-  const disabled =
-    Boolean(attempt?.pending) || (pinId !== undefined && !thread);
-  const blocksSend = submission.blocks(selection, message.trim());
+  const submitting = submission.isSubmitting(selection);
+  const disabled = submitting || (pinId !== undefined && !thread);
+  const blocksSend =
+    Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
+  const isSaveHandoff = useEffectEvent(() =>
+    submission.isSaveHandoff(selection),
+  );
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || !focusPending.current) return;
+    if (isSaveHandoff()) {
+      focusPending.current = false;
+      return;
+    }
+    if (!disabled) {
+      focusPending.current = false;
+      input.focus({ preventScroll: true });
+      return;
+    }
+
+    const doc = input.ownerDocument;
+    const cancelFocus = () => {
+      focusPending.current = false;
+    };
+    // Cancel even if focus eventually returns to where it started.
+    doc.addEventListener("focusin", cancelFocus);
+    doc.addEventListener("focusout", cancelFocus);
+    doc.defaultView?.addEventListener("blur", cancelFocus);
+    return () => {
+      doc.removeEventListener("focusin", cancelFocus);
+      doc.removeEventListener("focusout", cancelFocus);
+      doc.defaultView?.removeEventListener("blur", cancelFocus);
+    };
+  }, [canEdit, disabled]);
 
   function changeMessage(value: string) {
     if (disabled) return;
@@ -97,6 +138,7 @@ export function DesktopCommentThread({
         </div>
       )}
       <MessageComposer
+        inputRef={inputRef}
         message={message}
         onChange={changeMessage}
         onSubmit={submit}
