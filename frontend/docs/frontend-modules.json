@@ -31,6 +31,7 @@
         "packages/actions/src/mutations/chat-agent/use-generation-placement-updates.ts",
         "packages/actions/src/mutations/chat-agent/use-send-chat-message.ts",
         "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
+        "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
         "packages/actions/src/mutations/depth-of-field/use-add-depth-of-field-keyframe.ts",
         "packages/actions/src/mutations/depth-of-field/use-create-depth-of-field-timeline.ts",
         "packages/actions/src/mutations/depth-of-field/use-delete-depth-of-field-timeline.ts",
@@ -1061,6 +1062,12 @@
               "expression": "useProjectId()"
             },
             {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 20,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "packages/actions/src/mutations/depth-of-field/use-add-depth-of-field-keyframe.ts",
               "line": 13,
               "column": 21,
@@ -1185,6 +1192,7 @@
         "packages/api/src/resources/use-anchors.ts",
         "packages/api/src/resources/use-chat-history.ts",
         "packages/api/src/resources/use-comment-pins.ts",
+        "packages/api/src/resources/use-comment-thread.ts",
         "packages/api/src/resources/use-compiled-trajectory-resource.ts",
         "packages/api/src/resources/use-depth-of-field-timeline.ts",
         "packages/api/src/resources/use-job-resource.ts",
@@ -1229,7 +1237,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7868,
+            "line": 7872,
             "column": 1
           },
           "usages": [
@@ -1248,12 +1256,30 @@
           ]
         },
         {
+          "name": "useGetCommentThread",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 11958,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-comment-thread.ts",
+              "line": 12,
+              "column": 10,
+              "expression": "useGetCommentThread<GetCommentThreadQueryResult, ApiError>(\n    projectId,\n    pinId ?? \"\",\n    {\n      query: {\n        enabled: canEdit && pinId !== undefined,\n        meta: { commentThreadProjectId: projectId },\n        refetchOnMount: \"always\",\n        retry: false,\n      },\n    },\n  )"
+            }
+          ]
+        },
+        {
           "name": "useGetCompiledTrajectory",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14837,
+            "line": 15240,
             "column": 1
           },
           "usages": [
@@ -1277,7 +1303,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8237,
+            "line": 8241,
             "column": 1
           },
           "usages": [
@@ -1301,7 +1327,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4356,
+            "line": 4360,
             "column": 1
           },
           "usages": [
@@ -1319,7 +1345,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5944,
+            "line": 5948,
             "column": 1
           },
           "usages": [
@@ -1337,7 +1363,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9353,
+            "line": 9357,
             "column": 1
           },
           "usages": [
@@ -1361,7 +1387,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9722,
+            "line": 9726,
             "column": 1
           },
           "usages": [
@@ -1385,7 +1411,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6861,
+            "line": 6865,
             "column": 1
           },
           "usages": [
@@ -1403,7 +1429,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12445,
+            "line": 12848,
             "column": 1
           },
           "usages": [
@@ -1427,7 +1453,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14706,
+            "line": 15109,
             "column": 1
           },
           "usages": [
@@ -1451,7 +1477,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7111,
+            "line": 7115,
             "column": 1
           },
           "usages": [
@@ -1475,7 +1501,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10816,
+            "line": 10820,
             "column": 1
           },
           "usages": [
@@ -1499,7 +1525,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11309,
+            "line": 11313,
             "column": 1
           },
           "usages": [
@@ -1517,7 +1543,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3969,
+            "line": 3973,
             "column": 1
           },
           "usages": [
@@ -1535,7 +1561,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5488,
+            "line": 5492,
             "column": 1
           },
           "usages": [
@@ -1553,7 +1579,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12205,
+            "line": 12608,
             "column": 1
           },
           "usages": [
@@ -1571,7 +1597,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6498,
+            "line": 6502,
             "column": 1
           },
           "usages": [
@@ -1595,7 +1621,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13195,
+            "line": 13598,
             "column": 1
           },
           "usages": [
@@ -1613,7 +1639,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13697,
+            "line": 14100,
             "column": 1
           },
           "usages": [
@@ -1705,6 +1731,12 @@
               "expression": "useProjectId()"
             },
             {
+              "file": "packages/api/src/resources/use-comment-thread.ts",
+              "line": 11,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "packages/api/src/resources/use-compiled-trajectory-resource.ts",
               "line": 6,
               "column": 42,
@@ -1788,6 +1820,7 @@
       "entrypoint": "packages/features/anchors/src/index.ts",
       "files": [
         "packages/features/anchors/src/constants.ts",
+        "packages/features/anchors/src/desktop/desktop-comment-history.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-panel.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
@@ -1955,7 +1988,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 43,
+              "line": 47,
               "column": 22,
               "expression": "completeDesktopComment"
             }
@@ -2054,6 +2087,48 @@
               "line": 46,
               "column": 23,
               "expression": "selectMobilePoint"
+            }
+          ]
+        },
+        {
+          "name": "useSubmitCommentThreadMessage.reset",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+            "line": 66,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 47,
+              "column": 7,
+              "expression": "mutation.reset"
+            },
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 55,
+              "column": 5,
+              "expression": "mutation.reset"
+            }
+          ]
+        },
+        {
+          "name": "useSubmitCommentThreadMessage.submit",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+            "line": 62,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 67,
+              "column": 27,
+              "expression": "mutation.submit"
             }
           ]
         },
@@ -2208,6 +2283,24 @@
           ]
         },
         {
+          "name": "useSubmitCommentThreadMessage",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+            "line": 19,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 31,
+              "column": 20,
+              "expression": "useSubmitCommentThreadMessage"
+            }
+          ]
+        },
+        {
           "name": "useUpdateAnchorMutation",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -2338,6 +2431,24 @@
               "line": 25,
               "column": 17,
               "expression": "useCommentPins(show)"
+            }
+          ]
+        },
+        {
+          "name": "useCommentThread",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-comment-thread.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 30,
+              "column": 19,
+              "expression": "useCommentThread(pinId, canEdit)"
             }
           ]
         },
@@ -3890,7 +4001,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1616,
+            "line": 1620,
             "column": 1
           },
           "usages": [
@@ -3908,7 +4019,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 229,
+            "line": 233,
             "column": 1
           },
           "usages": [
@@ -4991,7 +5102,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6861,
+            "line": 6865,
             "column": 1
           },
           "usages": [

@@ -42,7 +42,19 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
 
       // Compare with the live cache so reconnects and local edits can share the
       // same stream without making an extra request for a revision already loaded.
-      const cachedRevisions = queries.flatMap((queryKey) => {
+      // Receiver events advance the project revision too. Only an open editor
+      // thread needs a live refresh; closed threads refetch when reopened.
+      const affected = [
+        ...queries,
+        ...client
+          .getQueryCache()
+          .findAll({
+            type: "active",
+            predicate: ({ meta }) => meta?.commentThreadProjectId === projectId,
+          })
+          .map(({ queryKey }) => queryKey),
+      ];
+      const cachedRevisions = affected.flatMap((queryKey) => {
         const cached = client.getQueryData<{ headers?: Headers }>(queryKey);
         const etag = cached?.headers?.get("ETag");
         const value = etag && /^"(\d+)"$/.exec(etag)?.[1];
@@ -57,7 +69,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
 
       requestedRevision = revision;
       void Promise.allSettled(
-        queries.map((queryKey) =>
+        affected.map((queryKey) =>
           client.invalidateQueries({ queryKey }, { throwOnError: true }),
         ),
       ).then((results) => {

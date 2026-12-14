@@ -24,6 +24,11 @@ import { useAnchorPlacement } from "../scene/use-anchor-placement";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 import { DesktopCommentsScene } from "./desktop-comments-scene";
 
+vi.mock("./desktop-comment-thread", () => ({
+  DesktopCommentThread: ({ pin }: { pin?: { text: string } }) =>
+    pin ? <p>{pin.text}</p> : null,
+}));
+
 const mock = vi.hoisted(() => ({
   canEdit: true,
   mobile: false,

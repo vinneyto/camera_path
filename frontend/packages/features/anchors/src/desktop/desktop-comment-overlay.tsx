@@ -35,7 +35,11 @@ export function DesktopCommentOverlay() {
       onClose={() => closeDesktopComment(selection)}
     >
       <DesktopCommentThread
-        key={selection.kind === "comment" ? `pin:${selection.id}` : "draft"}
+        key={
+          selection.kind === "comment"
+            ? `pin:${selection.id}:${canEdit}`
+            : `draft:${selection.hit.position.join(",")}`
+        }
         selection={selection}
         pin={pin}
         canEdit={canEdit}

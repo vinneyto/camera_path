@@ -23,6 +23,7 @@ interface MessageComposerProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   content?: ReactNode;
   actions?: readonly MessageComposerAction[];
+  sendOptions?: ReactNode;
   inputRef?: Ref<HTMLTextAreaElement>;
   maxLength?: number;
   sendLabel?: string;
@@ -39,6 +40,7 @@ export function MessageComposer({
   onSubmit,
   content,
   actions,
+  sendOptions,
   inputRef,
   maxLength,
   sendLabel = "Send message",
@@ -92,6 +94,7 @@ export function MessageComposer({
               <span aria-hidden="true">{action.icon}</span>
             </Button>
           ))}
+          {sendOptions}
           <Button
             aria-label={sendLabel}
             disabled={!canSend}
