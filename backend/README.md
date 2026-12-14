@@ -68,9 +68,9 @@ and submission receipts.
 
 A desktop pin message does not trigger a model call, notification, or background work. If the
 owner wants an agent to help, they ask in a separate chat and identify the project and pin. Read
-and post the reply manually on that pin using the existing authenticated editor UI or the same
-editor-session API above. Generic agent and worker keys cannot read or post thread replies. There
-is no automated runner or separate agent credential for pin threads.
+and post the reply manually on that pin using the existing authenticated editor UI. Generic
+agent and worker keys cannot read or post thread replies. There is no automated runner or separate
+agent credential for pin threads.
 
 ### Local 3DGS library
 
