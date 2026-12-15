@@ -1,5 +1,7 @@
 import { MathUtils, type PerspectiveCamera, type Vector3 } from "three";
 
+const desktopCorrected = new WeakSet<PerspectiveCamera>();
+
 export function applyCameraViewOffset(
   camera: PerspectiveCamera,
   viewportWidth: number,
@@ -21,14 +23,15 @@ export function applyCameraViewOffset(
     markerHalfHeight: number;
   },
 ) {
+  const restoreBaseline = desktopCorrected.delete(camera);
   if (viewportWidth <= 0 || viewportHeight <= 0) {
     if (camera.view?.enabled) camera.clearViewOffset();
+    else if (restoreBaseline) camera.updateProjectionMatrix();
     return;
   }
 
   const clampedBottomInset = Math.min(Math.max(bottomInset, 0), viewportHeight);
   let offsetY = clampedBottomInset / 2;
-  let offsetX = 0;
   if (focus) {
     const top = Math.max(0, focus.top);
     const bottom = Math.min(viewportHeight - clampedBottomInset, focus.bottom);
@@ -54,6 +57,32 @@ export function applyCameraViewOffset(
       }
     }
   }
+  // The timeline and mobile sheet own the lens view. Rebuild that baseline
+  // before measuring desktop overlap, never using a previous X correction.
+  const view = camera.view;
+  if (!offsetY) {
+    if (view?.enabled) camera.clearViewOffset();
+    else if (restoreBaseline) camera.updateProjectionMatrix();
+  } else if (
+    !view?.enabled ||
+    view.fullWidth !== viewportWidth ||
+    view.fullHeight !== viewportHeight ||
+    view.offsetX !== 0 ||
+    view.offsetY !== offsetY ||
+    view.width !== viewportWidth ||
+    view.height !== viewportHeight
+  ) {
+    camera.setViewOffset(
+      viewportWidth,
+      viewportHeight,
+      0,
+      offsetY,
+      viewportWidth,
+      viewportHeight,
+    );
+  } else if (restoreBaseline) {
+    camera.updateProjectionMatrix();
+  }
   if (panel) {
     const left = Math.max(0, panel.left);
     const right = Math.min(viewportWidth, panel.right);
@@ -71,48 +100,25 @@ export function applyCameraViewOffset(
       if (depth >= camera.near && depth <= camera.far) {
         const cameraX = m[0] * x + m[4] * y + m[8] * z + m[12];
         const cameraY = m[1] * x + m[5] * y + m[9] * z + m[13];
-        const slope =
-          Math.tan(MathUtils.degToRad(camera.fov) / 2) / camera.zoom;
-        // Full-viewport lens with the timeline offset only, never last frame's X correction.
-        const skew = camera.filmOffset / camera.getFilmWidth();
+        const p = camera.projectionMatrix.elements;
         const pinX =
-          (viewportWidth +
-            ((cameraX / depth - skew) / slope) * viewportHeight) /
-          2;
+          ((1 + (p[0] * cameraX) / depth - p[8]) * viewportWidth) / 2;
         const pinY =
-          ((1 - cameraY / (depth * slope)) * viewportHeight) / 2 -
-          clampedBottomInset / 2;
+          ((1 - (p[5] * cameraY) / depth + p[9]) * viewportHeight) / 2;
         if (
           pinX + panel.markerHalfWidth > left &&
           pinX - panel.markerHalfWidth < right &&
           pinY + panel.markerHalfHeight > top &&
           pinY - panel.markerHalfHeight < bottom
-        )
-          offsetX = pinX - (right + viewportWidth) / 2;
+        ) {
+          const targetX = (right + viewportWidth) / 2;
+          // A perspective camera has clip.w = -view.z. Changing this one
+          // coefficient translates NDC X without changing the lens or pose.
+          p[8] -= (2 * (targetX - pinX)) / viewportWidth;
+          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+          desktopCorrected.add(camera);
+        }
       }
     }
   }
-  if (!offsetX && !offsetY) {
-    if (camera.view?.enabled) camera.clearViewOffset();
-    return;
-  }
-  const view = camera.view;
-  if (
-    view?.enabled &&
-    view.fullWidth === viewportWidth &&
-    view.fullHeight === viewportHeight &&
-    view.offsetX === offsetX &&
-    view.offsetY === offsetY &&
-    view.width === viewportWidth &&
-    view.height === viewportHeight
-  )
-    return;
-  camera.setViewOffset(
-    viewportWidth,
-    viewportHeight,
-    offsetX,
-    offsetY,
-    viewportWidth,
-    viewportHeight,
-  );
 }
