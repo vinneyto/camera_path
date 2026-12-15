@@ -52,6 +52,12 @@ class ChatRole(StrEnum):
     ASSISTANT = "assistant"
 
 
+class CommentThreadStatus(StrEnum):
+    NOT_IN_PROGRESS = "not_in_progress"
+    IN_PROGRESS = "in_progress"
+    DONE = "done"
+
+
 class JobStatus(StrEnum):
     DRAFT = "draft"
     QUEUED = "queued"

@@ -10,5 +10,6 @@ export interface CommentThreadMessage {
   created_at: number | null;
   edited_at: number | null;
   id: string;
+  is_solution: boolean;
   text: string;
 }

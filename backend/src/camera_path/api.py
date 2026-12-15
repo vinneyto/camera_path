@@ -102,6 +102,7 @@ ETAG_OPERATION_IDS = {
     "getCommentThread",
     "createCommentThread",
     "appendCommentThreadMessage",
+    "setCommentThreadWorkflow",
     "createScenePoint",
     "updateScenePoint",
     "deleteScenePoint",

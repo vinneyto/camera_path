@@ -15,6 +15,14 @@ export default defineConfig({
           path: "packages/api/src/client/orval-fetch.ts",
           name: "orvalFetch",
         },
+        operations: {
+          setCommentThreadWorkflow: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+        },
       },
     },
   },

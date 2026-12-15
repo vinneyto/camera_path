@@ -10,7 +10,8 @@ from alembic import command
 from camera_path.config import settings
 
 PRIOR = "20261213_0045"
-HEAD = "20261214_0046"
+THREADS = "20261214_0046"
+HEAD = "20261215_0047"
 
 
 @pytest.fixture
@@ -46,7 +47,7 @@ def test_backfill_existing_pins_and_preserve_first_note_on_roundtrip(
         connection.executemany("INSERT INTO comment_pins VALUES (?,?,?,?,?,?)", pins)
 
     for _ in range(2):
-        command.upgrade(config, "head")
+        command.upgrade(config, THREADS)
         with closing(sqlite3.connect(path)) as connection, connection:
             assert tables(connection) - baseline == {"comment_messages", "comment_submissions"}
             assert [
@@ -87,3 +88,50 @@ def test_backfill_existing_pins_and_preserve_first_note_on_roundtrip(
             assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
                 (PRIOR,)
             ]
+
+
+def test_workflow_upgrade_and_round_trip_keep_legacy_history(
+    tmp_path, monkeypatch, migration_config
+):
+    path = tmp_path / "workflow.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
+    command.upgrade(migration_config, THREADS)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("INSERT INTO projects (id,name,revision) VALUES ('p','p',7)")
+        connection.execute("INSERT INTO comment_pins VALUES ('pin','p',1,2,3,'Public')")
+        connection.executemany(
+            "INSERT INTO comment_messages (id,pin_id,text) VALUES (?,'pin',?)",
+            [("pin", "Public"), ("reply", "Old private reply")],
+        )
+        connection.execute("INSERT INTO comment_submissions VALUES ('p','client','hash','reply',7)")
+
+    for _ in range(2):
+        command.upgrade(migration_config, "head")
+        with closing(sqlite3.connect(path)) as connection, connection:
+            assert connection.execute("SELECT status FROM comment_pins").fetchall() == [
+                ("not_in_progress",),
+            ]
+            assert connection.execute(
+                "SELECT id,text,is_solution FROM comment_messages ORDER BY sequence"
+            ).fetchall() == [("pin", "Public", 0), ("reply", "Old private reply", 0)]
+            assert connection.execute(
+                "SELECT payload_hash FROM comment_submissions"
+            ).fetchall() == [
+                ("hash",),
+            ]
+            assert connection.execute("SELECT revision FROM projects").fetchall() == [(7,)]
+            with pytest.raises(sqlite3.IntegrityError):
+                connection.execute("UPDATE comment_pins SET status='unknown'")
+            connection.execute("UPDATE comment_pins SET status='in_progress'")
+            assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        command.downgrade(migration_config, THREADS)
+        with closing(sqlite3.connect(path)) as connection:
+            assert connection.execute("SELECT version_num FROM alembic_version").fetchall() == [
+                (THREADS,),
+            ]
+            assert "status" not in {
+                row[1] for row in connection.execute("PRAGMA table_info(comment_pins)")
+            }
+            assert "is_solution" not in {
+                row[1] for row in connection.execute("PRAGMA table_info(comment_messages)")
+            }

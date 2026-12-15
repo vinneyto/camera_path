@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import new_id
 from camera_path.persistence.comment_threads import CommentMessageRecord
+from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, Vector3
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.services.revisions import advance_project_revision
@@ -28,10 +29,11 @@ class CommentPinCreate(CommentPinUpdate):
 
 class CommentPin(CommentPinCreate):
     id: str
+    status: CommentThreadStatus
 
 
 def to_pin(row: CommentPinRecord) -> CommentPin:
-    return CommentPin(id=row.id, position=row.position.as_tuple(), text=row.text)
+    return CommentPin(id=row.id, position=row.position.as_tuple(), text=row.text, status=row.status)
 
 
 def comment_time() -> int:

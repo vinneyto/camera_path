@@ -3,6 +3,14 @@
 import type { CommentThread } from "@camera-path/types/api";
 
 export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
+  // Only the persisted workflow decides this row. It is not a transcript message.
+  const statusText =
+    thread.pin.status === "done" || thread.messages.length === 0
+      ? null
+      : thread.pin.status === "in_progress"
+        ? "An agent is working on this."
+        : "Waiting for an agent.";
+
   return (
     <div
       aria-label="Comment history"
@@ -10,11 +18,21 @@ export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
     >
       <ol className="shrink-0 space-y-3 p-3">
-        {thread.messages.map(({ id, text }) => (
+        {thread.messages.map(({ id, text, is_solution }) => (
           <li key={id} className="rounded-lg bg-muted/50 px-3 py-2">
+            {is_solution && (
+              <p className="text-xs font-medium text-muted-foreground">
+                Solution
+              </p>
+            )}
             <p className="whitespace-pre-wrap wrap-anywhere text-sm">{text}</p>
           </li>
         ))}
+        {statusText && (
+          <li className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+            {statusText}
+          </li>
+        )}
       </ol>
     </div>
   );
