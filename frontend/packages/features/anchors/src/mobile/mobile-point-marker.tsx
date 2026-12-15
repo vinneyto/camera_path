@@ -2,9 +2,17 @@
 
 import { Html } from "@react-three/drei";
 import { MessageSquare, MapPin } from "lucide-react";
+import { useId } from "react";
+import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+
+const workflowDescriptions = {
+  not_in_progress: "Not in progress",
+  in_progress: "In progress",
+  done: "Done",
+} satisfies Record<CommentThreadStatus, string>;
 
 export function MobilePointMarker({
   position,
@@ -12,13 +20,16 @@ export function MobilePointMarker({
   onOpen,
   buttonId,
   selected,
+  workflowStatus,
 }: {
   position: Vec3;
   text?: string;
   onOpen?: () => void;
   buttonId?: string;
   selected?: boolean;
+  workflowStatus?: CommentThreadStatus;
 }) {
+  const workflowDescriptionId = useId();
   return (
     <Html
       position={position}
@@ -31,6 +42,7 @@ export function MobilePointMarker({
           id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
+          aria-describedby={workflowStatus ? workflowDescriptionId : undefined}
           aria-expanded={selected}
           disabled={!onOpen}
           className="group/comment-pin grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
@@ -42,14 +54,30 @@ export function MobilePointMarker({
           }}
         >
           <span
-            className="grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)]"
+            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)]"
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,
             }}
           >
             <MessageSquare aria-hidden="true" className="size-4" />
+            {workflowStatus && workflowStatus !== "not_in_progress" && (
+              <span
+                aria-hidden="true"
+                data-comment-status={workflowStatus}
+                className={`pointer-events-none absolute top-0 right-0 size-2.5 rounded-full ring-1 ring-primary ring-inset ${
+                  workflowStatus === "in_progress"
+                    ? "bg-yellow-400 [.dark_&]:bg-yellow-700"
+                    : "bg-emerald-400 [.dark_&]:bg-emerald-700"
+                }`}
+              />
+            )}
           </span>
+          {workflowStatus && (
+            <span id={workflowDescriptionId} hidden>
+              {workflowDescriptions[workflowStatus]}
+            </span>
+          )}
         </button>
       ) : (
         <span

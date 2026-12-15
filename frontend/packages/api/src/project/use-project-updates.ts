@@ -12,10 +12,10 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return;
 
-    const queries = [
+    const commentPinsKey = projectKeys.commentPins(projectId);
+    const sceneQueries = [
       projectKeys.detail(projectId),
       getListSceneObjectsQueryKey(projectId),
-      projectKeys.commentPins(projectId),
       projectKeys.anchors(projectId),
       projectKeys.scenePoints(projectId),
       projectKeys.segments(projectId),
@@ -34,30 +34,40 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       return value ? Number(value) : -1;
     }
 
-    async function refreshThread(queryKey: QueryKey, revision: number) {
+    async function catchUpQuery(queryKey: QueryKey, revision: number) {
       const exact = { queryKey, exact: true } as const;
       const options = { throwOnError: true } as const;
       const active = { ...exact, type: "active" } as const;
-      function shouldRefresh() {
+      const inactive = { ...exact, type: "inactive" } as const;
+      function isBehind() {
         return (
           !disposed &&
           revision === requestedRevision &&
-          cachedRevision(queryKey) < revision &&
-          client.getQueryCache().find(active) !== undefined
+          cachedRevision(queryKey) < revision
         );
       }
 
+      // Inactive queries won't refetch now. Cancel any older read that could
+      // otherwise clear the invalidation before the resource is shown again.
+      void client.cancelQueries(inactive);
       await client.invalidateQueries(exact, options);
       // An uncached GET already in flight is joined, not restarted. Its
       // snapshot may predate the event, so check the returned ETag and make
       // at most one targeted follow-up for this event.
-      if (shouldRefresh()) {
+      if (isBehind() && client.getQueryCache().find(active)) {
         await client.refetchQueries(active, {
           ...options,
           cancelRefetch: false,
         });
       }
-      return !shouldRefresh();
+      if (!isBehind()) return true;
+      const hidden = client.getQueryCache().find(inactive);
+      if (hidden && !hidden.state.isInvalidated) {
+        // The viewport may have stopped observing it during the read above.
+        // Leave it stale for reactivation rather than fetching it while hidden.
+        await client.invalidateQueries({ ...inactive, refetchType: "none" });
+      }
+      return client.getQueryCache().find(active) === undefined;
     }
 
     function refresh(event: Event) {
@@ -89,7 +99,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       requestedRevision = revision;
       rememberAnnouncedProjectRevision(projectId, revision);
       retryRevision = false;
-      const cachedRevisions = queries
+      const cachedRevisions = sceneQueries
         .map(cachedRevision)
         .filter((value) => value >= 0);
       const refreshScene =
@@ -100,12 +110,16 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
         predicate: ({ meta }) => meta?.commentThreadProjectId === projectId,
       });
       void Promise.allSettled([
-        ...(refreshScene ? queries : []).map((queryKey) =>
+        ...(refreshScene ? sceneQueries : []).map((queryKey) =>
           client.invalidateQueries({ queryKey }, { throwOnError: true }),
         ),
+        // The scene observes the public pin list independently of any thread.
+        ...(cachedRevision(commentPinsKey) < revision
+          ? [catchUpQuery(commentPinsKey, revision)]
+          : []),
         ...activeThreads
           .filter(({ queryKey }) => cachedRevision(queryKey) < revision)
-          .map(({ queryKey }) => refreshThread(queryKey, revision)),
+          .map(({ queryKey }) => catchUpQuery(queryKey, revision)),
       ]).then((results) => {
         if (
           !disposed &&
