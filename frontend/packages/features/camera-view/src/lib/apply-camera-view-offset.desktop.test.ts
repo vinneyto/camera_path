@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from "three";
+import { PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { expect, it } from "vitest";
 import { applyCameraViewOffset } from "./apply-camera-view-offset";
 
@@ -21,6 +21,13 @@ it("corrects a partially covered marker once, and restores only the horizontal c
   const world = pin.clone();
   applyCameraViewOffset(camera, width, height, timeline);
   const baseline = camera.projectionMatrix.clone();
+  const baselineInverse = camera.projectionMatrixInverse.clone();
+  const lens = {
+    aspect: camera.aspect,
+    fov: camera.fov,
+    zoom: camera.zoom,
+    view: { ...camera.view },
+  };
   const baselinePin = pin.clone().project(camera);
   const pinX = x(pin, camera);
   const panel = {
@@ -48,8 +55,21 @@ it("corrects a partially covered marker once, and restores only the horizontal c
   expect(x(pin, camera)).toBeCloseTo((width + panel.right) / 2);
   expect(camera.matrixWorld.equals(pose)).toBe(true);
   expect(pin.equals(world)).toBe(true);
+  expect(camera).toMatchObject(lens);
+  const projected = pin.clone().project(camera);
+  const raycaster = new Raycaster();
+  raycaster.setFromCamera(new Vector2(projected.x, projected.y), camera);
+  expect(raycaster.ray.distanceToPoint(pin)).toBeCloseTo(0, 10);
+  applyCameraViewOffset(camera, width, height, timeline, undefined, {
+    ...panel,
+    right: pinX - 15,
+  });
+  expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  expect(camera.projectionMatrixInverse.equals(baselineInverse)).toBe(true);
+  applyCameraViewOffset(camera, width, height, timeline, undefined, edgePanel);
   applyCameraViewOffset(camera, width, height, timeline);
   expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  expect(camera.projectionMatrixInverse.equals(baselineInverse)).toBe(true);
 });
 
 it("does not shift a marker that passes above the actual panel or is behind the camera", () => {
