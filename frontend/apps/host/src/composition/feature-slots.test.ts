@@ -10,8 +10,6 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "SceneGrid",
     "SceneModels",
     "AnchorsScene",
-    "MobilePointsScene",
-    "DesktopCommentsScene",
     "TrajectoryScene",
     "DepthOfFieldScene",
     "LidarScene",

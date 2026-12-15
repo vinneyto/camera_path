@@ -31,6 +31,7 @@ from camera_path.persistence.enums import (
     AimDirection,
     AimKind,
     ChatRole,
+    CommentThreadStatus,
     CurveLaw,
     FocusKind,
     Interpolation,
@@ -343,12 +344,19 @@ class CommentPinRecord(ProjectChildRecord, Base):
     __tablename__ = "comment_pins"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    scene_object_id: Mapped[str | None] = mapped_column(
+        ForeignKey("scene_objects.id", ondelete="SET NULL"), index=True
+    )
     position: Mapped[Vector3] = composite(
         mapped_column("position_x", Float, nullable=False),
         mapped_column("position_y", Float, nullable=False),
         mapped_column("position_z", Float, nullable=False),
     )
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[CommentThreadStatus] = mapped_column(
+        enum_column(CommentThreadStatus, "ck_comment_pins_status"),
+        server_default=CommentThreadStatus.NOT_IN_PROGRESS.value,
+    )
 
 
 class ScenePointRecord(ProjectChildRecord, Base):

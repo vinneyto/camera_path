@@ -11,6 +11,7 @@ export {
 } from "./deletions/api/use-project-deletions";
 export { useAddAnchor as useAddAnchorMutation } from "./mutations/anchors/use-add-anchor";
 export { useUpdateAnchor as useUpdateAnchorMutation } from "./mutations/anchors/use-update-anchor";
+export { useConvertSceneMarker } from "./mutations/anchors/use-convert-scene-marker";
 export { useAddCameraOrientationKeyframe as useAddCameraOrientationKeyframeMutation } from "./mutations/camera-orientation/use-add-camera-orientation-keyframe";
 export { useUpdateCameraOrientationKeyframe as useUpdateCameraOrientationKeyframeMutation } from "./mutations/camera-orientation/use-update-camera-orientation-keyframe";
 export { useUpdateDefaultCameraOrientation as useUpdateDefaultCameraOrientationMutation } from "./mutations/camera-orientation/use-update-default-camera-orientation";

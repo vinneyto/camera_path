@@ -158,6 +158,7 @@ it("opens a draft and saves at the selected hit", async () => {
     kind: "create",
     position: [1, 2, 3],
     text: "Check here",
+    sceneObjectId: "model",
   });
 });
 

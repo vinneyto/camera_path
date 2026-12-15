@@ -72,6 +72,7 @@ from camera_path.services.jobs import JobService
 from camera_path.services.library import LibraryService
 from camera_path.services.library_metadata import LibraryError
 from camera_path.services.library_storage import LibraryStorageError
+from camera_path.services.marker_conversions import MarkerConversions
 from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.scene_objects import SceneObjectService
 from camera_path.services.telegram_enrollment import TelegramEnrollment
@@ -102,6 +103,7 @@ ETAG_OPERATION_IDS = {
     "getCommentThread",
     "createCommentThread",
     "appendCommentThreadMessage",
+    "setCommentThreadWorkflow",
     "createScenePoint",
     "updateScenePoint",
     "deleteScenePoint",
@@ -278,6 +280,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
     application.state.comment_threads = CommentThreads(project_repository)
+    application.state.marker_conversions = MarkerConversions(project_repository)
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)

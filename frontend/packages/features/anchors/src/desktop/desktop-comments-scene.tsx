@@ -13,9 +13,16 @@ import {
 } from "@camera-path/store";
 import { Suspense } from "react";
 import { MobilePointMarker } from "../mobile/mobile-point-marker";
+import type { useMarkerDrag } from "../scene/use-marker-drag";
 import { useDesktopCommentPlacement } from "./use-desktop-comment-placement";
 
-export function DesktopCommentsScene() {
+export function DesktopCommentsScene({
+  drag,
+  hiddenIds,
+}: {
+  drag?: ReturnType<typeof useMarkerDrag>;
+  hiddenIds?: ReadonlySet<string>;
+}) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
   const { cameraMode } = useCameraState();
@@ -34,7 +41,10 @@ export function DesktopCommentsScene() {
   );
   if (!show) return null;
   const pins = query.data?.status === 200 ? query.data.data : [];
-  const canOpenPin = activeTool === null || activeTool === "comment";
+  const canOpenPin =
+    activeTool === null ||
+    activeTool === "comment" ||
+    activeTool === "anchor-height";
   return (
     <>
       {preview && (
@@ -49,19 +59,43 @@ export function DesktopCommentsScene() {
       {selection?.kind === "surface" && (
         <MobilePointMarker position={selection.hit.position} />
       )}
-      {pins.map((pin) => (
-        <MobilePointMarker
-          key={pin.id}
-          buttonId={`desktop-comment-pin-${pin.id}`}
-          position={pin.position}
-          text={pin.text}
-          onOpen={
-            canOpenPin
-              ? () => selectDesktopComment({ kind: "comment", id: pin.id })
-              : undefined
-          }
-        />
-      ))}
+      {pins
+        .filter(({ id }) => !hiddenIds?.has(id))
+        .map((pin) => (
+          <MobilePointMarker
+            key={pin.id}
+            commentId={pin.id}
+            buttonId={`desktop-comment-pin-${pin.id}`}
+            position={
+              drag?.preview?.id === pin.id
+                ? drag.preview.position
+                : pin.position
+            }
+            previewAnchor={
+              drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
+            }
+            dragPointer={
+              canEdit
+                ? drag?.interaction(
+                    pin.id,
+                    query.data?.headers.get("ETag") ?? null,
+                    {
+                      kind: "comment",
+                      base: pin.position,
+                    },
+                  )
+                : undefined
+            }
+            text={pin.text}
+            selected={selection?.kind === "comment" && selection.id === pin.id}
+            workflowStatus={pin.status}
+            onOpen={
+              canOpenPin
+                ? () => selectDesktopComment({ kind: "comment", id: pin.id })
+                : undefined
+            }
+          />
+        ))}
     </>
   );
 }

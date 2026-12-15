@@ -25,14 +25,25 @@ import {
 } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useAnchorPlacement } from "../scene/use-anchor-placement";
 import { AnchorToolShortcut } from "../ui/anchor-tool-shortcut";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 import { DesktopCommentsScene } from "./desktop-comments-scene";
 
 const pins: CommentPin[] = [
-  { id: "pin-a", position: [-1, 0, 0], text: "First message" },
-  { id: "pin-b", position: [1, 0, 0], text: "Second message" },
+  {
+    id: "pin-a",
+    position: [-1, 0, 0],
+    text: "First message",
+    scene_object_id: null,
+    status: "not_in_progress",
+  },
+  {
+    id: "pin-b",
+    position: [1, 0, 0],
+    text: "Second message",
+    scene_object_id: null,
+    status: "not_in_progress",
+  },
 ];
 
 const mock = vi.hoisted(() => ({
@@ -40,7 +51,6 @@ const mock = vi.hoisted(() => ({
   mobile: false,
   canvas: null as HTMLCanvasElement | null,
   events: null as SceneEvents | null,
-  anchor: vi.fn(),
 }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: mock.canEdit }),
@@ -55,7 +65,13 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
     const thread: CommentThread = {
       pin,
       messages: [
-        { id: pin.id, text: pin.text, created_at: null, edited_at: null },
+        {
+          id: pin.id,
+          text: pin.text,
+          created_at: null,
+          edited_at: null,
+          is_solution: false,
+        },
       ],
     };
     return { data: { status: 200, data: thread } };
@@ -78,20 +94,9 @@ vi.mock("@react-three/fiber", async (original) => ({
 
 function Connect({ children }: { children: React.ReactNode }) {
   const { events } = useViewportServices();
-  const anchor = useAnchorPlacement({ onPlace: mock.anchor });
   useEffect(() => {
     mock.events = events;
-    const down = events.subscribe("surfacePointerDown", ({ hit, event }) =>
-      anchor.surfaceEventProps.onSurfacePointerDown(hit, event),
-    );
-    const up = events.subscribe("surfacePointerUp", ({ hit, event }) =>
-      anchor.surfaceEventProps.onSurfacePointerUp(hit, event),
-    );
-    return () => {
-      down();
-      up();
-    };
-  }, [events, anchor]);
+  }, [events]);
   return children;
 }
 
@@ -99,14 +104,16 @@ const hit = {
   position: [1, 2, 3] as [number, number, number],
   normal: [0, 0, 1] as [number, number, number],
 };
-const shift = {
+const press = {
   pointerId: 1,
   pointerType: "mouse",
   isPrimary: true,
-  shiftKey: true,
+  ctrlKey: true,
+  metaKey: true,
 };
 
 function mount() {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows");
   const store = createEditorStore();
   const actions = createEditorActions(store);
   mock.canvas = document.createElement("canvas");
@@ -136,7 +143,7 @@ function surface(
   patch: PointerEventInit = {},
 ) {
   const nativeEvent = new PointerEvent(type, {
-    ...shift,
+    ...press,
     bubbles: true,
     ...patch,
   });
@@ -174,18 +181,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("opens a transient draft on a valid Shift click and leaves it open when Shift is released", () => {
+it("opens a transient draft on a valid Ctrl-click and leaves it open when Ctrl is released", () => {
   const { store } = mount();
-  fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+  fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
   surface("pointermove");
   expect(screen.getByTestId("placement-ring")).toBeTruthy();
   surface("pointerdown", { buttons: 1 });
   surface("pointerup");
-  fireEvent.keyUp(window, { key: "Shift" });
+  fireEvent.keyUp(window, { key: "Control" });
   expect(screen.queryByTestId("placement-ring")).toBeNull();
   expect(store.getState().desktopCommentSelection).toEqual({
     kind: "surface",
-    hit,
+    hit: { ...hit, sceneObjectId: null },
   });
   expect(
     screen.getByRole("complementary", { name: "New comment" }),
@@ -193,39 +200,39 @@ it("opens a transient draft on a valid Shift click and leaves it open when Shift
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
   expect(store.getState().desktopCommentSelection).toBeNull();
   expect(screen.queryByRole("complementary")).toBeNull();
-  expect(mock.anchor).not.toHaveBeenCalled();
 });
 
 it.each(["drag", "miss", "release", "cancel", "right button"])(
   "does not place a pin on %s",
   (reason) => {
     const { store } = mount();
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
     surface("pointerdown", {
       buttons: 1,
       ...(reason === "right button" ? { button: 2, buttons: 2 } : {}),
     });
     if (reason === "drag") surface("pointermove", { buttons: 1, clientX: 24 });
-    if (reason === "release") fireEvent.keyUp(window, { key: "Shift" });
-    if (reason === "cancel") fireEvent.pointerCancel(mock.canvas!, shift);
+    if (reason === "release") fireEvent.keyUp(window, { key: "Control" });
+    if (reason === "cancel") fireEvent.pointerCancel(mock.canvas!, press);
     if (reason === "miss") {
       act(() => mock.events!.emit("surfacePointerOut", undefined));
-      fireEvent.pointerUp(mock.canvas!, shift);
+      fireEvent.pointerUp(mock.canvas!, press);
     } else surface("pointerup", reason === "right button" ? { button: 2 } : {});
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(store.getState().desktopCommentSelection).toBeNull();
   },
 );
 
-it("lets the platform anchor shortcut win the combined chord without making a comment", () => {
+it("does not place a draft on Shift-click alone", () => {
   const { store } = mount();
   fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
-  const apple = /Macintosh|Mac OS|iPhone|iPad|iPod/.test(navigator.userAgent);
-  const chord = { shiftKey: true, ctrlKey: !apple, metaKey: apple };
-  fireEvent.keyDown(window, { key: apple ? "Meta" : "Control", ...chord });
-  surface("pointerdown", { buttons: 1, ...chord });
-  surface("pointerup", chord);
-  expect(mock.anchor).toHaveBeenCalledExactlyOnceWith(hit.position, hit.normal);
+  surface("pointerdown", {
+    buttons: 1,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: true,
+  });
+  surface("pointerup", { ctrlKey: false, metaKey: false, shiftKey: true });
   expect(store.getState().desktopCommentSelection).toBeNull();
 });
 
@@ -233,14 +240,14 @@ it.each([
   ["Windows", "Control", { ctrlKey: true }],
   ["Macintosh", "Meta", { metaKey: true }],
 ] as const)(
-  "keeps a focused draft through %s select-all and lets a modified canvas click place only an anchor",
+  "keeps a focused draft through %s select-all and does not replace it on another modified click",
   (userAgent, key, modifier) => {
-    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
     const { store } = mount();
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(userAgent);
+    fireEvent.keyDown(window, { key, ...modifier });
     surface("pointerdown", { buttons: 1 });
     surface("pointerup");
-    fireEvent.keyUp(window, { key: "Shift" });
+    fireEvent.keyUp(window, { key });
     const draft = store.getState().desktopCommentSelection;
     const panel = screen.getByRole("complementary", { name: "New comment" });
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
@@ -251,7 +258,7 @@ it.each([
     surface("pointermove", { shiftKey: false });
 
     expect(fireEvent.keyDown(field, { key, ...modifier })).toBe(true);
-    expect(store.getState().tool.activeTool).toBe("anchor");
+    expect(store.getState().tool.activeTool).toBe("comment");
     expect(screen.queryByRole("complementary", { name: "New comment" })).toBe(
       panel,
     );
@@ -262,18 +269,11 @@ it.each([
     expect(store.getState().tool.activeTool).toBeNull();
     expect(document.activeElement).toBe(field);
     expect(field.value).toBe("Unsent draft");
-    expect(mock.anchor).not.toHaveBeenCalled();
 
-    fireEvent.keyDown(field, { key: "Shift", shiftKey: true });
-    expect(store.getState().tool.activeTool).toBe("comment");
     const chord = { shiftKey: true, ...modifier };
     fireEvent.keyDown(field, { key, ...chord });
     surface("pointerdown", { buttons: 1, ...chord });
     surface("pointerup", chord);
-    expect(mock.anchor).toHaveBeenCalledExactlyOnceWith(
-      hit.position,
-      hit.normal,
-    );
     expect(store.getState().desktopCommentSelection).toBe(draft);
     expect(screen.getByRole("textbox", { name: "Comment message" })).toBe(
       field,
@@ -284,7 +284,7 @@ it.each([
 
 it("selects and switches existing pins even with Shift held, without placing a draft", () => {
   const { store, actions } = mount();
-  fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+  fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
   fireEvent.click(
     screen.getByRole("button", { name: "Open comment: First message" }),
     { shiftKey: true },
@@ -307,16 +307,40 @@ it("selects and switches existing pins even with Shift held, without placing a d
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
+it("marks only the open saved pin as expanded, even when focus moves", () => {
+  mount();
+  const first = screen.getByRole("button", {
+    name: "Open comment: First message",
+  });
+  const second = screen.getByRole("button", {
+    name: "Open comment: Second message",
+  });
+
+  first.focus();
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
+  fireEvent.click(first);
+  const field = screen.getByRole("textbox", { name: "Comment message" });
+  field.focus();
+  expect(document.activeElement).toBe(field);
+  expect(screen.getAllByRole("button", { expanded: true })).toEqual([first]);
+
+  fireEvent.click(second);
+  expect(screen.getAllByRole("button", { expanded: true })).toEqual([second]);
+  fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
+});
+
 it("starts a new draft from an existing thread and ignores a late completion after closing it", () => {
   const { store, actions } = mount();
   fireEvent.click(
     screen.getByRole("button", { name: "Open comment: First message" }),
   );
-  fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+  fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
   surface("pointerdown", { buttons: 1 });
   surface("pointerup");
   const draft = store.getState().desktopCommentSelection;
   expect(draft?.kind).toBe("surface");
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
   if (draft?.kind !== "surface") throw Error("Missing draft");
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
   fireEvent.click(
@@ -357,7 +381,7 @@ it.each(["mobile", "guest"])(
     mock.mobile = context === "mobile";
     mock.canEdit = context !== "guest";
     const { store } = mount();
-    fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
+    fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
     surface("pointerdown", { buttons: 1 });
     surface("pointerup");
     expect(store.getState().desktopCommentSelection).toBeNull();

@@ -73,6 +73,10 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     try {
       const saved = await mutation.submit(submission);
       track(undefined);
+      if (!saved) {
+        setDeletedPin(true);
+        return "deleted";
+      }
       if (selection.kind === "surface") {
         if (committedSelection.current === selection)
           completedDraftPin.current = saved.pin.id;
@@ -125,7 +129,11 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
       selection.kind === "surface"
         ? {
             kind: "create",
-            body: { ...body, position: [...selection.hit.position] },
+            body: {
+              ...body,
+              position: [...selection.hit.position],
+              scene_object_id: selection.hit.sceneObjectId,
+            },
           }
         : { kind: "append", pinId: selection.id, body },
       false,

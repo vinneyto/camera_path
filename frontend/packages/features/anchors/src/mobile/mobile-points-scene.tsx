@@ -11,9 +11,16 @@ import {
   usePlaybackState,
 } from "@camera-path/store";
 import { MobilePointMarker } from "./mobile-point-marker";
+import type { useMarkerDrag } from "../scene/use-marker-drag";
 import { useMobilePointGesture } from "./use-mobile-point-gesture";
 
-export function MobilePointsScene() {
+export function MobilePointsScene({
+  drag,
+  hiddenIds,
+}: {
+  drag?: ReturnType<typeof useMarkerDrag>;
+  hiddenIds?: ReadonlySet<string>;
+}) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
   const orbit = useCameraState().cameraMode === "orbit";
@@ -30,24 +37,49 @@ export function MobilePointsScene() {
   );
   if (!show) return null;
   const pins = query.data?.status === 200 ? query.data.data : [];
-  const canOpenPin = activeTool === null;
+  // The open sheet owns selection until it closes; a background click, including
+  // a click synthesized at the end of a drag, must not replace its draft.
+  const canOpenPin =
+    !selection && (activeTool === null || activeTool === "anchor-height");
   return (
     <>
       {selection?.kind === "surface" && (
         <MobilePointMarker position={selection.hit.position} />
       )}
-      {pins.map((pin) => (
-        <MobilePointMarker
-          key={pin.id}
-          position={pin.position}
-          text={pin.text}
-          onOpen={
-            canOpenPin
-              ? () => selectMobilePoint({ kind: "comment", id: pin.id })
-              : undefined
-          }
-        />
-      ))}
+      {pins
+        .filter(({ id }) => !hiddenIds?.has(id))
+        .map((pin) => (
+          <MobilePointMarker
+            key={pin.id}
+            commentId={pin.id}
+            position={
+              drag?.preview?.id === pin.id
+                ? drag.preview.position
+                : pin.position
+            }
+            previewAnchor={
+              drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
+            }
+            dragPointer={
+              canEdit
+                ? drag?.interaction(
+                    pin.id,
+                    query.data?.headers.get("ETag") ?? null,
+                    {
+                      kind: "comment",
+                      base: pin.position,
+                    },
+                  )
+                : undefined
+            }
+            text={pin.text}
+            onOpen={
+              canOpenPin
+                ? () => selectMobilePoint({ kind: "comment", id: pin.id })
+                : undefined
+            }
+          />
+        ))}
     </>
   );
 }

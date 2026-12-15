@@ -20,6 +20,7 @@ type Props = Pick<
   | "onReady"
   | "onError"
   | "raycastable"
+  | "sceneObjectId"
   | "onSurfacePointerDown"
   | "onSurfacePointerMove"
   | "onSurfacePointerUp"
@@ -35,6 +36,7 @@ export function PrimitiveSurface({
   onReady,
   onError,
   raycastable,
+  sceneObjectId,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -105,19 +107,28 @@ export function PrimitiveSurface({
             onPointerDown: onSurfacePointerDown
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerDown(meshSurfaceHit(event), event);
+                  onSurfacePointerDown(
+                    meshSurfaceHit(event, sceneObjectId),
+                    event,
+                  );
                 }
               : undefined,
             onPointerMove: onSurfacePointerMove
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerMove(meshSurfaceHit(event), event);
+                  onSurfacePointerMove(
+                    meshSurfaceHit(event, sceneObjectId),
+                    event,
+                  );
                 }
               : undefined,
             onPointerUp: onSurfacePointerUp
               ? (event: ThreeEvent<PointerEvent>) => {
                   event.stopPropagation();
-                  onSurfacePointerUp(meshSurfaceHit(event), event);
+                  onSurfacePointerUp(
+                    meshSurfaceHit(event, sceneObjectId),
+                    event,
+                  );
                 }
               : undefined,
             onPointerOut,

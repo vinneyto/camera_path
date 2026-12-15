@@ -5,6 +5,7 @@ import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
 export interface SceneServices {
   backend: GaussianRenderingBackend;
   interactive: boolean;
+  canEdit: boolean;
   dark: boolean;
   bottomInset: number;
   depthSupported: boolean;

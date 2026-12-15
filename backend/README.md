@@ -44,25 +44,50 @@ are intentionally discarded; CP-41 and CP-42 introduce the replacement command-b
 
 ### Comment pin threads
 
-Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list still returns
-`{id, position, text}`. The `text` is the first note only. The existing mobile `POST` and
+Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list returns
+`{id, position, text, status, scene_object_id}`. The `text` is the first note only. The existing mobile `POST` and
 `PATCH /{pin_id}` keep their permissions and `If-Match` behavior. Creating a mobile pin creates
 its first message; editing the pin edits that same message, without touching any replies.
 
 | Editor-only route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?}` | `201 {pin, message}` |
 | `POST /{pin_id}/thread` | `{text, client_message_id}` | `201 {pin, message}` |
+| `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 
-Every message has `{id, text, created_at, edited_at}`. Timestamps are Unix milliseconds;
-the original time of a migrated first note is unknown. Every append is a plain reply, private
-to the editor session. Extra submission fields are rejected. Both writes require the project's
-`If-Match`, and all three return its `ETag`. To retry, send the same UUID `client_message_id`,
+Every message has `{id, text, created_at, edited_at, is_solution}`. Timestamps are Unix milliseconds;
+the original time of a migrated first note is unknown. Replies are private to the editor session.
+Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
+return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
 the identical normalized payload and the original or current ETag. The server returns the saved
 IDs and current state without appending again. Changing the payload or target for the same ID
 conflicts; retrying after pin deletion or project reset returns `404` and cannot restore history.
 Pin deletion and project reset remove messages; project deletion also removes submission receipts.
+
+Both creation routes accept an optional `scene_object_id`. It identifies the placed instance in
+this project, not its Library asset. An unknown or out-of-project ID conflicts. Omission and `null`
+are equivalent, including for retries created before 0048. Deleting the instance clears the ID but
+preserves the pin and its thread; moving the instance does not move the world-space pin.
+
+`POST /comment-pins/convert` (under `/api/v1/projects/{project_id}`) is editor-only.
+It accepts a `client_conversion_id`, `marker_id`, and `destination` (`anchor` with a
+positive `lift`, or `comment`). The conversion keeps the ID and stored base. While
+raised, the thread is private and archived on the anchor, whose base cannot be moved, and its scene-object reference
+is retained unless the instance is deleted. Collapsing restores the thread, or uses the
+label as the first note for a standalone anchor. An anchor used by a trajectory cannot
+collapse until those references are removed. A historical receipt never restores an old
+marker. Migration 0049 refuses downgrade while archives or receipts exist; downgrading
+would otherwise discard history or allow a replayed conversion to run again.
+
+New and migrated pins default to `not_in_progress`. The thread response uses the same `pin.status`
+as the scene pin list. The workflow route records explicit progress or completion; it does not
+start work. Recording `done` appends the actual private solution (`is_solution: true`) in the same
+transaction. A new ordinary follow-up reopens a solved thread as `not_in_progress`; an old-message
+retry or first-note edit does not. Workflow clients send the reviewed thread's ETag in `If-Match`.
+Do not retry completion against a fresh revision without reading the thread first. Downgrading 0047
+removes workflow state and the solution marker, not message text.
+
 Downgrading migration 0046 preserves the pins and their current first-note text, but drops replies
 and submission receipts.
 

@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, ForeignKey, Index, Integer, Text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, Integer, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from camera_path.persistence.records import Base
@@ -14,6 +14,7 @@ class CommentMessageRecord(Base):
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[int | None] = mapped_column(BigInteger)
     edited_at: Mapped[int | None] = mapped_column(BigInteger)
+    is_solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class CommentSubmissionRecord(Base):

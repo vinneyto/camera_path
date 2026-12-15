@@ -1,12 +1,13 @@
 "use client";
 
 import { useEditorActions } from "@camera-path/actions";
+import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useDesktopCommentSelection } from "@camera-path/store";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
 import { DesktopCommentPanel } from "./desktop-comment-panel";
 import { DesktopCommentRecovery } from "./desktop-comment-recovery";
@@ -17,8 +18,13 @@ export function DesktopCommentOverlay() {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
   const selection = useDesktopCommentSelection();
-  const { closeDesktopComment } = useEditorActions();
+  const { closeDesktopComment, closeDeletedDesktopComment } =
+    useEditorActions();
   const submission = useDesktopCommentSubmission(canEdit);
+  const deletion = useCommentPinMutation({
+    onDeleteConfirmed: closeDeletedDesktopComment,
+  });
+  const deleting = useRef(false);
   const pins = useCommentPins(!mobile && selection?.kind === "comment");
   const available = !mobile && (selection?.kind !== "surface" || canEdit);
   useEffect(() => {
@@ -46,6 +52,27 @@ export function DesktopCommentOverlay() {
     selection.kind === "comment" && pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === selection.id)
       : undefined;
+  function deletePin() {
+    if (!canEdit || !pin || deleting.current) return;
+    // Guard even clicks delivered before the disabled state has rendered.
+    deleting.current = true;
+    deletion.mutate(
+      { kind: "delete", id: pin.id },
+      {
+        onSettled: () => {
+          deleting.current = false;
+        },
+      },
+    );
+  }
+  const deleteError =
+    canEdit &&
+    selection.kind === "comment" &&
+    deletion.variables?.kind === "delete" &&
+    deletion.variables.id === selection.id &&
+    deletion.error
+      ? deletion.error.message || "Could not delete the comment."
+      : undefined;
   return (
     <DesktopCommentPanel
       title={draft ? "New comment" : "Comment thread"}
@@ -57,7 +84,14 @@ export function DesktopCommentOverlay() {
           : undefined
       }
       onClose={() => closeDesktopComment(selection)}
+      onDelete={canEdit && pin ? deletePin : undefined}
+      deleting={deletion.isPending}
     >
+      {deleteError && (
+        <p role="alert" className="shrink-0 px-3 pt-2 text-xs text-destructive">
+          {deleteError}
+        </p>
+      )}
       <DesktopCommentThread
         key={
           selection.kind === "comment"

@@ -37,7 +37,8 @@ const press = {
   pointerId: 1,
   pointerType: "mouse",
   isPrimary: true,
-  shiftKey: true,
+  ctrlKey: true,
+  metaKey: true,
 };
 
 function mount(enabled = true) {
@@ -123,6 +124,7 @@ it("places a depth-only Gaussian hit without previewing a guessed normal", () =>
   const { result, select, surface } = mount();
   const depthOnly = {
     ...meshHit,
+    sceneObjectId: "down-instance",
     normal: [0, 1, 0] as SceneSurfaceHit["normal"],
     resolveSurfaceNormal: vi.fn(() => null),
   };
@@ -132,13 +134,31 @@ it("places a depth-only Gaussian hit without previewing a guessed normal", () =>
   surface("pointerdown", depthOnly, { buttons: 1 });
   const downSamples = depthOnly.resolveSurfaceNormal.mock.calls.length;
   const releasePosition: SceneSurfaceHit["position"] = [2, 3, 4];
-  surface("pointerup", { ...depthOnly, position: releasePosition });
+  surface("pointerup", {
+    ...depthOnly,
+    position: releasePosition,
+    sceneObjectId: "release-instance",
+  });
   expect(select).toHaveBeenCalledExactlyOnceWith({
     kind: "surface",
-    hit: { position: releasePosition, normal: null },
+    hit: {
+      position: releasePosition,
+      normal: null,
+      sceneObjectId: "release-instance",
+    },
   });
   expect(downSamples).toBe(0);
   expect(depthOnly.resolveSurfaceNormal).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a valid hit with no attributable object as an unassociated draft", () => {
+  const { select, surface } = mount();
+  surface("pointerdown", meshHit, { buttons: 1 });
+  surface("pointerup", meshHit);
+  expect(select).toHaveBeenCalledExactlyOnceWith({
+    kind: "surface",
+    hit: { ...meshHit, sceneObjectId: null },
+  });
 });
 
 it("uses the estimated surface normal rather than the depth ray for the preview", () => {
@@ -188,9 +208,9 @@ it("replays a stationary hover on camera pose, zoom and view-offset changes only
   expect(result.current.preview).toBeNull();
 });
 
-it("re-arms stationary Shift hover without reusing an old anchor modifier", () => {
+it("re-arms stationary hover without requiring stale modifier flags", () => {
   const { result, surface, enable, frame, update } = mount(false);
-  surface("pointermove", meshHit, { ctrlKey: true, metaKey: true });
+  surface("pointermove", meshHit, { ctrlKey: false, metaKey: false });
   frame();
   expect(update).not.toHaveBeenCalled();
   enable(true);

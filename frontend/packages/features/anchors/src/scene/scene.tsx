@@ -1,81 +1,62 @@
 "use client";
-import { useDeleteAnchorMutation } from "@camera-path/actions";
-import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useAnchors } from "@camera-path/api/resources";
-import { useCameraState } from "@camera-path/store";
-import { SceneObject } from "@camera-path/scene-runtime/interaction/scene-object";
-import { anchorObjectId } from "@camera-path/types/anchor-object-id";
 
 import {
-  useAddAnchorMutation,
-  useUpdateAnchorMutation,
+  useDeleteAnchorMutation,
+  useEditorActions,
 } from "@camera-path/actions";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useAnchors } from "@camera-path/api/resources";
+import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import { SceneObject } from "@camera-path/scene-runtime/interaction/scene-object";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
-import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import {
+  useCameraState,
+  useEditorTool,
+  usePlaybackState,
+} from "@camera-path/store";
+import { anchorObjectId } from "@camera-path/types/anchor-object-id";
 import type { Anchor } from "@camera-path/types/project";
 import { useEffect } from "react";
-import { getAnchorLabel } from "../lib/get-anchor-label";
-import { useActiveEditorTool } from "../ports/use-active-editor-tool";
+import { DesktopCommentsScene } from "../desktop/desktop-comments-scene";
+import { MobilePointsScene } from "../mobile/mobile-points-scene";
 import { useGeneratingAnchors } from "../ports/use-generating-anchors";
 import { AnchorToolShortcut } from "../ui/anchor-tool-shortcut";
-import { AnchorHeightEditingOverlay } from "./anchor-height-editing-overlay";
 import { AnchorMarker } from "./anchor-marker";
-import { AnchorPlacementPreview } from "./anchor-placement-preview";
-import { useAnchorHeightEditing } from "./use-anchor-height-editing";
-import { useAnchorPlacement } from "./use-anchor-placement";
-import { createSurfaceAnchor } from "./create-surface-anchor";
+import { useMarkerDrag } from "./use-marker-drag";
+
 const EMPTY: Anchor[] = [];
+
 export function AnchorsScene() {
   const query = useAnchors();
+  const { cameraMode } = useCameraState();
+  const { playing } = usePlaybackState();
+  const orbit = cameraMode === "orbit";
+  const pins = useCommentPins(orbit && !playing).data;
   const items = query.data?.data ?? EMPTY;
-  const generatingAnchors = useGeneratingAnchors();
-  const mode = useCameraState().cameraMode;
-  const canEdit = useAuth().canEdit;
-  const activeTool = useActiveEditorTool();
+  const anchorRevision = query.data?.headers.get("ETag") ?? null;
+  const pinRevision = pins?.headers.get("ETag");
+  // Lists are refreshed independently. If one response includes the other
+  // marker type first, render only the newer representation of that ID.
+  const anchorsNewer =
+    Number(anchorRevision?.slice(1, -1) ?? -1) >=
+    Number(pinRevision?.slice(1, -1) ?? -1);
+  const hiddenPins = new Set(anchorsNewer ? items.map(({ id }) => id) : []);
+  const hiddenAnchors = new Set(
+    !anchorsNewer && pins?.status === 200 ? pins.data.map(({ id }) => id) : [],
+  );
+  const { canEdit } = useAuth();
+  const { activeTool } = useEditorTool();
+  const { referenceChatObject, hoverObject } = useEditorActions();
   const services = useSceneServices();
   const viewport = useViewportServices();
-  const add = useAddAnchorMutation();
-  const update = useUpdateAnchorMutation();
+  const generating = useGeneratingAnchors();
   const deletion = useDeleteAnchorMutation();
-  const busy = add.isPending || update.isPending || deletion.isPending;
-  const placement = useAnchorPlacement({
-    onPlace: (position, normal) => {
-      if (!busy && canEdit)
-        add.mutate(createSurfaceAnchor(items, position, normal));
-    },
-  });
-  const height = useAnchorHeightEditing({
-    anchors: items,
-    onCommit: async (anchorId, lift) => {
-      await update.mutateAsync({ anchorId, lift }).catch(() => undefined);
-    },
-  });
-  const enabled =
-    canEdit &&
-    mode === "orbit" &&
-    activeTool !== "cloud" &&
-    activeTool !== "comment";
-  useSceneEvent("surfacePointerDown", ({ hit, event }) => {
-    if (enabled) placement.surfaceEventProps.onSurfacePointerDown(hit, event);
-  });
-  useSceneEvent("surfacePointerMove", ({ hit, event }) => {
-    if (enabled) placement.surfaceEventProps.onSurfacePointerMove(hit, event);
-  });
-  useSceneEvent("surfacePointerUp", ({ hit, event }) => {
-    if (enabled) placement.surfaceEventProps.onSurfacePointerUp(hit, event);
-  });
-  useSceneEvent("surfacePointerOut", () =>
-    placement.surfaceEventProps.onPointerOut(),
-  );
-  useSceneEvent("surfacePointerCancel", (event) =>
-    placement.surfaceEventProps.onPointerCancel(event),
-  );
-  useSceneEvent("controlsChange", () => placement.handleControlsChange());
+  const drag = useMarkerDrag(canEdit && orbit && !playing);
+  const error = deletion.error ?? query.error;
   useEffect(() => {
     services.backend.invalidate();
   }, [items, services.backend]);
-  const error = add.error ?? update.error ?? deletion.error ?? query.error;
   useEffect(() => {
     viewport.setMessage(
       "anchors.error",
@@ -83,95 +64,131 @@ export function AnchorsScene() {
     );
     return () => viewport.setMessage("anchors.error", null);
   }, [viewport, error]);
-  const cursor =
-    mode === "orbit" &&
-    (height.hoveredAnchorId || activeTool === "anchor-height")
-      ? "default"
-      : null;
-  useEffect(() => {
-    viewport.setCursor("anchors.scene", cursor);
-    return () => viewport.setCursor("anchors.scene", null);
-  }, [viewport, cursor]);
+
   return (
     <>
       {canEdit && <AnchorToolShortcut />}
-      {mode === "orbit" && (
-        <>
-          {canEdit && placement.previewHit && (
-            <AnchorPlacementPreview
-              backend={services.backend}
-              hit={placement.previewHit}
-              label={getAnchorLabel(items)}
-            />
-          )}
-          {[...items]
-            .sort((a, b) => a.id.localeCompare(b.id))
-            .map((anchor) => (
+      <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
+      <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
+      {orbit &&
+        [...items]
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((anchor) => {
+            if (hiddenAnchors.has(anchor.id)) return null;
+            const id = anchorObjectId(anchor.id);
+            const pending = generating.has(anchor.id);
+            const preview =
+              drag.preview?.id === anchor.id ? drag.preview : null;
+            function menu(x: number, y: number) {
+              viewport.openMenu(
+                [
+                  {
+                    destructive: true,
+                    disabled: deletion.isPending,
+                    label: `Delete anchor ${anchor.label}`,
+                    onSelect: () => deletion.mutate(anchor.id),
+                  },
+                ],
+                { x, y },
+              );
+            }
+            return (
               <SceneObject
                 key={anchor.id}
-                sceneObjectID={anchorObjectId(anchor.id)}
+                sceneObjectID={id}
                 hoverable={activeTool === null}
                 selectable={false}
                 clickable={activeTool === null}
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
-                    generationPending={generatingAnchors.has(anchor.id)}
+                    generationPending={pending}
                     anchor={
-                      height.preview?.anchorId === anchor.id
+                      preview
                         ? {
                             ...anchor,
-                            lift: height.preview.lift,
                             lift_axis: "world_up",
+                            lift: preview.lift,
                           }
                         : anchor
                     }
+                    previewComment={preview?.icon === "comment"}
                     hovered={hovered}
                     selectable={activeTool === null}
-                    dragging={
-                      height.preview?.anchorId === anchor.id &&
-                      height.preview.dragging
-                    }
+                    dragging={preview !== null}
                     selected={selected}
-                    {...(canEdit
-                      ? height.getAnchorInteractionProps(anchor)
-                      : {})}
+                    markerButton={
+                      canEdit
+                        ? {
+                            ...(!pending && !playing
+                              ? drag.interaction(anchor.id, anchorRevision, {
+                                  base: anchor.surface_position,
+                                  kind: "anchor",
+                                  // Convert the legacy offset's length into a world-Y preview;
+                                  // the axis changes at drag start, never the stored base.
+                                  height:
+                                    anchor.lift_axis === "world_up"
+                                      ? Math.max(0, anchor.lift)
+                                      : Math.abs(anchor.lift) *
+                                        Math.hypot(...anchor.surface_normal),
+                                  legacyPosition:
+                                    anchor.lift_axis === "surface_normal"
+                                      ? [
+                                          anchor.surface_position[0] +
+                                            anchor.surface_normal[0] *
+                                              anchor.lift,
+                                          anchor.surface_position[1] +
+                                            anchor.surface_normal[1] *
+                                              anchor.lift,
+                                          anchor.surface_position[2] +
+                                            anchor.surface_normal[2] *
+                                              anchor.lift,
+                                        ]
+                                      : undefined,
+                                })
+                              : {}),
+                            onClick: (event) => {
+                              event.stopPropagation();
+                              if (activeTool === null)
+                                referenceChatObject(anchor.label);
+                            },
+                            onPointerOver: (event) => {
+                              if (
+                                event.pointerType !== "touch" &&
+                                event.buttons === 0 &&
+                                activeTool === null
+                              )
+                                hoverObject({ id });
+                            },
+                            onPointerLeave: () =>
+                              hoverObject({ id: null, ifCurrentId: id }),
+                            onContextMenu: (event) => {
+                              event.stopPropagation();
+                              event.preventDefault();
+                              if (activeTool === null)
+                                menu(event.clientX, event.clientY);
+                            },
+                          }
+                        : undefined
+                    }
                     onContextMenu={
                       canEdit
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();
-                            viewport.openMenu(
-                              [
-                                {
-                                  destructive: true,
-                                  disabled: deletion.isPending,
-                                  label: `Delete anchor ${anchor.label}`,
-                                  onSelect: () => deletion.mutate(anchor.id),
-                                },
-                              ],
-                              {
-                                x: event.nativeEvent.clientX,
-                                y: event.nativeEvent.clientY,
-                              },
-                            );
+                            if (activeTool === null)
+                              menu(
+                                event.nativeEvent.clientX,
+                                event.nativeEvent.clientY,
+                              );
                           }
                         : undefined
                     }
                   />
                 )}
               </SceneObject>
-            ))}
-          {canEdit && height.activeAnchor && (
-            <AnchorHeightEditingOverlay
-              anchor={height.activeAnchor}
-              backend={services.backend}
-              dragging={height.preview?.dragging ?? false}
-              lift={height.preview?.lift ?? height.activeAnchor.lift}
-            />
-          )}
-        </>
-      )}
+            );
+          })}
     </>
   );
 }

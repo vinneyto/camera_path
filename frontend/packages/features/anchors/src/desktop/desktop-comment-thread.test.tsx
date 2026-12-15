@@ -9,7 +9,11 @@ import {
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
-import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import {
+  useDesktopCommentFrame,
+  ViewportProvider,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   createEditorStore,
   EditorStoreProvider,
@@ -29,23 +33,36 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
-const identity = vi.hoisted(() => ({ canEdit: true }));
+const identity = vi.hoisted(() => ({ canEdit: true, mobile: false }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => identity,
 }));
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
-  useMobileScene: () => false,
+  useMobileScene: () => identity.mobile,
 }));
 
 const projectId = "thread-project";
 const root = `/api/v1/projects/${projectId}`;
 const pinsUrl = `${root}/comment-pins`;
-const pinA: CommentPin = { id: "pin-a", position: [1, 0, 0], text: "Note A" };
-const pinB: CommentPin = { id: "pin-b", position: [2, 0, 0], text: "Note B" };
+const pinA: CommentPin = {
+  id: "pin-a",
+  position: [1, 0, 0],
+  text: "Note A",
+  scene_object_id: null,
+  status: "not_in_progress",
+};
+const pinB: CommentPin = {
+  id: "pin-b",
+  position: [2, 0, 0],
+  text: "Note B",
+  scene_object_id: null,
+  status: "not_in_progress",
+};
 const testClients: QueryClient[] = [];
 
 function message(id: string, text: string): CommentThreadMessage {
@@ -54,6 +71,7 @@ function message(id: string, text: string): CommentThreadMessage {
     text,
     created_at: null,
     edited_at: null,
+    is_solution: false,
   };
 }
 
@@ -73,21 +91,27 @@ class TestEventSource extends EventTarget {
   close() {}
 }
 
-function Scene() {
+function Scene({ observePins }: { observePins: boolean }) {
   useProjectUpdates(projectId, true);
+  const frame = useDesktopCommentFrame();
+  const pins = useCommentPins(observePins);
   return (
     <>
       <button>Scene control</button>
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
+      <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      {pins.data?.status === 200 &&
+        pins.data.data.map(({ id }) => <span key={id}>Scene marker {id}</span>)}
       <DesktopCommentOverlay />
     </>
   );
 }
 
-function setup() {
+function setup({ observePins = false } = {}) {
   let revision = 4;
-  let nextError: "network" | "server" | "stale" | "missing" | undefined;
+  let nextError:
+    "unsent" | "network" | "server" | "stale" | "missing" | undefined;
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -110,19 +134,30 @@ function setup() {
       },
     ],
   ]);
-  const submission = new Map<string, CommentThreadSubmission>();
+  const submission = new Map<
+    string,
+    { saved: CommentThreadSubmission; precondition: string | null }
+  >();
   const writes: {
     url: string;
     revision: string | null;
     body: {
       text: string;
       position?: number[];
+      scene_object_id?: string | null;
       client_message_id: string;
     };
   }[] = [];
   const reads: string[] = [];
+  const deletes: { url: string; revision: string | null }[] = [];
   const delayedThreads = new Map<string, Promise<void>>();
+  const failedThreadReads = new Set<string>();
+  const heldThreadSnapshots = new Map<string, Promise<void>>();
   let delayedWrite: Promise<void> | undefined;
+  let delayedReceipt: Promise<void> | undefined;
+  let delayedPinRefresh: Promise<void> | undefined;
+  let deleteError: string | undefined;
+  let failPinRefresh = false;
   function json(body: unknown, status = 200) {
     return Response.json(body, { status, headers: { ETag: `"${revision}"` } });
   }
@@ -132,15 +167,43 @@ function setup() {
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
         reads.push(input);
-        if (input === pinsUrl)
-          return json([...threads.values()].map(({ pin }) => pin));
+        if (input === pinsUrl) {
+          if (delayedPinRefresh) await delayedPinRefresh;
+          return failPinRefresh
+            ? json({ detail: "Failed to refresh pins" }, 503)
+            : json([...threads.values()].map(({ pin }) => pin));
+        }
         if (input === root) return json({ id: projectId, revision });
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         if (pinId && threads.has(pinId)) {
+          const held = heldThreadSnapshots.get(pinId);
+          if (held) {
+            heldThreadSnapshots.delete(pinId);
+            const snapshot = json(threads.get(pinId));
+            await held;
+            return snapshot;
+          }
           const delayed = delayedThreads.get(pinId);
           if (delayed) await delayed;
+          if (failedThreadReads.has(pinId))
+            return json({ detail: "Failed to refresh thread" }, 503);
           return json(threads.get(pinId));
         }
+      }
+      if (options.method === "DELETE") {
+        deletes.push({
+          url: input,
+          revision: new Headers(options.headers).get("If-Match"),
+        });
+        if (delayedWrite) await delayedWrite;
+        if (deleteError) return json({ detail: deleteError }, 409);
+        const id = input.match(/\/comment-pins\/([^/]+)$/)?.[1];
+        if (!id || !threads.delete(id))
+          throw Error(`Unexpected delete: ${input}`);
+        return new Response(null, {
+          status: 204,
+          headers: { ETag: `"${++revision}"` },
+        });
       }
       if (options.method === "POST") {
         const body = JSON.parse(
@@ -167,33 +230,53 @@ function setup() {
         if (error === "missing") {
           return json({ code: "not_found", detail: "Not Found" }, 404);
         }
+        if (error === "unsent")
+          throw new TypeError("Request did not reach server");
+        const precondition = new Headers(options.headers).get("If-Match");
         const previous = submission.get(body.client_message_id);
+        if (
+          precondition !== `"${revision}"` &&
+          precondition !== previous?.precondition
+        ) {
+          return json(
+            { code: "revision_conflict", detail: "Stale revision" },
+            409,
+          );
+        }
         if (previous) {
-          return threads.has(previous.pin.id)
-            ? json(previous, 201)
+          const { saved } = previous;
+          return threads.has(saved.pin.id)
+            ? json({ ...saved, pin: threads.get(saved.pin.id)!.pin }, 201)
             : json({ code: "not_found", detail: "Comment pin not found" }, 404);
         }
         const saved = message(`msg-${writes.length}`, body.text);
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
-        const pin = pinId
+        const pin: CommentPin = pinId
           ? threads.get(pinId)!.pin
           : {
               id: submission.size ? `new-pin-${writes.length}` : "new-pin",
               position: body.position as CommentPin["position"],
+              scene_object_id: body.scene_object_id ?? null,
               text: body.text,
+              status: "not_in_progress",
             };
         const thread = threads.get(pin.id) ?? {
           pin,
           messages: [],
         };
+        if (thread.pin.status === "done") {
+          thread.pin = { ...thread.pin, status: "not_in_progress" };
+        }
         thread.messages.push(saved);
         threads.set(pin.id, thread);
         revision++;
-        const result = { pin, message: saved };
-        submission.set(body.client_message_id, result);
+        const result = { pin: thread.pin, message: saved };
+        submission.set(body.client_message_id, { saved: result, precondition });
         if (error === "network") throw new TypeError("Network disconnected");
         if (error === "server") return json({ detail: "Bad gateway" }, 502);
-        return json(result, 201);
+        const receipt = json(result, 201);
+        if (delayedReceipt) await delayedReceipt;
+        return receipt;
       }
       throw Error(`Unexpected request: ${options.method} ${input}`);
     }),
@@ -211,7 +294,7 @@ function setup() {
         <EditorActionsProvider actions={actions}>
           <QueryClientProvider client={client}>
             <ViewportProvider>
-              <Scene />
+              <Scene observePins={observePins} />
             </ViewportProvider>
           </QueryClientProvider>
         </EditorActionsProvider>
@@ -221,6 +304,7 @@ function setup() {
   const mounted = render(view());
   return {
     client,
+    deletes,
     reads,
     store,
     threads,
@@ -228,10 +312,28 @@ function setup() {
     sceneControl: screen.getByRole("button", { name: "Scene control" }),
     otherControl: screen.getByRole("button", { name: "Other control" }),
     cacheThread(id: string) {
+      rememberProjectRevision(projectId, revision);
       client.setQueryData(projectKeys.commentThread(projectId, id), {
         status: 200,
-        data: threads.get(id),
+        data: structuredClone(threads.get(id)),
+        headers: new Headers({ ETag: `"${revision}"` }),
       });
+    },
+    holdThreadSnapshot(id: string) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      heldThreadSnapshots.set(id, promise);
+      return async () => {
+        heldThreadSnapshots.delete(id);
+        await act(async () => resolve());
+      };
+    },
+    holdReceipt() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayedReceipt = promise;
+      return async () => {
+        delayedReceipt = undefined;
+        await act(async () => resolve());
+      };
     },
     delayThread(id: string) {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -257,13 +359,38 @@ function setup() {
         actions.setActiveTool("comment");
         actions.selectDesktopComment({
           kind: "surface",
-          hit: { position: [3, 4, 5], normal: [0, 1, 0] },
+          hit: {
+            position: [3, 4, 5],
+            normal: [0, 1, 0],
+            sceneObjectId: "instance-a",
+          },
         });
       });
     },
     readOnly() {
       identity.canEdit = false;
       mounted.rerender(view());
+    },
+    failDeletion(detail: string) {
+      deleteError = detail;
+    },
+    failPinRefresh() {
+      failPinRefresh = true;
+    },
+    setThreadReadFailure(id: string, value: boolean) {
+      if (value) failedThreadReads.add(id);
+      else failedThreadReads.delete(id);
+    },
+    announceRevision() {
+      act(() => TestEventSource.current.revision(revision));
+    },
+    delayPinRefresh() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayedPinRefresh = promise;
+      return async () => {
+        delayedPinRefresh = undefined;
+        await act(async () => resolve());
+      };
     },
     fail(error: NonNullable<typeof nextError>) {
       nextError = error;
@@ -272,9 +399,33 @@ function setup() {
       expect(threads.delete(id)).toBe(true);
       act(() => TestEventSource.current.revision(++revision));
     },
-    replyFromAnotherEditor(id: string, text: string) {
+    replyFromAnotherEditor(id: string, text: string, announce = true) {
       const thread = threads.get(id)!;
+      if (thread.pin.status === "done") {
+        thread.pin = { ...thread.pin, status: "not_in_progress" };
+      }
       thread.messages.push(message(`external-${revision}`, text));
+      revision++;
+      if (announce) act(() => TestEventSource.current.revision(revision));
+    },
+    updateWorkflow(
+      id: string,
+      status: CommentPin["status"],
+      solution?: string,
+    ) {
+      const thread = threads.get(id)!;
+      threads.set(id, {
+        pin: { ...thread.pin, status },
+        messages: solution
+          ? [
+              ...thread.messages,
+              {
+                ...message(`solution-${revision}`, solution),
+                is_solution: true,
+              },
+            ]
+          : thread.messages,
+      });
       act(() => TestEventSource.current.revision(++revision));
     },
   };
@@ -293,7 +444,433 @@ afterEach(() => {
   for (const client of testClients.splice(0)) client.clear();
   forgetProjectRevision(projectId);
   identity.canEdit = true;
+  identity.mobile = false;
   vi.unstubAllGlobals();
+});
+
+const deleteComment = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Delete comment" });
+const closeComment = () =>
+  screen.getByRole("button", { name: "Close comment" });
+const commentFrame = () => screen.getByTestId("comment-frame").textContent;
+const waiting = "Waiting for an agent.";
+
+it("shows the saved first note and one waiting line while its first GET is still held", async () => {
+  const test = setup({ observePins: true });
+  await screen.findByText("Scene marker pin-a");
+  const releasePins = test.delayPinRefresh();
+  const releaseThread = test.delayThread("new-pin");
+  test.create();
+  type("First note");
+  expect(screen.queryByText(waiting)).toBeNull();
+  fireEvent.click(send());
+  try {
+    await screen.findByText(waiting);
+    expect(
+      screen.getAllByRole("listitem").map((row) => row.textContent),
+    ).toEqual(["First note", waiting]);
+    expect(
+      test.threads.get("new-pin")?.messages.map(({ text }) => text),
+    ).toEqual(["First note"]);
+    expect(test.reads).toContain(`${pinsUrl}/new-pin/thread`);
+  } finally {
+    await releasePins();
+    await releaseThread();
+  }
+  fireEvent.click(closeComment());
+  test.client.removeQueries({
+    queryKey: projectKeys.commentThread(projectId, "new-pin"),
+    exact: true,
+  });
+  test.open("new-pin");
+  await screen.findByText(waiting);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+});
+
+it("shows a confirmed follow-up before refetch, and ignores a GET started when the panel opened on a solved thread", async () => {
+  const test = setup();
+  test.updateWorkflow(pinA.id, "done", "Existing solution");
+  test.cacheThread(pinA.id);
+  const stale = test.holdThreadSnapshot(pinA.id);
+  const fresh = test.delayThread(pinA.id);
+  test.open(pinA.id);
+  expect(screen.getByText("Existing solution")).toBeTruthy();
+  expect(screen.queryByText(waiting)).toBeNull();
+  type("Confirmed follow-up");
+  fireEvent.click(send());
+  try {
+    await screen.findByText(waiting);
+    expect(field().value).toBe("");
+    await stale();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .slice(-3)
+        .map((row) => row.textContent),
+    ).toEqual(["SolutionExisting solution", "Confirmed follow-up", waiting]);
+    expect(test.reads).not.toContain(`${pinsUrl}/${pinB.id}/thread`);
+  } finally {
+    await stale();
+    await fresh();
+  }
+  expect(screen.getAllByText("Confirmed follow-up")).toHaveLength(1);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+});
+
+it("keeps a completed thread unchanged after a rejected send", async () => {
+  const test = setup();
+  test.updateWorkflow(pinA.id, "done", "Existing solution");
+  test.open(pinA.id);
+  await screen.findByText("Existing solution");
+  type("Rejected follow-up");
+  test.fail("missing");
+  fireEvent.click(send());
+  await screen.findByText(/comment was not saved/i);
+  expect(field().value).toBe("Rejected follow-up");
+  expect(screen.queryByText(waiting)).toBeNull();
+  expect(test.threads.get(pinA.id)!.messages).toHaveLength(3);
+});
+
+it("uses the same receipt and shows one waiting line when a first send's response is lost", async () => {
+  const test = setup();
+  test.create();
+  type("Committed note");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  expect(screen.queryByText(waiting)).toBeNull();
+  const release = test.delayThread("new-pin");
+  fireEvent.click(send());
+  try {
+    await screen.findByText(waiting);
+    expect(
+      screen.getAllByRole("listitem").map((row) => row.textContent),
+    ).toEqual(["Committed note", waiting]);
+    expect(test.writes[1].body).toEqual(test.writes[0].body);
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  } finally {
+    await release();
+  }
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+});
+
+it("does not replace a newer solved snapshot with an older send receipt", async () => {
+  const test = setup();
+  test.open(pinA.id);
+  await screen.findByText(waiting);
+  const release = test.holdReceipt();
+  type("Slow receipt");
+  fireEvent.click(send());
+  await waitFor(() =>
+    expect(test.threads.get(pinA.id)!.messages).toHaveLength(3),
+  );
+  test.updateWorkflow(pinA.id, "done", "Solution after send");
+  await screen.findByText("Solution after send");
+  const fresh = test.delayThread(pinA.id);
+  try {
+    await release();
+    await waitFor(() => expect(field().value).toBe(""));
+    expect(screen.getAllByText("Slow receipt")).toHaveLength(1);
+    expect(screen.queryByText(waiting)).toBeNull();
+  } finally {
+    await release();
+    await fresh();
+  }
+});
+
+it("shows waiting if a retried request commits for the first time at a newer revision", async () => {
+  const test = setup();
+  test.create();
+  type("First successful attempt");
+  test.fail("unsent");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  expect(test.threads.has("new-pin")).toBe(false);
+  test.replyFromAnotherEditor(pinA.id, "Concurrent unrelated reply");
+  test.cacheThread(pinA.id);
+  const release = test.delayThread("new-pin");
+  try {
+    fireEvent.click(send());
+    await screen.findByText(waiting);
+    expect(screen.getByText("First successful attempt")).toBeTruthy();
+    expect(test.writes.map(({ revision }) => revision)).toEqual(['"4"', '"5"']);
+    expect(test.writes[1].body).toEqual(test.writes[0].body);
+  } finally {
+    await release();
+  }
+});
+
+it("does not show waiting if the stream already announced a newer solution but its history is still loading", async () => {
+  const test = setup();
+  const release = test.holdReceipt();
+  const releaseThread = test.delayThread("new-pin");
+  test.create();
+  type("Solved before receipt");
+  fireEvent.click(send());
+  try {
+    await waitFor(() => expect(test.threads.has("new-pin")).toBe(true));
+    test.updateWorkflow("new-pin", "done", "Newer solution");
+    await release();
+    await screen.findByPlaceholderText("Reply to this pin…");
+    expect(screen.queryByText(waiting)).toBeNull();
+  } finally {
+    await release();
+    await releaseThread();
+  }
+  await screen.findByText("Newer solution");
+  expect(screen.queryByText(waiting)).toBeNull();
+});
+
+it("does not show waiting after the original note on a cold replay of a solved and reopened thread", async () => {
+  const test = setup();
+  test.create();
+  type("Already answered note");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  test.updateWorkflow("new-pin", "done", "Existing solution");
+  test.replyFromAnotherEditor("new-pin", "Actual unanswered reply", false);
+  const release = test.delayThread("new-pin");
+  try {
+    fireEvent.click(send());
+    await screen.findByPlaceholderText("Reply to this pin…");
+    expect(screen.queryByText(waiting)).toBeNull();
+  } finally {
+    await release();
+  }
+  await screen.findByText(waiting);
+  expect(
+    screen.getByText(waiting).closest("li")?.previousElementSibling
+      ?.textContent,
+  ).toBe("Actual unanswered reply");
+});
+
+it("does not reopen a newly created pin when a newer scene read has already observed its deletion", async () => {
+  const test = setup({ observePins: true });
+  const release = test.holdReceipt();
+  test.create();
+  type("Removed after commit");
+  fireEvent.click(send());
+  try {
+    await waitFor(() => expect(test.threads.has("new-pin")).toBe(true));
+    test.deletePin("new-pin");
+    await waitFor(() => {
+      const state = test.client.getQueryState(
+        projectKeys.commentPins(projectId),
+      );
+      const snapshot = state?.data as { headers: Headers } | undefined;
+      expect(snapshot?.headers.get("ETag")).toBe('"6"');
+    });
+    await release();
+    await screen.findByText(/original comment pin no longer exists/i);
+    expect(screen.queryByText(waiting)).toBeNull();
+    expect(test.reads).not.toContain(`${pinsUrl}/new-pin/thread`);
+  } finally {
+    await release();
+  }
+});
+
+it("still refreshes a confirmed thread on its revision event if the first GET failed", async () => {
+  const test = setup();
+  test.setThreadReadFailure("new-pin", true);
+  test.create();
+  type("Note with a retryable history read");
+  fireEvent.click(send());
+  await screen.findByText(/could not load the comment thread/i);
+  expect(screen.getByText(waiting)).toBeTruthy();
+  test.setThreadReadFailure("new-pin", false);
+  test.announceRevision();
+  await waitFor(() =>
+    expect(screen.queryByText(/could not load the comment thread/i)).toBeNull(),
+  );
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+  expect(
+    test.reads.filter((url) => url === `${pinsUrl}/new-pin/thread`),
+  ).toHaveLength(2);
+});
+
+it("replaces one per-pin workflow response across refresh, switch, solution and follow-up", async () => {
+  const test = setup();
+  const waiting = "Waiting for an agent.";
+  const working = "An agent is working on this.";
+  const solution = "Private agent solution A";
+  test.updateWorkflow(pinA.id, "not_in_progress");
+  test.updateWorkflow(pinB.id, "in_progress");
+  test.open(pinA.id);
+  await screen.findByText(waiting);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+  expect(
+    screen.getByText(waiting).closest("li")?.previousElementSibling
+      ?.textContent,
+  ).toBe("Editor reply A");
+  expect(screen.queryByText(working)).toBeNull();
+
+  test.open(pinB.id);
+  await screen.findByText(working);
+  expect(screen.getAllByText(working)).toHaveLength(1);
+  expect(screen.queryByText(waiting)).toBeNull();
+  test.open(pinA.id);
+  await screen.findByText(waiting);
+  test.updateWorkflow(pinA.id, "in_progress");
+  await screen.findByText(working);
+  expect(screen.queryByText(waiting)).toBeNull();
+
+  test.updateWorkflow(pinA.id, "done", solution);
+  await screen.findByText(solution);
+  expect(screen.queryByText(working)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+  fireEvent.click(closeComment());
+  test.client.removeQueries({
+    queryKey: projectKeys.commentThread(projectId, pinA.id),
+  });
+  test.open(pinA.id);
+  await screen.findByText(solution);
+  expect(screen.queryByText(working)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+
+  type("Another question");
+  fireEvent.click(send());
+  await screen.findByText(waiting);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+  expect(
+    screen.getByText(waiting).closest("li")?.previousElementSibling
+      ?.textContent,
+  ).toBe("Another question");
+  expect(screen.getByText(solution)).toBeTruthy();
+  test.open(pinB.id);
+  await screen.findByText(working);
+  expect(screen.queryByText(solution)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+});
+
+it("deletes the displayed pin and clears its panel and projection even if the list refresh fails", async () => {
+  const test = setup({ observePins: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  expect(commentFrame()).toBe("1,0,0");
+
+  const remove = deleteComment();
+  expect(remove.nextElementSibling).toBe(closeComment());
+  test.failPinRefresh();
+  fireEvent.click(remove);
+
+  await waitFor(() => {
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByText("Scene marker pin-a")).toBeNull();
+  });
+  expect(screen.getByText("Scene marker pin-b")).toBeTruthy();
+  expect(commentFrame()).toBe("");
+  expect(test.store.getState().desktopCommentSelection).toBeNull();
+  expect(test.deletes).toEqual([
+    { url: `${pinsUrl}/${pinA.id}`, revision: '"4"' },
+  ]);
+  expect(test.threads.has(pinA.id)).toBe(false);
+});
+
+it.each([pinB.id, pinA.id])(
+  "scopes delayed success to the deleted pin after switching to %s",
+  async (selected) => {
+    const test = setup({ observePins: true });
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    await screen.findByText("Scene marker pin-a");
+    const release = test.delayWrite();
+    try {
+      const remove = deleteComment();
+      act(() => {
+        fireEvent.click(remove);
+        fireEvent.click(remove);
+      });
+      await waitFor(() => expect(test.deletes).toHaveLength(1));
+      await waitFor(() => expect(remove.disabled).toBe(true));
+      test.open(pinB.id);
+      await screen.findByText("Editor reply B");
+      if (selected === pinA.id) {
+        test.open(pinA.id);
+        await screen.findByText("Editor reply A");
+      }
+    } finally {
+      await release();
+    }
+    await waitFor(() =>
+      expect(screen.queryByText("Scene marker pin-a")).toBeNull(),
+    );
+    expect(test.deletes).toEqual([
+      { url: `${pinsUrl}/${pinA.id}`, revision: '"4"' },
+    ]);
+    if (selected === pinB.id) {
+      expect(screen.getByText("Editor reply B")).toBeTruthy();
+      expect(test.store.getState().desktopCommentSelection).toEqual({
+        kind: "comment",
+        id: pinB.id,
+      });
+      expect(commentFrame()).toBe("2,0,0");
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole("complementary")).toBeNull(),
+      );
+      expect(test.store.getState().desktopCommentSelection).toBeNull();
+      expect(commentFrame()).toBe("");
+    }
+  },
+);
+
+it("keeps the selected marker and thread on a rejected delete and reports the server error", async () => {
+  const test = setup({ observePins: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  test.failDeletion("The project changed. Refresh and retry.");
+  const remove = deleteComment();
+  const release = test.delayPinRefresh();
+  try {
+    fireEvent.click(remove);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The project changed. Refresh and retry.",
+    );
+  } finally {
+    await release();
+  }
+  expect(test.store.getState().desktopCommentSelection).toEqual({
+    kind: "comment",
+    id: pinA.id,
+  });
+  expect(commentFrame()).toBe("1,0,0");
+  expect(screen.getByText("Editor reply A")).toBeTruthy();
+  expect(screen.getByText("Scene marker pin-a")).toBeTruthy();
+  expect(remove.disabled).toBe(false);
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(test.deletes).toHaveLength(1);
+});
+
+it("does not offer deletion on a draft, to a viewer or on mobile; X only closes", async () => {
+  const test = setup({ observePins: true });
+  test.create();
+  expect(
+    screen.getByRole("complementary", { name: "New comment" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+  fireEvent.click(closeComment());
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  fireEvent.click(closeComment());
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(screen.getByText("Scene marker pin-a")).toBeTruthy();
+  test.readOnly();
+  test.open(pinA.id);
+  expect(
+    screen.getByRole("complementary", { name: "Comment thread" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+  identity.mobile = true;
+  test.open(pinB.id);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(test.deletes).toEqual([]);
 });
 
 it("focuses the new comment field immediately on entering a draft", () => {
@@ -342,6 +919,8 @@ it("focuses a different cached reply while a save is in flight without allowing 
     type("Another draft");
     expect(field().value).toBe("Another draft");
     expect(send().disabled).toBe(true);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(test.writes).toHaveLength(1);
     test.otherControl.focus();
   } finally {
     await release();
@@ -376,6 +955,9 @@ it("returns focus to the saved pin on Escape only when focus was in the panel", 
   const test = setup();
   test.cacheThread(pinA.id);
   test.open(pinA.id);
+  expect(document.activeElement).toBe(field());
+  // A held Escape after marker cancellation is not another dismissal.
+  fireEvent.keyDown(field(), { key: "Escape", repeat: true });
   expect(document.activeElement).toBe(field());
   fireEvent.keyDown(field(), { key: "Escape" });
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -441,7 +1023,7 @@ it("does not refocus after saving a draft, but focuses that pin when explicitly 
   test.otherControl.focus();
   fireEvent.submit(send().form!);
   await screen.findByPlaceholderText("Reply to this pin…");
-  expect(field().disabled).toBe(true);
+  expect(document.activeElement).toBe(test.otherControl);
   await release();
   await screen.findByText("Draft to save");
   expect(document.activeElement).toBe(test.otherControl);
@@ -450,7 +1032,7 @@ it("does not refocus after saving a draft, but focuses that pin when explicitly 
   expect(document.activeElement).toBe(field());
 });
 
-it("creates a pin with a public first message and ignores an immediate second submit", async () => {
+it("creates a pin with a public first message on Enter and ignores an immediate second Enter", async () => {
   const test = setup();
   test.client.setQueryData(projectKeys.detail(projectId), {
     status: 200,
@@ -461,12 +1043,15 @@ it("creates a pin with a public first message and ignores an immediate second su
   expect(screen.getByText(/first message is public/i)).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
   type("  New scene note  ");
-  const form = send().form!;
+  const composer = field();
+  expect(document.activeElement).toBe(composer);
   act(() => {
-    fireEvent.submit(form);
-    fireEvent.submit(form);
+    fireEvent.keyDown(composer, { key: "Enter" });
+    fireEvent.keyDown(composer, { key: "Enter", repeat: true });
   });
-  expect(await screen.findByText("New scene note")).toBeTruthy();
+  expect(
+    await within(await screen.findByRole("list")).findByText("New scene note"),
+  ).toBeTruthy();
   expect(test.store.getState().desktopCommentSelection).toEqual({
     kind: "comment",
     id: "new-pin",
@@ -477,17 +1062,57 @@ it("creates a pin with a public first message and ignores an immediate second su
       revision: '"4"',
       body: {
         position: [3, 4, 5],
+        scene_object_id: "instance-a",
         text: "New scene note",
         client_message_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
       },
     },
   ]);
   expect(test.threads.get("new-pin")?.pin.text).toBe("New scene note");
+  expect(test.threads.get("new-pin")?.pin.scene_object_id).toBe("instance-a");
   expect(screen.queryByText(/first message is public/i)).toBeNull();
   expect(
     test.client.getQueryState(projectKeys.detail(projectId))?.isInvalidated,
   ).toBe(true);
   expect(test.reads).toContain(`${pinsUrl}/new-pin/thread`);
+});
+
+it("sends a reply on Enter only from the focused composer and leaves Shift+Enter and IME confirmation alone", async () => {
+  const test = setup();
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+
+  type("  ");
+  expect(send().disabled).toBe(true);
+  fireEvent.keyDown(field(), { key: "Enter" });
+  expect(test.writes).toEqual([]);
+
+  type("Two lines");
+  test.otherControl.focus();
+  fireEvent.keyDown(test.otherControl, { key: "Enter" });
+  field().focus();
+  expect(fireEvent.keyDown(field(), { key: "Enter", shiftKey: true })).toBe(
+    true,
+  );
+  expect(fireEvent.keyDown(field(), { key: "Enter", isComposing: true })).toBe(
+    true,
+  );
+  expect(test.writes).toEqual([]);
+
+  // The DOM harness does not insert the native Shift+Enter newline.
+  type("Two lines\nSecond line");
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await within(screen.getByRole("list")).findByText("Two lines Second line");
+  expect(test.writes).toEqual([
+    {
+      url: `${pinsUrl}/pin-a/thread`,
+      revision: '"4"',
+      body: {
+        text: "Two lines\nSecond line",
+        client_message_id: expect.any(String),
+      },
+    },
+  ]);
 });
 
 it("appends an ordinary reply and follows another editor's reply without refreshing a closed thread", async () => {
@@ -521,6 +1146,7 @@ it("appends an ordinary reply and follows another editor's reply without refresh
       "Editor reply A",
       "Please check the light",
       "Adjusted the light",
+      "Waiting for an agent.",
     ],
   );
   expect(field().value).toBe("Unsent follow-up");
@@ -652,7 +1278,7 @@ it.each(["stale", "missing"] as const)(
 it.each(["composer", "closed-panel recovery"])(
   "unblocks a new comment after a lost response and deleted pin from %s",
   async (from) => {
-    const test = setup();
+    const test = setup({ observePins: true });
     test.create();
     type("Original note");
     test.fail("network");
@@ -687,7 +1313,9 @@ it.each(["composer", "closed-panel recovery"])(
     type("New comment after deletion");
     expect(send().disabled).toBe(false);
     fireEvent.click(send());
-    await screen.findByText("New comment after deletion");
+    await within(await screen.findByRole("list")).findByText(
+      "New comment after deletion",
+    );
     expect(test.writes).toHaveLength(3);
     expect(test.writes[2].body.client_message_id).not.toBe(
       test.writes[0].body.client_message_id,

@@ -2,7 +2,7 @@
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
-import { createRoot, extend } from "@react-three/fiber";
+import { createRoot, events, extend } from "@react-three/fiber";
 import { act } from "react";
 import {
   BoxGeometry,
@@ -11,6 +11,7 @@ import {
   Mesh,
   Quaternion,
   Scene,
+  Vector3,
   type WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -151,6 +152,96 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
     await act(async () => downloads.get("/removed.glb")?.finish());
     expect(decode).toHaveBeenCalledOnce();
     expect(didLoad).toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("attributes a child mesh hit to each placed instance of the same GLB", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  extend({ Group });
+  const scene = new Scene();
+  const canvas = document.createElement("canvas");
+  const root = createRoot(canvas);
+  await root.configure({
+    events,
+    scene,
+    frameloop: "never",
+    size: { width: 100, height: 100, top: 0, left: 0 },
+    gl: {
+      render: vi.fn(),
+      setSize: vi.fn(),
+      setPixelRatio: vi.fn(),
+      domElement: canvas,
+    } as unknown as WebGLRenderer,
+  });
+  vi.mocked(downloadSceneFile).mockResolvedValue(new ArrayBuffer(2));
+  vi.spyOn(GLTFLoader.prototype, "parseAsync").mockImplementation(async () => {
+    const root = new Group();
+    const mesh = new Mesh(new BoxGeometry());
+    mesh.userData.sceneObjectID = "library-decoy";
+    mesh.name = "child-mesh";
+    root.add(new Group().add(mesh));
+    return { scene: root, scenes: [root] } as Awaited<
+      ReturnType<GLTFLoader["parseAsync"]>
+    >;
+  });
+  const store = createEditorStore();
+  const onHit = vi.fn();
+  const clouds = [model("instance-a", -1), model("instance-b", 1)].map(
+    (item) => ({
+      ...item,
+      library_asset_id: "same-library-asset",
+      download_url: "/shared.glb",
+    }),
+  );
+
+  try {
+    let state: ReturnType<typeof root.render>;
+    await act(async () => {
+      state = root.render(
+        <EditorStoreProvider store={store}>
+          {clouds.map((cloud) => (
+            <GlbSceneObject
+              key={cloud.id}
+              cloud={cloud}
+              effectiveVisible
+              raycastable
+              parentMatrix={new Matrix4()}
+              parentRotation={new Quaternion()}
+              worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
+              onSurfacePointerDown={onHit}
+            />
+          ))}
+        </EditorStoreProvider>,
+      );
+    });
+    expect(scene.getObjectsByProperty("name", "child-mesh")).toHaveLength(2);
+    scene.updateMatrixWorld(true);
+    const { camera } = state!.getState();
+    camera.updateMatrixWorld(true);
+    for (const [index, cloud] of clouds.entries()) {
+      const point = new Vector3(...cloud.position).project(camera);
+      const event = new PointerEvent("pointerdown", {
+        pointerId: 1,
+        pointerType: "mouse",
+      });
+      Object.defineProperties(event, {
+        offsetX: { value: (point.x + 1) * 50 },
+        offsetY: { value: (1 - point.y) * 50 },
+      });
+      await act(async () =>
+        state!.getState().events.handlers!.onPointerDown(event),
+      );
+      expect(onHit).toHaveBeenNthCalledWith(
+        index + 1,
+        expect.objectContaining({ sceneObjectId: cloud.id, normal: [0, 0, 1] }),
+        expect.objectContaining({
+          object: expect.objectContaining({ name: "child-mesh" }),
+        }),
+      );
+      expect(onHit.mock.calls[index][0].position[2]).toBeCloseTo(0.5);
+    }
   } finally {
     await act(async () => root.unmount());
   }

@@ -52,9 +52,10 @@ afterEach(() => {
 });
 
 const mouse = { pointerType: "mouse", isPrimary: true };
-const shift = { key: "Shift", shiftKey: true };
+const modifier = { key: "Control", ctrlKey: true };
 
 function mount() {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows");
   const canvas = document.body.appendChild(document.createElement("canvas"));
   let pointerTarget: Element | null = null;
   function rememberTarget(event: PointerEvent) {
@@ -104,7 +105,7 @@ it("shows a non-interactive pin at a stationary canvas pointer even without a su
   fireEvent.pointerMove(canvas, { ...mouse, clientX: 120, clientY: 72 });
   expect(cursor()).toBeNull();
 
-  fireEvent.keyDown(overlay, shift);
+  fireEvent.keyDown(overlay, modifier);
   expect(store.getState().tool.activeTool).toBe("comment");
   expect(document.activeElement).toBe(overlay);
   expectCursorAt(120, 72);
@@ -113,7 +114,7 @@ it("shows a non-interactive pin at a stationary canvas pointer even without a su
   expect(cursor()?.querySelector("svg")).not.toBeNull();
   expect(screen.queryByTestId("placement-ring")).toBeNull();
 
-  fireEvent.keyUp(overlay, { key: "Shift" });
+  fireEvent.keyUp(overlay, { key: "Control" });
   expect(cursor()).toBeNull();
 });
 
@@ -121,10 +122,10 @@ it.each(["mouse", "pen"])(
   "follows a primary %s onto and off the canvas",
   (pointerType) => {
     const { canvas, overlay } = mount();
-    const hover = { ...mouse, pointerType, shiftKey: true };
+    const hover = { ...mouse, pointerType, ctrlKey: true };
     overlay.focus();
     fireEvent.pointerMove(overlay, { ...mouse, pointerType });
-    fireEvent.keyDown(overlay, shift);
+    fireEvent.keyDown(overlay, modifier);
     expect(cursor()).toBeNull();
 
     fireEvent.pointerMove(canvas, { ...hover, clientX: 7, clientY: 42 });
@@ -142,69 +143,18 @@ it.each(["mouse", "pen"])(
 );
 
 it.each(["Escape", "blur"])(
-  "hides on %s and stays hidden for that Shift hold",
+  "hides on %s and stays hidden for that Ctrl hold",
   (reason) => {
     const { canvas } = mount();
     fireEvent.pointerMove(canvas, mouse);
-    fireEvent.keyDown(window, shift);
+    fireEvent.keyDown(window, modifier);
     expectCursorAt(0, 0);
 
     if (reason === "blur") fireEvent.blur(window);
-    else fireEvent.keyDown(window, { ...shift, key: reason });
+    else fireEvent.keyDown(window, { ...modifier, key: reason });
     expect(cursor()).toBeNull();
-    fireEvent.pointerMove(canvas, { ...mouse, shiftKey: true });
+    fireEvent.pointerMove(canvas, { ...mouse, ctrlKey: true });
     expect(cursor()).toBeNull();
-  },
-);
-
-it.each([
-  ["Windows", "Control", { ctrlKey: true }],
-  ["Macintosh", "Meta", { metaKey: true }],
-] as const)(
-  "yields to the %s anchor shortcut while Shift is held",
-  (platform, key, chord) => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(platform);
-    const { canvas, store } = mount();
-    fireEvent.pointerMove(canvas, mouse);
-    fireEvent.keyDown(window, shift);
-    expectCursorAt(0, 0);
-
-    fireEvent.keyDown(window, { ...shift, key, ...chord });
-    expect(store.getState().tool.activeTool).toBe("anchor");
-    expect(cursor()).toBeNull();
-    fireEvent.pointerMove(canvas, {
-      ...mouse,
-      ...chord,
-      shiftKey: true,
-      clientX: 55,
-    });
-    expect(cursor()).toBeNull();
-
-    fireEvent.keyUp(window, { ...shift, key });
-    expectCursorAt(55, 0);
-  },
-);
-
-it.each([
-  ["Windows", "Control", { ctrlKey: true }],
-  ["Macintosh", "Meta", { metaKey: true }],
-] as const)(
-  "does not show the pin when returning to the canvas with the %s anchor chord",
-  (platform, key, chord) => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(platform);
-    const { canvas, overlay } = mount();
-    overlay.focus();
-    fireEvent.pointerMove(canvas, mouse);
-    fireEvent.keyDown(overlay, shift);
-    expectCursorAt(0, 0);
-
-    fireEvent.pointerMove(overlay, { ...mouse, shiftKey: true });
-    fireEvent.keyDown(overlay, { ...shift, key, ...chord });
-    fireEvent.pointerMove(canvas, { ...mouse, shiftKey: true, ...chord });
-    expect(cursor()).toBeNull();
-
-    fireEvent.keyUp(overlay, { ...shift, key });
-    expectCursorAt(0, 0);
   },
 );
 
@@ -212,7 +162,7 @@ it("updates when an overlay covers or exposes a stationary pointer", async () =>
   const { canvas, overlay, hit } = mount();
   overlay.focus();
   fireEvent.pointerMove(canvas, { ...mouse, clientX: 48, clientY: 72 });
-  fireEvent.keyDown(overlay, shift);
+  fireEvent.keyDown(overlay, modifier);
   expectCursorAt(48, 72);
   hit.mockReturnValue(overlay);
   await waitFor(() => expect(cursor()).toBeNull());
@@ -220,24 +170,11 @@ it("updates when an overlay covers or exposes a stationary pointer", async () =>
   await waitFor(() => expectCursorAt(48, 72));
 });
 
-it("arms after the anchor modifier is released on a stationary canvas pointer", () => {
-  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows");
-  const { canvas, overlay } = mount();
-  overlay.focus();
-  fireEvent.pointerMove(overlay, mouse);
-  fireEvent.keyDown(overlay, shift);
-  fireEvent.keyDown(overlay, { key: "Control", shiftKey: true, ctrlKey: true });
-  fireEvent.pointerMove(canvas, { ...mouse, shiftKey: true, ctrlKey: true });
-  expect(cursor()).toBeNull();
-  fireEvent.keyUp(overlay, { key: "Control", shiftKey: true });
-  expectCursorAt(0, 0);
-});
-
 it.each(["mobile", "read-only"])("does not show the glyph in %s", (mode) => {
   viewport.canEdit = mode !== "read-only";
   viewport.mobile = mode === "mobile";
   const { actions, canvas } = mount();
   act(() => actions.setActiveTool("comment"));
-  fireEvent.pointerMove(canvas, { ...mouse, shiftKey: true });
+  fireEvent.pointerMove(canvas, { ...mouse, ctrlKey: true });
   expect(cursor()).toBeNull();
 });

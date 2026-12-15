@@ -12,6 +12,8 @@ export interface CommentPinCreate {
      * @maxItems 3
      */
   position: [number, number, number];
+  /** Hit scene object instance in this project, or null if not associated. */
+  scene_object_id?: string | null;
   /**
      * @minLength 1
      * @maxLength 2000

@@ -19,6 +19,7 @@ type GlbSurfaceProps = Pick<
     | "onProgress"
     | "onError"
     | "raycastable"
+    | "sceneObjectId"
     | "onSurfacePointerDown"
     | "onSurfacePointerMove"
     | "onSurfacePointerUp"
@@ -26,6 +27,7 @@ type GlbSurfaceProps = Pick<
 
 export function GlbSurface({
   fileKey,
+  sceneObjectId,
   url,
   onReady,
   onLoading,
@@ -146,7 +148,7 @@ export function GlbSurface({
     if (!raycastable || !handler) return undefined;
     return (event: ThreeEvent<PointerEvent>) => {
       event.stopPropagation();
-      handler(meshSurfaceHit(event), event);
+      handler(meshSurfaceHit(event, sceneObjectId), event);
     };
   }
 

@@ -53,6 +53,7 @@ import type {
   Claim,
   ClaimRequest,
   CliToken,
+  CollapseAnchorMarker,
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
@@ -60,6 +61,8 @@ import type {
   CommentThreadCreate,
   CommentThreadMessageCreate,
   CommentThreadSubmission,
+  CommentWorkflowComplete,
+  CommentWorkflowUpdate,
   CompiledTrajectory,
   CompleteRequest,
   DeleteScenePointParams,
@@ -87,6 +90,7 @@ import type {
   LidarSettings,
   LidarTimeline,
   LoginRequest,
+  MarkerConversionReceipt,
   MotionProfile,
   MotionProfileUpdate,
   OrientationTimeline,
@@ -101,6 +105,7 @@ import type {
   ProjectMetadata,
   ProjectUpdate,
   PutInferenceUploadParams,
+  RaiseCommentMarker,
   Receipt,
   Registration,
   SceneObject,
@@ -136,6 +141,7 @@ import type {
 } from '../../../../types/src/api';
 
 import { orvalFetch } from '../orval-fetch';
+import { orvalFetchWithReviewedRevision } from '../orval-fetch';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
@@ -11263,7 +11269,7 @@ export const getListCommentPinsUrl = (projectId: string,) => {
 }
 
 /**
- * List the project's world-space comment pins and their plain-text contents.
+ * List the project's world-space comment pins, first public notes and workflow status.
  * @summary List Comment Pins
  */
 export const listCommentPins = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentPinsResponse> => {
@@ -11483,6 +11489,135 @@ export const useCreateCommentPin = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getCreateCommentPinMutationOptions(options), queryClient);
+    }
+
+export type convertSceneMarkerResponse200 = {
+  data: MarkerConversionReceipt
+  status: 200
+}
+
+export type convertSceneMarkerResponse401 = {
+  data: void
+  status: 401
+}
+
+export type convertSceneMarkerResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type convertSceneMarkerResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type convertSceneMarkerResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type convertSceneMarkerResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type convertSceneMarkerResponseSuccess = (convertSceneMarkerResponse200) & {
+  headers: Headers;
+};
+export type convertSceneMarkerResponseError = (convertSceneMarkerResponse401 | convertSceneMarkerResponse404 | convertSceneMarkerResponse409 | convertSceneMarkerResponse422 | convertSceneMarkerResponse428) & {
+  headers: Headers;
+};
+
+export type convertSceneMarkerResponse = (convertSceneMarkerResponseSuccess | convertSceneMarkerResponseError)
+
+export const getConvertSceneMarkerUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/convert`
+}
+
+/**
+ * Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.
+ * @summary Convert a comment pin or anchor
+ */
+export const convertSceneMarker = async (projectId: string,
+    raiseCommentMarkerCollapseAnchorMarker: RaiseCommentMarker | CollapseAnchorMarker, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<convertSceneMarkerResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<convertSceneMarkerResponse>(getConvertSceneMarkerUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(raiseCommentMarkerCollapseAnchorMarker)
+  }
+);}
+
+
+
+
+
+export const getConvertSceneMarkerMutationKey = () => ['convertSceneMarker'] as const;
+
+export const getConvertSceneMarkerMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext> => {
+
+const mutationKey = getConvertSceneMarkerMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof convertSceneMarker>>, ConvertSceneMarkerMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  convertSceneMarker(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConvertSceneMarkerMutationResult = NonNullable<Awaited<ReturnType<typeof convertSceneMarker>>>
+    export type ConvertSceneMarkerMutationBody = RaiseCommentMarker | CollapseAnchorMarker
+    export type ConvertSceneMarkerMutationError = void | ErrorResponse
+    export type ConvertSceneMarkerMutationVariables = {projectId: string;data: RaiseCommentMarker | CollapseAnchorMarker}
+
+    /**
+ * @summary Convert a comment pin or anchor
+ */
+export const useConvertSceneMarker = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof convertSceneMarker>>,
+        TError,
+        ConvertSceneMarkerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConvertSceneMarkerMutationOptions(options), queryClient);
     }
 
 export type createCommentThreadResponse201 = {
@@ -11905,7 +12040,7 @@ export const getGetCommentThreadUrl = (projectId: string,
 }
 
 /**
- * Read the pin's messages in order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
+ * Read the pin (including workflow status) and its messages in posting order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
  * @summary Read a comment thread
  */
 export const getCommentThread = async (projectId: string,
@@ -12134,6 +12269,137 @@ export const useAppendCommentThreadMessage = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getAppendCommentThreadMessageMutationOptions(options), queryClient);
+    }
+
+export type setCommentThreadWorkflowResponse200 = {
+  data: CommentPin
+  status: 200
+}
+
+export type setCommentThreadWorkflowResponse401 = {
+  data: void
+  status: 401
+}
+
+export type setCommentThreadWorkflowResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type setCommentThreadWorkflowResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type setCommentThreadWorkflowResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type setCommentThreadWorkflowResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type setCommentThreadWorkflowResponseSuccess = (setCommentThreadWorkflowResponse200) & {
+  headers: Headers;
+};
+export type setCommentThreadWorkflowResponseError = (setCommentThreadWorkflowResponse401 | setCommentThreadWorkflowResponse404 | setCommentThreadWorkflowResponse409 | setCommentThreadWorkflowResponse422 | setCommentThreadWorkflowResponse428) & {
+  headers: Headers;
+};
+
+export type setCommentThreadWorkflowResponse = (setCommentThreadWorkflowResponseSuccess | setCommentThreadWorkflowResponseError)
+
+export const getSetCommentThreadWorkflowUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/workflow`
+}
+
+/**
+ * Record workflow state as an authenticated editor without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.
+ * @summary Record a comment thread workflow status or solution
+ */
+export const setCommentThreadWorkflow = async (projectId: string,
+    pinId: string,
+    commentWorkflowUpdateCommentWorkflowComplete: CommentWorkflowUpdate | CommentWorkflowComplete, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<setCommentThreadWorkflowResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<setCommentThreadWorkflowResponse>(getSetCommentThreadWorkflowUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentWorkflowUpdateCommentWorkflowComplete)
+  }
+);}
+
+
+
+
+
+export const getSetCommentThreadWorkflowMutationKey = () => ['setCommentThreadWorkflow'] as const;
+
+export const getSetCommentThreadWorkflowMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setCommentThreadWorkflow>>, TError,SetCommentThreadWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof setCommentThreadWorkflow>>, TError,SetCommentThreadWorkflowMutationVariables, TContext> => {
+
+const mutationKey = getSetCommentThreadWorkflowMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setCommentThreadWorkflow>>, SetCommentThreadWorkflowMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  setCommentThreadWorkflow(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetCommentThreadWorkflowMutationResult = NonNullable<Awaited<ReturnType<typeof setCommentThreadWorkflow>>>
+    export type SetCommentThreadWorkflowMutationBody = CommentWorkflowUpdate | CommentWorkflowComplete
+    export type SetCommentThreadWorkflowMutationError = void | ErrorResponse
+    export type SetCommentThreadWorkflowMutationVariables = {projectId: string;pinId: string;data: CommentWorkflowUpdate | CommentWorkflowComplete}
+
+    /**
+ * @summary Record a comment thread workflow status or solution
+ */
+export const useSetCommentThreadWorkflow = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setCommentThreadWorkflow>>, TError,SetCommentThreadWorkflowMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setCommentThreadWorkflow>>,
+        TError,
+        SetCommentThreadWorkflowMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetCommentThreadWorkflowMutationOptions(options), queryClient);
     }
 
 export type setProjectCoverResponse200 = {

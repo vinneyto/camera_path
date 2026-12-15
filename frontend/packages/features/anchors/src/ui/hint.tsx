@@ -13,15 +13,15 @@ export function AnchorHint() {
     mobile ||
     !canEdit ||
     mode !== "orbit" ||
-    (tool !== "anchor" && tool !== "anchor-height")
+    (tool !== "comment" && tool !== "anchor-height")
   )
     return null;
   return (
     <div className="pointer-events-none hidden items-center gap-1.5 rounded-md border bg-background/85 px-2 py-1 text-[10px] text-muted-foreground shadow-sm backdrop-blur md:flex">
       <MousePointerClick className="size-3" />
-      {tool === "anchor"
-        ? "Anchor tool active — release the modifier key to exit"
-        : "Drag vertically to set anchor height; press Escape to cancel"}
+      {tool === "comment"
+        ? "Click a model to place a comment"
+        : "Drag up to raise a comment or down to return an anchor to its base; Esc cancels"}
     </div>
   );
 }

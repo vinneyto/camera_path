@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { getProjectCover } from "@camera-path/api/client/generated/client";
+import {
+  getProjectCover,
+  setCommentThreadWorkflow,
+} from "@camera-path/api/client/generated/client";
 
 import {
   forgetProjectRevision,
@@ -59,6 +62,32 @@ describe("resource revision transport", () => {
     });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(result.data).toEqual([{ id: "a" }]);
+  });
+
+  it("keeps workflow writes bound to the reviewed thread ETag", async () => {
+    rememberProjectRevision(projectId, 5);
+    const fetcher = vi.fn(async (_url: string, options: RequestInit) => {
+      const revision = new Headers(options.headers).get("If-Match");
+      if (revision === null) return new Response("{}", { status: 428 });
+      if (revision === '"4"') return new Response("{}", { status: 409 });
+      return new Response('{"status":"done"}');
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const solution = { status: "done", solution: "Actual solution" } as const;
+
+    await expect(
+      setCommentThreadWorkflow(projectId, "pin", solution, {
+        headers: { "If-Match": '"4"' },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      setCommentThreadWorkflow(projectId, "pin", solution),
+    ).rejects.toMatchObject({ status: 428 });
+    await expect(
+      setCommentThreadWorkflow(projectId, "pin", solution, {
+        headers: { "If-Match": '"5"' },
+      }),
+    ).resolves.toMatchObject({ status: 200 });
   });
 });
 

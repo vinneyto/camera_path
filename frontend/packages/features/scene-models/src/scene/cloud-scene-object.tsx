@@ -16,7 +16,7 @@ import { transformSceneObjectBounds } from "./transform-scene-object-bounds";
 
 export interface CloudSceneObjectProps extends Omit<
   SceneSurfaceProps,
-  "source"
+  "source" | "sceneObjectId"
 > {
   cloud: SceneObject;
   worldMatrix: Matrix4;
@@ -91,6 +91,7 @@ export function CloudSceneObject({
           <SceneSurface
             {...props}
             name={cloud.id}
+            sceneObjectId={cloud.id}
             resourceKey={resourceKey}
             initialWorldMatrix={initialWorldMatrix}
             source={source}

@@ -1271,6 +1271,34 @@
         "title": "CliToken",
         "type": "object"
       },
+      "CollapseAnchorMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "client_conversion_id": {
+            "format": "uuid",
+            "title": "Client Conversion Id",
+            "type": "string"
+          },
+          "destination": {
+            "const": "comment",
+            "title": "Destination",
+            "type": "string"
+          },
+          "marker_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_conversion_id",
+          "marker_id",
+          "destination"
+        ],
+        "title": "CollapseAnchorMarker",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -1295,6 +1323,21 @@
             "title": "Position",
             "type": "array"
           },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CommentThreadStatus"
+          },
           "text": {
             "maxLength": 2000,
             "minLength": 1,
@@ -1305,7 +1348,9 @@
         "required": [
           "text",
           "position",
-          "id"
+          "scene_object_id",
+          "id",
+          "status"
         ],
         "title": "CommentPin",
         "type": "object"
@@ -1329,6 +1374,18 @@
             ],
             "title": "Position",
             "type": "array"
+          },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
           },
           "text": {
             "maxLength": 2000,
@@ -1405,6 +1462,18 @@
             "title": "Position",
             "type": "array"
           },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
+          },
           "text": {
             "maxLength": 2000,
             "minLength": 1,
@@ -1448,6 +1517,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_solution": {
+            "title": "Is Solution",
+            "type": "boolean"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -1457,7 +1530,8 @@
           "id",
           "text",
           "created_at",
-          "edited_at"
+          "edited_at",
+          "is_solution"
         ],
         "title": "CommentThreadMessage",
         "type": "object"
@@ -1484,6 +1558,15 @@
         "title": "CommentThreadMessageCreate",
         "type": "object"
       },
+      "CommentThreadStatus": {
+        "enum": [
+          "not_in_progress",
+          "in_progress",
+          "done"
+        ],
+        "title": "CommentThreadStatus",
+        "type": "string"
+      },
       "CommentThreadSubmission": {
         "properties": {
           "message": {
@@ -1498,6 +1581,46 @@
           "message"
         ],
         "title": "CommentThreadSubmission",
+        "type": "object"
+      },
+      "CommentWorkflowComplete": {
+        "additionalProperties": false,
+        "properties": {
+          "solution": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Solution",
+            "type": "string"
+          },
+          "status": {
+            "const": "done",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "solution"
+        ],
+        "title": "CommentWorkflowComplete",
+        "type": "object"
+      },
+      "CommentWorkflowUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "not_in_progress",
+              "in_progress"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CommentWorkflowUpdate",
         "type": "object"
       },
       "CompiledCameraKeyframe": {
@@ -3735,6 +3858,49 @@
         "title": "LookAtPointAim",
         "type": "object"
       },
+      "MarkerConversionReceipt": {
+        "properties": {
+          "applied_revision": {
+            "title": "Applied Revision",
+            "type": "integer"
+          },
+          "destination": {
+            "enum": [
+              "anchor",
+              "comment"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Anchor"
+              },
+              {
+                "$ref": "#/components/schemas/CommentPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Destination marker at the applied revision; null on a historical replay.",
+            "title": "Marker"
+          },
+          "marker_id": {
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "marker_id",
+          "destination",
+          "applied_revision",
+          "marker"
+        ],
+        "title": "MarkerConversionReceipt",
+        "type": "object"
+      },
       "MotionProfile": {
         "properties": {
           "default_speed": {
@@ -4344,6 +4510,40 @@
           "prompt"
         ],
         "title": "PromptInput",
+        "type": "object"
+      },
+      "RaiseCommentMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "client_conversion_id": {
+            "format": "uuid",
+            "title": "Client Conversion Id",
+            "type": "string"
+          },
+          "destination": {
+            "const": "anchor",
+            "title": "Destination",
+            "type": "string"
+          },
+          "lift": {
+            "exclusiveMinimum": 0.0,
+            "title": "Lift",
+            "type": "number"
+          },
+          "marker_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_conversion_id",
+          "marker_id",
+          "destination",
+          "lift"
+        ],
+        "title": "RaiseCommentMarker",
         "type": "object"
       },
       "Receipt": {
@@ -12287,7 +12487,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins": {
       "get": {
-        "description": "List the project's world-space comment pins and their plain-text contents.",
+        "description": "List the project's world-space comment pins, first public notes and workflow status.",
         "operationId": "listCommentPins",
         "parameters": [
           {
@@ -12449,6 +12649,123 @@
           }
         ],
         "summary": "Create Comment Pin",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/convert": {
+      "post": {
+        "description": "Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.",
+        "operationId": "convertSceneMarker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "anchor": "#/components/schemas/RaiseCommentMarker",
+                    "comment": "#/components/schemas/CollapseAnchorMarker"
+                  },
+                  "propertyName": "destination"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RaiseCommentMarker"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CollapseAnchorMarker"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkerConversionReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Convert a comment pin or anchor",
         "tags": [
           "Comment pins"
         ]
@@ -12797,7 +13114,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread": {
       "get": {
-        "description": "Read the pin's messages in order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
+        "description": "Read the pin (including workflow status) and its messages in posting order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
         "operationId": "getCommentThread",
         "parameters": [
           {
@@ -12984,6 +13301,144 @@
           }
         ],
         "summary": "Append a message to a comment thread",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow": {
+      "put": {
+        "description": "Record workflow state as an authenticated editor without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.",
+        "operationId": "setCommentThreadWorkflow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "done": "#/components/schemas/CommentWorkflowComplete",
+                    "in_progress": "#/components/schemas/CommentWorkflowUpdate",
+                    "not_in_progress": "#/components/schemas/CommentWorkflowUpdate"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentWorkflowUpdate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommentWorkflowComplete"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPin"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record a comment thread workflow status or solution",
         "tags": [
           "Comment pins"
         ]

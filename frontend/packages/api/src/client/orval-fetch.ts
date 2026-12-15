@@ -2,6 +2,7 @@ import { API_URL } from "@camera-path/api/config";
 import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
+const announcedRevisions = new Map<string, number>();
 
 export class ApiError extends Error {
   constructor(
@@ -21,11 +22,48 @@ export function rememberProjectRevision(projectId: string, revision: number) {
 
 export function forgetProjectRevision(projectId: string) {
   revisions.delete(projectId);
+  announcedRevisions.delete(projectId);
 }
 
-export async function orvalFetch<T>(
+export function getProjectRevision(projectId: string) {
+  return revisions.get(projectId);
+}
+
+export function rememberAnnouncedProjectRevision(
+  projectId: string,
+  revision: number,
+) {
+  announcedRevisions.set(
+    projectId,
+    Math.max(revision, announcedRevisions.get(projectId) ?? -1),
+  );
+}
+
+export function getLatestObservedProjectRevision(projectId: string) {
+  // An event can invalidate a delayed receipt, but only HTTP sets If-Match.
+  return Math.max(
+    revisions.get(projectId) ?? -1,
+    announcedRevisions.get(projectId) ?? -1,
+  );
+}
+
+export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
+  return fetchResource<T>(url, options, true);
+}
+
+export function orvalFetchWithReviewedRevision<T>(
   url: string,
   options: RequestInit,
+): Promise<T> {
+  // An outcome belongs to the reviewed turn, not the latest background read.
+  // Leave the caller's If-Match unchanged; the API rejects a missing header.
+  return fetchResource<T>(url, options, false);
+}
+
+async function fetchResource<T>(
+  url: string,
+  options: RequestInit,
+  useCachedRevision: boolean,
 ): Promise<T> {
   const projectId = /^\/api\/v1\/projects\/([^/]+)/.exec(url)?.[1];
   const method = options.method?.toUpperCase() ?? "GET";
@@ -33,7 +71,7 @@ export async function orvalFetch<T>(
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (projectId && !["GET", "HEAD"].includes(method)) {
+  if (useCachedRevision && projectId && !["GET", "HEAD"].includes(method)) {
     const revision = revisions.get(projectId);
     if (revision === undefined) {
       throw new ProjectRevisionUnavailableError(

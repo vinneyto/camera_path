@@ -33,29 +33,31 @@ import {
 } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { AnchorMarkerContent } from "./anchor-marker-content";
-import { useAnchorHeightEditing } from "./use-anchor-height-editing";
 
-vi.mock("@react-three/drei", () => ({ Html: () => null }));
+const { html } = vi.hoisted(() => ({
+  html: vi.fn<
+    (props: { distanceFactor?: number; transform?: boolean }) => null
+  >(() => null),
+}));
+vi.mock("@react-three/drei", () => ({ Html: html }));
 vi.mock("@camera-path/scene-runtime/three/surface-target-ring", () => ({
   SurfaceTargetRing: () => null,
 }));
 
 afterEach(() => {
+  html.mockClear();
   vi.unstubAllGlobals();
 });
 
 function Interaction({
   anchors,
-  onCommit,
   canEdit,
 }: {
   anchors: Anchor[];
-  onCommit: (id: string, lift: number) => Promise<void>;
   canEdit: boolean;
 }) {
   const { activeTool } = useEditorTool();
   const { hoverObject, selectObject, referenceChatObject } = useEditorActions();
-  const height = useAnchorHeightEditing({ anchors, onCommit });
   return (
     <>
       <SceneHover
@@ -80,23 +82,10 @@ function Interaction({
         >
           {({ hovered, selected }) => (
             <AnchorMarkerContent
-              anchor={
-                height.preview?.anchorId === anchor.id
-                  ? {
-                      ...anchor,
-                      lift: height.preview.lift,
-                      lift_axis: "world_up",
-                    }
-                  : anchor
-              }
+              anchor={anchor}
               hovered={hovered}
               selected={selected}
               selectable={activeTool === null}
-              dragging={
-                height.preview?.anchorId === anchor.id &&
-                height.preview.dragging
-              }
-              {...(canEdit ? height.getAnchorInteractionProps(anchor) : {})}
             />
           )}
         </SceneObject>
@@ -123,7 +112,6 @@ async function setup(anchors: Anchor[], canEdit = true) {
   const scene = new Scene();
   const store = createEditorStore();
   const actions = createEditorActions(store);
-  const onCommit = vi.fn(async () => {});
   const root = createRoot(canvas);
   let state!: RootState;
   await root.configure({
@@ -148,11 +136,7 @@ async function setup(anchors: Anchor[], canEdit = true) {
       root.render(
         <EditorStoreProvider store={store}>
           <EditorActionsProvider actions={actions}>
-            <Interaction
-              anchors={items}
-              onCommit={onCommit}
-              canEdit={canEdit}
-            />
+            <Interaction anchors={items} canEdit={canEdit} />
           </EditorActionsProvider>
         </EditorStoreProvider>,
       ),
@@ -163,7 +147,6 @@ async function setup(anchors: Anchor[], canEdit = true) {
     store,
     actions,
     scene,
-    onCommit,
     render,
     async pointer(type: string, point: Vec3, init: PointerEventInit = {}) {
       state.camera.updateWorldMatrix(true, false);
@@ -202,6 +185,19 @@ const first: Anchor = {
   lift_axis: "world_up",
 };
 
+it("keeps the anchor overlay in Drei's fixed screen-space mode", async () => {
+  const test = await setup([first]);
+  try {
+    expect(html).toHaveBeenCalled();
+    for (const [props] of html.mock.calls) {
+      expect(props.distanceFactor).toBeUndefined();
+      expect(props.transform ?? false).toBe(false);
+    }
+  } finally {
+    await test.unmount();
+  }
+});
+
 it("hovers and references anchor cylinders without selecting them, including touch taps", async () => {
   const second = {
     ...first,
@@ -224,7 +220,6 @@ it("hovers and references anchor cylinders without selecting them, including tou
     await test.pointer("pointerup", [0, 0, 0]);
     expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A ");
-    expect(test.onCommit).not.toHaveBeenCalled();
     await test.pointer("pointerleave", [0, 0, 0]);
     expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
     await test.pointer("pointerdown", [1.5, 0, 0], { pointerType: "touch" });
@@ -238,32 +233,6 @@ it("hovers and references anchor cylinders without selecting them, including tou
     await test.unmount();
   }
 });
-
-it.each([null, "model"])(
-  "keeps selection %s unchanged during actual height-handle pointer events",
-  async (selected) => {
-    const test = await setup([first]);
-    try {
-      await act(async () => test.actions.selectObject({ id: selected }));
-      await test.pointer("pointerdown", [0, 1.1, 0]);
-      expect(test.store.getState().tool.activeTool).toBe("anchor-height");
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        selected,
-      );
-      expect(test.store.getState().chatComposer.message).toBe("");
-      await test.pointer("pointermove", [0, 1.6, 0], { buttons: 1 });
-      await test.pointer("pointerup", [0, 1.6, 0]);
-      expect(test.onCommit).toHaveBeenCalledExactlyOnceWith("a", 2.5);
-      expect(test.store.getState().chatComposer.message).toBe("");
-      expect(test.store.getState().tool.activeTool).toBeNull();
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        selected,
-      );
-    } finally {
-      await test.unmount();
-    }
-  },
-);
 
 it("keeps the selected model while repeated cylinder clicks add anchor references", async () => {
   const test = await setup([first]);
@@ -279,7 +248,6 @@ it("keeps the selected model while repeated cylinder clicks add anchor reference
       "model",
     );
     expect(test.store.getState().chatComposer.message).toBe("@Chair 01 @A @A ");
-    expect(test.onCommit).not.toHaveBeenCalled();
   } finally {
     await test.unmount();
   }
@@ -308,7 +276,6 @@ it.each([
         canEdit ? "@A " : "",
       );
       expect(test.store.getState().tool.activeTool).toBeNull();
-      expect(test.onCommit).not.toHaveBeenCalled();
     } finally {
       await test.unmount();
     }
@@ -323,41 +290,10 @@ it("tolerates a small pointer jitter when clicking the upper icon", async () => 
     await test.pointer("pointerup", [0, 1.12, 0]);
     expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A ");
-    expect(test.onCommit).not.toHaveBeenCalled();
   } finally {
     await test.unmount();
   }
 });
-
-it.each(["return", "cancel", "distant-release"])(
-  "does not turn a height gesture into a mention after %s",
-  async (ending) => {
-    const test = await setup([first]);
-    try {
-      await act(async () => test.actions.selectObject({ id: "model" }));
-      await test.pointer("pointerdown", [0, 1.1, 0]);
-      if (ending !== "distant-release")
-        await test.pointer("pointermove", [0, 1.6, 0], { buttons: 1 });
-      if (ending === "return") {
-        await test.pointer("pointermove", [0, 1.1, 0], { buttons: 1 });
-        await test.pointer("pointerup", [0, 1.1, 0]);
-      } else {
-        await test.pointer(
-          ending === "cancel" ? "pointercancel" : "pointerup",
-          [0, 1.6, 0],
-        );
-      }
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        "model",
-      );
-      expect(test.store.getState().tool.activeTool).toBeNull();
-      expect(test.onCommit).not.toHaveBeenCalled();
-      expect(test.store.getState().chatComposer.message).toBe("");
-    } finally {
-      await test.unmount();
-    }
-  },
-);
 
 it("respects the closest occluder and clears hover when the anchor is removed", async () => {
   const test = await setup([first]);
@@ -416,7 +352,6 @@ it.each([
         null,
       );
       expect(test.store.getState().chatComposer.message).toBe("@A ");
-      expect(test.onCommit).not.toHaveBeenCalled();
     } finally {
       await test.unmount();
     }

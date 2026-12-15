@@ -104,7 +104,9 @@ export function createEditorActions(store: EditorStoreApi) {
           pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
         },
         mobilePointSelection: null,
-        ...(activeTool && activeTool !== "comment" && activeTool !== "anchor"
+        ...(activeTool &&
+        activeTool !== "comment" &&
+        activeTool !== "anchor-height"
           ? { desktopCommentSelection: null }
           : {}),
       })),
@@ -128,6 +130,13 @@ export function createEditorActions(store: EditorStoreApi) {
     closeDesktopComment: (selection: DesktopCommentSelection) =>
       store.setState((state) =>
         state.desktopCommentSelection === selection
+          ? { desktopCommentSelection: null }
+          : state,
+      ),
+    closeDeletedDesktopComment: (pinId: string) =>
+      store.setState((state) =>
+        state.desktopCommentSelection?.kind === "comment" &&
+        state.desktopCommentSelection.id === pinId
           ? { desktopCommentSelection: null }
           : state,
       ),

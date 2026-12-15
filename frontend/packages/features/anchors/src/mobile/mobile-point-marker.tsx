@@ -1,22 +1,67 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
+import { useSceneInteraction } from "@camera-path/store";
 import { Html } from "@react-three/drei";
 import { MessageSquare, MapPin } from "lucide-react";
+import { useEffect, useId, type PointerEvent } from "react";
+import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
+import { cn } from "@camera-path/ui-kit/lib/cn";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+import type { MarkerPointerProps } from "../scene/use-marker-drag";
+
+const workflowDescriptions = {
+  not_in_progress: "Not in progress",
+  in_progress: "In progress",
+  done: "Done",
+} satisfies Record<CommentThreadStatus, string>;
 
 export function MobilePointMarker({
   position,
   text,
   onOpen,
+  commentId,
   buttonId,
+  selected,
+  workflowStatus,
+  dragPointer,
+  previewAnchor,
 }: {
   position: Vec3;
   text?: string;
   onOpen?: () => void;
+  commentId?: string;
   buttonId?: string;
+  selected?: boolean;
+  workflowStatus?: CommentThreadStatus;
+  dragPointer?: MarkerPointerProps;
+  previewAnchor?: boolean;
 }) {
+  const workflowDescriptionId = useId();
+  const { hoverObject } = useEditorActions();
+  const { hoveredObjectId } = useSceneInteraction();
+  const hoverId = commentId && onOpen ? `comment:${commentId}` : null;
+  const hovered = hoverId !== null && hoveredObjectId === hoverId;
+
+  // Removal (including hiding/disabling the pin) need not emit a pointer leave.
+  useEffect(() => {
+    if (!hoverId) return;
+    return () => hoverObject({ id: null, ifCurrentId: hoverId });
+  }, [hoverId, hoverObject]);
+
+  function clearHover() {
+    if (hoverId) hoverObject({ id: null, ifCurrentId: hoverId });
+  }
+
+  function reportHover(event: PointerEvent<HTMLButtonElement>) {
+    // Use pointerover, not React's pointerenter synthesized from the outgoing
+    // pointerout: the canvas clears its own hover on native pointerleave.
+    if (event.pointerType === "touch") clearHover();
+    else if (hoverId && event.buttons === 0) hoverObject({ id: hoverId });
+  }
+
   return (
     <Html
       position={position}
@@ -29,24 +74,59 @@ export function MobilePointMarker({
           id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
+          aria-describedby={workflowStatus ? workflowDescriptionId : undefined}
+          aria-expanded={selected}
           disabled={!onOpen}
-          className="grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
-          onPointerDown={(event) => event.stopPropagation()}
+          className={cn(
+            "group/comment-pin grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary",
+            dragPointer ? "touch-none" : "touch-manipulation",
+          )}
+          onPointerOver={reportHover}
+          onPointerMove={reportHover}
+          onPointerLeave={clearHover}
+          onPointerCancel={clearHover}
+          onPointerDown={
+            dragPointer?.onPointerDown ?? ((event) => event.stopPropagation())
+          }
           onPointerUp={(event) => event.stopPropagation()}
+          onClickCapture={dragPointer?.onClickCapture}
           onClick={(event) => {
             event.stopPropagation();
             onOpen?.();
           }}
         >
           <span
-            className="grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md"
+            data-hovered={hovered || undefined}
+            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)] data-[hovered=true]:bg-[color:oklch(from_var(--primary)_calc(l_-_0.06)_c_h)]"
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,
             }}
           >
-            <MessageSquare aria-hidden="true" className="size-4" />
+            {previewAnchor ? (
+              <MapPin aria-hidden="true" className="size-4" />
+            ) : (
+              <MessageSquare aria-hidden="true" className="size-4" />
+            )}
+            {!previewAnchor &&
+              workflowStatus &&
+              workflowStatus !== "not_in_progress" && (
+                <span
+                  aria-hidden="true"
+                  data-comment-status={workflowStatus}
+                  className={`pointer-events-none absolute top-0 right-0 size-2.5 rounded-full ring-1 ring-primary ring-inset ${
+                    workflowStatus === "in_progress"
+                      ? "bg-yellow-400 [.dark_&]:bg-yellow-700"
+                      : "bg-emerald-400 [.dark_&]:bg-emerald-700"
+                  }`}
+                />
+              )}
           </span>
+          {workflowStatus && (
+            <span id={workflowDescriptionId} hidden>
+              {workflowDescriptions[workflowStatus]}
+            </span>
+          )}
         </button>
       ) : (
         <span
