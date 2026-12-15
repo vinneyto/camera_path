@@ -4,9 +4,14 @@ import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface/model/s
 
 export function meshSurfaceHit(
   event: ThreeEvent<PointerEvent>,
+  sceneObjectId: string | undefined,
 ): SceneSurfaceHit {
   const normal = (
     event.face?.normal.clone() ?? new Vector3(0, 1, 0)
   ).applyNormalMatrix(new Matrix3().getNormalMatrix(event.object.matrixWorld));
-  return { position: event.point.toArray(), normal: normal.toArray() };
+  return {
+    position: event.point.toArray(),
+    normal: normal.toArray(),
+    sceneObjectId,
+  };
 }

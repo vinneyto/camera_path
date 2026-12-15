@@ -46,7 +46,11 @@ export function useDesktopCommentPlacement(
     onTap: (hit) =>
       select({
         kind: "surface",
-        hit: { position: hit.position, normal: normalAt(hit) },
+        hit: {
+          position: hit.position,
+          normal: normalAt(hit),
+          sceneObjectId: hit.sceneObjectId ?? null,
+        },
       }),
   });
 

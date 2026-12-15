@@ -60,6 +60,7 @@ export function GlbSceneObject({
         {() => (
           <GlbSurface
             fileKey={`${cloud.library_asset_id}:${cloud.library_asset_file_id}`}
+            sceneObjectId={cloud.id}
             url={cloud.download_url}
             onReady={({ bounds }) => {
               setBounds(bounds);

@@ -14,6 +14,8 @@ export interface CommentPin {
      * @maxItems 3
      */
   position: [number, number, number];
+  /** Hit scene object instance in this project, or null if not associated. */
+  scene_object_id: string | null;
   status: CommentThreadStatus;
   /**
      * @minLength 1

@@ -353,6 +353,7 @@ it.each([
         // Dispatch through R3F too: anchors use surface events rather than the
         // placement raycaster. Keeping the BVH alone would not catch this bug.
         await pickAnchor(x);
+        expect(anchorPick.mock.calls[0][0].sceneObjectId).toBe(id);
         expect(ready).toHaveBeenCalledWith(id, expect.anything());
         expect(
           raycastPlacementSurfaces(
@@ -369,6 +370,7 @@ it.each([
       scene.updateMatrixWorld(true);
       await pickAnchor(4);
       expect(anchorPick.mock.calls[0][0].position[2]).toBeGreaterThan(-0.5);
+      expect(anchorPick.mock.calls[0][0].sceneObjectId).toBe("cloud-3");
       showGrid = true;
       // Look down through two clouds and the grid; hover and tap must agree.
       clouds[0] = { ...clouds[0], position: [4, 1, 0] };

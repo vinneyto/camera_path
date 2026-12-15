@@ -19,6 +19,7 @@ def test_comment_pin_permissions_persistence_and_deletion(editor):
         "id": pin["id"],
         "position": data["position"],
         "text": "<b>Plain text</b>",
+        "scene_object_id": None,
         "status": "not_in_progress",
     }
     assert project.get("/anchors").json() == []

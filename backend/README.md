@@ -45,14 +45,14 @@ are intentionally discarded; CP-41 and CP-42 introduce the replacement command-b
 ### Comment pin threads
 
 Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list returns
-`{id, position, text, status}`. The `text` is the first note only. The existing mobile `POST` and
+`{id, position, text, status, scene_object_id}`. The `text` is the first note only. The existing mobile `POST` and
 `PATCH /{pin_id}` keep their permissions and `If-Match` behavior. Creating a mobile pin creates
 its first message; editing the pin edits that same message, without touching any replies.
 
 | Editor-only route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?}` | `201 {pin, message}` |
 | `POST /{pin_id}/thread` | `{text, client_message_id}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 
@@ -64,6 +64,11 @@ the identical normalized payload and the original or current ETag. The server re
 IDs and current state without appending again. Changing the payload or target for the same ID
 conflicts; retrying after pin deletion or project reset returns `404` and cannot restore history.
 Pin deletion and project reset remove messages; project deletion also removes submission receipts.
+
+Both creation routes accept an optional `scene_object_id`. It identifies the placed instance in
+this project, not its Library asset. An unknown or out-of-project ID conflicts. Omission and `null`
+are equivalent, including for retries created before 0048. Deleting the instance clears the ID but
+preserves the pin and its thread; moving the instance does not move the world-space pin.
 
 New and migrated pins default to `not_in_progress`. The thread response uses the same `pin.status`
 as the scene pin list. The workflow route records explicit progress or completion; it does not

@@ -6,7 +6,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { flushSync } from "react-dom";
-import type { Object3D } from "three";
+
 import { createPointLongPress } from "./create-point-long-press";
 
 export function useMobilePointGesture(
@@ -71,21 +71,11 @@ export function useMobilePointGesture(
   }, [canvas, enabled, events]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
-    for (
-      let object: Object3D | null = event.object;
-      object;
-      object = object.parent
-    ) {
-      const id = object.userData.sceneObjectID;
-      if (typeof id === "string") {
-        gesture.current?.hit(event.nativeEvent, {
-          kind: "surface",
-          modelId: id,
-          hit: { position: hit.position, normal: hit.normal },
-        });
-        return;
-      }
-    }
+    gesture.current?.hit(event.nativeEvent, {
+      kind: "surface",
+      modelId: hit.sceneObjectId ?? null,
+      hit: { position: hit.position, normal: hit.normal },
+    });
   });
   useSceneEvent("controlsChange", () => gesture.current?.cancel());
 }

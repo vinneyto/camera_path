@@ -33,6 +33,7 @@ export function SceneSurface({
   raycastable = true,
   renderObject = true,
   resourceKey,
+  sceneObjectId,
   source,
   ...objectProps
 }: SceneSurfaceProps) {
@@ -59,31 +60,38 @@ export function SceneSurface({
     notifyStatus();
   }, [cloud, error, loading, name, source, resourceKey]);
 
+  function surfaceHit(
+    instance: NonNullable<typeof cloud>,
+    event: ThreeEvent<MouseEvent>,
+  ) {
+    return { ...instance.getHit(event, event.ray), sceneObjectId };
+  }
+
   function handleClick(event: ThreeEvent<MouseEvent>) {
     if (cloud === null) return;
     event.stopPropagation();
-    onSurfaceClick?.(cloud.getHit(event, event.ray));
+    onSurfaceClick?.(surfaceHit(cloud, event));
     if (typeof onClick === "function") onClick(event);
   }
 
   function handlePointerDown(event: ThreeEvent<PointerEvent>) {
     if (cloud === null) return;
     if (onSurfacePointerDown) event.stopPropagation();
-    onSurfacePointerDown?.(cloud.getHit(event, event.ray), event);
+    onSurfacePointerDown?.(surfaceHit(cloud, event), event);
     if (typeof onPointerDown === "function") onPointerDown(event);
   }
 
   function handlePointerMove(event: ThreeEvent<PointerEvent>) {
     if (cloud === null) return;
     if (onSurfacePointerMove) event.stopPropagation();
-    onSurfacePointerMove?.(cloud.getHit(event, event.ray), event);
+    onSurfacePointerMove?.(surfaceHit(cloud, event), event);
     if (typeof onPointerMove === "function") onPointerMove(event);
   }
 
   function handlePointerUp(event: ThreeEvent<PointerEvent>) {
     if (cloud === null) return;
     if (onSurfacePointerUp) event.stopPropagation();
-    onSurfacePointerUp?.(cloud.getHit(event, event.ray), event);
+    onSurfacePointerUp?.(surfaceHit(cloud, event), event);
     if (typeof onPointerUp === "function") onPointerUp(event);
   }
 

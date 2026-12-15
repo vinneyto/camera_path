@@ -13,7 +13,12 @@ import type { Vec3 } from "@camera-path/types/project";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 type Change =
-  | { kind: "create"; position: Vec3; text: string }
+  | {
+      kind: "create";
+      position: Vec3;
+      text: string;
+      sceneObjectId: string | null;
+    }
   | { kind: "update"; id: string; text: string }
   | { kind: "delete"; id: string };
 
@@ -29,6 +34,7 @@ export function useCommentPinMutation(options?: {
         case "create":
           return createCommentPin(projectId, {
             position: change.position,
+            scene_object_id: change.sceneObjectId,
             text: change.text,
           });
         case "update":

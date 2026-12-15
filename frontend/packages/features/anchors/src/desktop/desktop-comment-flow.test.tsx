@@ -35,12 +35,14 @@ const pins: CommentPin[] = [
     id: "pin-a",
     position: [-1, 0, 0],
     text: "First message",
+    scene_object_id: null,
     status: "not_in_progress",
   },
   {
     id: "pin-b",
     position: [1, 0, 0],
     text: "Second message",
+    scene_object_id: null,
     status: "not_in_progress",
   },
 ];
@@ -201,7 +203,7 @@ it("opens a transient draft on a valid Shift click and leaves it open when Shift
   expect(screen.queryByTestId("placement-ring")).toBeNull();
   expect(store.getState().desktopCommentSelection).toEqual({
     kind: "surface",
-    hit,
+    hit: { ...hit, sceneObjectId: null },
   });
   expect(
     screen.getByRole("complementary", { name: "New comment" }),

@@ -344,6 +344,9 @@ class CommentPinRecord(ProjectChildRecord, Base):
     __tablename__ = "comment_pins"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    scene_object_id: Mapped[str | None] = mapped_column(
+        ForeignKey("scene_objects.id", ondelete="SET NULL"), index=True
+    )
     position: Mapped[Vector3] = composite(
         mapped_column("position_x", Float, nullable=False),
         mapped_column("position_y", Float, nullable=False),

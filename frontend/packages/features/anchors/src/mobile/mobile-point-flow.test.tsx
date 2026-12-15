@@ -98,9 +98,13 @@ it("opens directly, closes without writing, and allows repeated placement after 
     const event = new PointerEvent("pointerdown", { ...touch, bubbles: true });
     canvas.dispatchEvent(event);
     scene.events!.emit("surfacePointerDown", {
-      hit: { ...point.hit, resolveSurfaceNormal: () => [0, 0, 1] },
+      hit: {
+        ...point.hit,
+        sceneObjectId: point.modelId ?? undefined,
+        resolveSurfaceNormal: () => [0, 0, 1],
+      },
       event: {
-        object: { userData: { sceneObjectID: point.modelId } },
+        object: { userData: { sceneObjectID: "asset-metadata-decoy" } },
         nativeEvent: event,
       } as unknown as ThreeEvent<PointerEvent>,
     });
@@ -156,6 +160,7 @@ it("opens directly, closes without writing, and allows repeated placement after 
     kind: "create",
     position: [1, 2, 3],
     text: "Test",
+    sceneObjectId: "model",
   });
   expect(store.getState().tool.activeTool).toBeNull();
 
