@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, inspect
 
 from alembic import command
 from camera_path.config import settings
@@ -154,6 +155,16 @@ def test_scene_object_reference_migration_round_trips_without_losing_threads(
 
     for _ in range(2):
         command.upgrade(migration_config, HEAD)
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            fk = next(
+                fk
+                for fk in inspect(engine).get_foreign_keys("comment_pins")
+                if fk["constrained_columns"] == ["scene_object_id"]
+            )
+            assert fk["options"]["ondelete"] == "SET NULL"
+        finally:
+            engine.dispose()
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("PRAGMA foreign_keys=ON")
             assert db.execute("SELECT scene_object_id FROM comment_pins").fetchall() == [(None,)]
@@ -163,6 +174,8 @@ def test_scene_object_reference_migration_round_trips_without_losing_threads(
             )
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute("UPDATE comment_pins SET scene_object_id='missing'")
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("UPDATE comment_pins SET status='unknown'")
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         command.downgrade(migration_config, WORKFLOW)
         with closing(sqlite3.connect(path)) as db:
@@ -172,3 +185,12 @@ def test_scene_object_reference_migration_round_trips_without_losing_threads(
             assert db.execute("SELECT * FROM comment_messages").fetchall() == messages
             assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    # The preceding revision must still be able to remove its own status column.
+    command.downgrade(migration_config, THREADS)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM comment_pins").fetchall() == [
+            ("pin", "p", 1, 2, 3, "Public"),
+        ]
+        assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
