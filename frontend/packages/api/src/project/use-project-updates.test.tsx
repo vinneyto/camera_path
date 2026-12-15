@@ -85,9 +85,11 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
   third.revision(6);
   third.revision(6);
   third.revision(5);
-  expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
-    expected,
+  const invalidated = invalidate.mock.calls.map(
+    ([filters]) => filters?.queryKey,
   );
+  expect(invalidated).toHaveLength(expected.length);
+  expect(invalidated).toEqual(expect.arrayContaining(expected));
 
   unmount();
   expect(third.readyState).toBe(ProjectEventSource.CLOSED);

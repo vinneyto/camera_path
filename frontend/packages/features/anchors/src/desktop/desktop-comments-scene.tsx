@@ -56,6 +56,7 @@ export function DesktopCommentsScene() {
           position={pin.position}
           text={pin.text}
           selected={selection?.kind === "comment" && selection.id === pin.id}
+          workflowStatus={pin.status}
           onOpen={
             canOpenPin
               ? () => selectDesktopComment({ kind: "comment", id: pin.id })
