@@ -48,7 +48,13 @@ vi.mock("@camera-path/api/resources", () => ({
   useSceneModels: () => ({ data: { data: [{ id: "model", name: "Chair" }] } }),
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
-  useCommentPins: () => ({ data: { status: 200, data: [] } }),
+  useCommentPins: () => ({
+    data: {
+      status: 200,
+      data: [{ id: "other", text: "Other pin", position: [1, 2, 1] }],
+      headers: new Headers(),
+    },
+  }),
 }));
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
   useMobileScene: () => true,
@@ -62,7 +68,20 @@ vi.mock("@react-three/fiber", async (original) => ({
   ) => select({ gl: { domElement: scene.canvas } }),
 }));
 vi.mock("./mobile-point-marker", () => ({
-  MobilePointMarker: () => <span data-testid="surface-marker" />,
+  MobilePointMarker: ({
+    text,
+    onOpen,
+  }: {
+    text?: string;
+    onOpen?: () => void;
+  }) =>
+    text ? (
+      <button onClick={onOpen} disabled={!onOpen}>
+        {text}
+      </button>
+    ) : (
+      <span data-testid="surface-marker" />
+    ),
 }));
 
 function ConnectEvents() {
@@ -144,6 +163,13 @@ it("opens directly, closes without writing, and allows repeated placement after 
   expect(release()).toBe(false);
   expect(document.activeElement).toBe(field);
   expect(screen.getByRole("textbox")).toBe(field);
+  fireEvent.change(field, { target: { value: "Unsaved draft" } });
+  // A mouse drag released within another pin's hit area can generate a click.
+  fireEvent.click(screen.getByRole("button", { name: "Other pin" }));
+  expect(store.getState().mobilePointSelection).toEqual(point);
+  expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+    "Unsaved draft",
+  );
 
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByTestId("surface-marker")).toBeNull();
@@ -165,7 +191,7 @@ it("opens directly, closes without writing, and allows repeated placement after 
   expect(store.getState().tool.activeTool).toBeNull();
 
   hold();
-  act(() => actions.setActiveTool("anchor"));
+  act(() => actions.setActiveTool("cloud"));
   expect(store.getState().mobilePointSelection).toBeNull();
   expect(screen.queryByTestId("surface-marker")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();

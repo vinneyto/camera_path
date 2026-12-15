@@ -11,6 +11,7 @@ import {
 } from "@camera-path/scene-runtime/surface";
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState, useProjectId } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
@@ -40,6 +41,7 @@ export function SceneContents({
   const lighting = selectSceneLighting(dark);
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
+  const { canEdit } = useAuth();
   const query = useCompiledTrajectoryQuery(useProjectId());
   const trajectory = query.data ?? null;
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
@@ -81,6 +83,7 @@ export function SceneContents({
           backend,
           dark,
           interactive,
+          canEdit,
           bottomInset,
           depthSupported,
           radius,

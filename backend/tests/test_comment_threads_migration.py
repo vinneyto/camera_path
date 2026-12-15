@@ -12,7 +12,8 @@ from camera_path.config import settings
 PRIOR = "20261213_0045"
 THREADS = "20261214_0046"
 WORKFLOW = "20261215_0047"
-HEAD = "20261215_0048"
+SCENE_OBJECT = "20261215_0048"
+HEAD = "20261215_0049"
 
 
 @pytest.fixture
@@ -153,7 +154,7 @@ def test_scene_object_reference_migration_round_trips_without_losing_threads(
         receipts = db.execute("SELECT * FROM comment_submissions").fetchall()
 
     for _ in range(2):
-        command.upgrade(migration_config, HEAD)
+        command.upgrade(migration_config, SCENE_OBJECT)
         with closing(sqlite3.connect(path)) as db, db:
             db.execute("PRAGMA foreign_keys=ON")
             assert db.execute("SELECT scene_object_id FROM comment_pins").fetchall() == [(None,)]
@@ -172,3 +173,45 @@ def test_scene_object_reference_migration_round_trips_without_losing_threads(
             assert db.execute("SELECT * FROM comment_messages").fetchall() == messages
             assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_conversion_migration_refuses_downgrade_with_archived_thread(
+    tmp_path, monkeypatch, migration_config
+):
+    path = tmp_path / "marker-conversions.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
+    command.upgrade(migration_config, SCENE_OBJECT)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','p',7)")
+        db.execute(
+            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
+            "VALUES ('note','p',1,2,3,'Existing note')"
+        )
+    command.upgrade(migration_config, HEAD)
+    with closing(sqlite3.connect(path)) as db, db:
+        assert db.execute("SELECT text FROM comment_pins").fetchall() == [("Existing note",)]
+        # Test the migration guard independently of the conversion service.
+        db.execute("INSERT INTO archived_comment_threads (anchor_id,snapshot) VALUES ('a','{}')")
+    with pytest.raises(RuntimeError, match="Restore raised comment threads"):
+        command.downgrade(migration_config, SCENE_OBJECT)
+    with closing(sqlite3.connect(path)) as db, db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(HEAD,)]
+        assert db.execute("SELECT anchor_id FROM archived_comment_threads").fetchall() == [("a",)]
+        assert db.execute("SELECT * FROM marker_conversions").fetchall() == []
+        db.execute("DELETE FROM archived_comment_threads WHERE anchor_id='a'")
+        db.execute("INSERT INTO marker_conversions VALUES ('p','receipt','digest',7)")
+    with pytest.raises(RuntimeError, match="Conversion receipts must be retained"):
+        command.downgrade(migration_config, SCENE_OBJECT)
+    with closing(sqlite3.connect(path)) as db, db:
+        assert db.execute("SELECT client_conversion_id FROM marker_conversions").fetchall() == [
+            ("receipt",),
+        ]
+        db.execute("DELETE FROM marker_conversions WHERE project_id='p'")
+
+    command.downgrade(migration_config, SCENE_OBJECT)
+    command.upgrade(migration_config, HEAD)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(HEAD,)]
+        assert db.execute("SELECT revision FROM projects").fetchall() == [(7,)]
+        assert db.execute("SELECT text FROM comment_pins").fetchall() == [("Existing note",)]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

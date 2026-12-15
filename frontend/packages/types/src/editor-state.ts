@@ -2,7 +2,7 @@ import type { LibraryAsset } from "./api";
 import type { PathPosition } from "./path-position";
 import type { Vec3 } from "./project";
 export type EditorTool =
-  "anchor" | "anchor-height" | "cloud" | "comment" | "object-transform";
+  "anchor-height" | "cloud" | "comment" | "object-transform";
 export type DesktopCommentSelection =
   | {
       kind: "surface";

@@ -1,7 +1,8 @@
 "use client";
 import { Html } from "@react-three/drei";
 import type { ThreeElements } from "@react-three/fiber";
-import { MapPin } from "lucide-react";
+import { MapPin, MessageSquare } from "lucide-react";
+import type { ComponentProps } from "react";
 
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import type { Anchor } from "@camera-path/types/project";
@@ -28,6 +29,16 @@ export interface AnchorMarkerProps extends Omit<
   dragging?: boolean;
   selectable?: boolean;
   generationPending?: boolean;
+  previewComment?: boolean;
+  markerButton?: Pick<
+    ComponentProps<"button">,
+    | "onPointerDown"
+    | "onPointerOver"
+    | "onPointerLeave"
+    | "onClick"
+    | "onClickCapture"
+    | "onContextMenu"
+  >;
 }
 
 export function AnchorMarkerContent({
@@ -37,6 +48,8 @@ export function AnchorMarkerContent({
   dragging = false,
   selectable = false,
   generationPending = false,
+  previewComment = false,
+  markerButton,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -61,6 +74,7 @@ export function AnchorMarkerContent({
     selected,
     dragging,
   });
+  const MarkerIcon = previewComment ? MessageSquare : MapPin;
 
   return (
     <group {...groupProps} position={position}>
@@ -95,7 +109,7 @@ export function AnchorMarkerContent({
       >
         <div className="relative size-0 select-none">
           {generationPending && <AnchorGenerationIndicator />}
-          <MapPin
+          <MarkerIcon
             aria-hidden
             className={cn(
               "absolute bottom-0 left-0 size-3.5 -translate-x-1/2 drop-shadow-sm transition-colors",
@@ -103,14 +117,24 @@ export function AnchorMarkerContent({
             )}
             strokeWidth={ANCHOR_ICON_STROKE_WIDTH}
           />
-          <span
-            className={cn(
-              "absolute bottom-3 left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-[9px] font-semibold leading-none text-foreground shadow-sm",
-              appearance.labelBorderClass,
-            )}
-          >
-            {anchor.label}
-          </span>
+          {!previewComment && (
+            <span
+              className={cn(
+                "absolute bottom-3 left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-[9px] font-semibold leading-none text-foreground shadow-sm",
+                appearance.labelBorderClass,
+              )}
+            >
+              {anchor.label}
+            </span>
+          )}
+          {markerButton && (
+            <button
+              {...markerButton}
+              type="button"
+              aria-label={`Anchor: ${anchor.label}`}
+              className="pointer-events-auto absolute -bottom-2 left-0 size-11 -translate-x-1/2 touch-none rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+            />
+          )}
         </div>
       </Html>
     </group>

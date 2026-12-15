@@ -49,9 +49,9 @@ it("switches widget mode independently and releases only the transform tool", ()
   actions.setActiveTool("object-transform");
   actions.finishObjectTransform();
   expect(store.getState().tool.activeTool).toBeNull();
-  actions.setActiveTool("anchor");
+  actions.setActiveTool("comment");
   actions.finishObjectTransform();
-  expect(store.getState().tool.activeTool).toBe("anchor");
+  expect(store.getState().tool.activeTool).toBe("comment");
 });
 
 it("adds named selections once and anchor references repeatedly without changing selection", () => {

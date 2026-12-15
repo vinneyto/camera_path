@@ -1271,6 +1271,34 @@
         "title": "CliToken",
         "type": "object"
       },
+      "CollapseAnchorMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "client_conversion_id": {
+            "format": "uuid",
+            "title": "Client Conversion Id",
+            "type": "string"
+          },
+          "destination": {
+            "const": "comment",
+            "title": "Destination",
+            "type": "string"
+          },
+          "marker_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_conversion_id",
+          "marker_id",
+          "destination"
+        ],
+        "title": "CollapseAnchorMarker",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -3830,6 +3858,49 @@
         "title": "LookAtPointAim",
         "type": "object"
       },
+      "MarkerConversionReceipt": {
+        "properties": {
+          "applied_revision": {
+            "title": "Applied Revision",
+            "type": "integer"
+          },
+          "destination": {
+            "enum": [
+              "anchor",
+              "comment"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Anchor"
+              },
+              {
+                "$ref": "#/components/schemas/CommentPin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Destination marker at the applied revision; null on a historical replay.",
+            "title": "Marker"
+          },
+          "marker_id": {
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "marker_id",
+          "destination",
+          "applied_revision",
+          "marker"
+        ],
+        "title": "MarkerConversionReceipt",
+        "type": "object"
+      },
       "MotionProfile": {
         "properties": {
           "default_speed": {
@@ -4439,6 +4510,40 @@
           "prompt"
         ],
         "title": "PromptInput",
+        "type": "object"
+      },
+      "RaiseCommentMarker": {
+        "additionalProperties": false,
+        "properties": {
+          "client_conversion_id": {
+            "format": "uuid",
+            "title": "Client Conversion Id",
+            "type": "string"
+          },
+          "destination": {
+            "const": "anchor",
+            "title": "Destination",
+            "type": "string"
+          },
+          "lift": {
+            "exclusiveMinimum": 0.0,
+            "title": "Lift",
+            "type": "number"
+          },
+          "marker_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Marker Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_conversion_id",
+          "marker_id",
+          "destination",
+          "lift"
+        ],
+        "title": "RaiseCommentMarker",
         "type": "object"
       },
       "Receipt": {
@@ -12544,6 +12649,123 @@
           }
         ],
         "summary": "Create Comment Pin",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/convert": {
+      "post": {
+        "description": "Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.",
+        "operationId": "convertSceneMarker",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "anchor": "#/components/schemas/RaiseCommentMarker",
+                    "comment": "#/components/schemas/CollapseAnchorMarker"
+                  },
+                  "propertyName": "destination"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RaiseCommentMarker"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CollapseAnchorMarker"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkerConversionReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Convert a comment pin or anchor",
         "tags": [
           "Comment pins"
         ]
