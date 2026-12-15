@@ -616,6 +616,48 @@
           ]
         },
         {
+          "name": "revision",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+            "line": 33,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 75,
+              "column": 25,
+              "expression": "revision"
+            },
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 101,
+              "column": 27,
+              "expression": "revision"
+            },
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 154,
+              "column": 9,
+              "expression": "revision"
+            },
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 155,
+              "column": 9,
+              "expression": "revision"
+            },
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
+              "line": 155,
+              "column": 34,
+              "expression": "revision"
+            }
+          ]
+        },
+        {
           "name": "save",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1081,7 +1123,7 @@
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 20,
+              "line": 28,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -2027,7 +2069,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 79,
+              "line": 83,
               "column": 9,
               "expression": "completeDesktopComment"
             }
@@ -2135,7 +2177,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-            "line": 62,
+            "line": 141,
             "column": 5
           },
           "usages": [
@@ -2315,7 +2357,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-            "line": 19,
+            "line": 27,
             "column": 1
           },
           "usages": [
@@ -6822,7 +6864,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/project/use-project-updates.ts",
-            "line": 9,
+            "line": 10,
             "column": 1
           },
           "usages": [

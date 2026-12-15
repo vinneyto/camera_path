@@ -2,6 +2,7 @@ import { API_URL } from "@camera-path/api/config";
 import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
+const announcedRevisions = new Map<string, number>();
 
 export class ApiError extends Error {
   constructor(
@@ -21,6 +22,29 @@ export function rememberProjectRevision(projectId: string, revision: number) {
 
 export function forgetProjectRevision(projectId: string) {
   revisions.delete(projectId);
+  announcedRevisions.delete(projectId);
+}
+
+export function getProjectRevision(projectId: string) {
+  return revisions.get(projectId);
+}
+
+export function rememberAnnouncedProjectRevision(
+  projectId: string,
+  revision: number,
+) {
+  announcedRevisions.set(
+    projectId,
+    Math.max(revision, announcedRevisions.get(projectId) ?? -1),
+  );
+}
+
+export function getLatestObservedProjectRevision(projectId: string) {
+  // An event can invalidate a delayed receipt, but only HTTP sets If-Match.
+  return Math.max(
+    revisions.get(projectId) ?? -1,
+    announcedRevisions.get(projectId) ?? -1,
+  );
 }
 
 export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {

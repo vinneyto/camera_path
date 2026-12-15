@@ -73,6 +73,10 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     try {
       const saved = await mutation.submit(submission);
       track(undefined);
+      if (!saved) {
+        setDeletedPin(true);
+        return "deleted";
+      }
       if (selection.kind === "surface") {
         if (committedSelection.current === selection)
           completedDraftPin.current = saved.pin.id;
