@@ -307,6 +307,29 @@ it("selects and switches existing pins even with Shift held, without placing a d
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
+it("marks only the open saved pin as expanded, even when focus moves", () => {
+  mount();
+  const first = screen.getByRole("button", {
+    name: "Open comment: First message",
+  });
+  const second = screen.getByRole("button", {
+    name: "Open comment: Second message",
+  });
+
+  first.focus();
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
+  fireEvent.click(first);
+  const field = screen.getByRole("textbox", { name: "Comment message" });
+  field.focus();
+  expect(document.activeElement).toBe(field);
+  expect(screen.getAllByRole("button", { expanded: true })).toEqual([first]);
+
+  fireEvent.click(second);
+  expect(screen.getAllByRole("button", { expanded: true })).toEqual([second]);
+  fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
+});
+
 it("starts a new draft from an existing thread and ignores a late completion after closing it", () => {
   const { store, actions } = mount();
   fireEvent.click(
@@ -317,6 +340,7 @@ it("starts a new draft from an existing thread and ignores a late completion aft
   surface("pointerup");
   const draft = store.getState().desktopCommentSelection;
   expect(draft?.kind).toBe("surface");
+  expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
   if (draft?.kind !== "surface") throw Error("Missing draft");
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
   fireEvent.click(

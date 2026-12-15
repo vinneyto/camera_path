@@ -11,11 +11,13 @@ export function MobilePointMarker({
   text,
   onOpen,
   buttonId,
+  selected,
 }: {
   position: Vec3;
   text?: string;
   onOpen?: () => void;
   buttonId?: string;
+  selected?: boolean;
 }) {
   return (
     <Html
@@ -29,8 +31,9 @@ export function MobilePointMarker({
           id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
+          aria-expanded={selected}
           disabled={!onOpen}
-          className="grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+          className="group/comment-pin grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -39,7 +42,7 @@ export function MobilePointMarker({
           }}
         >
           <span
-            className="grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md"
+            className="grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)]"
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,
