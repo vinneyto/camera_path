@@ -137,7 +137,7 @@ it.each([false, true])(
           .sceneObjectID,
       ).toBe("chair");
       expect(raycastPlacementSurfaces(scene, raycaster)).toBeNull();
-      for (const tool of ["anchor", "cloud"] as const) {
+      for (const tool of ["comment", "cloud"] as const) {
         await act(async () => actions.setActiveTool(tool));
         expect(raycaster.layers.test(plane.layers)).toBe(true);
         expect(raycaster.layers.test(grid.layers)).toBe(false);

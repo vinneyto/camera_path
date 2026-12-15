@@ -4,7 +4,7 @@ import { isGaussianSurfacePickActive } from "@host/ui/scene-editor/lib/is-gaussi
 
 describe("isGaussianSurfacePickActive", () => {
   it.each([
-    ["anchor", true],
+    ["comment", true],
     ["cloud", true],
     ["anchor-height", false],
     [null, false],

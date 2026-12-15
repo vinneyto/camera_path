@@ -2,6 +2,7 @@
 
 from sqlalchemy import select
 
+from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import ProjectRecord, SegmentAnchorRecord
 from camera_path.repositories.anchor import AnchorRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -30,6 +31,10 @@ async def replace_anchor(
         raise ValueError("Anchor no longer exists")
     if snapshot is not None and anchor.model_dump(mode="json") != snapshot:
         raise ValueError("Anchor changed while generation was running")
+    if remove_anchor and await session.get(ArchivedCommentThreadRecord, anchor_id) is not None:
+        raise ValueError(
+            "This anchor holds a comment thread. Restore the comment before replacing it."
+        )
     if remove_anchor and await session.scalar(
         select(SegmentAnchorRecord.anchor_id)
         .where(SegmentAnchorRecord.anchor_id == anchor_id)

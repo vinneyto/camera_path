@@ -1,5 +1,5 @@
 import { FLOATING_UI_Z_INDEX_MIN } from "@camera-path/ui-kit";
-import { MapPin } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { createRoot } from "react-dom/client";
 
 export function createDesktopCommentCursor(document: Document) {
@@ -18,7 +18,7 @@ export function createDesktopCommentCursor(document: Document) {
   const root = createRoot(element);
   root.render(
     <span className="grid size-5 place-items-center rounded-full bg-background text-primary shadow-md">
-      <MapPin size={14} />
+      <MessageSquare size={14} />
     </span>,
   );
   return {

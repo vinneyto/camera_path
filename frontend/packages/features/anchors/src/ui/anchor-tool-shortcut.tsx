@@ -1,8 +1,8 @@
 "use client";
-import { useAnchorToolShortcut } from "@camera-path/feature-anchors/model/use-anchor-tool-shortcut";
+import { useCommentPlacementShortcut } from "../model/use-comment-placement-shortcut";
 import { useThree } from "@react-three/fiber";
 
 export function AnchorToolShortcut() {
-  useAnchorToolShortcut(useThree((state) => state.gl.domElement));
+  useCommentPlacementShortcut(useThree((state) => state.gl.domElement));
   return null;
 }

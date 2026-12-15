@@ -6,7 +6,7 @@ import {
   createEditorActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
-import { useAnchorToolShortcut } from "./use-anchor-tool-shortcut";
+import { useCommentPlacementShortcut } from "./use-comment-placement-shortcut";
 import { getAnchorToolModifier } from "../lib/get-anchor-tool-modifier";
 
 afterEach(() => {
@@ -17,7 +17,8 @@ afterEach(() => {
 it("reads current tool through its selector without resetting the active tool on each update", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);
-  const { unmount } = renderHook(useAnchorToolShortcut, {
+  const canvas = document.createElement("canvas");
+  const { unmount } = renderHook(() => useCommentPlacementShortcut(canvas), {
     wrapper: ({ children }) => (
       <EditorStoreProvider store={store}>
         <EditorActionsProvider actions={actions}>
@@ -28,7 +29,7 @@ it("reads current tool through its selector without resetting the active tool on
   });
   const key = getAnchorToolModifier({ ctrlKey: false, metaKey: false }).key;
   fireEvent.keyDown(window, { key });
-  expect(store.getState().tool.activeTool).toBe("anchor");
+  expect(store.getState().tool.activeTool).toBe("comment");
   fireEvent.keyUp(window, { key });
   expect(store.getState().tool.activeTool).toBeNull();
   for (const activeTool of ["cloud", "anchor-height"] as const) {
@@ -39,10 +40,10 @@ it("reads current tool through its selector without resetting the active tool on
   }
   fireEvent.keyDown(window, { key: "Escape" });
   expect(store.getState().tool.activeTool).toBeNull();
-  act(() => actions.setActiveTool("anchor"));
+  act(() => actions.setActiveTool("comment"));
   fireEvent.blur(window);
   expect(store.getState().tool.activeTool).toBeNull();
-  act(() => actions.setActiveTool("anchor"));
+  act(() => actions.setActiveTool("comment"));
   unmount();
   expect(store.getState().tool.activeTool).toBeNull();
   fireEvent.keyDown(window, { key });
@@ -61,7 +62,7 @@ it.each([
     const canvas = document.body.appendChild(document.createElement("canvas"));
     const chat = document.body.appendChild(document.createElement("textarea"));
     try {
-      renderHook(() => useAnchorToolShortcut(canvas), {
+      renderHook(() => useCommentPlacementShortcut(canvas), {
         wrapper: ({ children }) => (
           <EditorStoreProvider store={store}>
             <EditorActionsProvider actions={actions}>
@@ -80,17 +81,15 @@ it.each([
       fireEvent.pointerMove(canvas, { pointerType: "mouse", isPrimary: true });
       expect(document.activeElement).toBe(chat);
       fireEvent.keyDown(chat, { key, ...modifier });
-      expect(store.getState().tool.activeTool).toBe("anchor");
+      expect(store.getState().tool.activeTool).toBe("comment");
       fireEvent.keyUp(chat, { key });
       expect(store.getState().tool.activeTool).toBeNull();
 
       fireEvent.keyDown(chat, { key: "Shift", shiftKey: true });
-      expect(store.getState().tool.activeTool).toBe("comment");
+      expect(store.getState().tool.activeTool).toBeNull();
       fireEvent.keyDown(chat, { key, ...modifier, shiftKey: true });
-      expect(store.getState().tool.activeTool).toBe("anchor");
-      fireEvent.keyUp(chat, { key, shiftKey: true });
       expect(store.getState().tool.activeTool).toBe("comment");
-      fireEvent.keyUp(chat, { key: "Shift" });
+      fireEvent.keyUp(chat, { key, shiftKey: true });
       expect(store.getState().tool.activeTool).toBeNull();
 
       fireEvent.pointerMove(chat, { pointerType: "mouse", isPrimary: true });
@@ -105,7 +104,7 @@ it.each([
 );
 
 it.each(["mouse", "pen"])(
-  "arms on entering the canvas with a primary %s and Shift held from a textarea",
+  "arms on entering the canvas with a primary %s and Ctrl held from a textarea",
   (pointerType) => {
     vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("Windows");
     const store = createEditorStore();
@@ -114,7 +113,7 @@ it.each(["mouse", "pen"])(
     const field = document.body.appendChild(document.createElement("textarea"));
     const hover = { pointerType, isPrimary: true };
     try {
-      renderHook(() => useAnchorToolShortcut(canvas), {
+      renderHook(() => useCommentPlacementShortcut(canvas), {
         wrapper: ({ children }) => (
           <EditorStoreProvider store={store}>
             <EditorActionsProvider actions={actions}>
@@ -125,52 +124,51 @@ it.each(["mouse", "pen"])(
       });
       field.focus();
       fireEvent.pointerMove(field, hover);
-      expect(fireEvent.keyDown(field, { key: "Shift", shiftKey: true })).toBe(
+      expect(fireEvent.keyDown(field, { key: "Control", ctrlKey: true })).toBe(
         true,
       );
       expect(store.getState().tool.activeTool).toBeNull();
 
       for (const ineligiblePointer of [
         hover,
-        { ...hover, shiftKey: true, isPrimary: false },
-        { ...hover, shiftKey: true, pointerType: "touch" },
-        { ...hover, shiftKey: true, ctrlKey: true },
-        { ...hover, shiftKey: true, buttons: 1 },
+        { ...hover, ctrlKey: true, isPrimary: false },
+        { ...hover, ctrlKey: true, pointerType: "touch" },
+        { ...hover, ctrlKey: true, buttons: 1 },
       ]) {
         fireEvent.pointerMove(canvas, ineligiblePointer);
         expect(store.getState().tool.activeTool).toBeNull();
       }
 
-      const shiftHover = { ...hover, shiftKey: true };
+      const modifiedHover = { ...hover, ctrlKey: true };
       act(() => actions.setCameraMode("trajectory"));
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBeNull();
       act(() => actions.setCameraMode("orbit"));
       act(() => actions.setActiveTool("anchor-height"));
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBe("anchor-height");
       act(() => actions.setActiveTool(null));
 
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBe("comment");
       expect(document.activeElement).toBe(field);
-      fireEvent.keyDown(field, { key: "Escape", shiftKey: true });
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.keyDown(field, { key: "Escape", ctrlKey: true });
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBeNull();
 
-      fireEvent.pointerMove(field, shiftHover);
-      fireEvent.keyUp(field, { key: "Shift" });
-      fireEvent.keyDown(field, { key: "Shift", shiftKey: true });
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(field, modifiedHover);
+      fireEvent.keyUp(field, { key: "Control" });
+      fireEvent.keyDown(field, { key: "Control", ctrlKey: true });
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBe("comment");
-      fireEvent.keyUp(field, { key: "Shift" });
+      fireEvent.keyUp(field, { key: "Control" });
       fireEvent.pointerMove(canvas, hover);
       expect(store.getState().tool.activeTool).toBeNull();
 
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBe("comment");
       fireEvent.blur(window);
-      fireEvent.pointerMove(canvas, shiftHover);
+      fireEvent.pointerMove(canvas, modifiedHover);
       expect(store.getState().tool.activeTool).toBeNull();
       fireEvent.pointerMove(canvas, hover);
       expect(store.getState().tool.activeTool).toBeNull();

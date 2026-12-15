@@ -956,6 +956,9 @@ it("returns focus to the saved pin on Escape only when focus was in the panel", 
   test.cacheThread(pinA.id);
   test.open(pinA.id);
   expect(document.activeElement).toBe(field());
+  // A held Escape after marker cancellation is not another dismissal.
+  fireEvent.keyDown(field(), { key: "Escape", repeat: true });
+  expect(document.activeElement).toBe(field());
   fireEvent.keyDown(field(), { key: "Escape" });
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(document.activeElement).toBe(

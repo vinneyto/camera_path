@@ -14,6 +14,7 @@ interface ViewportMessage {
   text: string;
   error?: boolean;
   visuallyHidden?: boolean;
+  aboveTimeline?: boolean;
 }
 
 interface ViewportServices {
@@ -103,6 +104,11 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
           <p
             key={id}
             role={message.error ? "alert" : "status"}
+            style={
+              message.aboveTimeline
+                ? { marginBottom: "var(--project-bottom-overlay, 0px)" }
+                : undefined
+            }
             className={
               message.visuallyHidden
                 ? "sr-only"

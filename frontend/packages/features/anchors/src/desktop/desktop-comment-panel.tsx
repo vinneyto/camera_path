@@ -46,7 +46,8 @@ export function DesktopCommentPanel({
   const close = useEffectEvent(closePanel);
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) close();
+      if (event.key === "Escape" && !event.repeat && !event.defaultPrevented)
+        close();
     }
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);

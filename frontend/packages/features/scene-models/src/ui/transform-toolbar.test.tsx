@@ -50,7 +50,7 @@ it("keeps transform order, action, active state and edit gating", () => {
   expect(move.disabled && rotate.disabled).toBe(true);
 
   state.cameraMode = "orbit";
-  state.activeTool = "anchor";
+  state.activeTool = "comment";
   view.rerender(<TransformToolbar />);
   expect(move.disabled && rotate.disabled).toBe(true);
 });

@@ -70,6 +70,16 @@ this project, not its Library asset. An unknown or out-of-project ID conflicts. 
 are equivalent, including for retries created before 0048. Deleting the instance clears the ID but
 preserves the pin and its thread; moving the instance does not move the world-space pin.
 
+`POST /comment-pins/convert` (under `/api/v1/projects/{project_id}`) is editor-only.
+It accepts a `client_conversion_id`, `marker_id`, and `destination` (`anchor` with a
+positive `lift`, or `comment`). The conversion keeps the ID and stored base. While
+raised, the thread is private and archived on the anchor, whose base cannot be moved, and its scene-object reference
+is retained unless the instance is deleted. Collapsing restores the thread, or uses the
+label as the first note for a standalone anchor. An anchor used by a trajectory cannot
+collapse until those references are removed. A historical receipt never restores an old
+marker. Migration 0049 refuses downgrade while archives or receipts exist; downgrading
+would otherwise discard history or allow a replayed conversion to run again.
+
 New and migrated pins default to `not_in_progress`. The thread response uses the same `pin.status`
 as the scene pin list. The workflow route records explicit progress or completion; it does not
 start work. Recording `done` appends the actual private solution (`is_solution: true`) in the same

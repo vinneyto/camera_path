@@ -25,6 +25,11 @@ from camera_path.services.comment_threads import (
     CommentThreadSubmission,
     CommentWorkflow,
 )
+from camera_path.services.marker_conversions import (
+    MarkerConversion,
+    MarkerConversionReceipt,
+    MarkerConversions,
+)
 
 
 async def protect_comment_queries() -> AsyncIterator[None]:
@@ -62,6 +67,37 @@ def required_revision(if_match: Annotated[str | None, Header(alias="If-Match")] 
 
 Threads = Annotated[CommentThreads, Depends(get_thread_service)]
 ThreadRevision = Annotated[int, Depends(required_revision)]
+
+
+def get_conversion_service(request: Request) -> MarkerConversions:
+    return request.app.state.marker_conversions
+
+
+@router.post(
+    "/convert",
+    operation_id="convertSceneMarker",
+    summary="Convert a comment pin or anchor",
+    description="Swap the active marker type at the same base as an authenticated editor. "
+    "Raising archives the thread and uses positive world Y; collapsing restores the thread "
+    "and is forbidden while the anchor is referenced by a trajectory. Retry with the identical "
+    "payload, conversion ID and original or current If-Match to get the historical receipt "
+    "without repeating the swap. The ETag always reports the current project revision.",
+    responses=MUTATION_ERROR_RESPONSES,
+)
+@authenticated
+async def convert_scene_marker(
+    project_id: str,
+    data: MarkerConversion,
+    response: Response,
+    service: Annotated[MarkerConversions, Depends(get_conversion_service)],
+    expected: ThreadRevision,
+) -> MarkerConversionReceipt:
+    try:
+        receipt, revision = await service.convert(project_id, expected, data)
+    except KeyError as error:
+        raise HTTPException(404, "Source marker not found") from error
+    set_revision_etag(response, revision)
+    return receipt
 
 
 @router.get(

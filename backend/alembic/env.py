@@ -13,6 +13,7 @@ from camera_path.persistence import cli_auth as _cli_auth  # noqa: F401
 from camera_path.persistence import comment_threads as _comment_threads  # noqa: F401
 from camera_path.persistence import inference_attempt as _inference_attempt  # noqa: F401
 from camera_path.persistence import inference_upload as _inference_upload  # noqa: F401
+from camera_path.persistence import marker_conversions as _marker_conversions  # noqa: F401
 from camera_path.persistence.records import Base
 
 config = context.config

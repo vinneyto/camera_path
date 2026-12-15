@@ -8,7 +8,9 @@ import { useEffect, useId, type PointerEvent } from "react";
 import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
+import { cn } from "@camera-path/ui-kit/lib/cn";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+import type { MarkerPointerProps } from "../scene/use-marker-drag";
 
 const workflowDescriptions = {
   not_in_progress: "Not in progress",
@@ -24,6 +26,8 @@ export function MobilePointMarker({
   buttonId,
   selected,
   workflowStatus,
+  dragPointer,
+  previewAnchor,
 }: {
   position: Vec3;
   text?: string;
@@ -32,6 +36,8 @@ export function MobilePointMarker({
   buttonId?: string;
   selected?: boolean;
   workflowStatus?: CommentThreadStatus;
+  dragPointer?: MarkerPointerProps;
+  previewAnchor?: boolean;
 }) {
   const workflowDescriptionId = useId();
   const { hoverObject } = useEditorActions();
@@ -71,13 +77,19 @@ export function MobilePointMarker({
           aria-describedby={workflowStatus ? workflowDescriptionId : undefined}
           aria-expanded={selected}
           disabled={!onOpen}
-          className="group/comment-pin grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+          className={cn(
+            "group/comment-pin grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary",
+            dragPointer ? "touch-none" : "touch-manipulation",
+          )}
           onPointerOver={reportHover}
           onPointerMove={reportHover}
           onPointerLeave={clearHover}
           onPointerCancel={clearHover}
-          onPointerDown={(event) => event.stopPropagation()}
+          onPointerDown={
+            dragPointer?.onPointerDown ?? ((event) => event.stopPropagation())
+          }
           onPointerUp={(event) => event.stopPropagation()}
+          onClickCapture={dragPointer?.onClickCapture}
           onClick={(event) => {
             event.stopPropagation();
             onOpen?.();
@@ -91,18 +103,24 @@ export function MobilePointMarker({
               height: MOBILE_POINT_MARKER_SIZE.comment,
             }}
           >
-            <MessageSquare aria-hidden="true" className="size-4" />
-            {workflowStatus && workflowStatus !== "not_in_progress" && (
-              <span
-                aria-hidden="true"
-                data-comment-status={workflowStatus}
-                className={`pointer-events-none absolute top-0 right-0 size-2.5 rounded-full ring-1 ring-primary ring-inset ${
-                  workflowStatus === "in_progress"
-                    ? "bg-yellow-400 [.dark_&]:bg-yellow-700"
-                    : "bg-emerald-400 [.dark_&]:bg-emerald-700"
-                }`}
-              />
+            {previewAnchor ? (
+              <MapPin aria-hidden="true" className="size-4" />
+            ) : (
+              <MessageSquare aria-hidden="true" className="size-4" />
             )}
+            {!previewAnchor &&
+              workflowStatus &&
+              workflowStatus !== "not_in_progress" && (
+                <span
+                  aria-hidden="true"
+                  data-comment-status={workflowStatus}
+                  className={`pointer-events-none absolute top-0 right-0 size-2.5 rounded-full ring-1 ring-primary ring-inset ${
+                    workflowStatus === "in_progress"
+                      ? "bg-yellow-400 [.dark_&]:bg-yellow-700"
+                      : "bg-emerald-400 [.dark_&]:bg-emerald-700"
+                  }`}
+                />
+              )}
           </span>
           {workflowStatus && (
             <span id={workflowDescriptionId} hidden>

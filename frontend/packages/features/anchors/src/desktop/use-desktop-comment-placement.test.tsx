@@ -37,7 +37,8 @@ const press = {
   pointerId: 1,
   pointerType: "mouse",
   isPrimary: true,
-  shiftKey: true,
+  ctrlKey: true,
+  metaKey: true,
 };
 
 function mount(enabled = true) {
@@ -207,9 +208,9 @@ it("replays a stationary hover on camera pose, zoom and view-offset changes only
   expect(result.current.preview).toBeNull();
 });
 
-it("re-arms stationary Shift hover without reusing an old anchor modifier", () => {
+it("re-arms stationary hover without requiring stale modifier flags", () => {
   const { result, surface, enable, frame, update } = mount(false);
-  surface("pointermove", meshHit, { ctrlKey: true, metaKey: true });
+  surface("pointermove", meshHit, { ctrlKey: false, metaKey: false });
   frame();
   expect(update).not.toHaveBeenCalled();
   enable(true);

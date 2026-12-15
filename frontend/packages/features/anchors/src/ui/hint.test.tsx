@@ -22,21 +22,19 @@ afterEach(() => {
   editor.activeTool = null;
 });
 
-it("does not render a hint container while idle or placing a comment", () => {
+it("does not render a hint container while idle or placing a model", () => {
   const { container, rerender } = render(<AnchorHint />);
   expect(container.childElementCount).toBe(0);
-  editor.activeTool = "comment";
+  editor.activeTool = "cloud";
   rerender(<AnchorHint />);
   expect(container.childElementCount).toBe(0);
 });
 
-it("keeps feedback for active anchor placement and height adjustment", () => {
-  editor.activeTool = "anchor";
+it("gives contextual guidance for comment placement and conversion", () => {
+  editor.activeTool = "comment";
   const { rerender } = render(<AnchorHint />);
-  expect(screen.getByText(/anchor tool active/i)).toBeTruthy();
+  expect(screen.getByText(/click a model to place a comment/i)).toBeTruthy();
   editor.activeTool = "anchor-height";
   rerender(<AnchorHint />);
-  expect(
-    screen.getByText(/drag vertically to set anchor height/i),
-  ).toBeTruthy();
+  expect(screen.getByText(/drag up to raise a comment/i)).toBeTruthy();
 });

@@ -53,6 +53,7 @@ import type {
   Claim,
   ClaimRequest,
   CliToken,
+  CollapseAnchorMarker,
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
@@ -89,6 +90,7 @@ import type {
   LidarSettings,
   LidarTimeline,
   LoginRequest,
+  MarkerConversionReceipt,
   MotionProfile,
   MotionProfileUpdate,
   OrientationTimeline,
@@ -103,6 +105,7 @@ import type {
   ProjectMetadata,
   ProjectUpdate,
   PutInferenceUploadParams,
+  RaiseCommentMarker,
   Receipt,
   Registration,
   SceneObject,
@@ -11486,6 +11489,135 @@ export const useCreateCommentPin = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getCreateCommentPinMutationOptions(options), queryClient);
+    }
+
+export type convertSceneMarkerResponse200 = {
+  data: MarkerConversionReceipt
+  status: 200
+}
+
+export type convertSceneMarkerResponse401 = {
+  data: void
+  status: 401
+}
+
+export type convertSceneMarkerResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type convertSceneMarkerResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type convertSceneMarkerResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type convertSceneMarkerResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type convertSceneMarkerResponseSuccess = (convertSceneMarkerResponse200) & {
+  headers: Headers;
+};
+export type convertSceneMarkerResponseError = (convertSceneMarkerResponse401 | convertSceneMarkerResponse404 | convertSceneMarkerResponse409 | convertSceneMarkerResponse422 | convertSceneMarkerResponse428) & {
+  headers: Headers;
+};
+
+export type convertSceneMarkerResponse = (convertSceneMarkerResponseSuccess | convertSceneMarkerResponseError)
+
+export const getConvertSceneMarkerUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/convert`
+}
+
+/**
+ * Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.
+ * @summary Convert a comment pin or anchor
+ */
+export const convertSceneMarker = async (projectId: string,
+    raiseCommentMarkerCollapseAnchorMarker: RaiseCommentMarker | CollapseAnchorMarker, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<convertSceneMarkerResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<convertSceneMarkerResponse>(getConvertSceneMarkerUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(raiseCommentMarkerCollapseAnchorMarker)
+  }
+);}
+
+
+
+
+
+export const getConvertSceneMarkerMutationKey = () => ['convertSceneMarker'] as const;
+
+export const getConvertSceneMarkerMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext> => {
+
+const mutationKey = getConvertSceneMarkerMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof convertSceneMarker>>, ConvertSceneMarkerMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  convertSceneMarker(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConvertSceneMarkerMutationResult = NonNullable<Awaited<ReturnType<typeof convertSceneMarker>>>
+    export type ConvertSceneMarkerMutationBody = RaiseCommentMarker | CollapseAnchorMarker
+    export type ConvertSceneMarkerMutationError = void | ErrorResponse
+    export type ConvertSceneMarkerMutationVariables = {projectId: string;data: RaiseCommentMarker | CollapseAnchorMarker}
+
+    /**
+ * @summary Convert a comment pin or anchor
+ */
+export const useConvertSceneMarker = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof convertSceneMarker>>, TError,ConvertSceneMarkerMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof convertSceneMarker>>,
+        TError,
+        ConvertSceneMarkerMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConvertSceneMarkerMutationOptions(options), queryClient);
     }
 
 export type createCommentThreadResponse201 = {

@@ -190,7 +190,6 @@ export function SceneModels() {
           mode === "orbit" &&
           (canPickMobilePoint ||
             canPickDesktopComment ||
-            tool.activeTool === "anchor" ||
             tool.activeTool === "cloud")
         }
         surfaceEvents={

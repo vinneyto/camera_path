@@ -28,7 +28,7 @@ export function useDesktopCommentPlacement(
   const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
   const idlePointer = useRef<PointerEvent | null>(null);
   const lastPointer = useRef<PointerEvent | null>(null);
-  const syncCursor = useRef<((pointerChanged: boolean) => void) | null>(null);
+  const syncCursor = useRef<(() => void) | null>(null);
   const replaying = useRef(false);
   const sampledView = useRef<{
     pointer: PointerEvent;
@@ -108,16 +108,11 @@ export function useDesktopCommentPlacement(
     const view = doc.defaultView!;
     const indicator = createDesktopCommentCursor(doc);
     let frame = 0;
-    let anchorPressed = false;
     let displayed: PointerEvent | null = null;
-    function sync(pointerChanged: boolean) {
+    function sync() {
       const pointer = lastPointer.current;
-      if (pointerChanged)
-        anchorPressed =
-          pointer !== null && getAnchorToolModifier(pointer).pressed;
       const next =
         pointer &&
-        !anchorPressed &&
         doc.elementFromPoint(pointer.clientX, pointer.clientY) === canvas
           ? pointer
           : null;
@@ -127,7 +122,7 @@ export function useDesktopCommentPlacement(
     }
     function tick() {
       // DOM overlays can move under a stationary cursor without a pointer event.
-      sync(false);
+      sync();
       frame = view.requestAnimationFrame(tick);
     }
     syncCursor.current = sync;
@@ -152,7 +147,7 @@ export function useDesktopCommentPlacement(
           : null;
       idlePointer.current =
         event.target === canvas ? lastPointer.current : null;
-      syncCursor.current?.(true);
+      syncCursor.current?.();
       if (idlePointer.current && event.type === "pointermove")
         recordPointerMove(event);
     }
@@ -162,7 +157,7 @@ export function useDesktopCommentPlacement(
     }
     function exitViewport() {
       lastPointer.current = null;
-      syncCursor.current?.(true);
+      syncCursor.current?.();
       leave();
     }
     view.addEventListener("pointermove", track, true);
@@ -210,7 +205,7 @@ export function useDesktopCommentPlacement(
       event.target === canvas &&
       event.isPrimary &&
       (event.pointerType === "mouse" || event.pointerType === "pen") &&
-      (replaying.current || !getAnchorToolModifier(event).pressed)
+      (replaying.current || getAnchorToolModifier(event).pressed)
     );
   }
 
@@ -241,20 +236,11 @@ export function useDesktopCommentPlacement(
   });
   useSceneEvent("surfacePointerDown", ({ hit, event: { nativeEvent } }) => {
     clear();
-    if (
-      !accepts(nativeEvent) ||
-      !nativeEvent.shiftKey ||
-      nativeEvent.button !== 0
-    )
-      return;
+    if (!accepts(nativeEvent) || nativeEvent.button !== 0) return;
     tap.handlePointerDown(hit, nativeEvent);
   });
   useSceneEvent("surfacePointerUp", ({ hit, event: { nativeEvent } }) => {
-    if (
-      accepts(nativeEvent) &&
-      nativeEvent.shiftKey &&
-      nativeEvent.button === 0
-    ) {
+    if (accepts(nativeEvent) && nativeEvent.button === 0) {
       tap.handlePointerMove(hit, nativeEvent);
       tap.handlePointerUp(nativeEvent);
     }

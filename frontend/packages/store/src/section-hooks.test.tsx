@@ -30,7 +30,7 @@ it.each([
   {
     section: "tool" as const,
     hook: useEditorTool,
-    next: { activeTool: "anchor" as const, pendingCloud: null },
+    next: { activeTool: "comment" as const, pendingCloud: null },
   },
   {
     section: "sceneInteraction" as const,
@@ -58,7 +58,7 @@ it.each([
     const unrelated =
       section === "tool"
         ? { camera: { cameraMode: "trajectory" as const } }
-        : { tool: { activeTool: "anchor" as const, pendingCloud: null } };
+        : { tool: { activeTool: "comment" as const, pendingCloud: null } };
     act(() => store.setState(unrelated));
     expect(reads).toHaveBeenCalledTimes(before);
     act(() => store.setState({ [section]: next }));
