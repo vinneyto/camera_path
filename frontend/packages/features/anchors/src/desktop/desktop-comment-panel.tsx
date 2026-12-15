@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
-import { X } from "lucide-react";
+import { Trash2, X } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -19,6 +19,8 @@ interface DesktopCommentPanelProps {
   markerHalfExtent: number;
   returnFocusId?: string;
   onClose: () => void;
+  onDelete?: () => void;
+  deleting: boolean;
 }
 
 export function DesktopCommentPanel({
@@ -28,6 +30,8 @@ export function DesktopCommentPanel({
   markerHalfExtent,
   returnFocusId,
   onClose,
+  onDelete,
+  deleting,
 }: DesktopCommentPanelProps) {
   const panel = useRef<HTMLElement>(null);
   const titleId = useId();
@@ -58,15 +62,30 @@ export function DesktopCommentPanel({
         <h2 id={titleId} className="text-sm font-semibold">
           {title}
         </h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="Close comment"
-          onClick={closePanel}
-        >
-          <X aria-hidden="true" className="size-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {onDelete && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Delete comment"
+              className="text-destructive hover:text-destructive"
+              disabled={deleting}
+              onClick={onDelete}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Close comment"
+            onClick={closePanel}
+          >
+            <X aria-hidden="true" className="size-4" />
+          </Button>
+        </div>
       </header>
       {children}
     </aside>

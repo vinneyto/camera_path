@@ -5,6 +5,7 @@ import {
   deleteCommentPin,
   getGetProjectQueryKey,
   getListCommentPinsQueryKey,
+  type listCommentPinsResponse,
   updateCommentPin,
 } from "@camera-path/api/client/generated/client";
 import { useProjectId } from "@camera-path/store";
@@ -16,9 +17,12 @@ type Change =
   | { kind: "update"; id: string; text: string }
   | { kind: "delete"; id: string };
 
-export function useCommentPinMutation() {
+export function useCommentPinMutation(options?: {
+  onDeleteConfirmed: (pinId: string) => void;
+}) {
   const projectId = useProjectId();
   const queryClient = useQueryClient();
+  const pinsKey = getListCommentPinsQueryKey(projectId);
   return useMutation({
     mutationFn: async (change: Change) => {
       switch (change.kind) {
@@ -33,15 +37,31 @@ export function useCommentPinMutation() {
           return deleteCommentPin(projectId, change.id);
       }
     },
-    onSettled: async () => {
-      await Promise.all([
+    onSuccess: async (result, change) => {
+      if (!options || change.kind !== "delete" || result.status !== 204) return;
+      // Keep a confirmed deletion visible even if the list refresh fails.
+      await queryClient.cancelQueries({ queryKey: pinsKey, exact: true });
+      queryClient.setQueryData<listCommentPinsResponse>(pinsKey, (previous) =>
+        previous?.status === 200
+          ? {
+              ...previous,
+              data: previous.data.filter(({ id }) => id !== change.id),
+            }
+          : previous,
+      );
+      options.onDeleteConfirmed(change.id);
+    },
+    onSettled: (_result, _error, change) => {
+      const refresh = Promise.all([
         queryClient.invalidateQueries({
-          queryKey: getListCommentPinsQueryKey(projectId),
+          queryKey: pinsKey,
         }),
         queryClient.invalidateQueries({
           queryKey: getGetProjectQueryKey(projectId),
         }),
       ]);
+      // Immediate desktop feedback follows the DELETE, not the later reads.
+      if (!options || change.kind !== "delete") return refresh;
     },
   });
 }

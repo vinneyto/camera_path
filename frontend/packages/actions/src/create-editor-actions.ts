@@ -131,6 +131,13 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { desktopCommentSelection: null }
           : state,
       ),
+    closeDeletedDesktopComment: (pinId: string) =>
+      store.setState((state) =>
+        state.desktopCommentSelection?.kind === "comment" &&
+        state.desktopCommentSelection.id === pinId
+          ? { desktopCommentSelection: null }
+          : state,
+      ),
     completeDesktopComment: (
       draft: Extract<DesktopCommentSelection, { kind: "surface" }>,
       id: string,
