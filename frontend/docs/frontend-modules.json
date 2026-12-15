@@ -2086,6 +2086,30 @@
           },
           "usages": [
             {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 45,
+              "column": 18,
+              "expression": "hoverObject"
+            },
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 46,
+              "column": 16,
+              "expression": "hoverObject"
+            },
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 49,
+              "column": 18,
+              "expression": "hoverObject"
+            },
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 56,
+              "column": 46,
+              "expression": "hoverObject"
+            },
+            {
               "file": "packages/features/anchors/src/ports/use-hovered-anchor.tsx",
               "line": 9,
               "column": 17,
@@ -2141,7 +2165,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 62,
+              "line": 63,
               "column": 23,
               "expression": "selectDesktopComment"
             }
@@ -2165,7 +2189,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-points-scene.tsx",
-              "line": 46,
+              "line": 47,
               "column": 23,
               "expression": "selectMobilePoint"
             }
@@ -2275,6 +2299,12 @@
               "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
               "line": 28,
               "column": 38,
+              "expression": "useEditorActions"
+            },
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 37,
+              "column": 27,
               "expression": "useEditorActions"
             },
             {
@@ -2784,6 +2814,12 @@
           },
           "statePaths": ["sceneInteraction"],
           "usages": [
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
+              "line": 38,
+              "column": 31,
+              "expression": "useSceneInteraction()"
+            },
             {
               "file": "packages/features/anchors/src/ports/use-hovered-anchor.tsx",
               "line": 8,

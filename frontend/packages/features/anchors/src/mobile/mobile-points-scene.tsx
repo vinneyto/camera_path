@@ -39,6 +39,7 @@ export function MobilePointsScene() {
       {pins.map((pin) => (
         <MobilePointMarker
           key={pin.id}
+          commentId={pin.id}
           position={pin.position}
           text={pin.text}
           onOpen={

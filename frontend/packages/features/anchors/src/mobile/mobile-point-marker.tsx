@@ -1,8 +1,10 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
+import { useSceneInteraction } from "@camera-path/store";
 import { Html } from "@react-three/drei";
 import { MessageSquare, MapPin } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, type PointerEvent } from "react";
 import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
@@ -18,6 +20,7 @@ export function MobilePointMarker({
   position,
   text,
   onOpen,
+  commentId,
   buttonId,
   selected,
   workflowStatus,
@@ -25,11 +28,34 @@ export function MobilePointMarker({
   position: Vec3;
   text?: string;
   onOpen?: () => void;
+  commentId?: string;
   buttonId?: string;
   selected?: boolean;
   workflowStatus?: CommentThreadStatus;
 }) {
   const workflowDescriptionId = useId();
+  const { hoverObject } = useEditorActions();
+  const { hoveredObjectId } = useSceneInteraction();
+  const hoverId = commentId && onOpen ? `comment:${commentId}` : null;
+  const hovered = hoverId !== null && hoveredObjectId === hoverId;
+
+  // Removal (including hiding/disabling the pin) need not emit a pointer leave.
+  useEffect(() => {
+    if (!hoverId) return;
+    return () => hoverObject({ id: null, ifCurrentId: hoverId });
+  }, [hoverId, hoverObject]);
+
+  function clearHover() {
+    if (hoverId) hoverObject({ id: null, ifCurrentId: hoverId });
+  }
+
+  function reportHover(event: PointerEvent<HTMLButtonElement>) {
+    // Use pointerover, not React's pointerenter synthesized from the outgoing
+    // pointerout: the canvas clears its own hover on native pointerleave.
+    if (event.pointerType === "touch") clearHover();
+    else if (hoverId && event.buttons === 0) hoverObject({ id: hoverId });
+  }
+
   return (
     <Html
       position={position}
@@ -46,6 +72,10 @@ export function MobilePointMarker({
           aria-expanded={selected}
           disabled={!onOpen}
           className="group/comment-pin grid size-11 touch-manipulation place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary"
+          onPointerOver={reportHover}
+          onPointerMove={reportHover}
+          onPointerLeave={clearHover}
+          onPointerCancel={clearHover}
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -54,7 +84,8 @@ export function MobilePointMarker({
           }}
         >
           <span
-            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)]"
+            data-hovered={hovered || undefined}
+            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)] data-[hovered=true]:bg-[color:oklch(from_var(--primary)_calc(l_-_0.06)_c_h)]"
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,
