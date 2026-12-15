@@ -34,12 +34,18 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { AnchorMarkerContent } from "./anchor-marker-content";
 
-vi.mock("@react-three/drei", () => ({ Html: () => null }));
+const { html } = vi.hoisted(() => ({
+  html: vi.fn<
+    (props: { distanceFactor?: number; transform?: boolean }) => null
+  >(() => null),
+}));
+vi.mock("@react-three/drei", () => ({ Html: html }));
 vi.mock("@camera-path/scene-runtime/three/surface-target-ring", () => ({
   SurfaceTargetRing: () => null,
 }));
 
 afterEach(() => {
+  html.mockClear();
   vi.unstubAllGlobals();
 });
 
@@ -178,6 +184,19 @@ const first: Anchor = {
   lift: 2,
   lift_axis: "world_up",
 };
+
+it("keeps the anchor overlay in Drei's fixed screen-space mode", async () => {
+  const test = await setup([first]);
+  try {
+    expect(html).toHaveBeenCalled();
+    for (const [props] of html.mock.calls) {
+      expect(props.distanceFactor).toBeUndefined();
+      expect(props.transform ?? false).toBe(false);
+    }
+  } finally {
+    await test.unmount();
+  }
+});
 
 it("hovers and references anchor cylinders without selecting them, including touch taps", async () => {
   const second = {
