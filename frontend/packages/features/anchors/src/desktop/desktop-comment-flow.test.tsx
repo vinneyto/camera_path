@@ -31,8 +31,18 @@ import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 import { DesktopCommentsScene } from "./desktop-comments-scene";
 
 const pins: CommentPin[] = [
-  { id: "pin-a", position: [-1, 0, 0], text: "First message" },
-  { id: "pin-b", position: [1, 0, 0], text: "Second message" },
+  {
+    id: "pin-a",
+    position: [-1, 0, 0],
+    text: "First message",
+    status: "not_in_progress",
+  },
+  {
+    id: "pin-b",
+    position: [1, 0, 0],
+    text: "Second message",
+    status: "not_in_progress",
+  },
 ];
 
 const mock = vi.hoisted(() => ({
@@ -55,7 +65,13 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
     const thread: CommentThread = {
       pin,
       messages: [
-        { id: pin.id, text: pin.text, created_at: null, edited_at: null },
+        {
+          id: pin.id,
+          text: pin.text,
+          created_at: null,
+          edited_at: null,
+          is_solution: false,
+        },
       ],
     };
     return { data: { status: 200, data: thread } };

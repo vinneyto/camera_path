@@ -1295,6 +1295,9 @@
             "title": "Position",
             "type": "array"
           },
+          "status": {
+            "$ref": "#/components/schemas/CommentThreadStatus"
+          },
           "text": {
             "maxLength": 2000,
             "minLength": 1,
@@ -1305,7 +1308,8 @@
         "required": [
           "text",
           "position",
-          "id"
+          "id",
+          "status"
         ],
         "title": "CommentPin",
         "type": "object"
@@ -1448,6 +1452,10 @@
             "title": "Id",
             "type": "string"
           },
+          "is_solution": {
+            "title": "Is Solution",
+            "type": "boolean"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -1457,7 +1465,8 @@
           "id",
           "text",
           "created_at",
-          "edited_at"
+          "edited_at",
+          "is_solution"
         ],
         "title": "CommentThreadMessage",
         "type": "object"
@@ -1484,6 +1493,15 @@
         "title": "CommentThreadMessageCreate",
         "type": "object"
       },
+      "CommentThreadStatus": {
+        "enum": [
+          "not_in_progress",
+          "in_progress",
+          "done"
+        ],
+        "title": "CommentThreadStatus",
+        "type": "string"
+      },
       "CommentThreadSubmission": {
         "properties": {
           "message": {
@@ -1498,6 +1516,46 @@
           "message"
         ],
         "title": "CommentThreadSubmission",
+        "type": "object"
+      },
+      "CommentWorkflowComplete": {
+        "additionalProperties": false,
+        "properties": {
+          "solution": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Solution",
+            "type": "string"
+          },
+          "status": {
+            "const": "done",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "solution"
+        ],
+        "title": "CommentWorkflowComplete",
+        "type": "object"
+      },
+      "CommentWorkflowUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "enum": [
+              "not_in_progress",
+              "in_progress"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CommentWorkflowUpdate",
         "type": "object"
       },
       "CompiledCameraKeyframe": {
@@ -12287,7 +12345,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins": {
       "get": {
-        "description": "List the project's world-space comment pins and their plain-text contents.",
+        "description": "List the project's world-space comment pins, first public notes and workflow status.",
         "operationId": "listCommentPins",
         "parameters": [
           {
@@ -12797,7 +12855,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread": {
       "get": {
-        "description": "Read the pin's messages in order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
+        "description": "Read the pin (including workflow status) and its messages in posting order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
         "operationId": "getCommentThread",
         "parameters": [
           {
@@ -12984,6 +13042,144 @@
           }
         ],
         "summary": "Append a message to a comment thread",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow": {
+      "put": {
+        "description": "Record workflow state as an authenticated editor without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.",
+        "operationId": "setCommentThreadWorkflow",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "discriminator": {
+                  "mapping": {
+                    "done": "#/components/schemas/CommentWorkflowComplete",
+                    "in_progress": "#/components/schemas/CommentWorkflowUpdate",
+                    "not_in_progress": "#/components/schemas/CommentWorkflowUpdate"
+                  },
+                  "propertyName": "status"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CommentWorkflowUpdate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommentWorkflowComplete"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPin"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Record a comment thread workflow status or solution",
         "tags": [
           "Comment pins"
         ]

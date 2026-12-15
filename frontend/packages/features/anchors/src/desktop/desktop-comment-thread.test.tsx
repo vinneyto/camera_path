@@ -49,8 +49,18 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 const projectId = "thread-project";
 const root = `/api/v1/projects/${projectId}`;
 const pinsUrl = `${root}/comment-pins`;
-const pinA: CommentPin = { id: "pin-a", position: [1, 0, 0], text: "Note A" };
-const pinB: CommentPin = { id: "pin-b", position: [2, 0, 0], text: "Note B" };
+const pinA: CommentPin = {
+  id: "pin-a",
+  position: [1, 0, 0],
+  text: "Note A",
+  status: "not_in_progress",
+};
+const pinB: CommentPin = {
+  id: "pin-b",
+  position: [2, 0, 0],
+  text: "Note B",
+  status: "not_in_progress",
+};
 const testClients: QueryClient[] = [];
 
 function message(id: string, text: string): CommentThreadMessage {
@@ -59,6 +69,7 @@ function message(id: string, text: string): CommentThreadMessage {
     text,
     created_at: null,
     edited_at: null,
+    is_solution: false,
   };
 }
 
@@ -208,21 +219,25 @@ function setup({ observePins = false } = {}) {
         }
         const saved = message(`msg-${writes.length}`, body.text);
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
-        const pin = pinId
+        const pin: CommentPin = pinId
           ? threads.get(pinId)!.pin
           : {
               id: submission.size ? `new-pin-${writes.length}` : "new-pin",
               position: body.position as CommentPin["position"],
               text: body.text,
+              status: "not_in_progress",
             };
         const thread = threads.get(pin.id) ?? {
           pin,
           messages: [],
         };
+        if (thread.pin.status === "done") {
+          thread.pin = { ...thread.pin, status: "not_in_progress" };
+        }
         thread.messages.push(saved);
         threads.set(pin.id, thread);
         revision++;
-        const result = { pin, message: saved };
+        const result = { pin: thread.pin, message: saved };
         submission.set(body.client_message_id, result);
         if (error === "network") throw new TypeError("Network disconnected");
         if (error === "server") return json({ detail: "Bad gateway" }, 502);
@@ -325,6 +340,26 @@ function setup({ observePins = false } = {}) {
       thread.messages.push(message(`external-${revision}`, text));
       act(() => TestEventSource.current.revision(++revision));
     },
+    updateWorkflow(
+      id: string,
+      status: CommentPin["status"],
+      solution?: string,
+    ) {
+      const thread = threads.get(id)!;
+      threads.set(id, {
+        pin: { ...thread.pin, status },
+        messages: solution
+          ? [
+              ...thread.messages,
+              {
+                ...message(`solution-${revision}`, solution),
+                is_solution: true,
+              },
+            ]
+          : thread.messages,
+      });
+      act(() => TestEventSource.current.revision(++revision));
+    },
   };
 }
 
@@ -350,6 +385,60 @@ const deleteComment = () =>
 const closeComment = () =>
   screen.getByRole("button", { name: "Close comment" });
 const commentFrame = () => screen.getByTestId("comment-frame").textContent;
+
+it("replaces one per-pin workflow response across refresh, switch, solution and follow-up", async () => {
+  const test = setup();
+  const waiting = "Waiting for an agent.";
+  const working = "An agent is working on this.";
+  const solution = "Private agent solution A";
+  test.updateWorkflow(pinA.id, "not_in_progress");
+  test.updateWorkflow(pinB.id, "in_progress");
+  test.open(pinA.id);
+  await screen.findByText(waiting);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+  expect(
+    screen.getByText(waiting).closest("li")?.previousElementSibling
+      ?.textContent,
+  ).toBe("Editor reply A");
+  expect(screen.queryByText(working)).toBeNull();
+
+  test.open(pinB.id);
+  await screen.findByText(working);
+  expect(screen.getAllByText(working)).toHaveLength(1);
+  expect(screen.queryByText(waiting)).toBeNull();
+  test.open(pinA.id);
+  await screen.findByText(waiting);
+  test.updateWorkflow(pinA.id, "in_progress");
+  await screen.findByText(working);
+  expect(screen.queryByText(waiting)).toBeNull();
+
+  test.updateWorkflow(pinA.id, "done", solution);
+  await screen.findByText(solution);
+  expect(screen.queryByText(working)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+  fireEvent.click(closeComment());
+  test.client.removeQueries({
+    queryKey: projectKeys.commentThread(projectId, pinA.id),
+  });
+  test.open(pinA.id);
+  await screen.findByText(solution);
+  expect(screen.queryByText(working)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+
+  type("Another question");
+  fireEvent.click(send());
+  await screen.findByText(waiting);
+  expect(screen.getAllByText(waiting)).toHaveLength(1);
+  expect(
+    screen.getByText(waiting).closest("li")?.previousElementSibling
+      ?.textContent,
+  ).toBe("Another question");
+  expect(screen.getByText(solution)).toBeTruthy();
+  test.open(pinB.id);
+  await screen.findByText(working);
+  expect(screen.queryByText(solution)).toBeNull();
+  expect(screen.queryByText(waiting)).toBeNull();
+});
 
 it("deletes the displayed pin and clears its panel and projection even if the list refresh fails", async () => {
   const test = setup({ observePins: true });
@@ -749,6 +838,7 @@ it("appends an ordinary reply and follows another editor's reply without refresh
       "Editor reply A",
       "Please check the light",
       "Adjusted the light",
+      "Waiting for an agent.",
     ],
   );
   expect(field().value).toBe("Unsent follow-up");

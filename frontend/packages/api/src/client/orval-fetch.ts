@@ -23,9 +23,23 @@ export function forgetProjectRevision(projectId: string) {
   revisions.delete(projectId);
 }
 
-export async function orvalFetch<T>(
+export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
+  return fetchResource<T>(url, options, true);
+}
+
+export function orvalFetchWithReviewedRevision<T>(
   url: string,
   options: RequestInit,
+): Promise<T> {
+  // An outcome belongs to the reviewed turn, not the latest background read.
+  // Leave the caller's If-Match unchanged; the API rejects a missing header.
+  return fetchResource<T>(url, options, false);
+}
+
+async function fetchResource<T>(
+  url: string,
+  options: RequestInit,
+  useCachedRevision: boolean,
 ): Promise<T> {
   const projectId = /^\/api\/v1\/projects\/([^/]+)/.exec(url)?.[1];
   const method = options.method?.toUpperCase() ?? "GET";
@@ -33,7 +47,7 @@ export async function orvalFetch<T>(
   if (options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  if (projectId && !["GET", "HEAD"].includes(method)) {
+  if (useCachedRevision && projectId && !["GET", "HEAD"].includes(method)) {
     const revision = revisions.get(projectId);
     if (revision === undefined) {
       throw new ProjectRevisionUnavailableError(

@@ -1,5 +1,7 @@
 """Per-pin plain messages over real loopback HTTP."""
 
+import hashlib
+import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -9,7 +11,7 @@ import pytest
 
 PINS = "/comment-pins"
 CREATE = PINS + "/thread"
-MESSAGE_FIELDS = {"id", "text", "created_at", "edited_at"}
+MESSAGE_FIELDS = {"id", "text", "created_at", "edited_at", "is_solution"}
 
 
 def note(text, **extra):
@@ -62,7 +64,7 @@ def test_plain_note_and_manual_reply_stay_on_their_pin(editor):
 
     listing = editor.request("GET", project.path + PINS, auth=False).json()
     assert sorted(p["text"] for p in listing) == ["Desktop note", "Separate pin"]
-    assert all(p.keys() == {"id", "position", "text"} for p in listing)
+    assert all(p.keys() == {"id", "position", "text", "status"} for p in listing)
     editor.request("GET", other.path + thread, 404)
     other_before = other.get().headers["etag"]
     other.mutate("POST", thread, 404, json=note("Wrong project"))
@@ -134,6 +136,14 @@ def test_editor_session_required_for_thread_reads_and_writes(editor):
     for headers in credentials:
         editor.request("GET", project.path + thread, 401, auth=False, headers=headers)
         editor.request(
+            "PUT",
+            project.path + thread + "/workflow",
+            401,
+            auth=False,
+            headers=headers,
+            json={"status": "in_progress"},
+        )
+        editor.request(
             "POST", project.path + thread, 401, auth=False, headers=headers, json=note("Denied")
         )
         editor.request(
@@ -146,6 +156,139 @@ def test_editor_session_required_for_thread_reads_and_writes(editor):
         )
     assert project.get().headers["etag"] == etag
     assert comment_counts(editor) == (1, 1, 1)
+
+
+def test_workflow_tracks_each_pin_and_only_explicit_completion_resolves_it(editor):
+    project = editor.project()
+    first = note("Public first note", position=[1, 0, 0])
+    a = project.mutate("POST", CREATE, 201, json=first).json()["pin"]
+    b = project.mutate("POST", CREATE, 201, json=note("Other pin", position=[2, 0, 0])).json()[
+        "pin"
+    ]
+    a_thread, b_thread = pin_thread(a["id"]), pin_thread(b["id"])
+    workflow = a_thread + "/workflow"
+    status_path = project.path + workflow
+    current = project.get(a_thread).headers["etag"]
+    start = {"status": "in_progress"}
+    editor.request("PUT", status_path, 428, json=start)
+    editor.request("PUT", status_path, 409, json=start, headers={"If-Match": '"0"'})
+    other_project = editor.project()
+    other_revision = other_project.get().headers["etag"]
+    other_project.mutate("PUT", workflow, 404, json=start)
+    assert other_project.get().headers["etag"] == other_revision
+    assert project.get(a_thread).headers["etag"] == current
+    assert a["status"] == b["status"] == "not_in_progress"
+
+    manual = project.mutate("POST", a_thread, 201, json=note("Ordinary manual reply")).json()
+    assert manual["pin"]["status"] == "not_in_progress"
+    assert manual["message"]["is_solution"] is False
+    started = project.mutate("PUT", workflow, json=start)
+    assert started.json()["status"] == "in_progress"
+    assert project.get(a_thread).headers["etag"] == started.headers["etag"]
+    assert project.get(a_thread).json()["pin"] == started.json()
+    assert project.get(b_thread).json()["pin"] == b
+    paused = project.mutate("PUT", workflow, json={"status": "not_in_progress"})
+    assert paused.json()["status"] == "not_in_progress"
+    assert project.get(a_thread).json()["messages"][-1] == manual["message"]
+    project.mutate("PUT", workflow, json=start)
+    during = project.mutate("POST", a_thread, 201, json=note("More context")).json()
+    assert during["pin"]["status"] == "in_progress"
+
+    revision = project.get(a_thread).headers["etag"]
+    for bad in (
+        {"status": "done"},
+        {"status": "done", "solution": "  "},
+        {"status": "in_progress", "solution": "Not a solution"},
+    ):
+        project.mutate("PUT", workflow, 422, json=bad)
+    project.mutate("POST", a_thread, 422, json=note("Spoofed solution", is_solution=True))
+    assert project.get(a_thread).headers["etag"] == revision
+
+    solution = "Private actual solution"
+    completion = {"status": "done", "solution": solution}
+    completed = project.mutate("PUT", workflow, json=completion)
+    assert completed.headers["cache-control"] == "private, no-store"
+    assert completed.json()["status"] == "done"
+    history = project.get(a_thread).json()
+    assert history["pin"] == completed.json()
+    assert [(m["text"], m["is_solution"]) for m in history["messages"]] == [
+        (a["text"], False),
+        ("Ordinary manual reply", False),
+        ("More context", False),
+        (solution, True),
+    ]
+    # Neither a workflow overwrite nor replay of an old message opens a new turn.
+    project.mutate("PUT", workflow, 409, json=completion)
+    project.mutate("PUT", workflow, 409, json=start)
+    assert project.mutate("POST", CREATE, 201, json=first).json()["pin"]["status"] == "done"
+    assert project.get(a_thread).json() == history
+    assert project.get(a_thread).headers["etag"] == completed.headers["etag"]
+    public = editor.request("GET", project.path + PINS, auth=False).json()
+    assert {pin["id"]: pin for pin in public} == {a["id"]: completed.json(), b["id"]: b}
+    assert solution not in json.dumps(public)
+    assert completed.json()["text"] == a["text"]
+
+    reopened = project.mutate("POST", a_thread, 201, json=note("New question")).json()
+    assert reopened["pin"]["status"] == "not_in_progress"
+    after = project.get(a_thread).json()
+    assert after["messages"] == [*history["messages"], reopened["message"]]
+    assert after["pin"] == reopened["pin"]
+    assert project.get(b_thread).json()["pin"] == b
+    assert comment_counts(editor) == (2, 6, 5)
+    assert editor.llm.requests == []
+
+
+def test_solution_append_failure_rolls_back_status_and_revision(editor):
+    project = editor.project()
+    saved = project.mutate("POST", CREATE, 201, json=note("First", position=[0, 0, 0])).json()
+    thread = pin_thread(saved["pin"]["id"])
+    before = project.get(thread)
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as connection, connection:
+        connection.execute("""CREATE TRIGGER fail_solution BEFORE INSERT ON comment_messages
+                              BEGIN SELECT RAISE(ABORT, 'test solution failure'); END""")
+    solution = "Private solution rollback sentinel"
+    failure = project.mutate(
+        "PUT", thread + "/workflow", 500, json={"status": "done", "solution": solution}
+    )
+    assert failure.json()["detail"] == "Comment storage failed"
+    assert solution not in (editor.directory / "backend.log").read_text()
+    after = project.get(thread)
+    assert after.headers["etag"] == before.headers["etag"]
+    assert after.json() == before.json()
+    assert comment_counts(editor) == (1, 1, 1)
+
+
+def test_replay_preserves_the_pre_workflow_receipt_format(editor):
+    project = editor.project()
+    first = note("First", position=[1.0, 2.0, 3.0])
+    original = project.get().headers["etag"]
+    saved = project.mutate("POST", CREATE, 201, json=first).json()
+    pin_id = saved["pin"]["id"]
+    thread = pin_thread(pin_id)
+    followup = note("Old reply")
+    reply_revision = project.get(thread).headers["etag"]
+    reply = project.mutate("POST", thread, 201, json=followup).json()
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as connection:
+        hashes = dict(
+            connection.execute(
+                "SELECT client_message_id, payload_hash FROM comment_submissions "
+                "WHERE project_id=?",
+                (project.id,),
+            )
+        )
+    for target, path, data, old, response in (
+        (None, CREATE, first, original, saved),
+        (pin_id, thread, followup, reply_revision, reply),
+    ):
+        before_workflow = json.dumps([target, data], sort_keys=True).encode()
+        assert hashes[data["client_message_id"]] == hashlib.sha256(before_workflow).hexdigest()
+        assert (
+            editor.request(
+                "POST", project.path + path, 201, json=data, headers={"If-Match": old}
+            ).json()
+            == response
+        )
+    assert comment_counts(editor) == (1, 2, 2)
 
 
 def test_atomic_editor_submission_and_idempotent_replays(editor):
