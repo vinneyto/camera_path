@@ -147,6 +147,7 @@ export function DesktopCommentThread({
         label="Comment message"
         placeholder={pinId ? "Reply to this pin…" : "Leave a note on this pin…"}
         sendLabel="Send comment"
+        submitOnEnter
         maxLength={2000}
         content={
           <>
