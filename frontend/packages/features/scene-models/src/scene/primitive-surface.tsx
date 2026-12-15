@@ -1,6 +1,16 @@
 "use client";
+import {
+  MeshSelectionOutline,
+  registerMeshOutlineDepth,
+} from "@camera-path/render-pipeline";
 import type { ThreeEvent } from "@react-three/fiber";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Color, Group, Mesh, MeshLambertMaterial } from "three";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { createScenePrimitiveGeometry } from "./create-scene-primitive-geometry";
@@ -44,7 +54,7 @@ export function PrimitiveSurface({
   onPointerCancel,
 }: Props) {
   const group = useRef<Group>(null);
-  const resource = useRef<Mesh | null>(null);
+  const [resource, setResource] = useState<Mesh | null>(null);
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const reportReady = useEffectEvent((mesh: Mesh) => {
     mesh.geometry.computeBoundingBox();
@@ -74,12 +84,13 @@ export function PrimitiveSurface({
       mesh = new Mesh(geometry, material);
       mesh.name = name ?? "";
       parent.add(mesh);
-      resource.current = mesh;
     } catch (error) {
       reportError(error instanceof Error ? error : new Error(String(error)));
     }
+    setResource(mesh);
+    const unregisterOutlineDepth = mesh && registerMeshOutlineDepth(mesh);
     return () => {
-      resource.current = null;
+      unregisterOutlineDepth?.();
       mesh?.removeFromParent();
       mesh?.geometry.dispose();
       if (mesh?.material instanceof MeshLambertMaterial)
@@ -87,17 +98,17 @@ export function PrimitiveSurface({
     };
   }, [parameters, name]);
   useLayoutEffect(() => {
-    const mesh = resource.current;
+    const mesh = resource;
     if (!(mesh?.material instanceof MeshLambertMaterial)) return;
     mesh.material.color
       .copy(mesh.material.userData.baseColor as Color)
       .multiplyScalar(
         selected ? PRIMITIVE_SELECTED_GAIN : hovered ? PRIMITIVE_HOVER_GAIN : 1,
       );
-  }, [parameters, name, hovered, selected]);
+  }, [resource, hovered, selected]);
   useEffect(() => {
-    if (resource.current) reportReady(resource.current);
-  }, [parameters, name]);
+    if (resource) reportReady(resource);
+  }, [resource]);
   return (
     <group
       ref={group}
@@ -135,6 +146,8 @@ export function PrimitiveSurface({
             onPointerCancel,
           }
         : {})}
-    />
+    >
+      {selected && resource && <MeshSelectionOutline target={resource} />}
+    </group>
   );
 }

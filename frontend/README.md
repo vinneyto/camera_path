@@ -46,6 +46,12 @@ an instance. Use **Scene objects** to select a placement from the hierarchy and 
 its name, parent, visibility, and scale. The viewport's move and rotate tools edit the
 selected placement. Each placement references the Library file independently.
 
+Selecting a primitive or an opaque/alpha-masked GLB in the viewport or **Scene objects**
+draws its outer silhouette in both renderers. Hover alone does not draw the outline.
+Overlapping meshes in one GLB are treated as one shape rather than outlined individually.
+Blended/transmissive surfaces and Gaussian splats do not contribute to this mesh outline.
+Splats keep their existing selection tint and are composited over mesh outlines in both viewports.
+
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
 splat downloads run in parallel. Each splat appears independently after its Rust/WASM
 mipmap cut is ready to render. Pending visible instances show a horizontal loading ring at their
