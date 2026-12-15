@@ -3,13 +3,16 @@
 import type { CommentThread } from "@camera-path/types/api";
 
 export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
-  // Only the persisted workflow decides this row. It is not a transcript message.
+  // A replay can confirm the current status before history contains a new reply.
+  const lastMessage = thread.messages.at(-1);
   const statusText =
-    thread.pin.status === "done" || thread.messages.length === 0
+    thread.pin.status === "done" || !lastMessage
       ? null
       : thread.pin.status === "in_progress"
         ? "An agent is working on this."
-        : "Waiting for an agent.";
+        : lastMessage.is_solution
+          ? null
+          : "Waiting for an agent.";
 
   return (
     <div

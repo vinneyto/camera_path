@@ -3,6 +3,7 @@
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { getListSceneObjectsQueryKey } from "../client/generated/client";
+import { rememberAnnouncedProjectRevision } from "../client/orval-fetch";
 import { API_URL } from "../config";
 import { projectKeys } from "./project-keys";
 
@@ -86,6 +87,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       // Replies from other editors advance the project revision. Refresh only
       // open editor threads; closed threads refetch when reopened.
       requestedRevision = revision;
+      rememberAnnouncedProjectRevision(projectId, revision);
       retryRevision = false;
       const cachedRevisions = queries
         .map(cachedRevision)
