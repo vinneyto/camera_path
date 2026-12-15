@@ -5,13 +5,15 @@ from pathlib import Path
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, inspect
 
 from alembic import command
 from camera_path.config import settings
 
 PRIOR = "20261213_0045"
 THREADS = "20261214_0046"
-HEAD = "20261215_0047"
+WORKFLOW = "20261215_0047"
+HEAD = "20261215_0048"
 
 
 @pytest.fixture
@@ -106,7 +108,7 @@ def test_workflow_upgrade_and_round_trip_keep_legacy_history(
         connection.execute("INSERT INTO comment_submissions VALUES ('p','client','hash','reply',7)")
 
     for _ in range(2):
-        command.upgrade(migration_config, "head")
+        command.upgrade(migration_config, WORKFLOW)
         with closing(sqlite3.connect(path)) as connection, connection:
             assert connection.execute("SELECT status FROM comment_pins").fetchall() == [
                 ("not_in_progress",),
@@ -135,3 +137,60 @@ def test_workflow_upgrade_and_round_trip_keep_legacy_history(
             assert "is_solution" not in {
                 row[1] for row in connection.execute("PRAGMA table_info(comment_messages)")
             }
+
+
+def test_scene_object_reference_migration_round_trips_without_losing_threads(
+    tmp_path, monkeypatch, migration_config
+):
+    path = tmp_path / "pin-objects.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
+    command.upgrade(migration_config, WORKFLOW)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','p',7)")
+        db.execute("INSERT INTO comment_pins VALUES ('pin','p',1,2,3,'Public','in_progress')")
+        db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('pin','pin','Public')")
+        db.execute("INSERT INTO comment_submissions VALUES ('p','client','hash','pin',7)")
+        messages = db.execute("SELECT * FROM comment_messages").fetchall()
+        receipts = db.execute("SELECT * FROM comment_submissions").fetchall()
+
+    for _ in range(2):
+        command.upgrade(migration_config, HEAD)
+        engine = create_engine(f"sqlite:///{path}")
+        try:
+            fk = next(
+                fk
+                for fk in inspect(engine).get_foreign_keys("comment_pins")
+                if fk["constrained_columns"] == ["scene_object_id"]
+            )
+            assert fk["options"]["ondelete"] == "SET NULL"
+        finally:
+            engine.dispose()
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            assert db.execute("SELECT scene_object_id FROM comment_pins").fetchall() == [(None,)]
+            assert any(
+                row[2:5] == ("scene_objects", "scene_object_id", "id") and row[6] == "SET NULL"
+                for row in db.execute("PRAGMA foreign_key_list(comment_pins)")
+            )
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("UPDATE comment_pins SET scene_object_id='missing'")
+            with pytest.raises(sqlite3.IntegrityError):
+                db.execute("UPDATE comment_pins SET status='unknown'")
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+        command.downgrade(migration_config, WORKFLOW)
+        with closing(sqlite3.connect(path)) as db:
+            assert db.execute("SELECT * FROM comment_pins").fetchall() == [
+                ("pin", "p", 1, 2, 3, "Public", "in_progress"),
+            ]
+            assert db.execute("SELECT * FROM comment_messages").fetchall() == messages
+            assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    # The preceding revision must still be able to remove its own status column.
+    command.downgrade(migration_config, THREADS)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM comment_pins").fetchall() == [
+            ("pin", "p", 1, 2, 3, "Public"),
+        ]
+        assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

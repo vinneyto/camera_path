@@ -1295,6 +1295,18 @@
             "title": "Position",
             "type": "array"
           },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
+          },
           "status": {
             "$ref": "#/components/schemas/CommentThreadStatus"
           },
@@ -1308,6 +1320,7 @@
         "required": [
           "text",
           "position",
+          "scene_object_id",
           "id",
           "status"
         ],
@@ -1333,6 +1346,18 @@
             ],
             "title": "Position",
             "type": "array"
+          },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
           },
           "text": {
             "maxLength": 2000,
@@ -1408,6 +1433,18 @@
             ],
             "title": "Position",
             "type": "array"
+          },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
           },
           "text": {
             "maxLength": 2000,

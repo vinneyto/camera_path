@@ -49,6 +49,7 @@ export function PrimitiveSceneObject({
         <PrimitiveSurface
           parameters={cloud.primitive!}
           name={cloud.id}
+          sceneObjectId={cloud.id}
           hovered={hovered}
           selected={selected}
           onReady={({ bounds }) => setBounds(bounds)}

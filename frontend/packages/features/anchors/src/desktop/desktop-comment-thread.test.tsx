@@ -53,12 +53,14 @@ const pinA: CommentPin = {
   id: "pin-a",
   position: [1, 0, 0],
   text: "Note A",
+  scene_object_id: null,
   status: "not_in_progress",
 };
 const pinB: CommentPin = {
   id: "pin-b",
   position: [2, 0, 0],
   text: "Note B",
+  scene_object_id: null,
   status: "not_in_progress",
 };
 const testClients: QueryClient[] = [];
@@ -138,6 +140,7 @@ function setup({ observePins = false } = {}) {
     body: {
       text: string;
       position?: number[];
+      scene_object_id?: string | null;
       client_message_id: string;
     };
   }[] = [];
@@ -224,6 +227,7 @@ function setup({ observePins = false } = {}) {
           : {
               id: submission.size ? `new-pin-${writes.length}` : "new-pin",
               position: body.position as CommentPin["position"],
+              scene_object_id: body.scene_object_id ?? null,
               text: body.text,
               status: "not_in_progress",
             };
@@ -306,7 +310,11 @@ function setup({ observePins = false } = {}) {
         actions.setActiveTool("comment");
         actions.selectDesktopComment({
           kind: "surface",
-          hit: { position: [3, 4, 5], normal: [0, 1, 0] },
+          hit: {
+            position: [3, 4, 5],
+            normal: [0, 1, 0],
+            sceneObjectId: "instance-a",
+          },
         });
       });
     },
@@ -756,12 +764,14 @@ it("creates a pin with a public first message on Enter and ignores an immediate 
       revision: '"4"',
       body: {
         position: [3, 4, 5],
+        scene_object_id: "instance-a",
         text: "New scene note",
         client_message_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
       },
     },
   ]);
   expect(test.threads.get("new-pin")?.pin.text).toBe("New scene note");
+  expect(test.threads.get("new-pin")?.pin.scene_object_id).toBe("instance-a");
   expect(screen.queryByText(/first message is public/i)).toBeNull();
   expect(
     test.client.getQueryState(projectKeys.detail(projectId))?.isInvalidated,

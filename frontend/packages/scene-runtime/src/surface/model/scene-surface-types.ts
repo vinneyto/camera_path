@@ -16,6 +16,8 @@ export interface SceneSurfaceBounds {
 export interface SceneSurfaceHit {
   normal: SceneSurfacePoint;
   position: SceneSurfacePoint;
+  /** Project instance that owns the intersected surface, if attributable. */
+  sceneObjectId?: string;
   /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */
   resolveSurfaceNormal?: () => SceneSurfacePoint | null;
 }
@@ -46,6 +48,8 @@ export interface SceneSurfaceProps extends Omit<
   /** Lighten this cloud only, without changing its source or transform. */
   hovered?: boolean;
   selected?: boolean;
+  /** Project instance ID supplied by the owner of this surface. */
+  sceneObjectId?: string;
   /** Controls R3F pointer events; the object remains available to scene raycasts. */
   raycastable?: boolean;
   /** Preload and report readiness without attaching the same Object3D twice. */

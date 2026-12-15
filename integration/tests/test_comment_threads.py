@@ -8,6 +8,7 @@ from contextlib import closing
 from uuid import uuid4
 
 import pytest
+from test_library import upload
 
 PINS = "/comment-pins"
 CREATE = PINS + "/thread"
@@ -64,7 +65,8 @@ def test_plain_note_and_manual_reply_stay_on_their_pin(editor):
 
     listing = editor.request("GET", project.path + PINS, auth=False).json()
     assert sorted(p["text"] for p in listing) == ["Desktop note", "Separate pin"]
-    assert all(p.keys() == {"id", "position", "text", "status"} for p in listing)
+    assert all(p.keys() == {"id", "position", "text", "status", "scene_object_id"} for p in listing)
+    assert all(p["scene_object_id"] is None for p in listing)
     editor.request("GET", other.path + thread, 404)
     other_before = other.get().headers["etag"]
     other.mutate("POST", thread, 404, json=note("Wrong project"))
@@ -258,7 +260,7 @@ def test_solution_append_failure_rolls_back_status_and_revision(editor):
     assert comment_counts(editor) == (1, 1, 1)
 
 
-def test_replay_preserves_the_pre_workflow_receipt_format(editor):
+def test_replay_preserves_old_receipts_with_omitted_or_null_scene_object(editor):
     project = editor.project()
     first = note("First", position=[1.0, 2.0, 3.0])
     original = project.get().headers["etag"]
@@ -288,7 +290,92 @@ def test_replay_preserves_the_pre_workflow_receipt_format(editor):
             ).json()
             == response
         )
+    assert (
+        editor.request(
+            "POST",
+            project.path + CREATE,
+            201,
+            json={**first, "scene_object_id": None},
+            headers={"If-Match": original},
+        ).json()
+        == saved
+    )
+    instance = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()
+    project.mutate("POST", CREATE, 409, json={**first, "scene_object_id": instance["id"]})
     assert comment_counts(editor) == (1, 2, 2)
+
+
+def test_associations_distinguish_instances_and_survive_object_deletion(editor):
+    project, other = editor.project(), editor.project()
+    asset = upload(editor)
+
+    def place(target, x):
+        return target.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"library_asset_id": asset["id"], "position": [x, 0, 0]},
+        ).json()["id"]
+
+    first, second, foreign = place(project, 1), place(project, 2), place(other, 3)
+    original = project.get().headers["etag"]
+    draft = note("First instance", position=[1.25, 2, 3], scene_object_id=first)
+    pin_body = {k: v for k, v in draft.items() if k != "client_message_id"}
+    for path, body in ((CREATE, draft), (PINS, pin_body)):
+        for invalid in (foreign, asset["id"], "missing"):
+            rejected = project.mutate("POST", path, 409, json={**body, "scene_object_id": invalid})
+            assert rejected.json()["code"] == "reference_conflict"
+    assert comment_counts(editor) == (0, 0, 0)
+    assert project.get().headers["etag"] == original
+
+    saved = project.mutate("POST", CREATE, 201, json=draft).json()
+    one = saved["pin"]
+    assert one["scene_object_id"] == first
+    two = project.mutate(
+        "POST",
+        PINS,
+        201,
+        json={
+            "text": "Second instance",
+            "position": [2.25, 2, 3],
+            "scene_object_id": second,
+        },
+    ).json()
+    assert two["scene_object_id"] == second
+    thread = pin_thread(one["id"])
+    reply = project.mutate("POST", thread, 201, json=note("Keep this reply")).json()
+    assert reply["pin"] == one
+    for different in (second, None):
+        project.mutate("POST", CREATE, 409, json={**draft, "scene_object_id": different})
+
+    editor.stop()
+    editor.start()
+    assert {p["id"]: p for p in project.get(PINS).json()} == {one["id"]: one, two["id"]: two}
+    assert project.get(pin_thread(two["id"])).json()["pin"] == two
+    project.mutate("PATCH", f"/scene-objects/{first}", json={"position": [8, 0, 0]})
+    assert project.get(thread).json()["pin"] == one
+    removed = project.mutate("DELETE", f"/scene-objects/{first}", 204)
+    remaining = {**one, "scene_object_id": None}
+    history = project.get(thread)
+    assert history.headers["etag"] == removed.headers["etag"]
+    assert history.json() == {"pin": remaining, "messages": [saved["message"], reply["message"]]}
+    replay = editor.request(
+        "POST", project.path + CREATE, 201, json=draft, headers={"If-Match": original}
+    )
+    assert replay.json() == {**saved, "pin": remaining}
+    assert replay.headers["etag"] == removed.headers["etag"]
+    project.mutate("POST", CREATE, 409, json={**draft, "scene_object_id": None})
+
+    editor.request("DELETE", f"/api/v1/library/{asset['id']}", 204)
+    public = editor.request("GET", project.path + PINS, auth=False).json()
+    assert {p["id"]: p for p in public} == {
+        one["id"]: remaining,
+        two["id"]: {**two, "scene_object_id": None},
+    }
+    assert project.get(thread).json() == history.json()
+    assert comment_counts(editor) == (2, 3, 2)
 
 
 def test_atomic_editor_submission_and_idempotent_replays(editor):

@@ -79,6 +79,7 @@ export function MobilePointSheet({
       await comment.mutateAsync({
         kind: "create",
         position: surface.hit.position,
+        sceneObjectId: surface.modelId,
         text,
       });
       onClose();

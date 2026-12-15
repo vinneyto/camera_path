@@ -23,6 +23,7 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
+    CommentSceneObjectId,
     CommentText,
     comment_time,
     insert_pin,
@@ -41,6 +42,7 @@ class CommentThreadMessageCreate(BaseModel):
 
 class CommentThreadCreate(CommentThreadMessageCreate):
     position: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+    scene_object_id: CommentSceneObjectId = None
 
 
 class CommentThreadMessage(BaseModel):
@@ -143,7 +145,11 @@ class CommentThreads:
         data: CommentThreadMessageCreate | CommentThreadCreate,
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
-        payload = json.dumps([pin_id, data.model_dump(mode="json")], sort_keys=True)
+        fields = data.model_dump(mode="json")
+        # Omitted and explicit null both use the digest from before associations.
+        if fields.get("scene_object_id") is None:
+            fields.pop("scene_object_id", None)
+        payload = json.dumps([pin_id, fields], sort_keys=True)
         digest = hashlib.sha256(payload.encode()).hexdigest()
         async with self.sessions.begin() as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
@@ -178,7 +184,11 @@ class CommentThreads:
             revision = await advance_project_revision(session, project_id, expected)
             if isinstance(data, CommentThreadCreate):
                 pin, message = await insert_pin(
-                    session, project_id, CommentPinCreate(text=data.text, position=data.position)
+                    session,
+                    project_id,
+                    CommentPinCreate(
+                        text=data.text, position=data.position, scene_object_id=data.scene_object_id
+                    ),
                 )
             else:
                 assert pin_id is not None
