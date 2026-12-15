@@ -62,7 +62,12 @@ class ProjectEventSource extends EventTarget {
 
 function Scene() {
   useProjectUpdates(projectId, true);
-  return <DesktopCommentsScene />;
+  return (
+    <>
+      <canvas aria-label="Scene canvas" />
+      <DesktopCommentsScene />
+    </>
+  );
 }
 
 function setup({ holdInitial = false } = {}) {
@@ -126,7 +131,13 @@ function setup({ holdInitial = false } = {}) {
   return {
     actions,
     reads,
+    store,
     releaseInitial: initial.resolve,
+    removeWaitingPin() {
+      pins.shift();
+      revision++;
+      act(() => ProjectEventSource.current.revision(revision));
+    },
     setWaitingPinStatus(status: CommentThreadStatus) {
       pins[0] = { ...pins[0], status };
       revision++;
@@ -137,6 +148,8 @@ function setup({ holdInitial = false } = {}) {
 
 const statusDot = (marker: HTMLElement) =>
   marker.querySelector("[data-comment-status]");
+const markerHovered = (marker: HTMLElement) =>
+  marker.firstElementChild?.hasAttribute("data-hovered");
 
 afterEach(() => {
   cleanup();
@@ -201,6 +214,119 @@ it("preserves the existing selection indicator and marker action with a status d
   fireEvent.click(done);
   expect(done.getAttribute("aria-expanded")).toBe("true");
   expect(statusDot(done)?.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("uses the shared hover target to darken only the active comment without opening it", async () => {
+  const { actions, store } = setup();
+  const waiting = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  const done = screen.getByRole("button", { name: "Open comment: Done note" });
+
+  act(() => actions.hoverObject({ id: "model" }));
+  fireEvent.pointerOver(waiting, { pointerType: "mouse" });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBe(
+    "comment:waiting",
+  );
+  expect(markerHovered(waiting)).toBe(true);
+  expect(markerHovered(done)).toBe(false);
+
+  fireEvent.pointerOut(waiting, { relatedTarget: done, pointerType: "mouse" });
+  fireEvent.pointerOver(done, { relatedTarget: waiting, pointerType: "mouse" });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBe(
+    "comment:done",
+  );
+  expect(markerHovered(waiting)).toBe(false);
+  expect(markerHovered(done)).toBe(true);
+  expect(done.getAttribute("aria-expanded")).toBe("false");
+  expect(statusDot(done)?.getAttribute("data-comment-status")).toBe("done");
+  expect(store.getState().desktopCommentSelection).toBeNull();
+  expect(store.getState().sceneInteraction.selectedObjectId).toBeNull();
+
+  fireEvent.pointerOut(done, { pointerType: "mouse" });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+  expect(markerHovered(done)).toBe(false);
+
+  act(() => actions.hoverObject({ id: "comment:done" }));
+  expect(markerHovered(done)).toBe(true);
+  fireEvent.click(done);
+  expect(done.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.pointerOut(done, { pointerType: "mouse" });
+  expect(markerHovered(done)).toBe(false);
+  expect(done.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("keeps the pin hovered after the canvas leave without needing another move", async () => {
+  const { actions, store } = setup();
+  const waiting = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  const canvas = screen.getByLabelText("Scene canvas");
+  canvas.addEventListener("pointerleave", () =>
+    actions.hoverObject({ id: null }),
+  );
+  act(() => actions.hoverObject({ id: "model" }));
+
+  // A DOM boundary change may have no pointermove. The outgoing pointerout
+  // precedes the canvas's native leave cleanup and the incoming pointerover.
+  fireEvent.pointerOut(canvas, {
+    relatedTarget: waiting,
+    pointerType: "mouse",
+  });
+  act(() => {
+    canvas.dispatchEvent(
+      new PointerEvent("pointerleave", {
+        relatedTarget: waiting,
+        pointerType: "mouse",
+      }),
+    );
+  });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+  fireEvent.pointerOver(waiting, {
+    relatedTarget: canvas,
+    pointerType: "mouse",
+  });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBe(
+    "comment:waiting",
+  );
+  expect(markerHovered(waiting)).toBe(true);
+});
+
+it("clears hover when the pin disappears without waiting for pointerout", async () => {
+  const { actions, removeWaitingPin, store } = setup();
+  const waiting = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  act(() => actions.hoverObject({ id: "comment:waiting" }));
+  removeWaitingPin();
+  await waitFor(() => expect(waiting.isConnected).toBe(false));
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+});
+
+it("does not hover for touch or drags and never clears another target from a late leave or teardown", async () => {
+  const { actions, removeWaitingPin, store } = setup();
+  const waiting = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  fireEvent.pointerOver(waiting, { pointerType: "touch" });
+  fireEvent.pointerMove(waiting, { pointerType: "mouse", buttons: 1 });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+  waiting.focus();
+  expect(document.activeElement).toBe(waiting);
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+
+  fireEvent.pointerMove(waiting, { pointerType: "pen" });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBe(
+    "comment:waiting",
+  );
+  fireEvent.pointerCancel(waiting, { pointerType: "pen" });
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();
+
+  act(() => actions.hoverObject({ id: "model" }));
+  fireEvent.pointerOut(waiting, { pointerType: "mouse" });
+  removeWaitingPin();
+  await waitFor(() => expect(waiting.isConnected).toBe(false));
+  expect(store.getState().sceneInteraction.hoveredObjectId).toBe("model");
 });
 
 it("catches up a delayed first pin-list read to the revision announced while no thread is open", async () => {

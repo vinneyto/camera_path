@@ -52,6 +52,7 @@ export function DesktopCommentsScene() {
       {pins.map((pin) => (
         <MobilePointMarker
           key={pin.id}
+          commentId={pin.id}
           buttonId={`desktop-comment-pin-${pin.id}`}
           position={pin.position}
           text={pin.text}
