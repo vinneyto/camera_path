@@ -10,6 +10,7 @@ from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.library_storage import LibraryStorage
 from camera_path.services.revisions import advance_project_revision
+from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_primitives import PrimitiveJson, ScenePrimitive
 from camera_path.services.scene_transforms import (
     normalize_quaternion,
@@ -35,6 +36,7 @@ class SceneObject(BaseModel):
     library_asset_file_id: str | None
     primitive: PrimitiveJson | None = None
     sort_order: int
+    light: SceneLight | None = None
     visible: bool
     position: Vec3
     quaternion: Quaternion
@@ -49,6 +51,7 @@ class SceneObjectCreate(BaseModel):
     library_asset_id: str | None = None
     library_asset_file_id: str | None = None
     primitive: PrimitiveJson | None = None
+    light: SceneLight | None = None
     parent_id: str | None = None
     # Omitted transforms snapshot library defaults. Explicit values are canonical local TRS.
     position: Vec3 | None = None
@@ -57,10 +60,22 @@ class SceneObjectCreate(BaseModel):
 
     @model_validator(mode="after")
     def require_source(self):
-        if (self.library_asset_id is None) == (self.primitive is None):
-            raise ValueError("Specify exactly one of library_asset_id and primitive")
-        if self.primitive is not None and self.library_asset_file_id is not None:
-            raise ValueError("A primitive cannot reference a library asset file")
+        if (
+            sum(
+                source is not None for source in (self.library_asset_id, self.primitive, self.light)
+            )
+            != 1
+        ):
+            raise ValueError("Specify exactly one of library_asset_id, primitive and light")
+        if self.library_asset_id is None and self.library_asset_file_id is not None:
+            raise ValueError("Only Library placements can reference a Library asset file")
+        if self.light is not None and (
+            self.parent_id is not None
+            or self.quaternion is not None
+            or self.scale is not None
+            or (self.position is not None and self.light.type != "point")
+        ):
+            raise ValueError("Lights are root objects; only point lights have a position")
         return self
 
 
@@ -73,6 +88,7 @@ class SceneObjectUpdate(BaseModel):
     position: Vec3 | None = None
     quaternion: Quaternion | None = None
     scale: Scale3 | None = None
+    light: SceneLight | None = None
 
     @model_validator(mode="after")
     def require_change(self):
@@ -115,6 +131,7 @@ class SceneObjectService:
             library_asset_id=record.library_asset_id,
             library_asset_file_id=record.library_asset_file_id,
             primitive=record.primitive,
+            light=record.light,
             name=record.name,
             format=file.format if file else None,
             sort_order=record.sort_order,
@@ -140,7 +157,13 @@ class SceneObjectService:
     ) -> tuple[SceneObject, int]:
         try:
             async with self.repository.sessions.begin() as session:
-                if data.primitive is not None:
+                if data.light is not None:
+                    asset_id, file_id, name = None, None, f"{data.light.type.capitalize()} light"
+                    position = data.position or (
+                        (2, 3, 2) if data.light.type == "point" else (0, 0, 0)
+                    )
+                    quaternion, scale = (0, 0, 0, 1), (1, 1, 1)
+                elif data.primitive is not None:
                     primitive = ScenePrimitive.model_validate_json(data.primitive)
                     asset_id, file_id, name = None, None, primitive.type.capitalize()
                     position = data.position or (0, 0, 0)
@@ -194,6 +217,7 @@ class SceneObjectService:
                     data.parent_id,
                     transform.model_dump(exclude_unset=True),
                     primitive=data.primitive,
+                    light=data.light.model_dump(mode="json") if data.light is not None else None,
                 )
                 if on_commit is not None:
                     await on_commit(session, record)
@@ -217,7 +241,7 @@ class SceneObjectService:
             async with self.repository.sessions.begin() as session:
                 revision = await advance_project_revision(session, project_id, expected)
                 record = await self.repository.update(
-                    session, project_id, object_id, data.model_dump(exclude_unset=True)
+                    session, project_id, object_id, data.model_dump(mode="json", exclude_unset=True)
                 )
                 if on_commit is not None:
                     await on_commit(session, record)

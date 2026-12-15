@@ -28,6 +28,7 @@ async def read_scene_state(
             "name": r.name,
             "library_asset_id": r.library_asset_id,
             "primitive": json.loads(r.primitive) if r.primitive is not None else None,
+            **({"light": r.light} if r.light is not None else {}),
             "parent_id": r.parent_id,
             "visible": r.visible,
             **{

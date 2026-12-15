@@ -5,10 +5,14 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { AmbientSceneLight } from './ambientSceneLight';
+import type { DirectionalSceneLight } from './directionalSceneLight';
+import type { PointSceneLight } from './pointSceneLight';
 
 export interface SceneObjectCreate {
   library_asset_file_id?: string | null;
   library_asset_id?: string | null;
+  light?: AmbientSceneLight | PointSceneLight | DirectionalSceneLight | null;
   parent_id?: string | null;
   position?: [number, number, number] | null;
   primitive?: string | null;

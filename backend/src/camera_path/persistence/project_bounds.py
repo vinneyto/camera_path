@@ -25,6 +25,7 @@ _objects = sa.table(
             "primitive",
             "library_asset_id",
             "library_asset_file_id",
+            "light",  # Only referenced by the runtime query, never by the 0045 backfill.
             *(column for columns in _TRANSFORM_COLUMNS.values() for column in columns),
         )
     ),
@@ -120,6 +121,11 @@ def calculate_project_bbox(entries) -> dict | None:
 
 async def refresh_project_bbox(session: AsyncSession, project_id: str) -> None:
     await session.flush()  # Core projections do not autoflush pending ORM geometry edits.
-    rows = await session.execute(scene_bounds_inputs.where(_objects.c.project_id == project_id))
+    rows = await session.execute(
+        scene_bounds_inputs.where(
+            _objects.c.project_id == project_id,
+            _objects.c.light.is_(None),
+        )
+    )
     bbox = calculate_project_bbox(rows.mappings())
     await session.execute(projects.update().where(projects.c.id == project_id).values(bbox=bbox))

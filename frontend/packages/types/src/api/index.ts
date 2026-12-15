@@ -8,6 +8,7 @@
 
 export * from './aimTimeline';
 export * from './aimTimelineKeyframes';
+export * from './ambientSceneLight';
 export * from './anchor';
 export * from './anchorAssetReplacement';
 export * from './anchorCreate';
@@ -91,6 +92,7 @@ export * from './deviceChallenge';
 export * from './deviceDecision';
 export * from './deviceError';
 export * from './deviceExchange';
+export * from './directionalSceneLight';
 export * from './editImageInput';
 export * from './editImagePass';
 export * from './errorResponse';
@@ -161,6 +163,7 @@ export * from './passPublication';
 export * from './passState';
 export * from './passStateOutputs';
 export * from './passStateStatus';
+export * from './pointSceneLight';
 export * from './projectCoverUpdate';
 export * from './projectCreate';
 export * from './projectMetadata';

@@ -3,7 +3,7 @@ import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/down
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useRef } from "react";
-import { Box3, LoadingManager, Sphere, type Group } from "three";
+import { Box3, LoadingManager, Mesh, Sphere, type Group } from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { disposeGlb } from "./dispose-glb";
 import { meshSurfaceHit } from "./mesh-surface-hit";
@@ -108,6 +108,17 @@ export function GlbSurface({
       if (box.isEmpty() || !Number.isFinite(sphere.radius)) {
         throw new Error("The GLB has no visible geometry bounds");
       }
+      resource.scene.traverse((object) => {
+        if (!(object instanceof Mesh)) return;
+        const materials = Array.isArray(object.material)
+          ? object.material
+          : [object.material];
+        // Blended materials would cast opaque silhouettes in the shadow map.
+        object.castShadow = materials.every(
+          (material) => !material.transparent,
+        );
+        object.receiveShadow = true;
+      });
       target.add(resource.scene);
       reportReady({
         bounds: {

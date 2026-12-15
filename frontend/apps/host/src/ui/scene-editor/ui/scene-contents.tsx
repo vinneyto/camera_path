@@ -2,6 +2,7 @@
 import { Slot } from "@camera-path/slots";
 
 import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
+import { useSceneModels } from "@camera-path/api/resources";
 import { useUserSettings } from "@camera-path/store";
 import {
   SceneSurfaceProvider,
@@ -20,10 +21,7 @@ import { useState } from "react";
 import { frameSurface } from "./frame-surface";
 import { SceneHoverEffect } from "./scene-hover-effect";
 import { SceneSelectEffect } from "./scene-select-effect";
-import {
-  SCENE_DIRECTIONAL_LIGHT_POSITION,
-  SCENE_SHADOW_MAP_SIZE,
-} from "../constants";
+import { SCENE_DIRECTIONAL_LIGHT_POSITION } from "../constants";
 import { selectSceneLighting } from "../selectors/select-scene-lighting";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 export function SceneContents({
@@ -39,6 +37,10 @@ export function SceneContents({
 }) {
   const camera = useThree((s) => s.camera);
   const lighting = selectSceneLighting(dark);
+  const sceneObjects = useSceneModels();
+  const hasCustomLighting = sceneObjects.data?.data.some(
+    (object) => object.visible && object.light,
+  );
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
   const { canEdit } = useAuth();
@@ -87,6 +89,7 @@ export function SceneContents({
           bottomInset,
           depthSupported,
           radius,
+          surfaceBounds: bounds,
           orbitTarget,
           setOrbitTarget,
           reportBounds,
@@ -98,13 +101,16 @@ export function SceneContents({
           <SceneHoverEffect />
           <SceneSelectEffect />
           <Slot name="project.scene" />
-          <ambientLight intensity={lighting.ambient} />
-          <directionalLight
-            castShadow
-            intensity={lighting.directional}
-            position={SCENE_DIRECTIONAL_LIGHT_POSITION}
-            shadow-mapSize={SCENE_SHADOW_MAP_SIZE}
-          />
+          {!hasCustomLighting && (
+            <>
+              <ambientLight intensity={lighting.ambient} />
+              {/* Legacy project meshes did not cast or receive shadows. */}
+              <directionalLight
+                intensity={lighting.directional}
+                position={SCENE_DIRECTIONAL_LIGHT_POSITION}
+              />
+            </>
+          )}
         </TrajectoryPoseProvider>
       </SceneServicesProvider>
     </SceneSurfaceProvider>

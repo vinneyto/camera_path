@@ -46,6 +46,13 @@ an instance. Use **Scene objects** to select a placement from the hierarchy and 
 its name, parent, visibility, and scale. The viewport's move and rotate tools edit the
 selected placement. Each placement references the Library file independently.
 
+Editors can also add ambient, point and directional lights from **Scene objects**. Select a light
+and **Save** to apply its color, intensity and (for point lights) position or (for directional lights)
+direction of travel. **Cast Shadows** changes mesh shadows independently of illumination and is
+available for point and directional lights only. Visible custom lights replace the built-in lighting;
+hiding or removing the last one restores the defaults. Lights don't affect picking or framing, and
+mesh shadows do not extend to Gaussian splats.
+
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
 splat downloads run in parallel. Each splat appears independently after its Rust/WASM
 mipmap cut is ready to render. Pending visible instances show a horizontal loading ring at their

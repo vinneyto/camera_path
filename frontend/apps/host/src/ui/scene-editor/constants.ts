@@ -6,4 +6,3 @@ export const SCENE_LIGHT_INTENSITY = {
 } as const;
 
 export const SCENE_DIRECTIONAL_LIGHT_POSITION: Vec3 = [5, 8, 4];
-export const SCENE_SHADOW_MAP_SIZE: [number, number] = [1024, 1024];
