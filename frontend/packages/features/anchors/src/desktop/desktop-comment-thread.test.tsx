@@ -29,6 +29,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
@@ -342,6 +343,8 @@ it("focuses a different cached reply while a save is in flight without allowing 
     type("Another draft");
     expect(field().value).toBe("Another draft");
     expect(send().disabled).toBe(true);
+    fireEvent.keyDown(field(), { key: "Enter" });
+    expect(test.writes).toHaveLength(1);
     test.otherControl.focus();
   } finally {
     await release();
@@ -450,7 +453,7 @@ it("does not refocus after saving a draft, but focuses that pin when explicitly 
   expect(document.activeElement).toBe(field());
 });
 
-it("creates a pin with a public first message and ignores an immediate second submit", async () => {
+it("creates a pin with a public first message on Enter and ignores an immediate second Enter", async () => {
   const test = setup();
   test.client.setQueryData(projectKeys.detail(projectId), {
     status: 200,
@@ -461,12 +464,15 @@ it("creates a pin with a public first message and ignores an immediate second su
   expect(screen.getByText(/first message is public/i)).toBeTruthy();
   expect(screen.queryByRole("combobox")).toBeNull();
   type("  New scene note  ");
-  const form = send().form!;
+  const composer = field();
+  expect(document.activeElement).toBe(composer);
   act(() => {
-    fireEvent.submit(form);
-    fireEvent.submit(form);
+    fireEvent.keyDown(composer, { key: "Enter" });
+    fireEvent.keyDown(composer, { key: "Enter", repeat: true });
   });
-  expect(await screen.findByText("New scene note")).toBeTruthy();
+  expect(
+    await within(await screen.findByRole("list")).findByText("New scene note"),
+  ).toBeTruthy();
   expect(test.store.getState().desktopCommentSelection).toEqual({
     kind: "comment",
     id: "new-pin",
@@ -488,6 +494,44 @@ it("creates a pin with a public first message and ignores an immediate second su
     test.client.getQueryState(projectKeys.detail(projectId))?.isInvalidated,
   ).toBe(true);
   expect(test.reads).toContain(`${pinsUrl}/new-pin/thread`);
+});
+
+it("sends a reply on Enter only from the focused composer and leaves Shift+Enter and IME confirmation alone", async () => {
+  const test = setup();
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+
+  type("  ");
+  expect(send().disabled).toBe(true);
+  fireEvent.keyDown(field(), { key: "Enter" });
+  expect(test.writes).toEqual([]);
+
+  type("Two lines");
+  test.otherControl.focus();
+  fireEvent.keyDown(test.otherControl, { key: "Enter" });
+  field().focus();
+  expect(fireEvent.keyDown(field(), { key: "Enter", shiftKey: true })).toBe(
+    true,
+  );
+  expect(fireEvent.keyDown(field(), { key: "Enter", isComposing: true })).toBe(
+    true,
+  );
+  expect(test.writes).toEqual([]);
+
+  // The DOM harness does not insert the native Shift+Enter newline.
+  type("Two lines\nSecond line");
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await within(screen.getByRole("list")).findByText("Two lines Second line");
+  expect(test.writes).toEqual([
+    {
+      url: `${pinsUrl}/pin-a/thread`,
+      revision: '"4"',
+      body: {
+        text: "Two lines\nSecond line",
+        client_message_id: expect.any(String),
+      },
+    },
+  ]);
 });
 
 it("appends an ordinary reply and follows another editor's reply without refreshing a closed thread", async () => {
