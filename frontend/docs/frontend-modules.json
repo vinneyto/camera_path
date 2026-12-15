@@ -1916,6 +1916,7 @@
         "packages/features/anchors/src/scene/anchor-marker-content.tsx",
         "packages/features/anchors/src/scene/anchor-marker.tsx",
         "packages/features/anchors/src/scene/anchor-selection-collider.tsx",
+        "packages/features/anchors/src/scene/observe-anchor-marker-transform.ts",
         "packages/features/anchors/src/scene/scene.tsx",
         "packages/features/anchors/src/scene/use-marker-drag.ts",
         "packages/features/anchors/src/selectors/select-anchor-marker-appearance.ts",

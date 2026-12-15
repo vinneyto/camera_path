@@ -10,7 +10,6 @@ import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
 import { cn } from "@camera-path/ui-kit/lib/cn";
 import {
   ANCHOR_ICON_STROKE_WIDTH,
-  ANCHOR_LABEL_DISTANCE_FACTOR,
   ANCHOR_MARKER_HIT_POSITION,
   ANCHOR_MARKER_HIT_RADIUS,
   ANCHOR_MARKER_HIT_SEGMENTS,
@@ -18,6 +17,7 @@ import {
 import { selectAnchorMarkerAppearance } from "../selectors/select-anchor-marker-appearance";
 import { AnchorSelectionCollider } from "./anchor-selection-collider";
 import { AnchorGenerationIndicator } from "./anchor-generation-indicator";
+import { observeAnchorMarkerTransform } from "./observe-anchor-marker-transform";
 
 export interface AnchorMarkerProps extends Omit<
   ThreeElements["group"],
@@ -103,7 +103,7 @@ export function AnchorMarkerContent({
         </mesh>
       )}
       <Html
-        distanceFactor={ANCHOR_LABEL_DISTANCE_FACTOR}
+        ref={observeAnchorMarkerTransform}
         style={{ pointerEvents: "none" }}
         zIndexRange={ANCHOR_ICON_Z_INDEX_RANGE}
       >
@@ -120,7 +120,7 @@ export function AnchorMarkerContent({
           {!previewComment && (
             <span
               className={cn(
-                "absolute bottom-3 left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-[9px] font-semibold leading-none text-foreground shadow-sm",
+                "absolute bottom-3 left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-xs font-semibold leading-none text-foreground shadow-sm",
                 appearance.labelBorderClass,
               )}
             >
