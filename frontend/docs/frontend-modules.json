@@ -327,7 +327,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 168,
+            "line": 175,
             "column": 5
           },
           "usages": [
@@ -423,7 +423,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 172,
+            "line": 179,
             "column": 5
           },
           "usages": [
@@ -441,7 +441,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 160,
+            "line": 167,
             "column": 5
           },
           "usages": [
@@ -790,6 +790,24 @@
           ]
         },
         {
+          "name": "useCommentPinMutation.onDeleteConfirmed",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
+            "line": 21,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
+              "line": 52,
+              "column": 7,
+              "expression": "options.onDeleteConfirmed"
+            }
+          ]
+        },
+        {
           "name": "useEditorActions",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -1057,7 +1075,7 @@
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
-              "line": 20,
+              "line": 23,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -1896,7 +1914,7 @@
             {
               "name": "DesktopCommentOverlay",
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 16,
+              "line": 17,
               "column": 1
             }
           ],
@@ -1920,6 +1938,24 @@
       },
       "actions": [
         {
+          "name": "createEditorActions.closeDeletedDesktopComment",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 134,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
+              "line": 25,
+              "column": 24,
+              "expression": "closeDeletedDesktopComment"
+            }
+          ]
+        },
+        {
           "name": "createEditorActions.closeDesktopComment",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1931,19 +1967,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 25,
+              "line": 31,
               "column": 34,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 26,
+              "line": 32,
               "column": 18,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 59,
+              "line": 86,
               "column": 22,
               "expression": "closeDesktopComment"
             }
@@ -1955,7 +1991,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 154,
+            "line": 161,
             "column": 5
           },
           "usages": [
@@ -1985,7 +2021,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 134,
+            "line": 141,
             "column": 5
           },
           "usages": [
@@ -2075,7 +2111,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 143,
+            "line": 150,
             "column": 5
           },
           "usages": [
@@ -2135,10 +2171,16 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
-            "line": 19,
+            "line": 20,
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
+              "line": 24,
+              "column": 20,
+              "expression": "useCommentPinMutation"
+            },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
               "line": 46,
@@ -2177,8 +2219,8 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 20,
-              "column": 35,
+              "line": 22,
+              "column": 5,
               "expression": "useEditorActions"
             },
             {
@@ -2341,7 +2383,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 18,
+              "line": 19,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2395,7 +2437,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 22,
+              "line": 28,
               "column": 16,
               "expression": "useCommentPins(!mobile && selection?.kind === \"comment\")"
             },
@@ -2541,7 +2583,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 19,
+              "line": 20,
               "column": 21,
               "expression": "useDesktopCommentSelection()"
             },
@@ -4662,7 +4704,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 168,
+            "line": 175,
             "column": 5
           },
           "usages": [
@@ -4728,7 +4770,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 172,
+            "line": 179,
             "column": 5
           },
           "usages": [
@@ -4776,7 +4818,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 182,
+            "line": 189,
             "column": 5
           },
           "usages": [

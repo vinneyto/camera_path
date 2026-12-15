@@ -9,7 +9,11 @@ import {
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
-import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import {
+  useDesktopCommentFrame,
+  ViewportProvider,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   createEditorStore,
   EditorStoreProvider,
@@ -34,12 +38,12 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
-const identity = vi.hoisted(() => ({ canEdit: true }));
+const identity = vi.hoisted(() => ({ canEdit: true, mobile: false }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => identity,
 }));
 vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
-  useMobileScene: () => false,
+  useMobileScene: () => identity.mobile,
 }));
 
 const projectId = "thread-project";
@@ -74,19 +78,24 @@ class TestEventSource extends EventTarget {
   close() {}
 }
 
-function Scene() {
+function Scene({ observePins }: { observePins: boolean }) {
   useProjectUpdates(projectId, true);
+  const frame = useDesktopCommentFrame();
+  const pins = useCommentPins(observePins);
   return (
     <>
       <button>Scene control</button>
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
+      <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      {pins.data?.status === 200 &&
+        pins.data.data.map(({ id }) => <span key={id}>Scene marker {id}</span>)}
       <DesktopCommentOverlay />
     </>
   );
 }
 
-function setup() {
+function setup({ observePins = false } = {}) {
   let revision = 4;
   let nextError: "network" | "server" | "stale" | "missing" | undefined;
   const threads = new Map<string, CommentThread>([
@@ -122,8 +131,12 @@ function setup() {
     };
   }[] = [];
   const reads: string[] = [];
+  const deletes: { url: string; revision: string | null }[] = [];
   const delayedThreads = new Map<string, Promise<void>>();
   let delayedWrite: Promise<void> | undefined;
+  let delayedPinRefresh: Promise<void> | undefined;
+  let deleteError: string | undefined;
+  let failPinRefresh = false;
   function json(body: unknown, status = 200) {
     return Response.json(body, { status, headers: { ETag: `"${revision}"` } });
   }
@@ -133,8 +146,12 @@ function setup() {
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
         reads.push(input);
-        if (input === pinsUrl)
-          return json([...threads.values()].map(({ pin }) => pin));
+        if (input === pinsUrl) {
+          if (delayedPinRefresh) await delayedPinRefresh;
+          return failPinRefresh
+            ? json({ detail: "Failed to refresh pins" }, 503)
+            : json([...threads.values()].map(({ pin }) => pin));
+        }
         if (input === root) return json({ id: projectId, revision });
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         if (pinId && threads.has(pinId)) {
@@ -142,6 +159,21 @@ function setup() {
           if (delayed) await delayed;
           return json(threads.get(pinId));
         }
+      }
+      if (options.method === "DELETE") {
+        deletes.push({
+          url: input,
+          revision: new Headers(options.headers).get("If-Match"),
+        });
+        if (delayedWrite) await delayedWrite;
+        if (deleteError) return json({ detail: deleteError }, 409);
+        const id = input.match(/\/comment-pins\/([^/]+)$/)?.[1];
+        if (!id || !threads.delete(id))
+          throw Error(`Unexpected delete: ${input}`);
+        return new Response(null, {
+          status: 204,
+          headers: { ETag: `"${++revision}"` },
+        });
       }
       if (options.method === "POST") {
         const body = JSON.parse(
@@ -212,7 +244,7 @@ function setup() {
         <EditorActionsProvider actions={actions}>
           <QueryClientProvider client={client}>
             <ViewportProvider>
-              <Scene />
+              <Scene observePins={observePins} />
             </ViewportProvider>
           </QueryClientProvider>
         </EditorActionsProvider>
@@ -222,6 +254,7 @@ function setup() {
   const mounted = render(view());
   return {
     client,
+    deletes,
     reads,
     store,
     threads,
@@ -266,6 +299,20 @@ function setup() {
       identity.canEdit = false;
       mounted.rerender(view());
     },
+    failDeletion(detail: string) {
+      deleteError = detail;
+    },
+    failPinRefresh() {
+      failPinRefresh = true;
+    },
+    delayPinRefresh() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      delayedPinRefresh = promise;
+      return async () => {
+        delayedPinRefresh = undefined;
+        await act(async () => resolve());
+      };
+    },
     fail(error: NonNullable<typeof nextError>) {
       nextError = error;
     },
@@ -294,7 +341,144 @@ afterEach(() => {
   for (const client of testClients.splice(0)) client.clear();
   forgetProjectRevision(projectId);
   identity.canEdit = true;
+  identity.mobile = false;
   vi.unstubAllGlobals();
+});
+
+const deleteComment = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: "Delete comment" });
+const closeComment = () =>
+  screen.getByRole("button", { name: "Close comment" });
+const commentFrame = () => screen.getByTestId("comment-frame").textContent;
+
+it("deletes the displayed pin and clears its panel and projection even if the list refresh fails", async () => {
+  const test = setup({ observePins: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  expect(commentFrame()).toBe("1,0,0");
+
+  const remove = deleteComment();
+  expect(remove.nextElementSibling).toBe(closeComment());
+  test.failPinRefresh();
+  fireEvent.click(remove);
+
+  await waitFor(() => {
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(screen.queryByText("Scene marker pin-a")).toBeNull();
+  });
+  expect(screen.getByText("Scene marker pin-b")).toBeTruthy();
+  expect(commentFrame()).toBe("");
+  expect(test.store.getState().desktopCommentSelection).toBeNull();
+  expect(test.deletes).toEqual([
+    { url: `${pinsUrl}/${pinA.id}`, revision: '"4"' },
+  ]);
+  expect(test.threads.has(pinA.id)).toBe(false);
+});
+
+it.each([pinB.id, pinA.id])(
+  "scopes delayed success to the deleted pin after switching to %s",
+  async (selected) => {
+    const test = setup({ observePins: true });
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    await screen.findByText("Scene marker pin-a");
+    const release = test.delayWrite();
+    try {
+      const remove = deleteComment();
+      act(() => {
+        fireEvent.click(remove);
+        fireEvent.click(remove);
+      });
+      await waitFor(() => expect(test.deletes).toHaveLength(1));
+      await waitFor(() => expect(remove.disabled).toBe(true));
+      test.open(pinB.id);
+      await screen.findByText("Editor reply B");
+      if (selected === pinA.id) {
+        test.open(pinA.id);
+        await screen.findByText("Editor reply A");
+      }
+    } finally {
+      await release();
+    }
+    await waitFor(() =>
+      expect(screen.queryByText("Scene marker pin-a")).toBeNull(),
+    );
+    expect(test.deletes).toEqual([
+      { url: `${pinsUrl}/${pinA.id}`, revision: '"4"' },
+    ]);
+    if (selected === pinB.id) {
+      expect(screen.getByText("Editor reply B")).toBeTruthy();
+      expect(test.store.getState().desktopCommentSelection).toEqual({
+        kind: "comment",
+        id: pinB.id,
+      });
+      expect(commentFrame()).toBe("2,0,0");
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole("complementary")).toBeNull(),
+      );
+      expect(test.store.getState().desktopCommentSelection).toBeNull();
+      expect(commentFrame()).toBe("");
+    }
+  },
+);
+
+it("keeps the selected marker and thread on a rejected delete and reports the server error", async () => {
+  const test = setup({ observePins: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  test.failDeletion("The project changed. Refresh and retry.");
+  const remove = deleteComment();
+  const release = test.delayPinRefresh();
+  try {
+    fireEvent.click(remove);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "The project changed. Refresh and retry.",
+    );
+  } finally {
+    await release();
+  }
+  expect(test.store.getState().desktopCommentSelection).toEqual({
+    kind: "comment",
+    id: pinA.id,
+  });
+  expect(commentFrame()).toBe("1,0,0");
+  expect(screen.getByText("Editor reply A")).toBeTruthy();
+  expect(screen.getByText("Scene marker pin-a")).toBeTruthy();
+  expect(remove.disabled).toBe(false);
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(test.deletes).toHaveLength(1);
+});
+
+it("does not offer deletion on a draft, to a viewer or on mobile; X only closes", async () => {
+  const test = setup({ observePins: true });
+  test.create();
+  expect(
+    screen.getByRole("complementary", { name: "New comment" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+  fireEvent.click(closeComment());
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  await screen.findByText("Scene marker pin-a");
+  fireEvent.click(closeComment());
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(screen.getByText("Scene marker pin-a")).toBeTruthy();
+  test.readOnly();
+  test.open(pinA.id);
+  expect(
+    screen.getByRole("complementary", { name: "Comment thread" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Delete comment" })).toBeNull();
+  identity.mobile = true;
+  test.open(pinB.id);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  expect(test.deletes).toEqual([]);
 });
 
 it("focuses the new comment field immediately on entering a draft", () => {
