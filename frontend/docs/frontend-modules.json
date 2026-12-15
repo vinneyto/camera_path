@@ -2099,7 +2099,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 60,
+              "line": 61,
               "column": 23,
               "expression": "selectDesktopComment"
             }

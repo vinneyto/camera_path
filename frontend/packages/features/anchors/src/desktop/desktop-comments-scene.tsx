@@ -55,6 +55,7 @@ export function DesktopCommentsScene() {
           buttonId={`desktop-comment-pin-${pin.id}`}
           position={pin.position}
           text={pin.text}
+          selected={selection?.kind === "comment" && selection.id === pin.id}
           onOpen={
             canOpenPin
               ? () => selectDesktopComment({ kind: "comment", id: pin.id })
