@@ -9,7 +9,7 @@ import { useDesktopCommentSelection } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
 import { DesktopCommentThread } from "./desktop-comment-thread";
@@ -112,7 +112,8 @@ export function DesktopCommentOverlay() {
       panel={{
         title: draft ? "New comment" : "Comment thread",
         position: draft?.hit.position ?? pin?.position,
-        markerHalfExtent: MOBILE_POINT_MARKER_SIZE[selection.kind] / 2,
+        markerHalfExtent:
+          MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
         returnFocusId:
           selection.kind === "comment"
             ? `desktop-comment-pin-${selection.id}`

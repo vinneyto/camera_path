@@ -44,6 +44,23 @@ it("corrects a partially covered marker once, and restores only the horizontal c
     right: pinX - 15,
   });
   expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  // Only the outside selection outline intersects (glyph radius 14, painted
+  // radius 16). The correction must still leave the entire painted pin free.
+  const outlinePanel = {
+    ...panel,
+    right: pinX - 15,
+    markerHalfWidth: 16,
+    markerHalfHeight: 16,
+  };
+  applyCameraViewOffset(
+    camera,
+    width,
+    height,
+    timeline,
+    undefined,
+    outlinePanel,
+  );
+  expect(x(pin, camera)).toBeCloseTo((width + outlinePanel.right) / 2);
   // The marker center clears the panel, but its edge is covered.
   const edgePanel = { ...panel, right: pinX - 10 };
   applyCameraViewOffset(camera, width, height, timeline, undefined, edgePanel);
