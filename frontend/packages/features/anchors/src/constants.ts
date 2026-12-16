@@ -32,11 +32,6 @@ export const ANCHOR_GENERATION_INDICATOR_CLASS =
 export const ANCHOR_GENERATION_SPINNER_CLASS =
   "size-3 animate-spin motion-reduce:animate-none";
 
-export const ANCHOR_ICON_COLOR_CLASS = {
-  normal: "fill-[var(--app-accent)] text-[color:var(--app-accent)]",
-  highlighted: "fill-[var(--app-accent)] text-foreground",
-} as const;
-
 export const ANCHOR_LABEL_BORDER_CLASS = {
   normal: "border-orange-400/40",
   highlighted: "border-orange-300/70",

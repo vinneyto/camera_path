@@ -40,7 +40,12 @@ export function DesktopCommentsScene({
     selectDesktopComment,
   );
   if (!show) return null;
-  const pins = query.data?.status === 200 ? query.data.data : [];
+  const savedPins = query.data?.status === 200 ? query.data.data : [];
+  const pendingPin =
+    drag?.pending?.kind === "comment" ? drag.pending.marker : null;
+  const pins = pendingPin
+    ? [...savedPins.filter(({ id }) => id !== pendingPin.id), pendingPin]
+    : savedPins;
   const canOpenPin =
     activeTool === null ||
     activeTool === "comment" ||
@@ -60,7 +65,7 @@ export function DesktopCommentsScene({
         <MobilePointMarker position={selection.hit.position} />
       )}
       {pins
-        .filter(({ id }) => !hiddenIds?.has(id))
+        .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
         .map((pin) => (
           <MobilePointMarker
             key={pin.id}
@@ -82,6 +87,7 @@ export function DesktopCommentsScene({
                     {
                       kind: "comment",
                       base: pin.position,
+                      marker: pin,
                     },
                   )
                 : undefined
@@ -90,7 +96,7 @@ export function DesktopCommentsScene({
             selected={selection?.kind === "comment" && selection.id === pin.id}
             workflowStatus={pin.status}
             onOpen={
-              canOpenPin
+              canOpenPin && pendingPin?.id !== pin.id
                 ? () =>
                     selectSceneTarget({
                       target: { kind: "comment", id: pin.id },

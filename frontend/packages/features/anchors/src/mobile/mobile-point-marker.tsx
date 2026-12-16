@@ -3,12 +3,13 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useSceneInteraction } from "@camera-path/store";
 import { Html } from "@react-three/drei";
-import { MessageSquare, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { useEffect, useId, type PointerEvent } from "react";
 import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
 import { cn } from "@camera-path/ui-kit/lib/cn";
+import { MarkerGlyph } from "../scene/marker-glyph";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
 import type { MarkerPointerProps } from "../scene/use-marker-drag";
 
@@ -98,17 +99,22 @@ export function MobilePointMarker({
         >
           <span
             data-hovered={hovered || undefined}
-            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:outline-offset-0 group-aria-expanded/comment-pin:outline-ring data-[hovered=true]:bg-[color:oklch(from_var(--primary)_calc(l_-_0.06)_c_h)]"
+            className={cn(
+              "relative grid place-items-center rounded-full",
+              !previewAnchor &&
+                "shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:outline-offset-0 group-aria-expanded/comment-pin:outline-ring",
+            )}
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,
             }}
           >
-            {previewAnchor ? (
-              <MapPin aria-hidden="true" className="size-4" />
-            ) : (
-              <MessageSquare aria-hidden="true" className="size-4" />
-            )}
+            <span className="pointer-events-none absolute left-1/2 top-1/2 size-0">
+              <MarkerGlyph
+                kind={previewAnchor ? "anchor" : "comment"}
+                hovered={hovered}
+              />
+            </span>
             {!previewAnchor &&
               workflowStatus &&
               workflowStatus !== "not_in_progress" && (

@@ -2100,10 +2100,10 @@
         "packages/features/anchors/src/ports/use-active-editor-tool.tsx",
         "packages/features/anchors/src/ports/use-generating-anchors.ts",
         "packages/features/anchors/src/scene/anchor-generation-indicator.tsx",
-        "packages/features/anchors/src/scene/anchor-glyph.tsx",
         "packages/features/anchors/src/scene/anchor-marker-content.tsx",
         "packages/features/anchors/src/scene/anchor-marker.tsx",
         "packages/features/anchors/src/scene/anchor-selection-collider.tsx",
+        "packages/features/anchors/src/scene/marker-glyph.tsx",
         "packages/features/anchors/src/scene/observe-anchor-marker-transform.ts",
         "packages/features/anchors/src/scene/scene.tsx",
         "packages/features/anchors/src/scene/use-marker-drag.ts",
@@ -2174,7 +2174,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 111,
+              "line": 125,
               "column": 48,
               "expression": "closeDeletedDesktopComment"
             }
@@ -2294,37 +2294,37 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 51,
+              "line": 52,
               "column": 18,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 52,
+              "line": 53,
               "column": 16,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 55,
+              "line": 56,
               "column": 18,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 62,
+              "line": 63,
               "column": 46,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 161,
+              "line": 178,
               "column": 33,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 164,
+              "line": 181,
               "column": 31,
               "expression": "hoverObject"
             }
@@ -2342,7 +2342,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 153,
+              "line": 170,
               "column": 33,
               "expression": "referenceChatObject"
             }
@@ -2384,7 +2384,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-points-scene.tsx",
-              "line": 78,
+              "line": 84,
               "column": 25,
               "expression": "selectMobilePoint"
             }
@@ -2402,13 +2402,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 86,
+              "line": 96,
               "column": 15,
               "expression": "setActiveTool"
             },
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 93,
+              "line": 103,
               "column": 33,
               "expression": "setActiveTool"
             }
@@ -2426,7 +2426,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 95,
+              "line": 101,
               "column": 21,
               "expression": "selectSceneTarget"
             }
@@ -2486,7 +2486,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 32,
+              "line": 39,
               "column": 20,
               "expression": "useConvertSceneMarker"
             }
@@ -2534,7 +2534,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 43,
+              "line": 44,
               "column": 27,
               "expression": "useEditorActions"
             },
@@ -2558,7 +2558,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 31,
+              "line": 38,
               "column": 57,
               "expression": "useEditorActions"
             }
@@ -2927,7 +2927,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 26,
+              "line": 33,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -2964,7 +2964,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 29,
+              "line": 36,
               "column": 27,
               "expression": "useMobilePointSelection()"
             }
@@ -3045,7 +3045,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
-              "line": 44,
+              "line": 45,
               "column": 31,
               "expression": "useSceneInteraction()"
             }

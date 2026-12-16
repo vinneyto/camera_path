@@ -4,6 +4,8 @@ import { useConvertSceneMarker, useEditorActions } from "@camera-path/actions";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useEditorTool, useMobilePointSelection } from "@camera-path/store";
+import type { CommentPin } from "@camera-path/types/api";
+import type { Anchor } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { bindMarkerPointer } from "../lib/bind-marker-pointer";
@@ -12,6 +14,11 @@ import {
   type MarkerDragSample,
   type MarkerDragSource,
 } from "../lib/create-marker-drag";
+
+type MarkerSource = MarkerDragSource &
+  (
+    { kind: "comment"; marker: CommentPin } | { kind: "anchor"; marker: Anchor }
+  );
 
 export type MarkerPointerProps = Pick<
   ComponentProps<"button">,
@@ -33,6 +40,9 @@ export function useMarkerDrag(enabled: boolean) {
   const [preview, setPreview] = useState<
     (MarkerDragSample & { id: string }) | null
   >(null);
+  // Keep the source component and its final preview mounted while the two
+  // independently refreshed resource lists reconcile the committed conversion.
+  const [pending, setPending] = useState<MarkerSource | null>(null);
   const gesture = useRef<{ cancel: () => void; locked: boolean } | null>(null);
   const suppressed = useRef<string | null>(null);
   const busy = useRef(false);
@@ -53,7 +63,7 @@ export function useMarkerDrag(enabled: boolean) {
   function interaction(
     id: string,
     revision: string | null,
-    source: MarkerDragSource,
+    source: MarkerSource,
   ): MarkerPointerProps {
     return {
       onPointerDown(event) {
@@ -91,8 +101,12 @@ export function useMarkerDrag(enabled: boolean) {
             gesture.current = null;
             if (suppressClick) suppressed.current = id;
             if (current.locked) setActiveTool(null);
-            setPreview(null);
-            if (!commit) return;
+            if (!commit) {
+              setPreview(null);
+              return;
+            }
+            setPreview({ ...commit, id });
+            setPending(source);
             busy.current = true;
             viewport.setMessage("marker.conversion", null);
             const token = {
@@ -122,6 +136,8 @@ export function useMarkerDrag(enabled: boolean) {
               })
               .finally(() => {
                 busy.current = false;
+                setPending(null);
+                setPreview(null);
               });
           },
         );
@@ -136,5 +152,5 @@ export function useMarkerDrag(enabled: boolean) {
     };
   }
 
-  return { preview, interaction };
+  return { preview, pending, interaction };
 }
