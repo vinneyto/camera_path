@@ -15,6 +15,11 @@ export const ANCHOR_SELECTION_MIDPOINT = 0.5;
 // Drei's centered HTML markers are fixed-size in CSS pixels. Measure the
 // visible glyph, not the saved comment button's larger touch target.
 export const MOBILE_POINT_MARKER_SIZE = { comment: 28, surface: 32 } as const;
+// MapPin has a 24-unit viewBox, an 8-unit rounded-body radius and a
+// 2-unit stroke. Scale its painted diameter (18 units), not the SVG box.
+export const ANCHOR_ICON_SIZE = (MOBILE_POINT_MARKER_SIZE.comment * 24) / 18;
+export const ANCHOR_LABEL_BOTTOM = Math.ceil(ANCHOR_ICON_SIZE);
+export const ANCHOR_GENERATION_BOTTOM = ANCHOR_LABEL_BOTTOM + 16;
 // Persisted, selected pins have a 2px outer outline (outline-2 on the glyph).
 // Use painted bounds for camera/sheet overlap; the button stays 44px wide.
 export const MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT = {
@@ -23,7 +28,7 @@ export const MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT = {
 } as const;
 
 export const ANCHOR_GENERATION_INDICATOR_CLASS =
-  "absolute bottom-7 left-0 flex size-4 -translate-x-1/2 items-center justify-center rounded-full border border-orange-400/60 bg-background/90 text-orange-400 shadow-sm";
+  "absolute left-0 flex size-4 -translate-x-1/2 items-center justify-center rounded-full border border-orange-400/60 bg-background/90 text-orange-400 shadow-sm";
 export const ANCHOR_GENERATION_SPINNER_CLASS =
   "size-3 animate-spin motion-reduce:animate-none";
 
