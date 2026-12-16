@@ -166,7 +166,9 @@ class MarkerConversions:
             ArchivedCommentThreadRecord(
                 anchor_id=marker_id,
                 scene_object_id=association,
-                snapshot=archived.model_dump(mode="json"),
+                snapshot=archived.model_dump(
+                    mode="json", exclude={"messages": {"__all__": {"annotation"}}}
+                ),
             )
         )
 
@@ -239,4 +241,6 @@ class MarkerConversions:
         )
         await session.flush()
         for message in thread.messages:
-            session.add(CommentMessageRecord(pin_id=marker_id, **message.model_dump()))
+            session.add(
+                CommentMessageRecord(pin_id=marker_id, **message.model_dump(exclude={"annotation"}))
+            )

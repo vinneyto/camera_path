@@ -11,6 +11,7 @@ from camera_path.routers.dependencies import (
     PreconditionRequiredError,
     parse_if_match,
 )
+from camera_path.services.comment_annotations import MAX_ANNOTATED_REQUEST_BYTES
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -40,10 +41,32 @@ async def protect_comment_queries() -> AsyncIterator[None]:
         raise HTTPException(500, "Comment storage failed") from error
 
 
+class CommentPinRoute(AuthenticatedRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if self.operation_id not in {"createCommentThread", "appendCommentThreadMessage"}:
+            return handler
+
+        async def bounded_body(request: Request) -> Response:
+            received = 0
+
+            async def receive():
+                nonlocal received
+                message = await request.receive()
+                received += len(message.get("body", b""))
+                if received > MAX_ANNOTATED_REQUEST_BYTES:
+                    raise HTTPException(413, "Comment submission exceeds 9 MiB")
+                return message
+
+            return await handler(Request(request.scope, receive))
+
+        return bounded_body
+
+
 router = APIRouter(
     prefix="/projects/{project_id}/comment-pins",
     tags=["Comment pins"],
-    route_class=AuthenticatedRoute,
+    route_class=CommentPinRoute,
     dependencies=[Depends(protect_comment_queries)],
 )
 
@@ -67,6 +90,11 @@ def required_revision(if_match: Annotated[str | None, Header(alias="If-Match")] 
 
 Threads = Annotated[CommentThreads, Depends(get_thread_service)]
 ThreadRevision = Annotated[int, Depends(required_revision)]
+THREAD_SUBMISSION_ERRORS = {
+    **MUTATION_ERROR_RESPONSES,
+    413: {"description": "The comment request exceeds 9 MiB."},
+    502: {"description": "Private image storage is unavailable; no partial submission is saved."},
+}
 
 
 def get_conversion_service(request: Request) -> MarkerConversions:
@@ -208,15 +236,40 @@ async def get_comment_thread(
     return thread
 
 
+@router.get(
+    "/{pin_id}/thread/messages/{message_id}/annotation",
+    operation_id="getCommentAnnotationImage",
+    summary="Read a private comment screenshot or thumbnail",
+    description="Read the saved PNG as an authenticated editor. Project, pin, and message "
+    "must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "No screenshot in the requested project, pin, and message scope."},
+        502: {"description": "Private image storage is unavailable."},
+    },
+)
+@authenticated
+async def get_comment_annotation_image(
+    project_id: str, pin_id: str, message_id: str, threads: Threads, thumbnail: bool = False
+) -> Response:
+    raw = await threads.annotations.image(project_id, pin_id, message_id, thumbnail=thumbnail)
+    return Response(
+        raw,
+        media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.post(
     "/thread",
     operation_id="createCommentThread",
     summary="Create a pin with its first thread message",
-    description="Atomically create a pin and its first plain-text message. "
-    "Retry with the same project-scoped client_message_id and original or current If-Match "
+    description="Create a pin, its first message and optional private screenshot atomically. "
+    "Retry the identical body with the same client_message_id and original or current If-Match "
     "to get the stored IDs and current state without a second write.",
     status_code=201,
-    responses=MUTATION_ERROR_RESPONSES,
+    responses=THREAD_SUBMISSION_ERRORS,
 )
 @authenticated
 async def create_comment_thread(
@@ -233,10 +286,10 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a plain-text message as an authenticated editor. "
-    "Use the same client_message_id and original or current If-Match to safely retry.",
+    description="Append a message and optional private annotation as an authenticated editor. "
+    "Retry the identical body with the same client_message_id and original or current If-Match.",
     status_code=201,
-    responses=MUTATION_ERROR_RESPONSES,
+    responses=THREAD_SUBMISSION_ERRORS,
 )
 @authenticated
 async def append_comment_thread_message(

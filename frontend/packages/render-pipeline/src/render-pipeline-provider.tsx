@@ -13,13 +13,16 @@ import { min, pass as scenePass } from "three/tsl";
 import {
   PerspectiveCamera,
   RenderPipeline,
+  Scene,
   WebGPURenderer,
   type Node,
+  type Texture,
 } from "three/webgpu";
 
 import { compositeDepthTestedPremultipliedOver } from "./composite-depth-tested-premultiplied-over";
 import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
+import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
 import {
   RENDER_PIPELINE_OVERLAY_LAYER,
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
@@ -36,10 +39,13 @@ import type {
 } from "./render-pipeline-types";
 
 interface PipelineResources {
+  background: ReturnType<typeof scenePass>;
+  backgroundScene: Scene;
   opaque: ReturnType<typeof scenePass>;
   overlay: ReturnType<typeof scenePass>;
   pipeline: RenderPipeline;
   preSplatTransparent: ReturnType<typeof scenePass>;
+  selectionOutline: ReturnType<typeof createWebGpuSelectionOutline>;
   transparent: ReturnType<typeof scenePass>;
 }
 
@@ -60,6 +66,14 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
   }, []);
   const nextSequenceRef = useRef(0);
   const resourcesRef = useRef<PipelineResources | null>(null);
+  const selectionOutlineCount = useRef(0);
+  const enableSelectionOutline = useCallback(() => {
+    selectionOutlineCount.current++;
+    return () => {
+      selectionOutlineCount.current--;
+    };
+  }, []);
+  const backgroundTexture = useRef<Texture | null>(null);
 
   if (!(renderer instanceof WebGPURenderer)) {
     throw new TypeError(
@@ -81,6 +95,11 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       resources.preSplatTransparent,
       resources.opaque.getViewZNode(),
       resources.preSplatTransparent.getViewZNode(),
+    );
+    // Keep selection changes out of graph rebuilds and composite under splats.
+    output = compositePremultipliedOver(
+      output,
+      resources.selectionOutline.node,
     );
     let sceneDepth: Node<"float"> = resources.opaque.getTextureNode("depth").r;
     for (const layer of layers) {
@@ -104,12 +123,33 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     for (const effect of effects) {
       withEffects = effect.transform(withEffects, sceneDepth);
     }
+    // Composite the background once, without contributing any scene depth.
+    resources.backgroundScene.background = backgroundTexture.current;
+    if (backgroundTexture.current !== null) {
+      withEffects = compositePremultipliedOver(
+        resources.background,
+        withEffects,
+      );
+    }
     resources.pipeline.outputNode = compositePremultipliedOver(
       withEffects,
       resources.overlay,
     );
     resources.pipeline.needsUpdate = true;
   }, []);
+
+  const registerBackground = useCallback(
+    (texture: Texture) => {
+      backgroundTexture.current = texture;
+      rebuildOutput();
+      return () => {
+        if (backgroundTexture.current !== texture) return;
+        backgroundTexture.current = null;
+        rebuildOutput();
+      };
+    },
+    [rebuildOutput],
+  );
 
   const getOpaqueViewDepth = useCallback(
     (screenUv: Node): Node<"float"> => {
@@ -172,6 +212,8 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
 
   const value: RenderPipelineContextValue = {
     camera,
+    enableSelectionOutline,
+    registerBackground,
     getOpaqueViewDepth,
     registerAfterRender,
     registerEffect,
@@ -208,18 +250,30 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     overlay.transparent = true;
     overlay.setLayers(overlayLayers);
 
+    const backgroundScene = new Scene();
+    const background = scenePass(backgroundScene, camera);
     const pipeline = new RenderPipeline(renderer, opaque);
+    const selectionOutline = createWebGpuSelectionOutline(
+      scene,
+      camera,
+      opaque,
+    );
     resourcesRef.current = {
+      background,
+      backgroundScene,
       opaque,
       overlay,
       pipeline,
       preSplatTransparent,
+      selectionOutline,
       transparent,
     };
     rebuildOutput();
     return () => {
       resourcesRef.current = null;
       pipeline.dispose();
+      selectionOutline.dispose();
+      background.dispose();
       opaque.dispose();
       preSplatTransparent.dispose();
       transparent.dispose();
@@ -229,6 +283,9 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
 
   useFrame(() => {
     if (resourcesRef.current) {
+      resourcesRef.current.selectionOutline.setEnabled(
+        selectionOutlineCount.current > 0,
+      );
       resourcesRef.current.pipeline.render();
       afterRenderRef.current.forEach((fn) => fn());
     }

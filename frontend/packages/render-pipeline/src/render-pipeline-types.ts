@@ -1,4 +1,4 @@
-import type { Camera, Node, WebGPURenderer } from "three/webgpu";
+import type { Camera, Node, Texture, WebGPURenderer } from "three/webgpu";
 
 export interface RenderPipelineLayerOptions {
   /** Device depth contributed by this layer. One means no geometry. */
@@ -19,6 +19,7 @@ export type RenderPipelineEffectTransform = (
 
 export interface SceneRenderPipeline {
   camera: Camera;
+  registerBackground: (texture: Texture) => () => void;
   registerAfterRender?: (handler: () => void) => () => void;
   getOpaqueViewDepth: (screenUv: Node) => Node<"float">;
   registerEffect: (
@@ -32,7 +33,9 @@ export interface SceneRenderPipeline {
   renderer: WebGPURenderer;
 }
 
-export type RenderPipelineContextValue = SceneRenderPipeline;
+export interface RenderPipelineContextValue extends SceneRenderPipeline {
+  enableSelectionOutline: () => () => void;
+}
 
 export interface RenderPipelineLayer {
   depth: Node<"float"> | undefined;

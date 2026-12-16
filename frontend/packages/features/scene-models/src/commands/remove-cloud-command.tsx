@@ -4,14 +4,16 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import { Command } from "@camera-path/commands";
 import { useProjectId } from "@camera-path/store";
-import type { SceneObject } from "@camera-path/types/api";
 
 export function RemoveCloudCommand() {
   const canEdit = useAuth().canEdit;
   const projectId = useProjectId();
   const projectClouds = useSceneModels(projectId);
   const actions = useSceneObjectActionMutation(projectId);
-  const clouds = (projectClouds.data?.data ?? []) as SceneObject[];
+  const clouds =
+    projectClouds.data?.data.filter(
+      (object) => !object.skybox && !object.light,
+    ) ?? [];
   if (!canEdit) return null;
   return (
     <Command

@@ -8,6 +8,7 @@
   "dependencies": {
     "@camera-path/actions": "*",
     "@camera-path/api": "*",
+    "@camera-path/render-pipeline": "*",
     "@camera-path/scene-runtime": "*",
     "@camera-path/store": "*",
     "@camera-path/types": "*",

@@ -11,9 +11,10 @@ from uuid import uuid4
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 from camera_path.config import Settings
+from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.services.library_metadata import relative_key
 from camera_path.services.library_storage import (
     LibraryStorage,
@@ -211,6 +212,8 @@ class S3LibraryStorage(LibraryStorage):
         )
 
     async def download_url(self, asset_id: str, key: str, request: Request) -> str:
+        if is_comment_annotation(key):
+            raise HTTPException(404, "Library file not found")
         return await self._run(
             lambda: self.client.generate_presigned_url(
                 "get_object",
@@ -228,6 +231,8 @@ class S3LibraryStorage(LibraryStorage):
         return await self.thumbnail_url(asset_id, key, request)
 
     async def thumbnail_url(self, asset_id: str, key: str, request: Request) -> str:
+        if is_comment_annotation(key):
+            raise HTTPException(404, "Library file not found")
         content_type = {
             "png": "image/png",
             "jpg": "image/jpeg",

@@ -1,4 +1,4 @@
-import { Box3, Sphere, Vector3 } from "three/webgpu";
+import { Box3, Sphere, Vector3 } from "three";
 
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 

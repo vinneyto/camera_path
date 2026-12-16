@@ -5,8 +5,10 @@ import { useSceneModels } from "@camera-path/api/resources";
 import { useSceneInteraction } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
 import { Layers } from "lucide-react";
+import { AddSceneLightForm } from "./add-scene-light-form";
 import { SceneObjectInspector } from "./scene-object-inspector";
 import { SceneObjectTree } from "./scene-object-tree";
+import { SkyboxAssetForm } from "./skybox-asset-form";
 
 export function SceneObjectsPanel() {
   const { canEdit } = useAuth();
@@ -15,6 +17,7 @@ export function SceneObjectsPanel() {
   const models = useSceneModels();
   const objects = models.data?.data ?? [];
   const selected = objects.find((object) => object.id === selectedObjectId);
+  const hasSkybox = objects.some((object) => object.skybox);
   const byParent = new Map<string | null, SceneObject[]>();
   for (const object of objects) {
     const children = byParent.get(object.parent_id);
@@ -46,6 +49,7 @@ export function SceneObjectsPanel() {
         {models.isSuccess && objects.length === 0 && (
           <p className="text-muted-foreground">No scene objects.</p>
         )}
+        {canEdit && models.isSuccess && <AddSceneLightForm />}
         <SceneObjectTree
           byParent={byParent}
           parentId={null}
@@ -53,11 +57,24 @@ export function SceneObjectsPanel() {
           onSelect={(object) =>
             selectObject({
               id: object.id,
-              name: canEdit ? object.name : undefined,
+              name:
+                canEdit && !object.light && !object.skybox
+                  ? object.name
+                  : undefined,
             })
           }
         />
-        {selected && canEdit && (
+        {canEdit && models.isSuccess && (!hasSkybox || selected?.skybox) && (
+          <SkyboxAssetForm
+            key={
+              selected?.skybox
+                ? `${selected.id}:${selected.library_asset_id}`
+                : "add-skybox"
+            }
+            skybox={selected?.skybox ? selected : undefined}
+          />
+        )}
+        {selected && canEdit && !selected.skybox && (
           <SceneObjectInspector
             key={JSON.stringify([
               selected.id,
@@ -65,6 +82,8 @@ export function SceneObjectsPanel() {
               selected.parent_id,
               selected.visible,
               selected.scale,
+              selected.light,
+              selected.light?.type === "point" ? selected.position : null,
             ])}
             object={selected}
             objects={objects}

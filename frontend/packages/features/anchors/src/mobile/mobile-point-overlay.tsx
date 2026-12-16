@@ -12,17 +12,30 @@ import {
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
+import { CommentRecovery } from "../comments/comment-recovery";
+import { useCommentSubmission } from "../comments/use-comment-submission";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
 export function MobilePointOverlay() {
   const mobile = useMobileScene();
   const orbit = useCameraState().cameraMode === "orbit";
-  const { canEdit } = useAuth();
+  const { canEdit, username } = useAuth();
+  const owner = canEdit ? (username ?? "") : null;
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
   const { setPointFrame } = useViewportServices();
-  const { closeMobilePoint } = useEditorActions();
+  const { closeMobilePoint, completeMobileComment } = useEditorActions();
+  const submission = useCommentSubmission<MobilePointSelection>(
+    owner,
+    (draft, pin, annotated) => {
+      if (draft.kind !== "surface") return;
+      if (annotated) completeMobileComment(draft, pin.id);
+      else closeMobilePoint(draft);
+    },
+  );
   const input = useRef<HTMLTextAreaElement>(null);
   useSceneEvent("focusMobilePoint", (point) => {
     if (selection === point) input.current?.focus({ preventScroll: true });
@@ -37,11 +50,33 @@ export function MobilePointOverlay() {
     if (!available && selection) closeMobilePoint(selection);
   }, [available, closeMobilePoint, selection]);
 
-  if (!available || !selection) return null;
+  if (!available) return null;
+  if (!selection) {
+    return canEdit && (submission.attempt || submission.deletedPin) ? (
+      <div
+        className="absolute top-16 left-3 right-3 rounded-xl border bg-background p-3"
+        style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
+      >
+        <CommentRecovery
+          attempt={submission.attempt}
+          deletedPin={submission.deletedPin}
+          onDismiss={submission.dismissDeletedPin}
+          onRetry={() => void submission.retry()}
+        />
+      </div>
+    ) : null;
+  }
   return (
     <MobilePointSheet
-      key={selection.kind === "comment" ? selection.id : selection.modelId}
+      key={JSON.stringify([
+        owner,
+        selection.kind,
+        selection.kind === "comment"
+          ? selection.id
+          : [selection.modelId, selection.hit.position],
+      ])}
       selection={selection}
+      submission={submission}
       onClose={() => closeMobilePoint(selection)}
       inputRef={input}
       onFrameChange={setPointFrame}

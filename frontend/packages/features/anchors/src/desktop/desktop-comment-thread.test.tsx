@@ -12,6 +12,7 @@ import { useProjectUpdates } from "@camera-path/api/project/use-project-updates"
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import {
   useDesktopCommentFrame,
+  useViewportServices,
   ViewportProvider,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@camera-path/store";
 import type {
   CommentPin,
+  CommentAnnotationCreate,
   CommentThread,
   CommentThreadMessage,
   CommentThreadSubmission,
@@ -35,6 +37,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
@@ -91,10 +94,35 @@ class TestEventSource extends EventTarget {
   close() {}
 }
 
-function Scene({ observePins }: { observePins: boolean }) {
+function Scene({
+  observePins,
+  capture,
+}: {
+  observePins: boolean;
+  capture: boolean;
+}) {
   useProjectUpdates(projectId, true);
   const frame = useDesktopCommentFrame();
+  const { frameCapture } = useViewportServices();
   const pins = useCommentPins(observePins);
+  useLayoutEffect(() => {
+    if (!capture) return;
+    return frameCapture.connect(() => {
+      frameCapture.accept(() => ({
+        css_width: 500,
+        css_height: 300,
+        ndc_depth: "minus_one_to_one",
+        projection_matrix: Array.from({ length: 16 }, (_, i) =>
+          Number(i % 5 === 0),
+        ),
+        view_matrix: Array.from({ length: 16 }, (_, i) => Number(i % 5 === 0)),
+        pixels: Object.assign(document.createElement("canvas"), {
+          width: 750,
+          height: 450,
+        }),
+      }));
+    });
+  }, [capture, frameCapture]);
   return (
     <>
       <button>Scene control</button>
@@ -108,7 +136,7 @@ function Scene({ observePins }: { observePins: boolean }) {
   );
 }
 
-function setup({ observePins = false } = {}) {
+function setup({ observePins = false, capture = false } = {}) {
   let revision = 4;
   let nextError:
     "unsent" | "network" | "server" | "stale" | "missing" | undefined;
@@ -146,6 +174,7 @@ function setup({ observePins = false } = {}) {
       position?: number[];
       scene_object_id?: string | null;
       client_message_id: string;
+      annotation?: CommentAnnotationCreate;
     };
   }[] = [];
   const reads: string[] = [];
@@ -267,6 +296,17 @@ function setup({ observePins = false } = {}) {
         if (thread.pin.status === "done") {
           thread.pin = { ...thread.pin, status: "not_in_progress" };
         }
+        if (body.annotation) {
+          const { png_base64, ...metadata } = body.annotation;
+          expect(png_base64.startsWith("data:")).toBe(false);
+          const attachment = `${pinsUrl}/${pin.id}/thread/messages/${saved.id}/annotation`;
+          saved.annotation = {
+            ...metadata,
+            image_url: attachment,
+            thumbnail_url: `${attachment}?thumbnail=true`,
+            library_asset_id: "annotation-asset",
+          };
+        }
         thread.messages.push(saved);
         threads.set(pin.id, thread);
         revision++;
@@ -294,7 +334,7 @@ function setup({ observePins = false } = {}) {
         <EditorActionsProvider actions={actions}>
           <QueryClientProvider client={client}>
             <ViewportProvider>
-              <Scene observePins={observePins} />
+              <Scene observePins={observePins} capture={capture} />
             </ViewportProvider>
           </QueryClientProvider>
         </EditorActionsProvider>
@@ -1383,6 +1423,114 @@ it("switches independent histories and drafts and never displays cached editor r
   );
   expect(screen.queryByText("Editor reply A")).toBeNull();
 });
+
+it("keeps comment text when closing a captured frame and sends nothing", async () => {
+  const test = setup({ capture: true });
+  test.create();
+  type("Draft stays open");
+  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  await screen.findByLabelText("Annotation canvas");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+  expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+  expect(field().value).toBe("Draft stays open");
+  expect(document.activeElement).toBe(field());
+  expect(test.writes).toEqual([]);
+});
+
+it("blocks a text-only fallback when the viewport cannot supply a frame", async () => {
+  const test = setup();
+  test.create();
+  type("Draft with failed capture");
+  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  await screen.findByRole("alert");
+  expect(send().disabled).toBe(true);
+  fireEvent.submit(send().form!);
+  expect(test.writes).toEqual([]);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Cancel annotation capture" }),
+  );
+  expect(send().disabled).toBe(false);
+  expect(field().value).toBe("Draft with failed capture");
+});
+
+it.each(["network", "stale"] as const)(
+  "keeps PNG and UUID on a %s failure and shows only the private thumbnail on success",
+  async (failure) => {
+    const test = setup({ capture: true });
+    // The byte/pixel behavior is separately exercised in Chromium. These ports
+    // let the real composer, mutation, and HTTP serialization run in happy-dom.
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      function (this: HTMLCanvasElement) {
+        const noop = () => undefined;
+        return {
+          canvas: this,
+          clearRect: noop,
+          drawImage: noop,
+          save: noop,
+          restore: noop,
+          setTransform: noop,
+          beginPath: noop,
+          arc: noop,
+          fill: noop,
+        } as unknown as CanvasRenderingContext2D;
+      },
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,AAAA",
+    );
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("Annotated reply");
+    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    const canvas = await screen.findByLabelText("Annotation canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, 20, 500, 300),
+    );
+    canvas.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(canvas, {
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 260,
+      clientY: 95,
+    });
+    fireEvent.pointerUp(canvas, {
+      isPrimary: true,
+      pointerId: 1,
+      clientX: 260,
+      clientY: 95,
+    });
+    expect(send().disabled).toBe(false);
+    test.fail(failure);
+    fireEvent.click(send());
+    await screen.findByRole("alert");
+    expect(field().value).toBe("Annotated reply");
+    expect(screen.getByLabelText("Annotation canvas")).toBe(canvas);
+    expect(test.writes[0].body.annotation).toMatchObject({
+      version: 1,
+      png_base64: "AAAA",
+      raster_width: 750,
+      raster_height: 450,
+      strokes: [{ points: [[0.5, 0.25]] }],
+    });
+    fireEvent.click(send());
+    const thumb = await screen.findByRole("img", { name: "Scene annotation" });
+    expect(thumb.getAttribute("src")).toMatch(/\/annotation\?thumbnail=true$/);
+    await waitFor(() => expect(field().value).toBe(""));
+    expect(test.writes[1].body).toEqual(test.writes[0].body);
+    expect(test.writes[1].revision).toBe(failure === "stale" ? '"5"' : '"4"');
+    expect(
+      test.threads
+        .get(pinA.id)
+        ?.messages.filter(({ text }) => text === "Annotated reply"),
+    ).toHaveLength(1);
+    expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+    test.readOnly();
+    expect(screen.queryByRole("img", { name: "Scene annotation" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Draw on scene" })).toBeNull();
+  },
+);
 
 it("never fetches a transcript when opening a pin as a viewer", async () => {
   identity.canEdit = false;

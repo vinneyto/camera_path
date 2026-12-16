@@ -19,6 +19,31 @@ providers, the full feature/slot map and review entrypoints.
 - `trajectory-math` contains pure geometry and motion functions; `scene-runtime` contains renderer
   adapters and neutral viewport services; `ui-kit` contains shared UI and theme.
 
+## Comment annotations
+
+The pencil in the comment composer freezes the next rendered scene frame. The
+drawing layer blocks scene input and uses the frozen canvas, not a screenshot of
+the page. Desktop keeps the comment editor and project chat available. Mobile
+fits the frozen frame above the composer and temporarily collapses the pin's
+history. Touch and pen marks share that fitted rectangle even when the keyboard
+resizes the visual viewport. Closing drawing does not send a comment or clear
+its text.
+
+`scene-runtime/src/viewport` owns the frame snapshot and the separate stroke
+painter. WebGL copies the default framebuffer in Fiber's after-render callback;
+WebGPU copies the composited canvas in the render pipeline's after-render callback.
+Both record the view and projection matrices in the same callback. The drawing
+surface can resize without changing the saved frame's CSS dimensions or normalized
+stroke coordinates. For replay, use the [version 1 contract](../backend/README.md#private-desktop-annotation-version-1),
+including its column-major matrices, depth convention and top-left CSS-to-raster
+mapping. Do not apply DPR a second time when painting replay strokes.
+
+The browser downsamples uniformly if required and limits the exact annotated JSON
+request to 4,000,000 UTF-8 bytes for the same-origin hosting proxy. A failed capture
+or encode does not send text alone; the sender must retry or explicitly cancel
+the attachment. The public pin still contains only its ordinary first-note text.
+The private PNG and thumbnail use the editor session, not the image optimizer.
+
 ## LiDAR data path
 
 Both viewport renderers capture six floating-point depth faces at the trajectory sensor pose.
@@ -45,6 +70,26 @@ choose **Model: Add GLB** in the project's command palette. Click the viewport t
 an instance. Use **Scene objects** to select a placement from the hierarchy and edit
 its name, parent, visibility, and scale. The viewport's move and rotate tools edit the
 selected placement. Each placement references the Library file independently.
+
+Selecting a primitive or an opaque/alpha-masked GLB in the viewport or **Scene objects**
+draws its outer silhouette in both renderers. Hover alone does not draw the outline.
+Overlapping meshes in one GLB are treated as one shape rather than outlined individually.
+Blended/transmissive surfaces and Gaussian splats do not contribute to this mesh outline.
+Splats keep their existing selection tint and are composited over mesh outlines in both viewports.
+
+Editors can also add ambient, point and directional lights from **Scene objects**. Select a light
+and **Save** to apply its color, intensity and (for point lights) position or (for directional lights)
+direction of travel. **Cast Shadows** changes mesh shadows independently of illumination and is
+available for point and directional lights only. Visible custom lights replace the built-in lighting;
+hiding or removing the last one restores the defaults. Lights don't affect picking or framing, and
+mesh shadows do not extend to Gaussian splats.
+
+To set a background, upload an opaque RGB, 2:1 equirectangular PNG (up to
+4096 × 2048) to the Library. In **Scene objects**, choose that PNG and click
+**Add skybox**. A project can have one skybox. Select its row to replace the
+image, hide or show it, or remove it without deleting the Library asset. The
+skybox is only a background: it doesn't light the scene or affect picking or
+framing. If the image fails to load, the viewport keeps its default background.
 
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
 splat downloads run in parallel. Each splat appears independently after its Rust/WASM

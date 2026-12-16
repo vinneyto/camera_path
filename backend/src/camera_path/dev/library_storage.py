@@ -8,7 +8,7 @@ import shutil
 import stat
 import tempfile
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Request
@@ -101,7 +101,9 @@ class LocalLibraryStorage(LibraryStorage):
             shutil.copyfileobj(stream, target, 1024 * 1024)
             target.flush()
             os.fsync(target.fileno())
-        os.link(staged, self.path(key))
+        destination = self.path(key)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.link(staged, destination)
 
     def clean_import_object(self, key: str, owner: str, *, committed: bool) -> None:
         staged = self.path(f"_imports/{Path(owner).stem}/{key}")
@@ -114,8 +116,14 @@ class LocalLibraryStorage(LibraryStorage):
         ):
             destination.unlink()
         staged.unlink(missing_ok=True)
-        with suppress(OSError):
-            staged.parent.rmdir()
+        owner_root = self.path(f"_imports/{Path(owner).stem}")
+        parent = staged.parent
+        while parent.is_relative_to(owner_root):
+            try:
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
 
     def old_local_inference_staging(self, cutoff: float) -> list[str]:
         root = self.path("_inference")

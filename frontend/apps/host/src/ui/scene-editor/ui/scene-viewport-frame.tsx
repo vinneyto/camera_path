@@ -18,7 +18,7 @@ export function SceneViewportFrame({
   const dark = useTheme().theme === "dark";
   return (
     <div
-      className="relative h-full w-full"
+      className="group/viewport relative h-full w-full"
       onPointerLeave={onScenePointerLeave}
     >
       <ViewportProvider>
@@ -32,7 +32,7 @@ export function SceneViewportFrame({
         )}
         {available === false && <SceneMessage message={unavailableMessage} />}
         {available && (
-          <div className="absolute left-3 top-3">
+          <div className="absolute left-3 top-3 group-has-[[data-scene-annotation]]/viewport:invisible">
             <Slot name="project.hints" />
           </div>
         )}
@@ -40,7 +40,7 @@ export function SceneViewportFrame({
           <div
             role="group"
             aria-label="Scene controls"
-            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col"
+            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col group-has-[[data-scene-annotation]]/viewport:invisible"
             style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
           >
             <Slot name="project.toolbar" />

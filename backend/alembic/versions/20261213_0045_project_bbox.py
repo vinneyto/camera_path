@@ -8,8 +8,8 @@ import sqlalchemy as sa
 from alembic import op
 from camera_path.persistence.project_bounds import (
     calculate_project_bbox,
+    legacy_scene_bounds_inputs,
     projects,
-    scene_bounds_inputs,
 )
 
 revision = "20261213_0045"
@@ -27,8 +27,8 @@ def upgrade() -> None:
         # a failed backfill must not leave the column installed at the old revision.
         connection.exec_driver_sql("UPDATE projects SET revision = revision WHERE 0")
     op.add_column("projects", sa.Column("bbox", sa.JSON(none_as_null=True), nullable=True))
-    project_id = scene_bounds_inputs.selected_columns.project_id
-    with connection.execute(scene_bounds_inputs.order_by(project_id)) as result:
+    project_id = legacy_scene_bounds_inputs.selected_columns.project_id
+    with connection.execute(legacy_scene_bounds_inputs.order_by(project_id)) as result:
         for pid, objects in groupby(result.mappings(), key=itemgetter("project_id")):
             bbox = calculate_project_bbox(objects)
             if bbox is not None:

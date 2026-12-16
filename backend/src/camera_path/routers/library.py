@@ -1,11 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    bearer,
     client_authenticated,
     destructive_client_operation,
+    require_editor,
 )
 from camera_path.services.library import (
     LibraryAsset,
@@ -26,6 +28,25 @@ def get_library_service(request: Request) -> LibraryService:
 Library = Annotated[LibraryService, Depends(get_library_service)]
 
 
+async def has_library_editor(request: Request, response: Response) -> bool:
+    # Optional session auth adds private assets but is not required for the public catalog.
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Authorization"
+    credentials = await bearer(request)
+    if credentials is None:
+        return False
+    try:
+        await require_editor(request.app.state.auth_service, credentials)
+    except HTTPException as error:
+        if error.status_code != 401:
+            raise
+        return False
+    return True
+
+
+OptionalLibraryEditor = Annotated[bool, Depends(has_library_editor)]
+
+
 @router.post(
     "/bulk-delete",
     status_code=204,
@@ -42,20 +63,33 @@ async def delete_library_assets(data: LibraryAssetsDelete, service: Library) -> 
     "",
     response_model=list[LibraryAsset],
     operation_id="listLibraryAssets",
-    description="List ready 3DGS files and original images in the reusable library.",
+    description="List ready Library files; a valid editor session also sees private annotations.",
 )
-async def list_library_assets(request: Request, service: Library) -> list[LibraryAsset]:
-    return await service.list(request)
+async def list_library_assets(
+    request: Request, service: Library, editor: OptionalLibraryEditor
+) -> list[LibraryAsset]:
+    return await service.list(request, editor=editor)
 
 
 @router.get(
     "/{asset_id}",
     response_model=LibraryAsset,
     operation_id="getLibraryAsset",
-    description="Get one ready library asset and its current transform defaults.",
+    description="Get one ready Library asset. Private annotations require a valid editor session.",
 )
-async def get_library_asset(asset_id: str, request: Request, service: Library) -> LibraryAsset:
-    return await service.get(asset_id, request)
+async def get_library_asset(
+    asset_id: str, request: Request, service: Library, editor: OptionalLibraryEditor
+) -> LibraryAsset:
+    # Do not let an anonymous lookup's 404 be reused for a subsequent editor session.
+    try:
+        return await service.get(asset_id, request, editor=editor)
+    except HTTPException as error:
+        error.headers = {
+            **(error.headers or {}),
+            "Cache-Control": "private, no-store",
+            "Vary": "Authorization",
+        }
+        raise
 
 
 @router.delete(

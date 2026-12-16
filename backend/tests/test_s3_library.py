@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 from conftest import create_editor_app
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +44,18 @@ def storage():
         yield S3LibraryStorage(client, BUCKET), stub
         stub.assert_no_pending_responses()
     client.close()
+
+
+async def test_s3_private_comment_annotation_is_never_signed(storage, monkeypatch):
+    adapter, _ = storage
+    signer = Mock(side_effect=AssertionError("private screenshot must not be signed"))
+    monkeypatch.setattr(adapter.client, "generate_presigned_url", signer)
+    key = "_comment_annotations/screenshot.png"
+    for issue_url in (adapter.download_url, adapter.image_url, adapter.thumbnail_url):
+        with pytest.raises(HTTPException) as error:
+            await issue_url("asset", key, None)
+        assert error.value.status_code == 404
+    signer.assert_not_called()
 
 
 def inspect_response(stub, key=PENDING, size=4, header=b"ply\n"):

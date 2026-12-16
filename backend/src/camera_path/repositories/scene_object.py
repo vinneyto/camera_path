@@ -51,6 +51,10 @@ class SceneObjectRepository:
             parent = by_id.get(parent_id)
             if parent is None:
                 raise KeyError("Parent scene object not found in this project")
+            if parent.light is not None:
+                raise ValueError("Lights cannot be parents of scene objects")
+            if parent.is_skybox:
+                raise ValueError("A skybox cannot have child objects")
             seen.add(parent_id)
             parent_id = parent.parent_id
 
@@ -71,8 +75,13 @@ class SceneObjectRepository:
         parent_id: str | None,
         transform: dict,
         primitive: str | None = None,
+        *,
+        light: dict | None = None,
+        skybox: bool = False,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
+        if skybox and any(item.is_skybox for item in objects):
+            raise ReferenceConflictError("This project already has a skybox")
         # Allocate in the same transaction as creation. Deletion/reordering never rewinds it.
         number = await session.scalar(
             update(ProjectRecord)
@@ -89,6 +98,7 @@ class SceneObjectRepository:
             library_asset_id=asset_id,
             library_asset_file_id=file_id,
             primitive=primitive,
+            light=light,
             parent_id=parent_id,
             sort_order=len(objects),
             visible=True,
@@ -96,16 +106,37 @@ class SceneObjectRepository:
         self._validate_parent(objects, record.id, parent_id)
         self._set_transform(record, transform)
         session.add(record)
-        await refresh_project_bbox(session, project_id)
+        if light is None:
+            await refresh_project_bbox(session, project_id)
+        else:
+            await session.flush()
         return record
 
     async def update(
-        self, session: AsyncSession, project_id: str, object_id: str, values: dict
+        self,
+        session: AsyncSession,
+        project_id: str,
+        object_id: str,
+        values: dict,
+        *,
+        replacement: tuple[str, str] | None = None,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
         if record is None:
             raise KeyError("Scene object not found")
+        if "light" in values and (
+            record.light is None or record.light["type"] != values["light"]["type"]
+        ):
+            raise ValueError("Light settings must match the existing scene light type")
+        if record.light is not None and (
+            values.get("parent_id") is not None
+            or values.keys() & {"quaternion", "scale"}
+            or ("position" in values and record.light["type"] != "point")
+        ):
+            raise ValueError("Lights are root objects; only point lights have a position")
+        if record.is_skybox and values.keys() & {"parent_id", "position", "quaternion", "scale"}:
+            raise ValueError("A skybox cannot have a parent or transform")
         if "parent_id" in values:
             self._validate_parent(objects, object_id, values["parent_id"])
             record.parent_id = values["parent_id"]
@@ -121,8 +152,19 @@ class SceneObjectRepository:
             record.visible = values["visible"]
         if "name" in values:
             record.name = values["name"]
+        if "light" in values:
+            record.light = values["light"]
+        if replacement is not None:
+            if not record.is_skybox:
+                raise ValueError("Only skyboxes can replace their Library asset")
+            record.library_asset_id, record.library_asset_file_id = replacement
         self._set_transform(record, values)
-        if values.keys() & {"parent_id", "position", "quaternion", "scale"}:
+        if record.light is None and values.keys() & {
+            "parent_id",
+            "position",
+            "quaternion",
+            "scale",
+        }:
             await refresh_project_bbox(session, project_id)
         return record
 
@@ -136,7 +178,8 @@ class SceneObjectRepository:
         await session.delete(record)
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
-        await refresh_project_bbox(session, project_id)
+        if record.light is None:
+            await refresh_project_bbox(session, project_id)
 
     @staticmethod
     async def clear_project(session: AsyncSession, project_id: str) -> None:

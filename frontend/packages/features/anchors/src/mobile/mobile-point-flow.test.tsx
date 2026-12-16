@@ -36,11 +36,20 @@ vi.mock("@camera-path/actions", async (original) => ({
   useSceneObjectActionMutation: () => ({}),
 }));
 vi.mock(
-  "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation",
+  "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message",
   () => ({
-    useCommentPinMutation: () => ({ mutateAsync: scene.save }),
+    useSubmitCommentThreadMessage: () => ({ submit: scene.save }),
   }),
 );
+vi.mock(
+  "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation",
+  () => ({
+    useCommentPinMutation: () => ({}),
+  }),
+);
+vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
+  useCommentThread: () => ({}),
+}));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: true }),
 }));
@@ -108,6 +117,7 @@ afterEach(() => {
 
 it("opens directly, closes without writing, and allows repeated placement after saving", async () => {
   const store = createEditorStore();
+  scene.save.mockResolvedValue({ pin: { id: "new-pin" } });
   const actions = createEditorActions(store);
   const canvas = document.createElement("canvas");
   document.body.append(canvas);
@@ -184,9 +194,12 @@ it("opens directly, closes without writing, and allows repeated placement after 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(scene.save).toHaveBeenCalledExactlyOnceWith({
     kind: "create",
-    position: [1, 2, 3],
-    text: "Test",
-    sceneObjectId: "model",
+    body: {
+      position: [1, 2, 3],
+      text: "Test",
+      scene_object_id: "model",
+      client_message_id: expect.any(String),
+    },
   });
   expect(store.getState().tool.activeTool).toBeNull();
 

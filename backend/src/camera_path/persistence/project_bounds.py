@@ -7,12 +7,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import BoundingBox
+from camera_path.persistence.skybox import has_skybox_file
 
 _TRANSFORM_COLUMNS = {
     name: tuple(f"{name}_{axis}" for axis in axes)
     for name, axes in (("position", "xyz"), ("quaternion", "xyzw"), ("scale", "xyz"))
 }
-# Explicit 0045 schema projection so historical backfill does not depend on ORM definitions.
+# Explicit projections so historical backfills do not depend on ORM definitions.
 projects = sa.table("projects", sa.column("id"), sa.column("bbox", sa.JSON(none_as_null=True)))
 _objects = sa.table(
     "scene_objects",
@@ -25,21 +26,21 @@ _objects = sa.table(
             "primitive",
             "library_asset_id",
             "library_asset_file_id",
+            "light",  # Only referenced by the runtime query, never by the 0045 backfill.
             *(column for columns in _TRANSFORM_COLUMNS.values() for column in columns),
         )
     ),
 )
 _assets = sa.table("library_assets", *(sa.column(name) for name in ("id", "bbox", "status")))
 _files = sa.table(
-    "library_asset_files", *(sa.column(name) for name in ("asset_id", "id", "format"))
+    "library_asset_files", *(sa.column(name) for name in ("asset_id", "id", "format", "bbox"))
 )
-scene_bounds_inputs = sa.select(
+_scene_inputs = sa.select(
     _objects.c.id,
     _objects.c.project_id,
     _objects.c.parent_id,
     _objects.c.primitive,
     *(_objects.c[name] for columns in _TRANSFORM_COLUMNS.values() for name in columns),
-    sa.cast(_assets.c.bbox, sa.Text).label("asset_bbox"),
 ).select_from(
     _objects.outerjoin(
         _files,
@@ -47,6 +48,12 @@ scene_bounds_inputs = sa.select(
         & (_files.c.id == _objects.c.library_asset_file_id)
         & _files.c.format.in_(("ply", "sog", "glb")),
     ).outerjoin(_assets, (_assets.c.id == _files.c.asset_id) & (_assets.c.status == "ready"))
+)
+legacy_scene_bounds_inputs = _scene_inputs.add_columns(
+    sa.cast(_assets.c.bbox, sa.Text).label("asset_bbox")
+)
+scene_bounds_inputs = _scene_inputs.add_columns(
+    sa.cast(sa.case((_assets.c.id.is_not(None), _files.c.bbox)), sa.Text).label("asset_bbox")
 )
 
 # All three procedural geometries are centered unit shapes (frontend primitive-constants.ts).
@@ -120,6 +127,13 @@ def calculate_project_bbox(entries) -> dict | None:
 
 async def refresh_project_bbox(session: AsyncSession, project_id: str) -> None:
     await session.flush()  # Core projections do not autoflush pending ORM geometry edits.
-    rows = await session.execute(scene_bounds_inputs.where(_objects.c.project_id == project_id))
+    # Keep the 0045 backfill projection unchanged; skip non-geometric skyboxes at runtime.
+    rows = await session.execute(
+        scene_bounds_inputs.where(
+            _objects.c.project_id == project_id,
+            _objects.c.light.is_(None),
+            ~has_skybox_file(_files, _objects.c.library_asset_id, _objects.c.library_asset_file_id),
+        )
+    )
     bbox = calculate_project_bbox(rows.mappings())
     await session.execute(projects.update().where(projects.c.id == project_id).values(bbox=bbox))

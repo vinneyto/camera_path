@@ -8,18 +8,60 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import {
+  ViewportProvider,
+  useViewportServices,
+} from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useLayoutEffect, type ComponentProps } from "react";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobilePointSheet } from "./mobile-point-sheet";
+import { useCommentSubmission } from "../comments/use-comment-submission";
 
 const state = vi.hoisted(() => ({
   canEdit: true,
   text: "<b>Note</b>",
   comment: vi.fn(),
+  submit: vi.fn(),
+  encode: vi.fn(),
+  readThread: vi.fn(),
   object: vi.fn(),
   reset: vi.fn(),
 }));
 
+vi.mock(
+  "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message",
+  () => ({
+    useSubmitCommentThreadMessage: () => ({ submit: state.submit }),
+  }),
+);
+vi.mock("@camera-path/scene-runtime/viewport/encode-scene-annotation", () => ({
+  encodeSceneAnnotation: state.encode,
+}));
+vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
+  useCommentThread: (pinId: string | undefined, canEdit: boolean) => {
+    state.readThread(pinId, canEdit);
+    return pinId && canEdit
+      ? {
+          data: {
+            status: 200,
+            data: {
+              pin: {
+                id: "pin",
+                position: [1, 2, 3],
+                text: state.text,
+                status: "done",
+              },
+              messages: [
+                { id: "pin", text: state.text },
+                { id: "reply", text: "One prior reply" },
+              ],
+            },
+          },
+        }
+      : {};
+  },
+}));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: state.canEdit }),
 }));
@@ -60,9 +102,43 @@ const pin: MobilePointSelection = {
   id: "pin",
 };
 
+function FrameSource() {
+  const { frameCapture } = useViewportServices();
+  useLayoutEffect(
+    () =>
+      frameCapture.connect(() =>
+        frameCapture.accept(() => ({
+          pixels: document.createElement("canvas"),
+          css_width: 390,
+          css_height: 720,
+          view_matrix: [],
+          projection_matrix: [],
+          ndc_depth: "minus_one_to_one",
+        })),
+      ),
+    [frameCapture],
+  );
+  return null;
+}
+
+function TestSheet(
+  props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
+) {
+  const submission = useCommentSubmission<MobilePointSelection>(
+    state.canEdit ? "editor" : null,
+    () => props.onClose(),
+  );
+  return (
+    <ViewportProvider>
+      <FrameSource />
+      <MobilePointSheet {...props} submission={submission} />
+    </ViewportProvider>
+  );
+}
+
 function open(selection = surface) {
   const close = vi.fn();
-  render(<MobilePointSheet selection={selection} onClose={close} />);
+  render(<TestSheet selection={selection} onClose={close} />);
   return close;
 }
 
@@ -70,6 +146,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.canEdit = true;
   state.text = "<b>Note</b>";
+  state.submit.mockReset().mockResolvedValue({ pin: { id: "pin" } });
+  state.encode.mockReset().mockReturnValue({ png_base64: "saved-png" });
 });
 afterEach(() => {
   cleanup();
@@ -79,7 +157,7 @@ afterEach(() => {
 
 it("overlays the workspace with only a header and the shared message composer", () => {
   const { container } = render(
-    <MobilePointSheet selection={surface} onClose={vi.fn()} />,
+    <TestSheet selection={surface} onClose={vi.fn()} />,
   );
   const dialog = screen.getByRole("dialog", { name: "Chair" });
   const header = screen
@@ -154,12 +232,16 @@ it("opens a draft and saves at the selected hit", async () => {
   fireEvent.change(field, { target: { value: "  Check here  " } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(state.comment).toHaveBeenCalledExactlyOnceWith({
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
     kind: "create",
-    position: [1, 2, 3],
-    text: "Check here",
-    sceneObjectId: "model",
+    body: {
+      position: [1, 2, 3],
+      text: "Check here",
+      scene_object_id: "model",
+      client_message_id: expect.any(String),
+    },
   });
+  expect(state.comment).not.toHaveBeenCalled();
 });
 
 it("reports visible bounds for an existing pin and refreshes them on resize", () => {
@@ -179,7 +261,7 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
   );
   const onFrameChange = vi.fn();
   const { unmount } = render(
-    <MobilePointSheet
+    <TestSheet
       selection={pin}
       onClose={vi.fn()}
       onFrameChange={onFrameChange}
@@ -223,6 +305,8 @@ it("shows the saved text to a viewer without mutation actions", () => {
   expect(screen.queryByRole("button", { name: /note/i })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  expect(screen.queryByText("One prior reply")).toBeNull();
+  expect(state.readThread).toHaveBeenLastCalledWith("pin", false);
 });
 
 it("uses More to delete the pin without removing a scene object", async () => {
@@ -248,17 +332,28 @@ it("edits a saved pin through the existing pin composer", async () => {
   state.text = `<b>Note</b>\n${"long".repeat(40)}`;
   const close = open(pin);
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
-  const frame = screen.getByRole("button", { name: /note/i });
+  const reply = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Comment text",
+  });
+  fireEvent.change(reply, { target: { value: "Unsent reply" } });
+  const frame = screen.getByRole("button", { name: /edit comment/i });
   expect(frame.textContent).toContain(state.text);
   const focusedDuringClick = vi.fn(() => document.activeElement);
   document.addEventListener("click", focusedDuringClick, { once: true });
   fireEvent.click(frame);
-  const field = screen.getByRole<HTMLTextAreaElement>("textbox");
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Edit first comment text",
+  });
   expect(focusedDuringClick.mock.results[0]?.value).toBe(field);
   expect(field.value).toBe(state.text);
   fireEvent.change(field, { target: { value: "Updated note" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
-  await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("textbox", { name: "Edit first comment text" }),
+    ).toBeNull(),
+  );
+  expect(reply.value).toBe("Unsent reply");
   expect(close).not.toHaveBeenCalled();
   expect(state.comment).toHaveBeenCalledExactlyOnceWith({
     kind: "update",
@@ -296,4 +391,85 @@ it("removes the selected object only after confirmation", async () => {
     cloudId: "model",
   });
   expect(state.comment).not.toHaveBeenCalled();
+});
+
+it("keeps the same draft field mounted and restores the thread on X without sending", async () => {
+  open(pin);
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Comment text",
+  });
+  const history = screen.getByLabelText("Comment history");
+  const historyRegion = history.parentElement!;
+  expect(historyRegion.hidden).toBe(false);
+  fireEvent.change(field, { target: { value: "A draft" } });
+  field.focus();
+  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  await screen.findByLabelText("Annotation canvas");
+  expect(historyRegion.hidden).toBe(true);
+  expect(screen.getByRole("textbox")).toBe(field);
+  expect(document.activeElement).toBe(field);
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" })
+      .disabled,
+  ).toBe(true);
+  fireEvent.change(field, { target: { value: "Typed while drawing" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+  expect(historyRegion.hidden).toBe(false);
+  expect(screen.getByLabelText("Comment history")).toBe(history);
+  expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+  expect(field.value).toBe("Typed while drawing");
+  expect(state.submit).not.toHaveBeenCalled();
+  expect(state.comment).not.toHaveBeenCalled();
+});
+
+it("keeps the drawing and text after a lost response and retries the exact same request", async () => {
+  state.submit.mockRejectedValueOnce(new Error("response lost"));
+  open(pin);
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Comment text",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  const marks = await screen.findByLabelText("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(5, 10, 200, 400),
+  );
+  Object.defineProperty(marks, "setPointerCapture", { value: vi.fn() });
+  const pointer = {
+    pointerId: 7,
+    pointerType: "touch",
+    isPrimary: true,
+    button: 0,
+  };
+  fireEvent.pointerDown(marks, { ...pointer, clientX: 55, clientY: 110 });
+  fireEvent.pointerMove(marks, { ...pointer, clientX: 155, clientY: 310 });
+  fireEvent.pointerUp(marks, { ...pointer, clientX: 155, clientY: 310 });
+  fireEvent.change(field, { target: { value: "Annotated reply" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  const retry = await screen.findByRole("button", {
+    name: "Retry original comment",
+  });
+  expect(field.value).toBe("Annotated reply");
+  expect(screen.getByLabelText("Annotation canvas")).toBe(marks);
+  expect(state.encode.mock.calls[0]?.[1][0].points).toEqual([
+    [0.25, 0.25],
+    [0.75, 0.75],
+  ]);
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
+    kind: "append",
+    pinId: "pin",
+    body: {
+      text: "Annotated reply",
+      client_message_id: expect.any(String),
+      annotation: { png_base64: "saved-png" },
+    },
+  });
+  fireEvent.change(field, { target: { value: "New unsent text" } });
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.queryByLabelText("Annotation canvas")).toBeNull(),
+  );
+  expect(state.submit.mock.calls[1]?.[0]).toBe(state.submit.mock.calls[0]?.[0]);
+  expect(state.encode).toHaveBeenCalledOnce();
+  expect(state.comment).not.toHaveBeenCalled();
+  expect(field.value).toBe("New unsent text");
 });

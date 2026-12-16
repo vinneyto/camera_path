@@ -9,11 +9,16 @@ import {
   getListSceneObjectsQueryKey,
   updateSceneObject,
 } from "@camera-path/api/client/generated/client";
-import type { SceneObjectUpdate } from "@camera-path/types/api";
+import type {
+  SceneObjectCreate,
+  SceneObjectUpdate,
+} from "@camera-path/types/api";
 import { useEditorActions } from "../../actions-provider";
 
 type Action =
   | { type: "add"; assetId: string; position?: [number, number, number] }
+  | { type: "add-light"; light: NonNullable<SceneObjectCreate["light"]> }
+  | { type: "add-skybox"; assetId: string }
   | { type: "remove"; cloudId: string }
   | { type: "update"; cloudId: string; changes: SceneObjectUpdate };
 
@@ -30,13 +35,22 @@ export function useSceneObjectActions(explicitProjectId?: string) {
             ? {}
             : { position: action.position }),
         });
+      if (action.type === "add-skybox")
+        return createSceneObject(projectId, {
+          library_asset_id: action.assetId,
+          skybox: true,
+        });
       if (action.type === "remove")
         return deleteSceneObject(projectId, action.cloudId);
+      if (action.type === "add-light")
+        return createSceneObject(projectId, { light: action.light });
       return updateSceneObject(projectId, action.cloudId, action.changes);
     },
-    onSuccess: (_, action) => {
+    onSuccess: (result, action) => {
       if (action.type === "remove")
         actions.clearRemovedSceneObjects([action.cloudId]);
+      if (action.type === "add-light" && result.status === 201)
+        actions.selectObject({ id: result.data.id });
     },
     onSettled: async () => {
       await Promise.all([

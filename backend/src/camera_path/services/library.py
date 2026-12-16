@@ -12,6 +12,10 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator,
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
+from camera_path.persistence.comment_annotations import (
+    CommentAnnotationRecord,
+    is_comment_annotation,
+)
 from camera_path.persistence.enums import JobStatus, LibraryAssetStatus
 from camera_path.persistence.records import (
     ChatAttachmentRecord,
@@ -21,8 +25,10 @@ from camera_path.persistence.records import (
 )
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.comment_annotations import annotation_image_url
 from camera_path.services.glb import validate_glb
 from camera_path.services.io import blocking_io
+from camera_path.services.library_import_journal import LibraryImportJournal
 from camera_path.services.library_metadata import (
     BoundingBox,
     LibraryError,
@@ -30,6 +36,7 @@ from camera_path.services.library_metadata import (
     validate_thumbnail,
 )
 from camera_path.services.library_storage import LibraryStorage
+from camera_path.services.model_file_bounds import read_model_file_bounds, static_glb_bounds
 from camera_path.services.revisions import check_project_revision
 
 MAX_LIBRARY_FILE_BYTES = 2 * 1024**3
@@ -57,6 +64,7 @@ class LibraryAssetFile(BaseModel):
     size_bytes: int
     sha256: str | None = None
     download_url: str | None = None
+    bbox: BoundingBox | None = Field(default=None, description="Bounds in the file's model space.")
 
 
 class LibraryAsset(BaseModel):
@@ -118,18 +126,28 @@ class LibraryUpload(LibraryAsset):
 class LibraryService:
     def __init__(self, repository: LibraryRepository, storage: LibraryStorage) -> None:
         self.repository, self.storage = repository, storage
+        self.import_journal = LibraryImportJournal(repository.sessions, storage)
         self.clouds = SceneObjectRepository(repository.sessions)
         self._asset_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
 
     def _asset_lock(self, asset_id: str) -> Lock:
         return self._asset_locks.setdefault(asset_id, Lock())
 
-    async def _model(self, record: LibraryAssetRecord, request: Request) -> LibraryAsset:
+    async def _model(
+        self,
+        record: LibraryAssetRecord,
+        request: Request,
+        owner: CommentAnnotationRecord | None = None,
+    ) -> LibraryAsset:
+        if is_comment_annotation(record.object_key) and owner is None:
+            raise HTTPException(404, "Library file not found")
         ready = record.status == LibraryAssetStatus.READY
         files = []
         for file in record.files:
             url = None
-            if ready:
+            if owner is not None:
+                url = annotation_image_url(owner)
+            elif ready:
                 url = await (
                     self.storage.download_url(record.id, file.object_key, request)
                     if file.is_primary
@@ -144,6 +162,7 @@ class LibraryService:
                     size_bytes=file.size_bytes,
                     sha256=file.sha256,
                     download_url=url,
+                    bbox=file.bbox,
                 )
             )
         primary = next(f for f in record.files if f.is_primary)
@@ -161,7 +180,9 @@ class LibraryService:
             files=files,
             primary_file_id=primary.id,
             download_url=download,
-            thumbnail_url=await self.storage.image_url(record.id, record.object_key, request)
+            thumbnail_url=annotation_image_url(owner, thumbnail=True)
+            if owner is not None
+            else await self.storage.image_url(record.id, record.object_key, request)
             if ready and record.format in IMAGE_FORMATS
             else await self.storage.thumbnail_url(record.id, record.thumbnail_key, request)
             if ready and record.thumbnail_key
@@ -179,16 +200,42 @@ class LibraryService:
             ),
         )
 
-    async def list(self, request: Request) -> list[LibraryAsset]:
-        return [await self._model(r, request) for r in await self.repository.list_ready()]
+    async def list(self, request: Request, *, editor: bool = False) -> list[LibraryAsset]:
+        items = [await self._model(r, request) for r in await self.repository.list_ready()]
+        if editor:
+            items.extend(
+                [
+                    await self._model(asset, request, owner)
+                    for asset, owner in await self._annotation_assets()
+                ]
+            )
+            items.sort(key=lambda item: item.created_at, reverse=True)
+        return items
+
+    async def _annotation_assets(self, asset_id: str | None = None):
+        query = (
+            select(LibraryAssetRecord, CommentAnnotationRecord)
+            .join(CommentAnnotationRecord)
+            .where(
+                LibraryAssetRecord.status == LibraryAssetStatus.READY,
+                CommentAnnotationRecord.project_id.is_not(None),
+            )
+        )
+        if asset_id is not None:
+            query = query.where(LibraryAssetRecord.id == asset_id)
+        async with self.repository.sessions() as session:
+            return (await session.execute(query)).all()
 
     async def get_record(self, asset_id: str) -> LibraryAssetRecord:
         record = await self.repository.get(asset_id)
-        if record is None:
+        if record is None or is_comment_annotation(record.object_key):
             raise HTTPException(404, "Library file not found")
         return record
 
-    async def get(self, asset_id: str, request: Request) -> LibraryAsset:
+    async def get(self, asset_id: str, request: Request, *, editor: bool = False) -> LibraryAsset:
+        if editor and (rows := await self._annotation_assets(asset_id)):
+            asset, owner = rows[0]
+            return await self._model(asset, request, owner)
         record = await self.get_record(asset_id)
         if record.status != "ready":
             raise HTTPException(404, "Library file not found")
@@ -204,15 +251,33 @@ class LibraryService:
                 await locks.enter_async_context(self._asset_lock(asset_id))
             await self._delete_many(asset_ids)
 
-    async def _delete_many(self, asset_ids: list[str]) -> None:
+    async def reap_deleted_annotation_assets(self) -> None:
+        async with self.repository.sessions() as session:
+            asset_ids = list(
+                await session.scalars(
+                    select(CommentAnnotationRecord.asset_id)
+                    .where(CommentAnnotationRecord.project_id.is_(None))
+                    .limit(16)
+                )
+            )
+        if asset_ids:
+            await self._delete_many(asset_ids, reap_annotations=True)
+
+    async def _delete_many(self, asset_ids: list[str], *, reap_annotations: bool = False) -> None:
         async with self.repository.sessions.begin() as session:
             await session.execute(text("BEGIN IMMEDIATE"))
             records = []
             for asset_id in sorted(set(asset_ids)):
                 record = await self.repository.get_for_update(session, asset_id)
-                if record is None:
+                if reap_annotations:
+                    owner = await session.get(CommentAnnotationRecord, asset_id)
+                    if record is None or owner is None or owner.project_id is not None:
+                        continue
+                elif record is None or is_comment_annotation(record.object_key):
                     raise HTTPException(404, "Library file not found; reload the library")
                 records.append(record)
+            if not records:
+                return
             in_use = await session.scalar(
                 select(JobRecord.id)
                 .where(
@@ -340,7 +405,7 @@ class LibraryService:
             if project_revision is not None:
                 await check_project_revision(session, *project_revision)
             upload = await session.get(LibraryAssetRecord, asset_id)
-        if upload is None:
+        if upload is None or is_comment_annotation(upload.object_key):
             raise HTTPException(404, "Library file not found")
         if upload.status == LibraryAssetStatus.READY:
             return await self._model(upload, request)
@@ -348,10 +413,19 @@ class LibraryService:
         # Storage promotion can be retried if the database rejects the publication.
         if not await self.storage.finalize_upload(upload.object_key, upload.size_bytes):
             raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
+        bbox = None
         if upload.format in IMAGE_FORMATS:
             await blocking_io(lambda: self.validate_image(upload.object_key, upload.format))
-        if upload.format == "glb":
-            await blocking_io(lambda: self.validate_glb(upload.object_key, upload.size_bytes))
+        elif upload.format == "glb":
+            bbox = await blocking_io(
+                lambda: self.validate_glb(upload.object_key, upload.size_bytes)
+            )
+        else:
+            bbox = await blocking_io(
+                lambda: read_model_file_bounds(
+                    self.storage, upload.object_key, upload.format, upload.size_bytes
+                )
+            )
         await self.check_thumbnail(upload.thumbnail_key)
 
         async with self.repository.sessions.begin() as session:
@@ -369,19 +443,28 @@ class LibraryService:
                     or record.thumbnail_key != upload.thumbnail_key
                 ):
                     raise LibraryError("library_upload_changed", 409)
+                primary = next(file for file in record.files if file.is_primary)
+                if (primary.object_key, primary.format, primary.size_bytes) != (
+                    upload.object_key,
+                    upload.format,
+                    upload.size_bytes,
+                ):
+                    raise LibraryError("library_upload_changed", 409)
+                primary.bbox = bbox.model_dump(mode="json") if bbox else None
                 record.status = LibraryAssetStatus.READY
                 await session.flush()
         return await self._model(record, request)
 
-    def validate_glb(self, key: str, size: int) -> None:
+    def validate_glb(self, key: str, size: int) -> BoundingBox | None:
         try:
             with self.storage.open_reader(key) as stream:
-                validate_glb(stream, size)
+                document = validate_glb(stream, size)
         except (ValueError, RecursionError) as error:
             detail = str(error) if type(error) is ValueError else "Invalid GLB JSON or resource"
             raise HTTPException(422, detail) from error
         except FileNotFoundError as error:
             raise HTTPException(422, "Uploaded GLB file is missing") from error
+        return static_glb_bounds(document)
 
     def validate_image(self, key: str, file_format: str) -> None:
         from io import BytesIO

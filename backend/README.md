@@ -52,11 +52,11 @@ its first message; editing the pin edits that same message, without touching any
 | Editor-only route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id, scene_object_id?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | `{text, client_message_id}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, annotation?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, annotation?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 
-Every message has `{id, text, created_at, edited_at, is_solution}`. Timestamps are Unix milliseconds;
+Every message has `{id, text, created_at, edited_at, is_solution, annotation}`. Timestamps are Unix milliseconds;
 the original time of a migrated first note is unknown. Replies are private to the editor session.
 Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
 return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
@@ -69,6 +69,61 @@ Both creation routes accept an optional `scene_object_id`. It identifies the pla
 this project, not its Library asset. An unknown or out-of-project ID conflicts. Omission and `null`
 are equivalent, including for retries created before 0048. Deleting the instance clears the ID but
 preserves the pin and its thread; moving the instance does not move the world-space pin.
+
+#### Private desktop annotation (version 1)
+
+Submit `annotation` with a normal nonempty message. Omission and `null` are equivalent and
+preserve old receipt digests. The same transaction saves the message, screenshot's Library
+record and replay metadata. Never pre-upload to `/library/uploads` or supply an existing asset
+ID. Freeze the complete draft and PNG for retry: on a lost response, reuse the same UUID,
+bytes, metadata and original `If-Match`. On `revision_conflict`, refresh the thread/project
+and retry the unchanged payload with the current ETag if still appropriate. A changed payload
+with an already-used UUID is `409`. No failed upload may be retried as text-only implicitly.
+
+The annotation object contains:
+
+- `version: 1`; `css_width` and `css_height` are the captured scene canvas content-box size in
+  CSS pixels (fractional values allowed). `raster_width` and `raster_height` are integer pixels
+  of the original composite PNG. The canvas fills the saved raster edge to edge, without
+  padding/cropping; the producer captures only scene pixels and marks, not DOM controls.
+- `view_matrix` is world-to-view (`camera.matrixWorldInverse`), and `projection_matrix` is
+  view-to-clip (`camera.projectionMatrix`, including any asymmetric offset). Both are the
+  exact 16 finite values of the drawn frame, stored column-major, `M[row + 4*column]` and
+  multiplied by column vectors: `clip = projection * view * [x,y,z,1]`, then divide by `w`.
+  `ndc_depth` describes the recorded projection's NDC Z range: `minus_one_to_one` for
+  ordinary WebGL, `zero_to_one` for ordinary WebGPU. These are normal near-to-far projections,
+  not reverse-Z or stored depth maps. To place a projected world point in the drawing plane,
+  set `u = (ndc.x+1)/2`, `v = (1-ndc.y)/2`.
+- `strokes` is draw order. Each `{color, width_css_px, points}` is an opaque `#RRGGBB`
+  polyline with round caps and joins (a single point is a round dot). Each `[u,v]` is
+  normalized from the top-left, right/down. Edges are inclusive: CSS coordinates are
+  `(u*css_width,v*css_height)` and continuous raster edge coordinates are
+  `(u*raster_width,v*raster_height)` (pixel centers are half-integers). Draw CSS-width
+  strokes in CSS space, then scale X and Y independently to the target raster; do not
+  add a second DPR multiplier. Strokes are screen-space marks, not world-space geometry.
+- Request only: `png_base64` is standard padded Base64 (no `data:image/png;base64,` prefix),
+  up to 6 MiB decoded. Bounds: at most 9 MiB total JSON request, 8192 CSS px per axis,
+  4096 raster px per axis and 12 million raster pixels total; 1–128 strokes, 1–2048 points
+  per stroke and 8192 points total; `width_css_px` is greater than 0 and at most 64.
+  The server validates a single decodable PNG frame and exact raster size.
+
+In the response, `message.annotation` is null for text-only messages. Otherwise it returns
+the replay fields (not `png_base64`) plus `library_asset_id`, `image_url` and `thumbnail_url`.
+Both URLs are relative and return `image/png`, `Cache-Control: private, no-store` from
+`GET /{pin_id}/thread/messages/{message_id}/annotation` (`?thumbnail=true` for a reduced image,
+fit within 480×480). Direct consumers send an editor Bearer JWT; the browser uses the normal
+same-origin API proxy and session cookie, including when using the thumbnail URL as `img.src`.
+No anonymous/agent reads or signed storage URLs are available. Library list/get only include
+these originals for a valid editor session and link to the same protected URLs. Annotation
+images cannot be reused as public covers, scene objects, or job inputs. Keep private catalog
+and thread cache entries scoped to the current editor session.
+
+Archive/restore preserves the pin and message IDs and their annotations. Removing a pin or
+resetting its project removes thread access, but its protected Library original remains until
+project deletion. Ordinary Library mutations cannot remove or republish a managed screenshot.
+Project deletion revokes access immediately, and the storage maintenance pass removes the
+original and thumbnail. Do not serve the predecessor version with private Library originals
+still present: migration `20261216_0052` refuses downgrade while they exist.
 
 `POST /comment-pins/convert` (under `/api/v1/projects/{project_id}`) is editor-only.
 It accepts a `client_conversion_id`, `marker_id`, and `destination` (`anchor` with a
@@ -113,6 +168,22 @@ size and format signature before the asset appears in `GET /api/v1/library` with
 `download_url`. Scene objects reference library assets from individual projects.
 Preparing, uploading, confirming and deleting assets require an editor JWT. Downloading
 ready files is public.
+
+Ready files expose nullable model-local `files[].bbox`; `LibraryAsset.bbox` remains legacy
+metadata. Static GLBs use POSITION metadata from their default scene. Standard binary
+Gaussian PLY and SOG use splat center bounds. Missing or unsupported geometry stays null.
+Scene reads and edits use these stored file boxes, never the underlying model bytes.
+
+Migration 0050 uses only attributable single-file legacy metadata. To try deriving a missing
+box from an existing file, run the separate command from `backend/` with the intended migrated
+database and Library storage settings:
+
+```bash
+uv run python -m camera_path.library_bounds_backfill ASSET_ID FILE_ID
+```
+
+It does not replace a known box. If the file's box becomes known, affected project bounds are
+recomputed in the same commit, advancing the revision where the aggregate changed.
 
 `DELETE /api/v1/library/{id}` removes the asset, its stored files and every scene object
 that references it in every project. Remaining clouds retain their order with consecutive

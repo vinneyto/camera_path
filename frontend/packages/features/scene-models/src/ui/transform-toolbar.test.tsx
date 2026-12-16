@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   canEdit: false,
   cameraMode: "orbit" as CameraMode,
   activeTool: null as EditorTool | null,
+  selectedObjectId: null as string | null,
   setSceneWidget: vi.fn(),
 }));
 
@@ -16,13 +17,47 @@ vi.mock("@camera-path/actions", () => ({ useEditorActions: () => state }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => state,
 }));
+vi.mock("@camera-path/api/resources", () => ({
+  useSceneModels: () => ({
+    data: {
+      data: [
+        { id: "model", skybox: false },
+        { id: "skybox", skybox: true },
+      ],
+    },
+  }),
+}));
 vi.mock("@camera-path/store", () => ({
   useCameraState: () => state,
   useEditorTool: () => state,
-  useSceneInteraction: () => ({ widget: "position" }),
+  useSceneInteraction: () => ({
+    widget: "position",
+    selectedObjectId: state.selectedObjectId,
+  }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  state.canEdit = false;
+  state.cameraMode = "orbit";
+  state.activeTool = null;
+  state.selectedObjectId = null;
+  state.setSceneWidget.mockClear();
+});
+
+it("disables transform controls for a selected skybox, but not a model", () => {
+  state.canEdit = true;
+  state.selectedObjectId = "skybox";
+  const view = render(<TransformToolbar />);
+  const buttons = screen.getAllByRole<HTMLButtonElement>("button");
+  expect(buttons.map(({ disabled }) => disabled)).toEqual([true, true]);
+  fireEvent.click(buttons[0]);
+  expect(state.setSceneWidget).not.toHaveBeenCalled();
+
+  state.selectedObjectId = "model";
+  view.rerender(<TransformToolbar />);
+  expect(buttons.map(({ disabled }) => disabled)).toEqual([false, false]);
+});
 
 it("keeps transform order, action, active state and edit gating", () => {
   const view = render(<TransformToolbar />);

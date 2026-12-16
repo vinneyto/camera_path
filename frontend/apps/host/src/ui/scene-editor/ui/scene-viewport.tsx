@@ -20,7 +20,7 @@ export function SceneViewport(props: SceneViewportProps) {
           camera={{ far: 100, fov: 42, near: 0.01, position: [4, 3, 6] }}
           dpr={[1, 2]}
           gl={{ antialias: false }}
-          shadows
+          shadows="percentage"
           style={{
             backgroundColor: `rgb(${context.background
               .slice(0, 3)

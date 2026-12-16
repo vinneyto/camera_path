@@ -47,7 +47,9 @@ async def list_scene_objects(
     status_code=201,
     operation_id="createSceneObject",
     summary="Add a scene object",
-    description="Attach a ready library asset to the project.",
+    description=(
+        "Place a model, primitive, or light, or use a ready Library panorama PNG as the skybox."
+    ),
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated
@@ -74,7 +76,10 @@ async def create_scene_object(
     response_model=SceneObject,
     operation_id="updateSceneObject",
     summary="Update a scene object",
-    description="Change name, local transform, parent, visibility or ordering of a scene object.",
+    description=(
+        "Change name, transform, parent, visibility, order, light settings, "
+        "or the Library asset of a skybox."
+    ),
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated

@@ -1,9 +1,13 @@
 "use client";
+import {
+  MeshSelectionOutline,
+  registerMeshOutlineDepth,
+} from "@camera-path/render-pipeline";
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
-import { useEffect, useEffectEvent, useRef } from "react";
-import { Box3, LoadingManager, Sphere, type Group } from "three";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { Box3, LoadingManager, Mesh, Sphere, type Group } from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { disposeGlb } from "./dispose-glb";
 import { meshSurfaceHit } from "./mesh-surface-hit";
@@ -23,12 +27,13 @@ type GlbSurfaceProps = Pick<
     | "onSurfacePointerDown"
     | "onSurfacePointerMove"
     | "onSurfacePointerUp"
-  > & { fileKey: string; url: string | null | undefined };
+  > & { fileKey: string; url: string | null | undefined; selected: boolean };
 
 export function GlbSurface({
   fileKey,
   sceneObjectId,
   url,
+  selected,
   onReady,
   onLoading,
   onProgress,
@@ -41,6 +46,10 @@ export function GlbSurface({
   onPointerCancel,
 }: GlbSurfaceProps) {
   const group = useRef<Group>(null);
+  const [outlineTarget, setOutlineTarget] = useState<{
+    fileKey: string;
+    root: Group;
+  } | null>(null);
   const reportReady = useEffectEvent(
     (value: Parameters<NonNullable<typeof onReady>>[0]) => onReady?.(value),
   );
@@ -63,7 +72,18 @@ export function GlbSurface({
     if (!parent || !hasUrl) return;
     const controller = new AbortController();
     let resource: GLTF | undefined;
+    let unregisterOutlineDepth: (() => void) | undefined;
     reportLoading();
+
+    function releaseResource() {
+      if (!resource) return;
+      const { scene } = resource;
+      unregisterOutlineDepth?.();
+      scene.removeFromParent();
+      disposeGlb(resource);
+      resource = undefined;
+      setOutlineTarget((current) => (current?.root === scene ? null : current));
+    }
 
     function download(source: string) {
       return downloadSceneFile(
@@ -108,7 +128,20 @@ export function GlbSurface({
       if (box.isEmpty() || !Number.isFinite(sphere.radius)) {
         throw new Error("The GLB has no visible geometry bounds");
       }
+      resource.scene.traverse((object) => {
+        if (!(object instanceof Mesh)) return;
+        const materials = Array.isArray(object.material)
+          ? object.material
+          : [object.material];
+        // Blended materials would cast opaque silhouettes in the shadow map.
+        object.castShadow = materials.every(
+          (material) => !material.transparent,
+        );
+        object.receiveShadow = true;
+      });
       target.add(resource.scene);
+      unregisterOutlineDepth = registerMeshOutlineDepth(resource.scene);
+      setOutlineTarget({ fileKey, root: resource.scene });
       reportReady({
         bounds: {
           center: sphere.center.toArray(),
@@ -120,11 +153,7 @@ export function GlbSurface({
     }
 
     void load(parent, source).catch((error: unknown) => {
-      if (resource) {
-        resource.scene.removeFromParent();
-        disposeGlb(resource);
-        resource = undefined;
-      }
+      releaseResource();
       if (!controller.signal.aborted) {
         reportError(
           error instanceof Error
@@ -136,10 +165,7 @@ export function GlbSurface({
 
     return () => {
       controller.abort();
-      if (resource) {
-        resource.scene.removeFromParent();
-        disposeGlb(resource);
-      }
+      releaseResource();
     };
     // A renewed signed URL points to the same immutable file.
   }, [fileKey, hasUrl]);
@@ -161,6 +187,10 @@ export function GlbSurface({
       onPointerUp={surfaceHandler(onSurfacePointerUp)}
       onPointerOut={raycastable ? onPointerOut : undefined}
       onPointerCancel={raycastable ? onPointerCancel : undefined}
-    />
+    >
+      {selected && hasUrl && outlineTarget?.fileKey === fileKey && (
+        <MeshSelectionOutline target={outlineTarget.root} />
+      )}
+    </group>
   );
 }

@@ -76,6 +76,7 @@ import type {
   DeviceExchange,
   ErrorResponse,
   FailureRequest,
+  GetCommentAnnotationImageParams,
   GetInferenceSourceImageParams,
   HTTPValidationError,
   Job,
@@ -5448,7 +5449,7 @@ export const getListLibraryAssetsUrl = () => {
 }
 
 /**
- * List ready 3DGS files and original images in the reusable library.
+ * List ready Library files; a valid editor session also sees private annotations.
  * @summary List Library Assets
  */
 export const listLibraryAssets = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listLibraryAssetsResponse> => {
@@ -5904,7 +5905,7 @@ export const getGetLibraryAssetUrl = (assetId: string,) => {
 }
 
 /**
- * Get one ready library asset and its current transform defaults.
+ * Get one ready Library asset. Private annotations require a valid editor session.
  * @summary Get Library Asset
  */
 export const getLibraryAsset = async (assetId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getLibraryAssetResponse> => {
@@ -11640,6 +11641,11 @@ export type createCommentThreadResponse409 = {
   status: 409
 }
 
+export type createCommentThreadResponse413 = {
+  data: void
+  status: 413
+}
+
 export type createCommentThreadResponse422 = {
   data: ErrorResponse
   status: 422
@@ -11650,10 +11656,15 @@ export type createCommentThreadResponse428 = {
   status: 428
 }
 
+export type createCommentThreadResponse502 = {
+  data: void
+  status: 502
+}
+
 export type createCommentThreadResponseSuccess = (createCommentThreadResponse201) & {
   headers: Headers;
 };
-export type createCommentThreadResponseError = (createCommentThreadResponse401 | createCommentThreadResponse404 | createCommentThreadResponse409 | createCommentThreadResponse422 | createCommentThreadResponse428) & {
+export type createCommentThreadResponseError = (createCommentThreadResponse401 | createCommentThreadResponse404 | createCommentThreadResponse409 | createCommentThreadResponse413 | createCommentThreadResponse422 | createCommentThreadResponse428 | createCommentThreadResponse502) & {
   headers: Headers;
 };
 
@@ -11668,7 +11679,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Atomically create a pin and its first plain-text message. Retry with the same project-scoped client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Create a pin, its first message and optional private screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
@@ -12160,6 +12171,11 @@ export type appendCommentThreadMessageResponse409 = {
   status: 409
 }
 
+export type appendCommentThreadMessageResponse413 = {
+  data: void
+  status: 413
+}
+
 export type appendCommentThreadMessageResponse422 = {
   data: ErrorResponse
   status: 422
@@ -12170,10 +12186,15 @@ export type appendCommentThreadMessageResponse428 = {
   status: 428
 }
 
+export type appendCommentThreadMessageResponse502 = {
+  data: void
+  status: 502
+}
+
 export type appendCommentThreadMessageResponseSuccess = (appendCommentThreadMessageResponse201) & {
   headers: Headers;
 };
-export type appendCommentThreadMessageResponseError = (appendCommentThreadMessageResponse401 | appendCommentThreadMessageResponse404 | appendCommentThreadMessageResponse409 | appendCommentThreadMessageResponse422 | appendCommentThreadMessageResponse428) & {
+export type appendCommentThreadMessageResponseError = (appendCommentThreadMessageResponse401 | appendCommentThreadMessageResponse404 | appendCommentThreadMessageResponse409 | appendCommentThreadMessageResponse413 | appendCommentThreadMessageResponse422 | appendCommentThreadMessageResponse428 | appendCommentThreadMessageResponse502) & {
   headers: Headers;
 };
 
@@ -12189,7 +12210,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a plain-text message as an authenticated editor. Use the same client_message_id and original or current If-Match to safely retry.
+ * Append a message and optional private annotation as an authenticated editor. Retry the identical body with the same client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,
@@ -12270,6 +12291,173 @@ export const useAppendCommentThreadMessage = <TError = void | ErrorResponse,
       > => {
       return useMutation(getAppendCommentThreadMessageMutationOptions(options), queryClient);
     }
+
+export type getCommentAnnotationImageResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getCommentAnnotationImageResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentAnnotationImageResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getCommentAnnotationImageResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCommentAnnotationImageResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getCommentAnnotationImageResponseSuccess = (getCommentAnnotationImageResponse200) & {
+  headers: Headers;
+};
+export type getCommentAnnotationImageResponseError = (getCommentAnnotationImageResponse401 | getCommentAnnotationImageResponse404 | getCommentAnnotationImageResponse422 | getCommentAnnotationImageResponse502) & {
+  headers: Headers;
+};
+
+export type getCommentAnnotationImageResponse = (getCommentAnnotationImageResponseSuccess | getCommentAnnotationImageResponseError)
+
+export const getGetCommentAnnotationImageUrl = (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}/annotation?${stringifiedParams}` : `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}/annotation`
+}
+
+/**
+ * Read the saved PNG as an authenticated editor. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.
+ * @summary Read a private comment screenshot or thumbnail
+ */
+export const getCommentAnnotationImage = async (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentAnnotationImageResponse> => {
+
+  return orvalFetch<getCommentAnnotationImageResponse>(getGetCommentAnnotationImageUrl(projectId,pinId,messageId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentAnnotationImageQueryKey = (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}/annotation`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCommentAnnotationImageQueryOptions = <TData = Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentAnnotationImageQueryKey(projectId,pinId,messageId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentAnnotationImage>>> = ({ signal }) => getCommentAnnotationImage(projectId,pinId,messageId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined && messageId !== null && messageId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentAnnotationImageQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentAnnotationImage>>>
+export type GetCommentAnnotationImageQueryError = void | HTTPValidationError
+
+
+export function useGetCommentAnnotationImage<TData = Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params: undefined |  GetCommentAnnotationImageParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentAnnotationImage>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentAnnotationImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentAnnotationImage<TData = Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentAnnotationImage>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentAnnotationImage>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentAnnotationImage<TData = Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a private comment screenshot or thumbnail
+ */
+
+export function useGetCommentAnnotationImage<TData = Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetCommentAnnotationImageParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentAnnotationImage>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentAnnotationImageQueryOptions(projectId,pinId,messageId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type setCommentThreadWorkflowResponse200 = {
   data: CommentPin
@@ -13955,7 +14143,7 @@ export const getCreateSceneObjectUrl = (projectId: string,) => {
 }
 
 /**
- * Attach a ready library asset to the project.
+ * Place a model, primitive, or light, or use a ready Library panorama PNG as the skybox.
  * @summary Add a scene object
  */
 export const createSceneObject = async (projectId: string,
@@ -14206,7 +14394,7 @@ export const getUpdateSceneObjectUrl = (projectId: string,
 }
 
 /**
- * Change name, local transform, parent, visibility or ordering of a scene object.
+ * Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox.
  * @summary Update a scene object
  */
 export const updateSceneObject = async (projectId: string,

@@ -9,17 +9,22 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from sqlalchemy import select, update
 
 from camera_path.models import new_id
-from camera_path.persistence.comment_threads import (
-    CommentMessageRecord as Message,
-)
-from camera_path.persistence.comment_threads import (
-    CommentSubmissionRecord as Receipt,
-)
+from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
+from camera_path.persistence.comment_threads import CommentMessageRecord as Message
+from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
+from camera_path.services.comment_annotations import (
+    CommentAnnotation,
+    CommentAnnotationCreate,
+    CommentAnnotations,
+    StagedAnnotation,
+    decode_png,
+    to_annotation,
+)
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -30,6 +35,8 @@ from camera_path.services.comment_pins import (
     scoped_pin,
     to_pin,
 )
+from camera_path.services.io import blocking_io
+from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.revisions import advance_project_revision, require_project_revision
 
 
@@ -38,6 +45,7 @@ class CommentThreadMessageCreate(BaseModel):
 
     client_message_id: UUID
     text: CommentText
+    annotation: CommentAnnotationCreate | None = None
 
 
 class CommentThreadCreate(CommentThreadMessageCreate):
@@ -53,6 +61,7 @@ class CommentThreadMessage(BaseModel):
     created_at: int | None
     edited_at: int | None
     is_solution: bool
+    annotation: CommentAnnotation | None = None
 
 
 class CommentThread(BaseModel):
@@ -83,37 +92,54 @@ CommentWorkflow = Annotated[
 ]
 
 
-def to_submission(pin: Pin, message: Message) -> CommentThreadSubmission:
-    return CommentThreadSubmission(
-        pin=to_pin(pin),
-        message=CommentThreadMessage.model_validate(message),
+def to_message(message: Message, annotation: Attachment | None) -> CommentThreadMessage:
+    return CommentThreadMessage.model_validate(message).model_copy(
+        update={"annotation": to_annotation(annotation)}
+    )
+
+
+def to_submission(
+    pin: Pin, message: Message, annotation: Attachment | None
+) -> CommentThreadSubmission:
+    return CommentThreadSubmission(pin=to_pin(pin), message=to_message(message, annotation))
+
+
+def with_attachment(query):
+    return query.outerjoin(
+        Attachment,
+        (Attachment.project_id == Pin.project_id)
+        & (Attachment.pin_id == Pin.id)
+        & (Attachment.message_id == Message.id),
     )
 
 
 class CommentThreads:
-    def __init__(self, repository: ProjectRepository):
+    def __init__(self, repository: ProjectRepository, annotations: CommentAnnotations):
         self.sessions = repository.session_factory
+        self.annotations = annotations
 
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
         async with self.sessions() as session:
             # Keep the thread, pin and revision in one read snapshot.
             rows = (
                 await session.execute(
-                    select(ProjectRecord.revision, Pin, Message)
-                    .outerjoin(Pin, (Pin.project_id == ProjectRecord.id) & (Pin.id == pin_id))
-                    .outerjoin(Message, Message.pin_id == Pin.id)
+                    with_attachment(
+                        select(ProjectRecord.revision, Pin, Message, Attachment)
+                        .outerjoin(Pin, (Pin.project_id == ProjectRecord.id) & (Pin.id == pin_id))
+                        .outerjoin(Message, Message.pin_id == Pin.id)
+                    )
                     .where(ProjectRecord.id == project_id)
                     .order_by(Message.sequence)
                 )
             ).all()
         if not rows:
             raise ProjectNotFoundError(project_id)
-        revision, pin, _ = rows[0]
+        revision, pin, _, _ = rows[0]
         if pin is None:
             raise KeyError(pin_id)
         return CommentThread(
             pin=to_pin(pin),
-            messages=[CommentThreadMessage.model_validate(m) for _, _, m in rows if m is not None],
+            messages=[to_message(m, owner) for _, _, m, owner in rows if m is not None],
         ), revision
 
     async def set_workflow(
@@ -144,13 +170,62 @@ class CommentThreads:
         expected: int,
         data: CommentThreadMessageCreate | CommentThreadCreate,
     ) -> tuple[CommentThreadSubmission, int]:
-        client_id = str(data.client_message_id)
-        fields = data.model_dump(mode="json")
-        # Omitted and explicit null both use the digest from before associations.
+        fields = data.model_dump(mode="json", exclude={"annotation"})
+        # Omitted and explicit null both use the digest from before these optional fields.
         if fields.get("scene_object_id") is None:
             fields.pop("scene_object_id", None)
+        annotation = data.annotation
+        if annotation is not None:
+            raw, image_digest = await blocking_io(lambda: decode_png(annotation.png_base64))
+            fields["annotation"] = annotation.model_dump(mode="json", exclude={"png_base64"})
+            fields["annotation"]["png_sha256"] = image_digest
         payload = json.dumps([pin_id, fields], sort_keys=True)
         digest = hashlib.sha256(payload.encode()).hexdigest()
+
+        if annotation is None or await self._preflight(project_id, pin_id, expected, data):
+            return await self._commit_submission(project_id, pin_id, expected, data, digest)
+        try:
+            async with self.annotations.stage(annotation, raw, image_digest) as staged:
+                return await self._commit_submission(
+                    project_id, pin_id, expected, data, digest, staged
+                )
+        except OSError as error:
+            raise LibraryStorageError("Comment annotation storage unavailable") from error
+
+    async def _preflight(self, project_id, pin_id, expected, data) -> bool:
+        # Avoid storage for a known replay/stale revision. The writer transaction
+        # still re-checks receipts, ownership and revision after storage staging.
+        async with self.sessions() as session:
+            current, receipt_id = (
+                await session.execute(
+                    select(ProjectRecord.revision, Receipt.client_message_id)
+                    .outerjoin(
+                        Receipt,
+                        (Receipt.project_id == ProjectRecord.id)
+                        & (Receipt.client_message_id == str(data.client_message_id)),
+                    )
+                    .where(ProjectRecord.id == project_id)
+                )
+            ).one_or_none() or (None, None)
+            if current is None:
+                raise ProjectNotFoundError(project_id)
+            if receipt_id is not None:
+                return True
+            require_project_revision(expected, current)
+            if pin_id is not None:
+                await scoped_pin(session, project_id, pin_id)
+            return False
+
+    async def _commit_submission(
+        self,
+        project_id: str,
+        pin_id: str | None,
+        expected: int,
+        data: CommentThreadMessageCreate | CommentThreadCreate,
+        digest: str,
+        staged: StagedAnnotation | None = None,
+    ) -> tuple[CommentThreadSubmission, int]:
+        client_id = str(data.client_message_id)
         async with self.sessions.begin() as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
             # cannot both write. Only a new submission advances the revision.
@@ -172,9 +247,9 @@ class CommentThreads:
                     require_project_revision(expected, current)
                 saved = (
                     await session.execute(
-                        select(Pin, Message)
-                        .join(Message, Message.pin_id == Pin.id)
-                        .where(Pin.project_id == project_id, Message.id == receipt.message_id)
+                        with_attachment(
+                            select(Pin, Message, Attachment).join(Message, Message.pin_id == Pin.id)
+                        ).where(Pin.project_id == project_id, Message.id == receipt.message_id)
                     )
                 ).one_or_none()
                 if saved is None:
@@ -182,6 +257,8 @@ class CommentThreads:
                 return to_submission(*saved), current
 
             revision = await advance_project_revision(session, project_id, expected)
+            if data.annotation is not None and staged is None:
+                raise ReferenceConflictError("Annotation submission must be retried in full")
             if isinstance(data, CommentThreadCreate):
                 pin, message = await insert_pin(
                     session,
@@ -202,6 +279,11 @@ class CommentThreads:
                     created_at=comment_time(),
                 )
                 session.add(message)
+            owner = None
+            if staged is not None:
+                owner = await self.annotations.publish(
+                    session, staged, project_id, pin.id, message.id
+                )
             session.add(
                 Receipt(
                     project_id=project_id,
@@ -211,4 +293,4 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
-        return to_submission(pin, message), revision
+        return to_submission(pin, message, owner), revision

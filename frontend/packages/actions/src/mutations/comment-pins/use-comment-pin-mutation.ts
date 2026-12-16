@@ -4,6 +4,7 @@ import {
   createCommentPin,
   deleteCommentPin,
   getGetProjectQueryKey,
+  getGetCommentThreadQueryKey,
   getListCommentPinsQueryKey,
   type listCommentPinsResponse,
   updateCommentPin,
@@ -65,6 +66,14 @@ export function useCommentPinMutation(options?: {
         queryClient.invalidateQueries({
           queryKey: getGetProjectQueryKey(projectId),
         }),
+        ...(change.kind === "update"
+          ? [
+              queryClient.invalidateQueries({
+                queryKey: getGetCommentThreadQueryKey(projectId, change.id),
+                exact: true,
+              }),
+            ]
+          : []),
       ]);
       // Immediate desktop feedback follows the DELETE, not the later reads.
       if (!options || change.kind !== "delete") return refresh;
