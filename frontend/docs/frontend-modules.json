@@ -2067,6 +2067,7 @@
       "entrypoint": "packages/features/anchors/src/index.ts",
       "files": [
         "packages/features/anchors/src/comments/annotation-canvas.tsx",
+        "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
         "packages/features/anchors/src/comments/use-comment-annotation.ts",
@@ -7673,6 +7674,7 @@
         "packages/scene-runtime/src/three/webgl-screen-space-line.tsx",
         "packages/scene-runtime/src/three/webgpu-screen-space-line.tsx",
         "packages/scene-runtime/src/three/weighted-median-focus-distance.ts",
+        "packages/scene-runtime/src/viewport/capture-scene-marker-overlays.ts",
         "packages/scene-runtime/src/viewport/copy-scene-frame.ts",
         "packages/scene-runtime/src/viewport/encode-scene-annotation.ts",
         "packages/scene-runtime/src/viewport/paint-annotation-strokes.ts",

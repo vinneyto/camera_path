@@ -3,6 +3,7 @@ import {
   WebGPUCoordinateSystem,
   type Camera,
 } from "three";
+import { captureSceneMarkerOverlays } from "./capture-scene-marker-overlays";
 import type { CapturedSceneFrame } from "./viewport-frame-capture";
 
 export function copySceneFrame(
@@ -50,6 +51,7 @@ export function copySceneFrame(
   context.drawImage(canvas, 0, 0, pixels.width, pixels.height);
   return {
     pixels,
+    markerOverlays: captureSceneMarkerOverlays(canvas),
     css_width: width,
     css_height: height,
     view_matrix: view,
