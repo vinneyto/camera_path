@@ -1899,19 +1899,20 @@
       "root": "packages/features/anchors",
       "entrypoint": "packages/features/anchors/src/index.ts",
       "files": [
+        "packages/features/anchors/src/comments/annotation-canvas.tsx",
+        "packages/features/anchors/src/comments/comment-history.tsx",
+        "packages/features/anchors/src/comments/comment-recovery.tsx",
+        "packages/features/anchors/src/comments/use-comment-annotation.ts",
+        "packages/features/anchors/src/comments/use-comment-submission.ts",
         "packages/features/anchors/src/constants.ts",
         "packages/features/anchors/src/desktop/create-desktop-comment-cursor.tsx",
         "packages/features/anchors/src/desktop/desktop-annotation-layer.tsx",
-        "packages/features/anchors/src/desktop/desktop-comment-history.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-panel.tsx",
-        "packages/features/anchors/src/desktop/desktop-comment-recovery.tsx",
         "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
         "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-        "packages/features/anchors/src/desktop/use-desktop-annotation.ts",
         "packages/features/anchors/src/desktop/use-desktop-comment-panel-bounds.ts",
         "packages/features/anchors/src/desktop/use-desktop-comment-placement.ts",
-        "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
         "packages/features/anchors/src/index.ts",
         "packages/features/anchors/src/lib/bind-marker-pointer.ts",
         "packages/features/anchors/src/lib/create-marker-drag.ts",
@@ -1960,7 +1961,7 @@
             {
               "name": "DesktopCommentOverlay",
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 17,
+              "line": 18,
               "column": 1
             }
           ],
@@ -1995,7 +1996,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 26,
+              "line": 45,
               "column": 24,
               "expression": "closeDeletedDesktopComment"
             },
@@ -2019,19 +2020,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 32,
+              "line": 51,
               "column": 34,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 33,
+              "line": 52,
               "column": 18,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 97,
+              "line": 120,
               "column": 24,
               "expression": "closeDesktopComment"
             }
@@ -2078,9 +2079,9 @@
           },
           "usages": [
             {
-              "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 100,
-              "column": 9,
+              "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
+              "line": 36,
+              "column": 7,
               "expression": "completeDesktopComment"
             }
           ]
@@ -2234,8 +2235,8 @@
           },
           "usages": [
             {
-              "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 90,
+              "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
+              "line": 80,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -2253,7 +2254,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 25,
+              "line": 44,
               "column": 20,
               "expression": "useCommentPinMutation"
             },
@@ -2313,20 +2314,14 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 23,
-              "column": 5,
+              "line": 27,
+              "column": 7,
               "expression": "useEditorActions"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
               "line": 32,
               "column": 36,
-              "expression": "useEditorActions"
-            },
-            {
-              "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 29,
-              "column": 38,
               "expression": "useEditorActions"
             },
             {
@@ -2408,8 +2403,8 @@
           },
           "usages": [
             {
-              "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 31,
+              "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
+              "line": 37,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -2453,7 +2448,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 19,
+              "line": 20,
               "column": 33,
               "expression": "useAuth()"
             },
@@ -2507,7 +2502,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 29,
+              "line": 48,
               "column": 16,
               "expression": "useCommentPins(!mobile && selection?.kind === \"comment\")"
             },
@@ -2549,7 +2544,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 45,
+              "line": 47,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             }
@@ -2653,7 +2648,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 21,
+              "line": 22,
               "column": 21,
               "expression": "useDesktopCommentSelection()"
             },
@@ -2661,12 +2656,6 @@
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
               "line": 31,
               "column": 21,
-              "expression": "useDesktopCommentSelection()"
-            },
-            {
-              "file": "packages/features/anchors/src/desktop/use-desktop-comment-submission.ts",
-              "line": 30,
-              "column": 27,
               "expression": "useDesktopCommentSelection()"
             }
           ]

@@ -9,7 +9,7 @@ import type {
 } from "@camera-path/types/api";
 import { useLayoutEffect, useRef, useState } from "react";
 
-export function useDesktopAnnotation() {
+export function useCommentAnnotation() {
   const { frameCapture, closeMenu } = useViewportServices();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
   const [strokes, setStrokes] = useState<CommentStroke[]>([]);

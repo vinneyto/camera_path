@@ -1,42 +1,46 @@
 "use client";
 
-import { useEditorActions } from "@camera-path/actions";
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import {
   ApiError,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
-import { useDesktopCommentSelection } from "@camera-path/store";
-import type { CommentAnnotationCreate } from "@camera-path/types/api";
-import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
+import type {
+  CommentAnnotationCreate,
+  CommentPin,
+} from "@camera-path/types/api";
+import type {
+  DesktopCommentSelection,
+  MobilePointSelection,
+} from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
 >[0];
 
-type Attempt = {
-  selection: DesktopCommentSelection;
+type Target = DesktopCommentSelection | MobilePointSelection;
+export type CommentAttempt<T extends Target = Target> = {
+  selection: T;
   submission: Submission;
   pending: boolean;
 };
 
-export type DesktopCommentSubmission = ReturnType<
-  typeof useDesktopCommentSubmission
+export type CommentSubmission<T extends Target> = ReturnType<
+  typeof useCommentSubmission<T>
 >;
 
-export function useDesktopCommentSubmission(owner: string | null) {
-  const { completeDesktopComment } = useEditorActions();
-  const activeSelection = useDesktopCommentSelection();
+export function useCommentSubmission<T extends Target>(
+  owner: string | null,
+  onCreate: (selection: T, pin: CommentPin, annotated: boolean) => void,
+) {
   const mutation = useSubmitCommentThreadMessage();
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
-  const [attempt, setAttempt] = useState<Attempt>();
+  const [attempt, setAttempt] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
-  const current = useRef<Attempt | undefined>(undefined);
-  const conflict = useRef<Attempt | undefined>(undefined);
-  const committedSelection = useRef(activeSelection);
-  const completedDraftPin = useRef<string | undefined>(undefined);
+  const current = useRef<CommentAttempt<T> | undefined>(undefined);
+  const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
   const [trackedOwner, setTrackedOwner] = useState(owner);
   if (trackedOwner !== owner) {
     setTrackedOwner(owner);
@@ -51,38 +55,24 @@ export function useDesktopCommentSubmission(owner: string | null) {
     [owner],
   );
 
-  useLayoutEffect(() => {
-    committedSelection.current = activeSelection;
-    // The keyed thread has already read the handoff in its layout effect.
-    completedDraftPin.current = undefined;
-  }, [activeSelection]);
-
-  function track(next: Attempt | undefined) {
+  function track(next: CommentAttempt<T> | undefined) {
     current.current = next;
     setAttempt(next);
   }
 
-  function targets(previous: Attempt, selection: DesktopCommentSelection) {
+  function targets(previous: CommentAttempt<T>, selection: T) {
     return previous.selection.kind === "comment" && selection.kind === "comment"
       ? previous.selection.id === selection.id
       : previous.selection === selection;
   }
 
-  function matches(
-    previous: Attempt,
-    selection: DesktopCommentSelection,
-    text: string,
-  ) {
+  function matches(previous: CommentAttempt<T>, selection: T, text: string) {
     return (
       targets(previous, selection) && previous.submission.body.text === text
     );
   }
 
-  async function send(
-    selection: DesktopCommentSelection,
-    submission: Submission,
-    replay: boolean,
-  ) {
+  async function send(selection: T, submission: Submission, replay: boolean) {
     setDeletedPin(false);
     const pending = { selection, submission, pending: true };
     track(pending);
@@ -95,9 +85,7 @@ export function useDesktopCommentSubmission(owner: string | null) {
         return "deleted";
       }
       if (selection.kind === "surface") {
-        if (committedSelection.current === selection)
-          completedDraftPin.current = saved.pin.id;
-        completeDesktopComment(selection, saved.pin.id);
+        onCreate(selection, saved.pin, Boolean(submission.body.annotation));
       }
       return "saved";
     } catch (error) {
@@ -139,7 +127,7 @@ export function useDesktopCommentSubmission(owner: string | null) {
   }
 
   async function submit(
-    selection: DesktopCommentSelection,
+    selection: T,
     text: string,
     annotation?: CommentAnnotationCreate,
   ) {
@@ -170,7 +158,10 @@ export function useDesktopCommentSubmission(owner: string | null) {
             body: {
               ...body,
               position: [...selection.hit.position],
-              scene_object_id: selection.hit.sceneObjectId,
+              scene_object_id:
+                "modelId" in selection
+                  ? selection.modelId
+                  : selection.hit.sceneObjectId,
             },
           }
         : { kind: "append", pinId: selection.id, body };
@@ -201,14 +192,11 @@ export function useDesktopCommentSubmission(owner: string | null) {
     dismissDeletedPin: () => setDeletedPin(false),
     submit,
     retry,
-    isSaveHandoff: (selection: DesktopCommentSelection) =>
-      selection.kind === "comment" &&
-      selection.id === completedDraftPin.current,
-    isSubmitting: (selection: DesktopCommentSelection) =>
+    isSubmitting: (selection: T) =>
       attempt?.pending === true && targets(attempt, selection),
-    ownsAttempt: (selection: DesktopCommentSelection) =>
+    ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
-    blocks: (selection: DesktopCommentSelection, text: string) =>
+    blocks: (selection: T, text: string) =>
       attempt !== undefined && !matches(attempt, selection, text),
   };
 }

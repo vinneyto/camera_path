@@ -1,8 +1,15 @@
 "use client";
 
 import type { CommentThread } from "@camera-path/types/api";
+import type { ReactNode } from "react";
 
-export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
+export function CommentHistory({
+  thread,
+  editFirstNote,
+}: {
+  thread: CommentThread;
+  editFirstNote?: (text: string) => ReactNode;
+}) {
   // A replay can confirm the current status before history contains a new reply.
   const lastMessage = thread.messages.at(-1);
   const statusText =
@@ -21,14 +28,20 @@ export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
     >
       <ol className="shrink-0 space-y-3 p-3">
-        {thread.messages.map(({ id, text, is_solution, annotation }) => (
+        {thread.messages.map(({ id, text, is_solution, annotation }, index) => (
           <li key={id} className="rounded-lg bg-muted/50 px-3 py-2">
             {is_solution && (
               <p className="text-xs font-medium text-muted-foreground">
                 Solution
               </p>
             )}
-            <p className="whitespace-pre-wrap wrap-anywhere text-sm">{text}</p>
+            {index === 0 && editFirstNote ? (
+              editFirstNote(text)
+            ) : (
+              <p className="whitespace-pre-wrap wrap-anywhere text-sm">
+                {text}
+              </p>
+            )}
             {annotation && (
               // eslint-disable-next-line @next/next/no-img-element -- same-origin cookie is required; don't proxy through the image optimizer.
               <img
