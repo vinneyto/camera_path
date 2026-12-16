@@ -216,6 +216,50 @@ it("preserves the existing selection indicator and marker action with a status d
   expect(statusDot(done)?.getAttribute("aria-hidden")).toBe("true");
 });
 
+it("moves the outer outline between pins without changing either icon or hit target", async () => {
+  const { actions, store } = setup();
+  const a = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  const b = screen.getByRole("button", { name: "Open comment: Done note" });
+  const glyphs = [a.firstElementChild, b.firstElementChild] as HTMLElement[];
+  const appearance = glyphs.map((glyph) => glyph.getAttribute("style"));
+  for (const glyph of glyphs) {
+    expect(glyph.classList).toContain(
+      "group-aria-expanded/comment-pin:outline-2",
+    );
+    expect(glyph.classList).toContain(
+      "group-aria-expanded/comment-pin:outline-offset-0",
+    );
+    expect(glyph.classList).toContain(
+      "group-aria-expanded/comment-pin:outline-ring",
+    );
+  }
+  expect(a.classList).toContain("size-11");
+  expect(b.classList).toContain("size-11");
+  fireEvent.click(a);
+  expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
+    "true",
+    "false",
+  ]);
+  fireEvent.click(b);
+  expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
+    "false",
+    "true",
+  ]);
+  act(() =>
+    actions.closeDesktopComment(store.getState().desktopCommentSelection!),
+  );
+  expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
+    "false",
+    "false",
+  ]);
+  expect([a.firstElementChild, b.firstElementChild]).toEqual(glyphs);
+  expect(glyphs.map((glyph) => glyph.getAttribute("style"))).toEqual(
+    appearance,
+  );
+});
+
 it("uses the shared hover target to darken only the active comment without opening it", async () => {
   const { actions, store } = setup();
   const waiting = await screen.findByRole("button", {
