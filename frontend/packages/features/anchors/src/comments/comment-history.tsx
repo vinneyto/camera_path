@@ -28,14 +28,14 @@ export function CommentHistory({
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
     >
       <ol className="shrink-0 space-y-3 p-3">
-        {thread.messages.map(({ id, text, is_solution, annotation }, index) => (
+        {thread.messages.map(({ id, text, is_solution, annotation }) => (
           <li key={id} className="rounded-lg bg-muted/50 px-3 py-2">
             {is_solution && (
               <p className="text-xs font-medium text-muted-foreground">
                 Solution
               </p>
             )}
-            {index === 0 && editFirstNote ? (
+            {id === thread.pin.id && editFirstNote ? (
               editFirstNote(text)
             ) : (
               <p className="whitespace-pre-wrap wrap-anywhere text-sm">

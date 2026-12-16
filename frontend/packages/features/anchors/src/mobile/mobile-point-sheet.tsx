@@ -2,9 +2,11 @@
 
 import { useSceneObjectActionMutation } from "@camera-path/actions";
 import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation";
+import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
 import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
@@ -15,9 +17,14 @@ import {
 } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, X } from "lucide-react";
-import { useId, useRef, useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { CommentHistory } from "../comments/comment-history";
+import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import type { CommentSubmission } from "../comments/use-comment-submission";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+import { MobileAnnotationLayer } from "./mobile-annotation-layer";
+import { MobileCommentComposer } from "./mobile-comment-composer";
 import { usePointSheetPosition } from "./use-point-sheet-position";
 
 // Clear the standard portaled app dialogs as well as the scene controls.
@@ -25,11 +32,13 @@ const SHEET_Z_INDEX = CONTEXT_MENU_Z_INDEX + 3;
 
 export function MobilePointSheet({
   selection,
+  submission,
   onClose,
   inputRef,
   onFrameChange,
 }: {
   selection: MobilePointSelection;
+  submission: CommentSubmission<MobilePointSelection>;
   onClose: () => void;
   inputRef?: Ref<HTMLTextAreaElement>;
   onFrameChange?: (frame: PointFrame | null) => void;
@@ -39,21 +48,32 @@ export function MobilePointSheet({
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const savedCommentInput = useRef<HTMLTextAreaElement>(null);
-  const titleId = useId();
-
   const models = useSceneModels();
   const pins = useCommentPins(true);
   const comment = useCommentPinMutation();
   const object = useSceneObjectActionMutation();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const busy = comment.isPending || object.isPending;
+  const annotation = useCommentAnnotation();
+  const drawing = canEdit && Boolean(annotation.frame);
+  const mutating = comment.isPending || object.isPending;
+  const sending = submission.isSubmitting(selection);
+  const busy = mutating || sending;
 
   const surface = selection.kind === "surface" ? selection : null;
-  const pin =
-    selection.kind === "comment" && pins.data?.status === 200
-      ? pins.data.data.find((item) => item.id === selection.id)
+  const pinId = selection.kind === "comment" ? selection.id : undefined;
+  const history = useCommentThread(pinId, canEdit);
+  const missing =
+    history.error instanceof ApiError && history.error.status === 404;
+  const thread =
+    canEdit && !missing && history.data?.status === 200
+      ? history.data.data
       : undefined;
+  const publicPin =
+    pins.data?.status === 200
+      ? pins.data.data.find((item) => item.id === pinId)
+      : undefined;
+  const pin = missing ? undefined : (thread?.pin ?? publicPin);
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
@@ -72,22 +92,34 @@ export function MobilePointSheet({
   const removeLabel = surface ? "Delete object" : "Delete comment pin";
   const error = comment.error ?? object.error;
 
-  async function save() {
-    const text = draft?.trim();
-    if (!canEdit || !text || busy) return;
-    if (surface) {
-      await comment.mutateAsync({
-        kind: "create",
-        position: surface.hit.position,
-        sceneObjectId: surface.modelId,
-        text,
-      });
-      onClose();
-    } else if (pin) {
-      await comment.mutateAsync({ kind: "update", id: pin.id, text });
-      setDraft(null);
-      closeButton.current?.focus();
-    }
+  async function saveEdit() {
+    const text = editDraft?.trim();
+    if (!canEdit || !text || busy || !pin) return;
+    await comment.mutateAsync({ kind: "update", id: pin.id, text });
+    endEdit();
+  }
+
+  function endEdit() {
+    setEditDraft(null);
+    closeButton.current?.focus({ preventScroll: true });
+  }
+
+  function editFirstNote(text: string) {
+    return (
+      <button
+        type="button"
+        className="block min-h-10 w-full whitespace-pre-wrap rounded-xl border border-input px-2.5 py-2 text-left text-base wrap-anywhere shadow-xs focus-visible:outline-2 focus-visible:outline-ring"
+        disabled={busy}
+        onClick={() => {
+          // Mount the prefilled editor and focus in the same gesture for iOS.
+          flushSync(() => setEditDraft(text));
+          savedCommentInput.current?.focus({ preventScroll: true });
+        }}
+      >
+        <span className="sr-only">Edit comment: </span>
+        {text}
+      </button>
+    );
   }
 
   async function remove() {
@@ -104,142 +136,202 @@ export function MobilePointSheet({
 
   if (typeof document === "undefined") return null;
 
-  return createPortal(
-    <section
-      ref={ref}
-      role="dialog"
-      aria-labelledby={titleId}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !busy && !confirmDelete) {
-          event.stopPropagation();
-          onClose();
-        }
-      }}
-      className="mobile-point-sheet fixed bottom-0 left-0 flex max-h-[100dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-background text-foreground shadow-xl"
-      style={{ zIndex: SHEET_Z_INDEX }}
-    >
-      <header className="shrink-0 border-b pt-2">
-        <div
-          aria-hidden="true"
-          className="mx-auto mb-1 h-1 w-9 rounded-full bg-muted-foreground/30"
+  return (
+    <>
+      {canEdit && annotation.frame && (
+        <MobileAnnotationLayer
+          frame={annotation.frame}
+          strokes={annotation.strokes}
+          setStrokes={annotation.setStrokes}
+          locked={Boolean(submission.attempt)}
+          sheet={ref}
+          onClose={annotation.cancel}
+          sending={sending}
         />
-        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-          <h2
-            id={titleId}
-            className="truncate text-xs font-semibold"
-            title={name}
+      )}
+      {createPortal(
+        <section
+          ref={ref}
+          role="dialog"
+          aria-label={name}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape" || busy || confirmDelete) return;
+            event.stopPropagation();
+            if (drawing || annotation.capturing || annotation.error)
+              annotation.cancel();
+            else if (editDraft !== null) endEdit();
+            else onClose();
+          }}
+          className="mobile-point-sheet fixed bottom-0 left-0 flex max-h-[100dvh] w-full flex-col overflow-hidden rounded-t-2xl border bg-background text-foreground shadow-xl"
+          style={{ zIndex: SHEET_Z_INDEX }}
+        >
+          <header
+            className="shrink-0 pt-2"
+            data-comment-history-collapsed={drawing || undefined}
           >
-            {name}
-          </h2>
-          <div className="flex shrink-0 items-center gap-1">
-            {canEdit && (pin || model) && (
-              <DropdownMenu
-                zIndex={SHEET_Z_INDEX + 1}
-                trigger={
-                  <Button
-                    ref={moreButton}
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-10"
-                    aria-label="More"
-                    disabled={busy}
-                  >
-                    <Ellipsis aria-hidden="true" className="size-4" />
-                  </Button>
-                }
-                items={[
-                  {
-                    label: removeLabel,
-                    destructive: true,
-                    onSelect: () => {
-                      comment.reset();
-                      object.reset();
-                      setConfirmDelete(true);
-                    },
-                  },
-                ]}
-              />
-            )}
-            <Button
-              ref={closeButton}
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Close"
-              className="size-10"
-              onClick={onClose}
-              disabled={busy}
+            <div
+              aria-hidden="true"
+              className="mx-auto mb-1 h-1 w-9 rounded-full bg-muted-foreground/30"
+            />
+            <div
+              hidden={drawing}
+              className="flex items-center justify-between gap-2 border-b px-3 py-2.5"
             >
-              <X aria-hidden="true" className="size-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
-      <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        {canEdit && (surface || draft !== null) ? (
-          <MessageComposer
-            className="border-t-0 p-0"
-            message={draft ?? ""}
-            label="Comment text"
-            placeholder="Write a comment"
-            sendLabel="Send comment"
-            inputRef={surface ? inputRef : savedCommentInput}
-            disabled={busy}
-            maxLength={2000}
-            onChange={setDraft}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save().catch(() => {});
-            }}
+              <h2 className="truncate text-xs font-semibold" title={name}>
+                {name}
+              </h2>
+              <div className="flex shrink-0 items-center gap-1">
+                {canEdit && (pin || model) && (
+                  <DropdownMenu
+                    zIndex={SHEET_Z_INDEX + 1}
+                    trigger={
+                      <Button
+                        ref={moreButton}
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-10"
+                        aria-label="More"
+                        disabled={busy || submission.ownsAttempt(selection)}
+                      >
+                        <Ellipsis aria-hidden="true" className="size-4" />
+                      </Button>
+                    }
+                    items={[
+                      {
+                        label: removeLabel,
+                        destructive: true,
+                        onSelect: () => {
+                          comment.reset();
+                          object.reset();
+                          setConfirmDelete(true);
+                        },
+                      },
+                    ]}
+                  />
+                )}
+                <Button
+                  ref={closeButton}
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close"
+                  className="size-10"
+                  onClick={onClose}
+                  disabled={busy}
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </Button>
+              </div>
+            </div>
+          </header>
+          {pinId !== undefined && (
+            <div
+              hidden={drawing || editDraft !== null}
+              className="flex min-h-0 max-h-[min(34dvh,16rem)] flex-col overflow-y-auto overscroll-contain"
+            >
+              {thread && thread.messages.length ? (
+                <CommentHistory thread={thread} editFirstNote={editFirstNote} />
+              ) : pin ? (
+                <div className="p-3">
+                  {canEdit ? (
+                    editFirstNote(pin.text)
+                  ) : (
+                    <p className="whitespace-pre-wrap wrap-anywhere text-sm">
+                      {pin.text}
+                    </p>
+                  )}
+                </div>
+              ) : null}
+              {canEdit && !thread ? (
+                <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+                  <p role="status">
+                    {missing
+                      ? "This comment no longer exists."
+                      : history.isError
+                        ? "Could not load the comment thread."
+                        : "Loading comment thread…"}
+                  </p>
+                  {history.isError && !missing && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void history.refetch()}
+                    >
+                      Retry
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                !pin && (
+                  <p className="p-3 text-sm text-muted-foreground">
+                    {pins.isPending
+                      ? "Loading comment…"
+                      : "Comment unavailable."}
+                  </p>
+                )
+              )}
+            </div>
+          )}
+          {canEdit && (
+            <MobileCommentComposer
+              selection={selection}
+              submission={submission}
+              annotation={annotation}
+              inputRef={inputRef}
+              blocked={Boolean(mutating || (pinId !== undefined && !thread))}
+              hidden={editDraft !== null}
+            />
+          )}
+          {canEdit && editDraft !== null && (
+            <MessageComposer
+              message={editDraft}
+              label="Edit first comment text"
+              placeholder="Edit the public first note"
+              sendLabel="Save edit"
+              inputRef={savedCommentInput}
+              disabled={Boolean(busy)}
+              maxLength={2000}
+              onChange={setEditDraft}
+              actions={[
+                {
+                  id: "cancel-edit",
+                  label: "Cancel edit",
+                  icon: <X className="size-4" />,
+                  onClick: endEdit,
+                },
+              ]}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveEdit().catch(() => {});
+              }}
+            />
+          )}
+          {error && !confirmDelete && (
+            <p role="alert" className="px-3 pb-2 text-sm text-destructive">
+              {error.message}
+            </p>
+          )}
+          <ConfirmationDialog
+            open={confirmDelete}
+            zIndex={SHEET_Z_INDEX + 3}
+            title={`${removeLabel}?`}
+            description={
+              surface
+                ? "Remove this object from the project scene?"
+                : "Remove this comment pin from the project?"
+            }
+            confirmLabel={removeLabel}
+            confirmVariant="destructive-outline"
+            onOpenChange={setConfirmDelete}
+            onConfirm={() => void remove().catch(() => {})}
+            pending={Boolean(busy)}
+            returnFocusRef={moreButton}
+            error={confirmDelete ? error?.message : undefined}
           />
-        ) : pin && canEdit ? (
-          <button
-            type="button"
-            className="block min-h-10 w-full whitespace-pre-wrap rounded-xl border border-input px-2.5 py-2 text-left text-base wrap-anywhere shadow-xs focus-visible:outline-2 focus-visible:outline-ring"
-            disabled={busy}
-            onClick={() => {
-              // The composer must mount and focus inside this gesture for iOS.
-              flushSync(() => setDraft(pin.text));
-              savedCommentInput.current?.focus({ preventScroll: true });
-            }}
-          >
-            <span className="sr-only">Edit comment: </span>
-            {pin.text}
-          </button>
-        ) : pin ? (
-          <p className="whitespace-pre-wrap break-words text-sm">{pin.text}</p>
-        ) : !surface ? (
-          <p className="text-sm text-muted-foreground">
-            {pins.isPending ? "Loading comment…" : "Comment unavailable."}
-          </p>
-        ) : null}
-        {error && !confirmDelete && (
-          <p role="alert" className="text-sm text-destructive">
-            {error.message}
-          </p>
-        )}
-      </div>
-      <ConfirmationDialog
-        open={confirmDelete}
-        zIndex={SHEET_Z_INDEX + 3}
-        title={`${removeLabel}?`}
-        description={
-          surface
-            ? "Remove this object from the project scene?"
-            : "Remove this comment pin from the project?"
-        }
-        confirmLabel={removeLabel}
-        confirmVariant="destructive-outline"
-        onOpenChange={setConfirmDelete}
-        onConfirm={() => void remove().catch(() => {})}
-        pending={busy}
-        returnFocusRef={moreButton}
-        error={
-          confirmDelete ? (comment.error ?? object.error)?.message : undefined
-        }
-      />
-    </section>,
-    document.body,
+        </section>,
+        document.body,
+      )}
+    </>
   );
 }

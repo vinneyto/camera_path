@@ -49,7 +49,7 @@ export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
 
   return (
     <main
-      className="relative grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden md:[&:has([data-project-sidebar]>:not([inert]))]:grid-cols-[minmax(0,1fr)_300px]"
+      className="group/project-workspace relative grid h-full min-h-0 grid-cols-1 grid-rows-1 overflow-hidden md:[&:has([data-project-sidebar]>:not([inert]))]:grid-cols-[minmax(0,1fr)_300px]"
       style={
         {
           "--project-bottom-overlay": `${bottomOverlayHeight}px`,

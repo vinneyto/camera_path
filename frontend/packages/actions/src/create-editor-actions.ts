@@ -166,6 +166,15 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { mobilePointSelection: null }
           : state,
       ),
+    completeMobileComment: (
+      draft: Extract<MobilePointSelection, { kind: "surface" }>,
+      id: string,
+    ) =>
+      store.setState((state) =>
+        state.mobilePointSelection === draft
+          ? { mobilePointSelection: { kind: "comment", id } }
+          : state,
+      ),
     startCloudPlacement: (asset: LibraryAsset) =>
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },

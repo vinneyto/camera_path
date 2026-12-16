@@ -19,12 +19,15 @@ providers, the full feature/slot map and review entrypoints.
 - `trajectory-math` contains pure geometry and motion functions; `scene-runtime` contains renderer
   adapters and neutral viewport services; `ui-kit` contains shared UI and theme.
 
-## Desktop comment annotations
+## Comment annotations
 
-The pencil in the desktop comment composer freezes the next rendered scene frame.
-The drawing layer blocks scene input and uses the frozen canvas, not a screenshot
-of the page. The comment editor and project chat stay available. Closing drawing
-does not send a comment or clear its text.
+The pencil in the comment composer freezes the next rendered scene frame. The
+drawing layer blocks scene input and uses the frozen canvas, not a screenshot of
+the page. Desktop keeps the comment editor and project chat available. Mobile
+fits the frozen frame above the composer and temporarily collapses the pin's
+history. Touch and pen marks share that fitted rectangle even when the keyboard
+resizes the visual viewport. Closing drawing does not send a comment or clear
+its text.
 
 `scene-runtime/src/viewport` owns the frame snapshot and the separate stroke
 painter. WebGL copies the default framebuffer in Fiber's after-render callback;
