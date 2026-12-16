@@ -14,10 +14,8 @@ import {
 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import {
-  SELECTION_OUTLINE_FAR_TAPS,
-  SELECTION_OUTLINE_HIGH_DPR,
   SELECTION_OUTLINE_MASK_LAYER,
-  SELECTION_OUTLINE_NEAR_TAPS,
+  SELECTION_OUTLINE_TAP_GROUPS,
 } from "./selection-outline-constants";
 
 export function createWebGpuSelectionOutline(
@@ -54,10 +52,11 @@ export function createWebGpuSelectionOutline(
           const uv = screenUV.add(vec2(x, y).div(screenSize));
           closest.assign(min(closest, visibleSelectionDepth(uv)));
         };
-        SELECTION_OUTLINE_NEAR_TAPS.forEach(tap);
-        If(screenDPR.greaterThanEqual(SELECTION_OUTLINE_HIGH_DPR), () => {
-          SELECTION_OUTLINE_FAR_TAPS.forEach(tap);
-        });
+        for (const [minDpr, taps] of SELECTION_OUTLINE_TAP_GROUPS) {
+          If(screenDPR.greaterThanEqual(minDpr), () => {
+            taps.forEach(tap);
+          });
+        }
         If(
           closest
             .lessThan(1)
