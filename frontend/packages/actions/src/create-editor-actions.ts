@@ -6,25 +6,43 @@ import type {
   EditorTool,
   MobilePointSelection,
   SceneWidgetMode,
+  SceneSelectionTarget,
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
 import { appendChatReference } from "./append-chat-reference";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
-  const updateObject = (
-    field: "hoveredObjectId" | "selectedObjectId",
-    { id, ifCurrentId, name }: SceneObjectUpdate & { name?: string },
-  ) =>
+  function selectSceneTarget({
+    target,
+    ifCurrentTarget,
+    name,
+  }: {
+    target: SceneSelectionTarget | null;
+    ifCurrentTarget?: SceneSelectionTarget;
+    name?: string;
+  }) {
     store.setState((state) => {
-      const current = state.sceneInteraction[field];
+      const current = state.sceneInteraction.selectedTarget;
       if (
-        (ifCurrentId !== undefined && current !== ifCurrentId) ||
-        current === id
+        ifCurrentTarget &&
+        (current?.kind !== ifCurrentTarget.kind ||
+          current.id !== ifCurrentTarget.id)
       )
         return state;
+      if (
+        target?.kind === "comment" &&
+        ((state.tool.activeTool !== null &&
+          state.tool.activeTool !== "comment") ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing)
+      )
+        return state;
+      const same = current?.kind === target?.kind && current?.id === target?.id;
+      if (same && (!target || !state.desktopCommentDraft)) return state;
       return {
-        sceneInteraction: { ...state.sceneInteraction, [field]: id },
-        ...(field === "selectedObjectId" && id && name
+        sceneInteraction: { ...state.sceneInteraction, selectedTarget: target },
+        ...(target ? { desktopCommentDraft: null } : {}),
+        ...(!same && target?.kind === "object" && name
           ? {
               chatComposer: {
                 message: appendChatReference(state.chatComposer.message, name),
@@ -33,7 +51,44 @@ export function createEditorActions(store: EditorStoreApi) {
           : {}),
       };
     });
+  }
+
+  // An async result may suggest an object, but must never override a later
+  // user interaction (even A -> B -> A) or an already open comment editor.
+  // The observer is scoped to the mutation, not the project lifetime.
+  function captureDeferredObjectSelection() {
+    const before = store.getState();
+    let active = true;
+    let changed = Boolean(
+      before.sceneInteraction.selectedTarget?.kind === "comment" ||
+      before.desktopCommentDraft ||
+      before.mobilePointSelection,
+    );
+    const unsubscribe = store.subscribe((state, previous) => {
+      if (
+        state.sceneInteraction.selectedTarget !==
+          previous.sceneInteraction.selectedTarget ||
+        state.desktopCommentDraft !== previous.desktopCommentDraft ||
+        state.mobilePointSelection !== previous.mobilePointSelection
+      )
+        changed = true;
+    });
+    function release() {
+      if (!active) return;
+      active = false;
+      unsubscribe();
+    }
+    return {
+      trySelect(id: string) {
+        if (!active) return;
+        release();
+        if (!changed) selectSceneTarget({ target: { kind: "object", id } });
+      },
+      release,
+    };
+  }
   return {
+    captureDeferredObjectSelection,
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>
@@ -56,14 +111,14 @@ export function createEditorActions(store: EditorStoreApi) {
           interaction.hoveredObjectId !== null &&
           removed.has(interaction.hoveredObjectId);
         const clearSelection =
-          interaction.selectedObjectId !== null &&
-          removed.has(interaction.selectedObjectId);
+          interaction.selectedTarget?.kind === "object" &&
+          removed.has(interaction.selectedTarget.id);
         if (!clearHover && !clearSelection) return state;
         return {
           sceneInteraction: {
             ...interaction,
             ...(clearHover ? { hoveredObjectId: null } : {}),
-            ...(clearSelection ? { selectedObjectId: null } : {}),
+            ...(clearSelection ? { selectedTarget: null } : {}),
           },
         };
       });
@@ -78,10 +133,35 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => ({
         sceneInteraction: { ...state.sceneInteraction, widget },
       })),
-    hoverObject: (input: SceneObjectUpdate) =>
-      updateObject("hoveredObjectId", input),
-    selectObject: (input: SceneObjectUpdate & { name?: string }) =>
-      updateObject("selectedObjectId", input),
+    hoverObject: ({ id, ifCurrentId }: SceneObjectUpdate) =>
+      store.setState((state) => {
+        const current = state.sceneInteraction.hoveredObjectId;
+        if (
+          (ifCurrentId !== undefined && current !== ifCurrentId) ||
+          current === id
+        )
+          return state;
+        return {
+          sceneInteraction: { ...state.sceneInteraction, hoveredObjectId: id },
+        };
+      }),
+    selectSceneTarget,
+    // Existing object callers share the canonical target action; conditional
+    // object removal must never clear a selected comment with the same ID.
+    selectObject: ({
+      id,
+      ifCurrentId,
+      name,
+    }: SceneObjectUpdate & { name?: string }) => {
+      selectSceneTarget({
+        target: id === null ? null : { kind: "object", id },
+        ifCurrentTarget:
+          typeof ifCurrentId === "string"
+            ? { kind: "object", id: ifCurrentId }
+            : undefined,
+        name,
+      });
+    },
     setCameraMode: (cameraMode: CameraMode) =>
       store.setState((state) => ({
         camera: { cameraMode },
@@ -89,10 +169,14 @@ export function createEditorActions(store: EditorStoreApi) {
           ? {
               tool: { activeTool: null, pendingCloud: null },
               mobilePointSelection: null,
-              desktopCommentSelection: null,
+              desktopCommentDraft: null,
               sceneInteraction: {
                 ...state.sceneInteraction,
                 hoveredObjectId: null,
+                selectedTarget:
+                  state.sceneInteraction.selectedTarget?.kind === "comment"
+                    ? null
+                    : state.sceneInteraction.selectedTarget,
               },
             }
           : {}),
@@ -107,46 +191,77 @@ export function createEditorActions(store: EditorStoreApi) {
         ...(activeTool &&
         activeTool !== "comment" &&
         activeTool !== "anchor-height"
-          ? { desktopCommentSelection: null }
+          ? {
+              desktopCommentDraft: null,
+              sceneInteraction: {
+                ...state.sceneInteraction,
+                selectedTarget:
+                  state.sceneInteraction.selectedTarget?.kind === "comment"
+                    ? null
+                    : state.sceneInteraction.selectedTarget,
+              },
+            }
           : {}),
       })),
-    selectDesktopComment: (selection: DesktopCommentSelection) =>
+    selectDesktopComment: (selection: DesktopCommentSelection) => {
+      if (selection.kind === "comment") {
+        selectSceneTarget({ target: selection });
+        return;
+      }
       store.setState((state) => {
-        const { activeTool } = state.tool;
         if (
-          (activeTool !== null && activeTool !== "comment") ||
+          state.tool.activeTool !== "comment" ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
-          (selection.kind === "surface" &&
-            (activeTool !== "comment" ||
-              state.desktopCommentSelection?.kind === "surface")) ||
-          (selection.kind === "comment" &&
-            state.desktopCommentSelection?.kind === "comment" &&
-            selection.id === state.desktopCommentSelection.id)
+          state.desktopCommentDraft
         )
           return state;
-        return { desktopCommentSelection: selection };
-      }),
+        return {
+          desktopCommentDraft: selection,
+          sceneInteraction: {
+            ...state.sceneInteraction,
+            selectedTarget:
+              state.sceneInteraction.selectedTarget?.kind === "comment"
+                ? null
+                : state.sceneInteraction.selectedTarget,
+          },
+        };
+      });
+    },
     closeDesktopComment: (selection: DesktopCommentSelection) =>
-      store.setState((state) =>
-        state.desktopCommentSelection === selection
-          ? { desktopCommentSelection: null }
-          : state,
-      ),
+      store.setState((state) => {
+        if (selection.kind === "surface") {
+          return state.desktopCommentDraft === selection
+            ? { desktopCommentDraft: null }
+            : state;
+        }
+        return state.sceneInteraction.selectedTarget === selection
+          ? {
+              sceneInteraction: {
+                ...state.sceneInteraction,
+                selectedTarget: null,
+              },
+            }
+          : state;
+      }),
     closeDeletedDesktopComment: (pinId: string) =>
-      store.setState((state) =>
-        state.desktopCommentSelection?.kind === "comment" &&
-        state.desktopCommentSelection.id === pinId
-          ? { desktopCommentSelection: null }
-          : state,
-      ),
+      selectSceneTarget({
+        target: null,
+        ifCurrentTarget: { kind: "comment", id: pinId },
+      }),
     completeDesktopComment: (
       draft: Extract<DesktopCommentSelection, { kind: "surface" }>,
       id: string,
     ) =>
       store.setState((state) =>
-        state.desktopCommentSelection === draft
-          ? { desktopCommentSelection: { kind: "comment", id } }
+        state.desktopCommentDraft === draft
+          ? {
+              desktopCommentDraft: null,
+              sceneInteraction: {
+                ...state.sceneInteraction,
+                selectedTarget: { kind: "comment", id },
+              },
+            }
           : state,
       ),
     selectMobilePoint: (selection: MobilePointSelection) =>
@@ -180,8 +295,15 @@ export function createEditorActions(store: EditorStoreApi) {
         camera: { cameraMode: "orbit" },
         tool: { activeTool: "cloud", pendingCloud: { ...asset } },
         mobilePointSelection: null,
-        desktopCommentSelection: null,
-        sceneInteraction: { ...state.sceneInteraction, hoveredObjectId: null },
+        desktopCommentDraft: null,
+        sceneInteraction: {
+          ...state.sceneInteraction,
+          hoveredObjectId: null,
+          selectedTarget:
+            state.sceneInteraction.selectedTarget?.kind === "comment"
+              ? null
+              : state.sceneInteraction.selectedTarget,
+        },
       })),
     resetPlayback: () =>
       store.setState({
@@ -203,7 +325,14 @@ export function createEditorActions(store: EditorStoreApi) {
         ...(playing
           ? {
               mobilePointSelection: null,
-              desktopCommentSelection: null,
+              desktopCommentDraft: null,
+              sceneInteraction: {
+                ...state.sceneInteraction,
+                selectedTarget:
+                  state.sceneInteraction.selectedTarget?.kind === "comment"
+                    ? null
+                    : state.sceneInteraction.selectedTarget,
+              },
               ...(state.tool.activeTool === "comment"
                 ? { tool: { ...state.tool, activeTool: null } }
                 : {}),

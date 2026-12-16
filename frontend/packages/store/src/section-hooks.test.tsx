@@ -35,7 +35,7 @@ it.each([
   {
     section: "sceneInteraction" as const,
     hook: useSceneInteraction,
-    next: { hoveredObjectId: "a", selectedObjectId: null },
+    next: { hoveredObjectId: "a", selectedTarget: null, widget: "position" },
   },
 ])(
   "subscribes only to $section and never exposes the root store",
@@ -53,7 +53,11 @@ it.each([
         ),
       },
     );
-    expect(result.current).toEqual(store.getState()[section]);
+    expect(result.current).toEqual(
+      section === "sceneInteraction"
+        ? { hoveredObjectId: null, selectedObjectId: null, widget: "position" }
+        : store.getState()[section],
+    );
     const before = reads.mock.calls.length;
     const unrelated =
       section === "tool"
@@ -62,7 +66,11 @@ it.each([
     act(() => store.setState(unrelated));
     expect(reads).toHaveBeenCalledTimes(before);
     act(() => store.setState({ [section]: next }));
-    expect(result.current).toEqual(next);
+    expect(result.current).toEqual(
+      section === "sceneInteraction"
+        ? { hoveredObjectId: "a", selectedObjectId: null, widget: "position" }
+        : next,
+    );
     expect(reads.mock.calls.length).toBeGreaterThan(before);
   },
 );

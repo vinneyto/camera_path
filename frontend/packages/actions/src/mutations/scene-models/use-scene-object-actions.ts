@@ -27,6 +27,10 @@ export function useSceneObjectActions(explicitProjectId?: string) {
   const queryClient = useQueryClient();
   const actions = useEditorActions();
   return useMutation({
+    onMutate: (action: Action) =>
+      action.type === "add-light"
+        ? actions.captureDeferredObjectSelection()
+        : undefined,
     mutationFn: async (action: Action) => {
       if (action.type === "add")
         return createSceneObject(projectId, {
@@ -46,13 +50,14 @@ export function useSceneObjectActions(explicitProjectId?: string) {
         return createSceneObject(projectId, { light: action.light });
       return updateSceneObject(projectId, action.cloudId, action.changes);
     },
-    onSuccess: (result, action) => {
+    onSuccess: (result, action, selection) => {
       if (action.type === "remove")
         actions.clearRemovedSceneObjects([action.cloudId]);
       if (action.type === "add-light" && result.status === 201)
-        actions.selectObject({ id: result.data.id });
+        selection?.trySelect(result.data.id);
     },
-    onSettled: async () => {
+    onSettled: async (_data, _error, _action, selection) => {
+      selection?.release();
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: getListSceneObjectsQueryKey(projectId),

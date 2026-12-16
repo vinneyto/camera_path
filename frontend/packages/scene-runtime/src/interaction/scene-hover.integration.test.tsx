@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import { HOVERABLE } from "@camera-path/render-pipeline";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import { createRoot, extend } from "@react-three/fiber";
@@ -192,7 +193,7 @@ it("clears on leave, cancellation, removal and disable; ignores touch and drags"
     expect(test.store.getState().sceneInteraction.hoveredObjectId).toBeNull();
     await test.move();
     expect(test.store.getState().sceneInteraction.hoveredObjectId).toBeNull();
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBeNull();
+    expect(readSelectedObjectId(test.store.getState())).toBeNull();
   } finally {
     await test.unmount();
   }

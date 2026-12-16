@@ -29,7 +29,7 @@ export function DesktopCommentsScene({
   const { playing } = usePlaybackState();
   const { activeTool } = useEditorTool();
   const selection = useDesktopCommentSelection();
-  const { selectDesktopComment } = useEditorActions();
+  const { selectDesktopComment, selectSceneTarget } = useEditorActions();
   const show = !mobile && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
   const preview = useDesktopCommentPlacement(
@@ -91,7 +91,10 @@ export function DesktopCommentsScene({
             workflowStatus={pin.status}
             onOpen={
               canOpenPin
-                ? () => selectDesktopComment({ kind: "comment", id: pin.id })
+                ? () =>
+                    selectSceneTarget({
+                      target: { kind: "comment", id: pin.id },
+                    })
                 : undefined
             }
           />

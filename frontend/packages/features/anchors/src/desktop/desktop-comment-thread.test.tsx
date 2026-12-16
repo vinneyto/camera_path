@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readDesktopCommentSelection } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -352,6 +353,7 @@ function setup({ observePins = false, capture = false } = {}) {
     store,
     threads,
     writes,
+    captureDeferredObjectSelection: actions.captureDeferredObjectSelection,
     sceneControl: screen.getByRole("button", { name: "Scene control" }),
     otherControl: screen.getByRole("button", { name: "Other control" }),
     cacheThread(id: string) {
@@ -395,7 +397,10 @@ function setup({ observePins = false, capture = false } = {}) {
       };
     },
     open(id: string) {
-      act(() => actions.selectDesktopComment({ kind: "comment", id }));
+      act(() => actions.selectSceneTarget({ target: { kind: "comment", id } }));
+    },
+    selectObject(id: string) {
+      act(() => actions.selectObject({ id }));
     },
     create() {
       act(() => {
@@ -807,7 +812,7 @@ it("deletes the displayed pin and clears its panel and projection even if the li
   });
   expect(screen.getByText("Scene marker pin-b")).toBeTruthy();
   expect(commentFrame()).toBe("");
-  expect(test.store.getState().desktopCommentSelection).toBeNull();
+  expect(readDesktopCommentSelection(test.store.getState())).toBeNull();
   expect(test.deletes).toEqual([
     { url: `${pinsUrl}/${pinA.id}`, revision: '"4"' },
   ]);
@@ -847,7 +852,7 @@ it.each([pinB.id, pinA.id])(
     ]);
     if (selected === pinB.id) {
       expect(screen.getByText("Editor reply B")).toBeTruthy();
-      expect(test.store.getState().desktopCommentSelection).toEqual({
+      expect(readDesktopCommentSelection(test.store.getState())).toEqual({
         kind: "comment",
         id: pinB.id,
       });
@@ -856,7 +861,7 @@ it.each([pinB.id, pinA.id])(
       await waitFor(() =>
         expect(screen.queryByRole("complementary")).toBeNull(),
       );
-      expect(test.store.getState().desktopCommentSelection).toBeNull();
+      expect(readDesktopCommentSelection(test.store.getState())).toBeNull();
       expect(commentFrame()).toBe("");
     }
   },
@@ -879,7 +884,7 @@ it("keeps the selected marker and thread on a rejected delete and reports the se
   } finally {
     await release();
   }
-  expect(test.store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(test.store.getState())).toEqual({
     kind: "comment",
     id: pinA.id,
   });
@@ -1049,6 +1054,33 @@ it("does not focus a stale reply after switching pins", async () => {
   expect(document.activeElement).toBe(test.otherControl);
 });
 
+it("switches A to B to an object and back to A with a pending history", async () => {
+  const test = setup();
+  const release = test.delayThread(pinA.id);
+  test.open(pinA.id);
+  expect(test.reads).toContain(`${pinsUrl}/${pinA.id}/thread`);
+  test.cacheThread(pinB.id);
+  test.open(pinB.id);
+  expect(await screen.findByText("Editor reply B")).toBeTruthy();
+  expect(screen.queryByText("Editor reply A")).toBeNull();
+  test.selectObject("mesh");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(test.store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: "mesh",
+  });
+  await release();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByText("Editor reply A")).toBeNull();
+  test.open(pinA.id);
+  expect(await screen.findByText("Editor reply A")).toBeTruthy();
+  expect(screen.queryByText("Editor reply B")).toBeNull();
+  expect(test.store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "comment",
+    id: pinA.id,
+  });
+});
+
 it("does not focus a reply after dismissing its still-loading pin", async () => {
   const test = setup();
   const release = test.delayThread(pinA.id);
@@ -1098,7 +1130,7 @@ it("creates a pin with a public first message on Enter and ignores an immediate 
   expect(
     await within(await screen.findByRole("list")).findByText("New scene note"),
   ).toBeTruthy();
-  expect(test.store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(test.store.getState())).toEqual({
     kind: "comment",
     id: "new-pin",
   });
@@ -1464,6 +1496,9 @@ it.each(["network", "stale"] as const)(
   "keeps PNG and UUID on a %s failure and shows only the private thumbnail on success",
   async (failure) => {
     const test = setup({ capture: true });
+    // Simulate an earlier general-chat/scene mutation whose response will
+    // suggest a different selection after the comment's drawing has started.
+    const deferredSelection = test.captureDeferredObjectSelection();
     // The byte/pixel behavior is separately exercised in Chromium. These ports
     // let the real composer, mutation, and HTTP serialization run in happy-dom.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -1507,6 +1542,9 @@ it.each(["network", "stale"] as const)(
       clientX: 260,
       clientY: 95,
     });
+    act(() => deferredSelection.trySelect("trajectory"));
+    expect(screen.getByLabelText("Annotation canvas")).toBe(canvas);
+    expect(field().value).toBe("Annotated reply");
     expect(send().disabled).toBe(false);
     test.fail(failure);
     fireEvent.click(send());

@@ -7,6 +7,8 @@ export * from "./use-chat-composer-state";
 export * from "./use-editor-tool";
 export * from "./use-mobile-point-selection";
 export * from "./use-desktop-comment-selection";
+export * from "./read-desktop-comment-selection";
+export * from "./read-selected-object-id";
 export * from "./use-playback-state";
 export * from "./use-scene-interaction";
 export * from "./user-settings-store";

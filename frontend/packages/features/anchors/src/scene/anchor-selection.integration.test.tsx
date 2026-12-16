@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -218,17 +219,17 @@ it("hovers and references anchor cylinders without selecting them, including tou
     await test.pointer("pointerdown", [0, 0, 0]);
     expect(test.store.getState().tool.activeTool).toBeNull();
     await test.pointer("pointerup", [0, 0, 0]);
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
+    expect(readSelectedObjectId(test.store.getState())).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A ");
     await test.pointer("pointerleave", [0, 0, 0]);
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
+    expect(readSelectedObjectId(test.store.getState())).toBe(null);
     await test.pointer("pointerdown", [1.5, 0, 0], { pointerType: "touch" });
     await test.pointer("pointerup", [1.5, 0, 0], { pointerType: "touch" });
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
+    expect(readSelectedObjectId(test.store.getState())).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A @B ");
     await test.pointer("pointerdown", [2.5, 2.5, 0]);
     await test.pointer("pointerup", [2.5, 2.5, 0]);
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBeNull();
+    expect(readSelectedObjectId(test.store.getState())).toBeNull();
   } finally {
     await test.unmount();
   }
@@ -244,9 +245,7 @@ it("keeps the selected model while repeated cylinder clicks add anchor reference
       await test.pointer("pointerdown", [0, 0, 0]);
       await test.pointer("pointerup", [0, 0, 0]);
     }
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-      "model",
-    );
+    expect(readSelectedObjectId(test.store.getState())).toBe("model");
     expect(test.store.getState().chatComposer.message).toBe("@Chair 01 @A @A ");
   } finally {
     await test.unmount();
@@ -265,13 +264,9 @@ it.each([
     try {
       await act(async () => test.actions.selectObject({ id: "model" }));
       await test.pointer("pointerdown", [0, 1.1, 0], { pointerType });
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        "model",
-      );
+      expect(readSelectedObjectId(test.store.getState())).toBe("model");
       await test.pointer("pointerup", [0, 1.1, 0], { pointerType });
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        "model",
-      );
+      expect(readSelectedObjectId(test.store.getState())).toBe("model");
       expect(test.store.getState().chatComposer.message).toBe(
         canEdit ? "@A " : "",
       );
@@ -288,7 +283,7 @@ it("tolerates a small pointer jitter when clicking the upper icon", async () => 
     await test.pointer("pointerdown", [0, 1.1, 0]);
     await test.pointer("pointermove", [0, 1.12, 0], { buttons: 1 });
     await test.pointer("pointerup", [0, 1.12, 0]);
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
+    expect(readSelectedObjectId(test.store.getState())).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A ");
   } finally {
     await test.unmount();
@@ -306,19 +301,19 @@ it("respects the closest occluder and clears hover when the anchor is removed", 
     await test.pointer("pointerup", [0, 0, 0]);
     expect(test.store.getState().sceneInteraction).toMatchObject({
       hoveredObjectId: null,
-      selectedObjectId: null,
+      selectedTarget: null,
     });
     expect(test.store.getState().chatComposer.message).toBe("");
     blocker.visible = false;
     await test.pointer("pointermove", [0, 0, 0]);
     await test.pointer("pointerdown", [0, 0, 0]);
     await test.pointer("pointerup", [0, 0, 0]);
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(null);
+    expect(readSelectedObjectId(test.store.getState())).toBe(null);
     expect(test.store.getState().chatComposer.message).toBe("@A ");
     await test.render([]);
     expect(test.store.getState().sceneInteraction).toMatchObject({
       hoveredObjectId: null,
-      selectedObjectId: null,
+      selectedTarget: null,
     });
   } finally {
     test.scene.remove(blocker);
@@ -348,9 +343,7 @@ it.each([
     try {
       await test.pointer("pointerdown", point);
       await test.pointer("pointerup", point);
-      expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-        null,
-      );
+      expect(readSelectedObjectId(test.store.getState())).toBe(null);
       expect(test.store.getState().chatComposer.message).toBe("@A ");
     } finally {
       await test.unmount();

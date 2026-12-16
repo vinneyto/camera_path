@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readDesktopCommentSelection } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -190,7 +191,7 @@ it("opens a transient draft on a valid Ctrl-click and leaves it open when Ctrl i
   surface("pointerup");
   fireEvent.keyUp(window, { key: "Control" });
   expect(screen.queryByTestId("placement-ring")).toBeNull();
-  expect(store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
     kind: "surface",
     hit: { ...hit, sceneObjectId: null },
   });
@@ -198,7 +199,7 @@ it("opens a transient draft on a valid Ctrl-click and leaves it open when Ctrl i
     screen.getByRole("complementary", { name: "New comment" }),
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
-  expect(store.getState().desktopCommentSelection).toBeNull();
+  expect(readDesktopCommentSelection(store.getState())).toBeNull();
   expect(screen.queryByRole("complementary")).toBeNull();
 });
 
@@ -219,7 +220,7 @@ it.each(["drag", "miss", "release", "cancel", "right button"])(
       fireEvent.pointerUp(mock.canvas!, press);
     } else surface("pointerup", reason === "right button" ? { button: 2 } : {});
     expect(screen.queryByRole("complementary")).toBeNull();
-    expect(store.getState().desktopCommentSelection).toBeNull();
+    expect(readDesktopCommentSelection(store.getState())).toBeNull();
   },
 );
 
@@ -233,7 +234,7 @@ it("does not place a draft on Shift-click alone", () => {
     shiftKey: true,
   });
   surface("pointerup", { ctrlKey: false, metaKey: false, shiftKey: true });
-  expect(store.getState().desktopCommentSelection).toBeNull();
+  expect(readDesktopCommentSelection(store.getState())).toBeNull();
 });
 
 it.each([
@@ -248,7 +249,7 @@ it.each([
     surface("pointerdown", { buttons: 1 });
     surface("pointerup");
     fireEvent.keyUp(window, { key });
-    const draft = store.getState().desktopCommentSelection;
+    const draft = readDesktopCommentSelection(store.getState());
     const panel = screen.getByRole("complementary", { name: "New comment" });
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
       name: "Comment message",
@@ -274,7 +275,7 @@ it.each([
     fireEvent.keyDown(field, { key, ...chord });
     surface("pointerdown", { buttons: 1, ...chord });
     surface("pointerup", chord);
-    expect(store.getState().desktopCommentSelection).toBe(draft);
+    expect(readDesktopCommentSelection(store.getState())).toBe(draft);
     expect(screen.getByRole("textbox", { name: "Comment message" })).toBe(
       field,
     );
@@ -289,7 +290,7 @@ it("selects and switches existing pins even with Shift held, without placing a d
     screen.getByRole("button", { name: "Open comment: First message" }),
     { shiftKey: true },
   );
-  expect(store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
     kind: "comment",
     id: "pin-a",
   });
@@ -297,7 +298,7 @@ it("selects and switches existing pins even with Shift held, without placing a d
   fireEvent.click(
     screen.getByRole("button", { name: "Open comment: Second message" }),
   );
-  expect(store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
     kind: "comment",
     id: "pin-b",
   });
@@ -338,7 +339,7 @@ it("starts a new draft from an existing thread and ignores a late completion aft
   fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
   surface("pointerdown", { buttons: 1 });
   surface("pointerup");
-  const draft = store.getState().desktopCommentSelection;
+  const draft = readDesktopCommentSelection(store.getState());
   expect(draft?.kind).toBe("surface");
   expect(screen.queryAllByRole("button", { expanded: true })).toEqual([]);
   if (draft?.kind !== "surface") throw Error("Missing draft");
@@ -347,7 +348,7 @@ it("starts a new draft from an existing thread and ignores a late completion aft
     screen.getByRole("button", { name: "Open comment: Second message" }),
   );
   act(() => actions.completeDesktopComment(draft, "saved"));
-  expect(store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
     kind: "comment",
     id: "pin-b",
   });
@@ -369,7 +370,7 @@ it("keeps the active comment when its composer uses native typing modifiers", ()
     ctrlKey: !apple,
   });
   expect(store.getState().tool.activeTool).toBeNull();
-  expect(store.getState().desktopCommentSelection).toEqual({
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
     kind: "comment",
     id: "pin-a",
   });
@@ -384,7 +385,7 @@ it.each(["mobile", "guest"])(
     fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
     surface("pointerdown", { buttons: 1 });
     surface("pointerup");
-    expect(store.getState().desktopCommentSelection).toBeNull();
+    expect(readDesktopCommentSelection(store.getState())).toBeNull();
     expect(screen.queryByTestId("placement-ring")).toBeNull();
   },
 );

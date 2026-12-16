@@ -1,5 +1,7 @@
+import { readSelectedObjectId } from "@camera-path/store";
 import { createEditorStore } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
+import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { expect, it } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
 it("isolates two projects and guards against stale pointer-out clearing another object's selection", () => {
@@ -13,12 +15,12 @@ it("isolates two projects and guards against stale pointer-out clearing another 
   actions.selectObject({ id: null, ifCurrentId: "anchor:b" });
   expect(first.getState().sceneInteraction).toEqual({
     hoveredObjectId: "anchor:b",
-    selectedObjectId: "trajectory",
+    selectedTarget: { kind: "object", id: "trajectory" },
     widget: "position",
   });
   expect(second.getState().sceneInteraction).toEqual({
     hoveredObjectId: null,
-    selectedObjectId: null,
+    selectedTarget: null,
     widget: "position",
   });
 });
@@ -43,7 +45,7 @@ it("switches widget mode independently and releases only the transform tool", ()
   actions.setSceneWidget("rotation");
   expect(store.getState().sceneInteraction).toEqual({
     hoveredObjectId: null,
-    selectedObjectId: "model",
+    selectedTarget: { kind: "object", id: "model" },
     widget: "rotation",
   });
   actions.setActiveTool("object-transform");
@@ -65,16 +67,78 @@ it("adds named selections once and anchor references repeatedly without changing
   expect(store.getState().chatComposer.message).toBe("Replace @Chair 01 ");
   actions.referenceChatObject("A");
   actions.referenceChatObject("A");
-  expect(store.getState().sceneInteraction.selectedObjectId).toBe("model");
+  expect(readSelectedObjectId(store.getState())).toBe("model");
   expect(store.getState().chatComposer.message).toBe(
     "Replace @Chair 01 @A @A ",
   );
   actions.selectObject({ id: null, ifCurrentId: "other" });
-  expect(store.getState().sceneInteraction.selectedObjectId).toBe("model");
+  expect(readSelectedObjectId(store.getState())).toBe("model");
   actions.selectObject({ id: null });
   actions.selectObject({ id: "model", name: "Chair 01" });
   expect(store.getState().chatComposer.message).toBe(
     "Replace @Chair 01 @A @A @Chair 01 ",
   );
   expect(other.getState().chatComposer.message).toBe("");
+});
+
+it("shares one selected target for persisted pins and scene objects without cross-kind cleanup", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  actions.selectSceneTarget({ target: { kind: "comment", id: "A" } });
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "comment",
+    id: "A",
+  });
+  actions.selectSceneTarget({ target: { kind: "comment", id: "B" } });
+  actions.selectObject({ id: null, ifCurrentId: "B" });
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "comment",
+    id: "B",
+  });
+  actions.selectObject({ id: "B", name: "Model B" });
+  actions.closeDeletedDesktopComment("B");
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "object",
+    id: "B",
+  });
+  actions.selectSceneTarget({ target: { kind: "comment", id: "A" } });
+  expect(readSelectedObjectId(store.getState())).toBeNull();
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "comment",
+    id: "A",
+  });
+  expect(store.getState().desktopCommentDraft).toBeNull();
+});
+
+it("does not replace an in-progress surface draft or mobile point interaction with a delayed selection", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const before = actions.captureDeferredObjectSelection();
+  actions.setActiveTool("comment");
+  const draft: DesktopCommentSelection = {
+    kind: "surface",
+    hit: { position: [1, 2, 3], normal: null, sceneObjectId: null },
+  };
+  actions.selectDesktopComment(draft);
+  before.trySelect("trajectory");
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+  actions.closeDesktopComment(draft);
+  actions.setActiveTool(null);
+  const mobile = { kind: "comment", id: "A" } as const;
+  actions.selectMobilePoint(mobile);
+  const whileEditing = actions.captureDeferredObjectSelection();
+  whileEditing.trySelect("light");
+  expect(store.getState().mobilePointSelection).toBe(mobile);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+  actions.closeMobilePoint(mobile);
+  const unrelated = actions.captureDeferredObjectSelection();
+  actions.hoverObject({ id: "mesh" });
+  actions.changeChatMessage("typing");
+  unrelated.trySelect("trajectory");
+  expect(readSelectedObjectId(store.getState())).toBe("trajectory");
+  const cancelled = actions.captureDeferredObjectSelection();
+  cancelled.release();
+  cancelled.trySelect("light");
+  expect(readSelectedObjectId(store.getState())).toBe("trajectory");
 });
