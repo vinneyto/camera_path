@@ -126,4 +126,38 @@ stop its issuer or remove the UID from the deployment first, then revoke the key
 If an issuer was killed and its socket file remains, confirm the service has
 stopped before removing the stale socket and restarting it.
 
+### Operator-approved destructive permissions
+
+Local agent keys are non-destructive by default. To explicitly approve destructive
+client API operations (for example deleting a comment pin), the operator can add
+`--allow-destructive` to the **backend issuer's** service command for the designated
+UID:
+
+```sh
+camera-path-agent-issuer --agent-uid "$(id -u camera-agent)" \
+  --socket /run/camera-path/agent-keys.sock --allow-destructive
+```
+
+Keep the issuer's service definition, database, signing secret and socket directory
+under the operator/backend service account's control; the agent must not be able
+to edit or restart the issuer with different arguments. Run only one issuer per
+authorized UID. Restart the issuer with the approved setting, then run the ordinary
+bootstrap command as the agent with `--rotate`. Enabling the setting never elevates
+an existing key. It is not a bootstrap option or a socket/API request parameter.
+
+The new key has the normal 30-day TTL and replaces the old key. The editor can
+inspect its UID, expiry and destructive permission under **Profile & settings →
+API keys**. The permission covers destructive operations already available to
+agent keys, not editor-only account or API-key management; revision checks (such
+as `If-Match` when deleting a comment pin) still apply. Do not copy the raw key
+into a chat, terminal output or logs.
+
+To withdraw destructive permission while keeping ordinary agent access, remove the
+issuer flag and restart the service for the same UID. Before accepting requests,
+the issuer clears the destructive permission on that UID's existing managed key;
+future rotations will also be non-destructive. To retire the key entirely, revoke
+it in **Profile & settings → API keys**. Stop the issuer first if further issuance
+must be prevented. When changing or removing the designated UID, stop its issuer
+and revoke that UID's old managed key before starting the replacement service.
+
 [job-skill]: https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md

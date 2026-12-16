@@ -16,7 +16,7 @@ from test_pass_jobs import JOBS, definition, pass_
 
 
 @contextmanager
-def issuer(backend, path, uid):
+def issuer(backend, path, uid, *, allow_destructive=False):
     command = [
         str(ROOT / "backend/.venv/bin/camera-path-agent-issuer"),
         "--socket",
@@ -24,6 +24,8 @@ def issuer(backend, path, uid):
         "--agent-uid",
         str(uid),
     ]
+    if allow_destructive:
+        command.append("--allow-destructive")
     with subprocess.Popen(
         command, cwd=backend.directory, env=backend.env, stdout=backend.log, stderr=backend.log
     ) as process:
@@ -205,8 +207,7 @@ def test_agent_cli_edits_scene_and_transfers_assets(editor, agent_files):
     assert cli(b, config, "createApiKey").returncode != 0
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials")
-def test_local_bootstrap_and_agent_job_cli(backend, agent_files):
+def require_unix_socket():
     try:
         with socket.socket(socket.AF_UNIX):
             pass
@@ -214,6 +215,11 @@ def test_local_bootstrap_and_agent_job_cli(backend, agent_files):
         if os.environ.get("CP_REQUIRE_AGENT_UNIX_SOCKET"):
             raise
         pytest.skip("The test sandbox forbids creating Unix sockets")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials")
+def test_local_bootstrap_and_agent_job_cli(backend, agent_files):
+    require_unix_socket()
     b = backend
     config, key_file, job = agent_files
     uid = os.geteuid()
@@ -257,3 +263,106 @@ def test_local_bootstrap_and_agent_job_cli(backend, agent_files):
     assert bootstrap(b, path, key_file, "--rotate").returncode != 0
     logs = (b.directory / "backend.log").read_text()
     assert first_key not in logs and second_key not in logs
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux peer credentials")
+def test_local_destructive_permission_requires_operator_grant(editor, agent_files):
+    require_unix_socket()
+    b = editor
+    _, key_file, _ = agent_files
+    uid = os.geteuid()
+    path = b.directory / "agent-keys.sock"
+    project = b.project()
+    pins = project.path + "/comment-pins"
+    data = {"position": [0, 0, 0], "text": "Delete fixture"}
+    pin_id = project.mutate("POST", "/comment-pins", 201, json=data).json()["id"]
+    pin = f"{pins}/{pin_id}"
+
+    def rotate(*args):
+        result = bootstrap(b, path, key_file, *args)
+        assert result.returncode == 0 and not result.stdout and not result.stderr
+        return key_file.read_text().strip()
+
+    def bearer(token):
+        return {"Authorization": f"Bearer {token}"}
+
+    def delete_pin(token, expected, etag):
+        return b.request(
+            "DELETE", pin, expected, auth=False, headers={**bearer(token), "If-Match": etag}
+        )
+
+    def request_grant(headers, status, role="agent"):
+        b.request(
+            "POST",
+            KEYS,
+            status,
+            auth=False,
+            headers=headers,
+            json={"name": "Self-grant", "role": role, "allow_destructive": True},
+        )
+
+    # Even an explicitly enabled issuer will not serve a different kernel UID.
+    with issuer(b, path, uid + 1, allow_destructive=True):
+        assert bootstrap(b, path, key_file).returncode != 0
+        assert not key_file.exists()
+
+    with issuer(b, path, uid):
+        # Neither the bootstrap program nor the wire protocol accepts a grant.
+        assert bootstrap(b, path, key_file, "--allow-destructive").returncode != 0
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(5)
+            connection.connect(str(path))
+            connection.sendall(b"issue allow_destructive=true\n")
+            assert connection.recv(128) == b"invalid-request\n"
+        standard = rotate()
+        etag = project.get().headers["etag"]
+        delete_pin(standard, 403, etag)
+        request_grant(bearer(standard), 401)
+        request_grant({}, 401)
+
+    # Workers cannot request the capability even through the editor's key API.
+    worker, worker_headers = issue(b, "worker")
+    request_grant(worker_headers, 401)
+    b.request("DELETE", pin, 401, auth=False, headers={**worker_headers, "If-Match": etag})
+    request_grant(bearer(b.token), 422, role="worker")
+
+    with issuer(b, path, uid, allow_destructive=True):
+        delete_pin(standard, 403, etag)  # Restart alone never elevates an existing key.
+        granted = rotate("--rotate")
+        delete_pin(standard, 401, etag)
+        managed = next(row for row in b.request("GET", KEYS).json() if row["role"] == "agent")
+        assert managed["name"] == f"Local agent (UID {uid})"
+        assert managed["allow_destructive"]
+        assert managed["expires_at"] - managed["created_at"] == 30 * 86400
+        request_grant(bearer(granted), 401)
+        b.request("GET", "/api/v1/auth/session", 401, auth=False, headers=bearer(granted))
+        b.request("GET", KEYS, 401, auth=False, headers=bearer(granted))
+        b.request("DELETE", f"{KEYS}/{worker['id']}", 401, auth=False, headers=bearer(granted))
+        project.mutate("PATCH", f"/comment-pins/{pin_id}", json={"text": "Changed"})
+        delete_pin(granted, 409, etag)
+        assert len(project.get("/comment-pins").json()) == 1
+        delete_pin(granted, 204, project.get().headers["etag"])
+        assert project.get("/comment-pins").json() == []
+
+    # Removing the operator setting retires destructive access immediately,
+    # even if the agent keeps the previously issued key file and never rotates.
+    with issuer(b, path, uid):
+        pin_id = project.mutate("POST", "/comment-pins", 201, json=data).json()["id"]
+        pin = f"{pins}/{pin_id}"
+        delete_pin(granted, 403, project.get().headers["etag"])
+        metadata = next(row for row in b.request("GET", KEYS).json() if row["id"] == managed["id"])
+        assert metadata == {**managed, "allow_destructive": False}
+        # The same token retains normal agent permissions.
+        b.request(
+            "POST",
+            pins,
+            201,
+            auth=False,
+            headers={**bearer(granted), "If-Match": project.get().headers["etag"]},
+            json=data,
+        )
+
+    b.request("DELETE", f"{KEYS}/{managed['id']}", 204)
+    delete_pin(granted, 401, project.get().headers["etag"])
+    logs = (b.directory / "backend.log").read_text()
+    assert standard not in logs and granted not in logs

@@ -31,6 +31,7 @@ async def _reply(
     *,
     agent_uid: int,
     keys: ApiKeyService,
+    allow_destructive: bool = False,
 ) -> bytes:
     connection = writer.get_extra_info("socket")
     size = struct.calcsize("=iII")
@@ -44,7 +45,7 @@ async def _reply(
     if request != b"issue\n":
         return b"invalid-request\n"
     try:
-        token = await keys.issue_local_agent(uid)
+        token = await keys.issue_local_agent(uid, allow_destructive=allow_destructive)
     except LocalAgentEditorRequired:
         return b"editor-required\n"
     except (HTTPException, SQLAlchemyError):
@@ -59,9 +60,14 @@ async def _issue(
     *,
     agent_uid: int,
     keys: ApiKeyService,
+    allow_destructive: bool,
 ) -> None:
     try:
-        writer.write(await _reply(reader, writer, agent_uid=agent_uid, keys=keys))
+        writer.write(
+            await _reply(
+                reader, writer, agent_uid=agent_uid, keys=keys, allow_destructive=allow_destructive
+            )
+        )
         await writer.drain()
     except (OSError, ValueError, TimeoutError):
         pass
@@ -71,7 +77,9 @@ async def _issue(
             await writer.wait_closed()
 
 
-async def serve(socket_path: Path, agent_uid: int, keys: ApiKeyService) -> None:
+async def serve(
+    socket_path: Path, agent_uid: int, keys: ApiKeyService, *, allow_destructive: bool = False
+) -> None:
     if not sys.platform.startswith("linux") or not 0 < agent_uid < 2**32 - 1:
         raise ValueError("Configure the issuer on Linux with a non-root agent UID.")
     if not socket_path.is_absolute():
@@ -87,12 +95,24 @@ async def serve(socket_path: Path, agent_uid: int, keys: ApiKeyService) -> None:
             raise ValueError("Cannot bind the issuer socket. Check for a running issuer.") from None
         socket_identity = socket_path.lstat()
         try:
+            # The operator's setting is authoritative for this UID. Remove a
+            # previous grant before accepting even a single new socket request.
+            if not allow_destructive:
+                await keys.remove_local_agent_destructive_permission(agent_uid)
             socket_path.chmod(0o660)
             listener.listen()
             async with asyncio.TaskGroup() as clients:
 
                 def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-                    clients.create_task(_issue(reader, writer, agent_uid=agent_uid, keys=keys))
+                    clients.create_task(
+                        _issue(
+                            reader,
+                            writer,
+                            agent_uid=agent_uid,
+                            keys=keys,
+                            allow_destructive=allow_destructive,
+                        )
+                    )
 
                 async with await asyncio.start_unix_server(
                     connected, sock=listener, limit=64
@@ -105,7 +125,7 @@ async def serve(socket_path: Path, agent_uid: int, keys: ApiKeyService) -> None:
                     socket_path.unlink()
 
 
-async def _run(socket_path: Path, agent_uid: int) -> None:
+async def _run(socket_path: Path, agent_uid: int, *, allow_destructive: bool) -> None:
     engine, sessions = create_engine_and_session_factory(settings.database_url)
     try:
         auth = AuthService(AuthRepository(sessions), settings)
@@ -115,7 +135,9 @@ async def _run(socket_path: Path, agent_uid: int) -> None:
         assert task is not None
         loop.add_signal_handler(signal.SIGTERM, task.cancel)
         try:
-            await serve(socket_path, agent_uid, ApiKeyService(auth))
+            await serve(
+                socket_path, agent_uid, ApiKeyService(auth), allow_destructive=allow_destructive
+            )
         finally:
             loop.remove_signal_handler(signal.SIGTERM)
     finally:
@@ -126,11 +148,16 @@ def run() -> None:
     parser = argparse.ArgumentParser(description="Run the local Camera Path agent key issuer")
     parser.add_argument("--agent-uid", required=True, type=int)
     parser.add_argument("--socket", default=DEFAULT_SOCKET, type=Path)
+    parser.add_argument(
+        "--allow-destructive",
+        action="store_true",
+        help="Operator opt-in to destructive agent operations for the configured UID",
+    )
     args = parser.parse_args()
     if not sys.platform.startswith("linux"):
         parser.error("The local key issuer requires Linux.")
     try:
-        asyncio.run(_run(args.socket, args.agent_uid))
+        asyncio.run(_run(args.socket, args.agent_uid, allow_destructive=args.allow_destructive))
     except (KeyboardInterrupt, asyncio.CancelledError):
         return
     except HTTPException:
