@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, type RefObject } from "react";
 import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { getPointSheetViewport } from "./get-point-sheet-viewport";
 
 export function usePointSheetPosition(
   ref: RefObject<HTMLElement | null>,
@@ -18,15 +19,12 @@ export function usePointSheetPosition(
     const measure = () => {
       // The fixed sheet uses layout-viewport coordinates, but must stop at
       // the visible bottom edge when the software keyboard or zoom pans it.
-      const top = viewport?.offsetTop ?? 0;
-      const layoutHeight = document.documentElement.clientHeight;
-      const visibleBottom = top + (viewport?.height ?? layoutHeight);
-      const dockBottom = Math.min(layoutHeight, visibleBottom);
+      const { left, top, width, height, dockBottom } = getPointSheetViewport();
       if (viewport) {
-        sheet.style.bottom = `${layoutHeight - dockBottom}px`;
-        sheet.style.left = `${viewport.offsetLeft}px`;
-        sheet.style.width = `${viewport.width}px`;
-        sheet.style.maxHeight = `${viewport.height}px`;
+        sheet.style.bottom = `${document.documentElement.clientHeight - dockBottom}px`;
+        sheet.style.left = `${left}px`;
+        sheet.style.width = `${width}px`;
+        sheet.style.maxHeight = `${height}px`;
       }
       if (position && onFrameChange) {
         // Use the docked edge, not the sheet's transient entrance transform.

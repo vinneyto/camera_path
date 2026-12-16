@@ -14,21 +14,22 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { DesktopCommentHistory } from "./desktop-comment-history";
+import { CommentHistory } from "../comments/comment-history";
 import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
 import {
   DesktopCommentPanel,
   type DesktopCommentPanelProps,
 } from "./desktop-comment-panel";
-import { DesktopCommentRecovery } from "./desktop-comment-recovery";
-import { useDesktopAnnotation } from "./use-desktop-annotation";
-import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
+import { CommentRecovery } from "../comments/comment-recovery";
+import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import type { CommentSubmission } from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
   selection: DesktopCommentSelection;
   pin: CommentPin | undefined;
   canEdit: boolean;
-  submission: DesktopCommentSubmission;
+  submission: CommentSubmission<DesktopCommentSelection>;
+  isSaveHandoff: () => boolean;
   panel: Omit<DesktopCommentPanelProps, "children" | "onEscape">;
   deleteError?: string;
 }
@@ -38,13 +39,14 @@ export function DesktopCommentThread({
   pin,
   canEdit,
   submission,
+  isSaveHandoff,
   panel,
   deleteError,
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin } = submission;
-  const annotation = useDesktopAnnotation();
+  const annotation = useCommentAnnotation();
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
@@ -63,14 +65,12 @@ export function DesktopCommentThread({
     Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
   const incompleteAnnotation =
     !attempt && annotating && annotation.strokes.length === 0;
-  const isSaveHandoff = useEffectEvent(() =>
-    submission.isSaveHandoff(selection),
-  );
+  const shouldSkipFocus = useEffectEvent(isSaveHandoff);
 
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input || !focusPending.current) return;
-    if (isSaveHandoff()) {
+    if (shouldSkipFocus()) {
       focusPending.current = false;
       return;
     }
@@ -187,7 +187,7 @@ export function DesktopCommentThread({
           </p>
         )}
         {thread ? (
-          <DesktopCommentHistory thread={thread} />
+          <CommentHistory thread={thread} />
         ) : (
           <div className="min-h-0 flex-1" />
         )}
@@ -273,7 +273,7 @@ export function DesktopCommentThread({
                 </p>
               )}
               {attempt || deletedPin ? (
-                <DesktopCommentRecovery
+                <CommentRecovery
                   attempt={attempt}
                   deletedPin={deletedPin}
                   onDismiss={submission.dismissDeletedPin}

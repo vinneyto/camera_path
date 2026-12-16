@@ -12,6 +12,7 @@ export interface MessageComposerAction {
   icon: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  preserveFocus?: boolean;
 }
 
 interface MessageComposerProps {
@@ -86,6 +87,11 @@ export function MessageComposer({
               key={action.id}
               aria-label={action.label}
               disabled={disabled || action.disabled}
+              onPointerDown={
+                action.preserveFocus
+                  ? (event) => event.preventDefault()
+                  : undefined
+              }
               onClick={action.onClick}
               size="icon"
               type="button"

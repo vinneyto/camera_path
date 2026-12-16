@@ -1,8 +1,17 @@
 "use client";
 
 import type { CommentThread } from "@camera-path/types/api";
+import type { ReactNode } from "react";
 
-export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
+export function CommentHistory({
+  thread,
+  editFirstNote,
+  compact,
+}: {
+  thread: CommentThread;
+  editFirstNote?: (text: string) => ReactNode;
+  compact?: boolean;
+}) {
   // A replay can confirm the current status before history contains a new reply.
   const lastMessage = thread.messages.at(-1);
   const statusText =
@@ -28,13 +37,19 @@ export function DesktopCommentHistory({ thread }: { thread: CommentThread }) {
                 Solution
               </p>
             )}
-            <p className="whitespace-pre-wrap wrap-anywhere text-sm">{text}</p>
+            {id === thread.pin.id && editFirstNote ? (
+              editFirstNote(text)
+            ) : (
+              <p className="whitespace-pre-wrap wrap-anywhere text-sm">
+                {text}
+              </p>
+            )}
             {annotation && (
               // eslint-disable-next-line @next/next/no-img-element -- same-origin cookie is required; don't proxy through the image optimizer.
               <img
                 src={annotation.thumbnail_url}
                 alt="Scene annotation"
-                className="mt-2 max-h-48 max-w-full rounded object-contain"
+                className={`mt-2 max-w-full rounded object-contain ${compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"}`}
               />
             )}
           </li>

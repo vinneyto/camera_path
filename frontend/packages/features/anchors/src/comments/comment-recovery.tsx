@@ -1,21 +1,21 @@
 "use client";
 
 import { Button } from "@camera-path/ui-kit";
-import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
+import type { CommentAttempt } from "./use-comment-submission";
 
-interface DesktopCommentRecoveryProps {
-  attempt: DesktopCommentSubmission["attempt"];
+interface CommentRecoveryProps {
+  attempt: CommentAttempt | undefined;
   deletedPin: boolean;
   onDismiss: () => void;
   onRetry: () => void;
 }
 
-export function DesktopCommentRecovery({
+export function CommentRecovery({
   attempt,
   deletedPin,
   onDismiss,
   onRetry,
-}: DesktopCommentRecoveryProps) {
+}: CommentRecoveryProps) {
   if (deletedPin) {
     return (
       <div className="space-y-1 text-xs">

@@ -6,22 +6,41 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useDesktopCommentSelection } from "@camera-path/store";
+import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
 
-import { DesktopCommentRecovery } from "./desktop-comment-recovery";
+import { CommentRecovery } from "../comments/comment-recovery";
 import { DesktopCommentThread } from "./desktop-comment-thread";
-import { useDesktopCommentSubmission } from "./use-desktop-comment-submission";
+import { useCommentSubmission } from "../comments/use-comment-submission";
 
 export function DesktopCommentOverlay() {
   const mobile = useMobileScene();
   const { canEdit, username } = useAuth();
   const owner = canEdit ? (username ?? "") : null;
   const selection = useDesktopCommentSelection();
-  const { closeDesktopComment, closeDeletedDesktopComment } =
-    useEditorActions();
-  const submission = useDesktopCommentSubmission(owner);
+  const {
+    closeDesktopComment,
+    closeDeletedDesktopComment,
+    completeDesktopComment,
+  } = useEditorActions();
+  const committedSelection = useRef(selection);
+  const completedDraftPin = useRef<string | undefined>(undefined);
+  const submission = useCommentSubmission<DesktopCommentSelection>(
+    owner,
+    (draft, pin) => {
+      if (draft.kind !== "surface") return;
+      if (committedSelection.current === draft)
+        completedDraftPin.current = pin.id;
+      completeDesktopComment(draft, pin.id);
+    },
+  );
+  useLayoutEffect(() => {
+    committedSelection.current = selection;
+    // The keyed thread has already read the handoff in its layout effect.
+    completedDraftPin.current = undefined;
+  }, [selection]);
   const deletion = useCommentPinMutation({
     onDeleteConfirmed: closeDeletedDesktopComment,
   });
@@ -38,7 +57,7 @@ export function DesktopCommentOverlay() {
         className="absolute top-3 left-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
-        <DesktopCommentRecovery
+        <CommentRecovery
           attempt={submission.attempt}
           deletedPin={submission.deletedPin}
           onDismiss={submission.dismissDeletedPin}
@@ -85,6 +104,10 @@ export function DesktopCommentOverlay() {
       pin={pin}
       canEdit={canEdit}
       submission={submission}
+      isSaveHandoff={() =>
+        selection.kind === "comment" &&
+        selection.id === completedDraftPin.current
+      }
       deleteError={deleteError}
       panel={{
         title: draft ? "New comment" : "Comment thread",
