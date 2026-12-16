@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 export function CommentHistory({
   thread,
   editFirstNote,
+  compact,
 }: {
   thread: CommentThread;
   editFirstNote?: (text: string) => ReactNode;
+  compact?: boolean;
 }) {
   // A replay can confirm the current status before history contains a new reply.
   const lastMessage = thread.messages.at(-1);
@@ -47,7 +49,7 @@ export function CommentHistory({
               <img
                 src={annotation.thumbnail_url}
                 alt="Scene annotation"
-                className="mt-2 max-h-48 max-w-full rounded object-contain"
+                className={`mt-2 max-w-full rounded object-contain ${compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"}`}
               />
             )}
           </li>

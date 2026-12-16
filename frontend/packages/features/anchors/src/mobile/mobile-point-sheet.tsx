@@ -228,10 +228,14 @@ export function MobilePointSheet({
           {pinId !== undefined && (
             <div
               hidden={drawing || editDraft !== null}
-              className="flex min-h-0 max-h-[min(34dvh,16rem)] flex-col overflow-y-auto overscroll-contain"
+              className="flex min-h-0 max-h-[min(40dvh,17rem)] flex-col overflow-y-auto overscroll-contain"
             >
               {thread && thread.messages.length ? (
-                <CommentHistory thread={thread} editFirstNote={editFirstNote} />
+                <CommentHistory
+                  thread={thread}
+                  editFirstNote={editFirstNote}
+                  compact
+                />
               ) : pin ? (
                 <div className="p-3">
                   {canEdit ? (
