@@ -9,6 +9,7 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "CameraViewScene",
     "SceneGrid",
     "SceneModels",
+    "SceneLights",
     "AnchorsScene",
     "TrajectoryScene",
     "DepthOfFieldScene",
