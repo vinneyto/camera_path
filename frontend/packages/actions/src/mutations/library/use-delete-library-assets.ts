@@ -27,8 +27,8 @@ export function useDeleteLibraryAssets() {
         },
       };
       await queryClient.cancelQueries(affected);
-      queryClient.setQueryData<listLibraryAssetsResponse>(
-        getListLibraryAssetsQueryKey(),
+      queryClient.setQueriesData<listLibraryAssetsResponse>(
+        { queryKey: getListLibraryAssetsQueryKey() },
         (current) =>
           current && {
             ...current,
@@ -38,7 +38,6 @@ export function useDeleteLibraryAssets() {
       for (const id of assetIds)
         queryClient.removeQueries({
           queryKey: getGetLibraryAssetQueryKey(id),
-          exact: true,
         });
       await queryClient.invalidateQueries(affected);
     },

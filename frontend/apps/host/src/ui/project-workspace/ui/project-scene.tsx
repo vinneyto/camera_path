@@ -20,6 +20,7 @@ export function ProjectScene({
       />
       <div
         ref={bottomOverlayRef}
+        // Keep the timeline measured so drawing does not reframe the camera.
         className="absolute bottom-3 left-3 right-3 group-has-[[data-scene-annotation]]/project-scene:invisible"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >

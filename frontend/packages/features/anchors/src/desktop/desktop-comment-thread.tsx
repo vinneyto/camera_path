@@ -106,12 +106,13 @@ export function DesktopCommentThread({
     annotation.setError(undefined);
     try {
       const attachment = attempt ? undefined : annotation.encode();
+      const annotated = attachment ?? attempt?.submission.body.annotation;
       const result = await submission.submit(
         selection,
         message.trim(),
         attachment,
       );
-      if (result === "saved" || (result === "deleted" && !annotation.frame)) {
+      if (result === "saved" || (result === "deleted" && !annotated)) {
         setMessage("");
         annotation.cancel();
       } else if (result === "conflict" || result === "rejected") {
@@ -135,6 +136,19 @@ export function DesktopCommentThread({
   function closeAnnotation() {
     annotation.cancel();
     inputRef.current?.focus({ preventScroll: true });
+  }
+
+  function startAnnotation() {
+    void annotation.start();
+    inputRef.current?.focus({ preventScroll: true });
+  }
+
+  async function retryOriginal() {
+    if (!blocksSend) return send();
+    const sameAttachment =
+      submission.ownsAttempt(selection) && attempt?.submission.body.annotation;
+    const result = await submission.retry();
+    if (result === "saved" && sameAttachment) annotation.cancel();
   }
 
   if (!canEdit) {
@@ -212,7 +226,7 @@ export function DesktopCommentThread({
               id: "annotate",
               label: "Draw on scene",
               icon: <Pencil className="size-4" />,
-              onClick: () => void annotation.start(),
+              onClick: startAnnotation,
               disabled: Boolean(
                 attempt || annotation.frame || annotation.capturing,
               ),
@@ -263,9 +277,7 @@ export function DesktopCommentThread({
                   attempt={attempt}
                   deletedPin={deletedPin}
                   onDismiss={submission.dismissDeletedPin}
-                  onRetry={() =>
-                    void (blocksSend ? submission.retry() : send())
-                  }
+                  onRetry={() => void retryOriginal()}
                 />
               ) : (
                 sendError && (

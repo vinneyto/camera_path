@@ -15,6 +15,7 @@ import {
   orvalFetchWithReviewedRevision,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
 import type {
@@ -48,11 +49,12 @@ export function useSubmitCommentThreadMessage() {
       projectId: string;
       submission: Submission;
     }) => {
-      // Reconcile an ambiguous outcome against the revision actually sent.
-      // Only a definitive revision conflict permits replacing that revision.
+      // Reconcile an ambiguous annotation against the revision actually sent.
+      // Plain notes keep the existing retry with the most recently read ETag.
       const expectedRevision =
-        (submission.body.annotation && wireRevisions.current.get(submission)) ||
-        getProjectRevision(projectId);
+        (submission.body.annotation
+          ? wireRevisions.current.get(submission)
+          : undefined) ?? getProjectRevision(projectId);
       if (expectedRevision === undefined) {
         throw new ProjectRevisionUnavailableError(
           "Project revision is unavailable; reload the project before editing.",
@@ -66,7 +68,7 @@ export function useSubmitCommentThreadMessage() {
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)
           : getAppendCommentThreadMessageUrl(projectId, submission.pinId);
-      const session = client.getQueryData(["editor-session"]);
+      const session = client.getQueryData(editorSessionQueryKey);
       try {
         const response =
           await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
@@ -119,7 +121,8 @@ export function useSubmitCommentThreadMessage() {
       await client.cancelQueries({ queryKey, exact: true });
       const failure = client.getQueryState(queryKey)?.error;
       if (
-        session !== client.getQueryData(["editor-session"]) ||
+        session !== client.getQueryData(editorSessionQueryKey) ||
+        client.getQueryState(editorSessionQueryKey)?.status === "error" ||
         confirmed < getLatestObservedProjectRevision(projectId) ||
         (failure instanceof ApiError && failure.status === 404)
       )

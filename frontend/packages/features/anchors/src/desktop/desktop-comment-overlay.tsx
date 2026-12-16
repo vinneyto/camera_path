@@ -16,11 +16,12 @@ import { useDesktopCommentSubmission } from "./use-desktop-comment-submission";
 
 export function DesktopCommentOverlay() {
   const mobile = useMobileScene();
-  const { canEdit } = useAuth();
+  const { canEdit, username } = useAuth();
+  const owner = canEdit ? (username ?? "") : null;
   const selection = useDesktopCommentSelection();
   const { closeDesktopComment, closeDeletedDesktopComment } =
     useEditorActions();
-  const submission = useDesktopCommentSubmission(canEdit);
+  const submission = useDesktopCommentSubmission(owner);
   const deletion = useCommentPinMutation({
     onDeleteConfirmed: closeDeletedDesktopComment,
   });
@@ -77,8 +78,8 @@ export function DesktopCommentOverlay() {
     <DesktopCommentThread
       key={
         selection.kind === "comment"
-          ? `pin:${selection.id}:${canEdit}`
-          : `draft:${selection.hit.position.join(",")}`
+          ? JSON.stringify(["pin", selection.id, owner])
+          : JSON.stringify(["draft", selection.hit.position, owner])
       }
       selection={selection}
       pin={pin}

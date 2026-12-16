@@ -19,6 +19,28 @@ providers, the full feature/slot map and review entrypoints.
 - `trajectory-math` contains pure geometry and motion functions; `scene-runtime` contains renderer
   adapters and neutral viewport services; `ui-kit` contains shared UI and theme.
 
+## Desktop comment annotations
+
+The pencil in the desktop comment composer freezes the next rendered scene frame.
+The drawing layer blocks scene input and uses the frozen canvas, not a screenshot
+of the page. The comment editor and project chat stay available. Closing drawing
+does not send a comment or clear its text.
+
+`scene-runtime/src/viewport` owns the frame snapshot and the separate stroke
+painter. WebGL copies the default framebuffer in Fiber's after-render callback;
+WebGPU copies the composited canvas in the render pipeline's after-render callback.
+Both record the view and projection matrices in the same callback. The drawing
+surface can resize without changing the saved frame's CSS dimensions or normalized
+stroke coordinates. For replay, use the [version 1 contract](../backend/README.md#private-desktop-annotation-version-1),
+including its column-major matrices, depth convention and top-left CSS-to-raster
+mapping. Do not apply DPR a second time when painting replay strokes.
+
+The browser downsamples uniformly if required and limits the exact annotated JSON
+request to 4,000,000 UTF-8 bytes for the same-origin hosting proxy. A failed capture
+or encode does not send text alone; the sender must retry or explicitly cancel
+the attachment. The public pin still contains only its ordinary first-note text.
+The private PNG and thumbnail use the editor session, not the image optimizer.
+
 ## LiDAR data path
 
 Both viewport renderers capture six floating-point depth faces at the trajectory sensor pose.

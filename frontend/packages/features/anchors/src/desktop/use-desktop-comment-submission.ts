@@ -25,7 +25,7 @@ export type DesktopCommentSubmission = ReturnType<
   typeof useDesktopCommentSubmission
 >;
 
-export function useDesktopCommentSubmission(canEdit: boolean) {
+export function useDesktopCommentSubmission(owner: string | null) {
   const { completeDesktopComment } = useEditorActions();
   const activeSelection = useDesktopCommentSelection();
   const mutation = useSubmitCommentThreadMessage();
@@ -37,6 +37,19 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
   const conflict = useRef<Attempt | undefined>(undefined);
   const committedSelection = useRef(activeSelection);
   const completedDraftPin = useRef<string | undefined>(undefined);
+  const [trackedOwner, setTrackedOwner] = useState(owner);
+  if (trackedOwner !== owner) {
+    setTrackedOwner(owner);
+    setAttempt(undefined);
+    setDeletedPin(false);
+  }
+  useLayoutEffect(
+    () => () => {
+      current.current = undefined;
+      conflict.current = undefined;
+    },
+    [owner],
+  );
 
   useLayoutEffect(() => {
     committedSelection.current = activeSelection;
@@ -71,9 +84,11 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     replay: boolean,
   ) {
     setDeletedPin(false);
-    track({ selection, submission, pending: true });
+    const pending = { selection, submission, pending: true };
+    track(pending);
     try {
       const saved = await mutation.submit(submission);
+      if (current.current !== pending) return "blocked";
       track(undefined);
       if (!saved) {
         setDeletedPin(true);
@@ -86,6 +101,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
       }
       return "saved";
     } catch (error) {
+      if (current.current !== pending) return "blocked";
       // The backend retains the receipt after deleting the pin. This particular
       // 404 ends recovery without issuing another ID or recreating the pin.
       if (
@@ -128,7 +144,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
     annotation?: CommentAnnotationCreate,
   ) {
     const previous = current.current;
-    if (!canEdit || !text || previous?.pending) return "blocked";
+    if (owner === null || !text || previous?.pending) return "blocked";
     if (previous) {
       if (!matches(previous, selection, text)) return "blocked";
       return send(previous.selection, previous.submission, true);
@@ -174,7 +190,7 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
 
   function retry() {
     const previous = current.current;
-    if (canEdit && previous && !previous.pending) {
+    if (owner !== null && previous && !previous.pending) {
       return send(previous.selection, previous.submission, true);
     }
   }
@@ -190,6 +206,8 @@ export function useDesktopCommentSubmission(canEdit: boolean) {
       selection.id === completedDraftPin.current,
     isSubmitting: (selection: DesktopCommentSelection) =>
       attempt?.pending === true && targets(attempt, selection),
+    ownsAttempt: (selection: DesktopCommentSelection) =>
+      attempt !== undefined && targets(attempt, selection),
     blocks: (selection: DesktopCommentSelection, text: string) =>
       attempt !== undefined && !matches(attempt, selection, text),
   };
