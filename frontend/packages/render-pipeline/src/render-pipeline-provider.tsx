@@ -73,6 +73,11 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       selectionOutlineCount.current--;
     };
   }, []);
+  const outlineColor = useRef<string | null>(null);
+  const setSelectionOutlineColor = useCallback((color: string) => {
+    outlineColor.current = color;
+    resourcesRef.current?.selectionOutline.setColor(color);
+  }, []);
   const backgroundTexture = useRef<Texture | null>(null);
 
   if (!(renderer instanceof WebGPURenderer)) {
@@ -213,6 +218,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
   const value: RenderPipelineContextValue = {
     camera,
     enableSelectionOutline,
+    setSelectionOutlineColor,
     registerBackground,
     getOpaqueViewDepth,
     registerAfterRender,
@@ -258,6 +264,8 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       camera,
       opaque,
     );
+    if (outlineColor.current !== null)
+      selectionOutline.setColor(outlineColor.current);
     resourcesRef.current = {
       background,
       backgroundScene,

@@ -1,8 +1,7 @@
-import { Layers, type Camera, type Scene } from "three";
+import { Color, Layers, type Camera, type Scene } from "three";
 import {
   Fn,
   If,
-  color,
   float,
   min,
   pass,
@@ -15,7 +14,6 @@ import {
 } from "three/tsl";
 import type { Node } from "three/webgpu";
 import {
-  SELECTION_OUTLINE_COLOR,
   SELECTION_OUTLINE_FAR_TAPS,
   SELECTION_OUTLINE_HIGH_DPR,
   SELECTION_OUTLINE_MASK_LAYER,
@@ -35,6 +33,7 @@ export function createWebGpuSelectionOutline(
   mask.setLayers(layers);
   mask.transparent = false;
   const enabled = uniform(0);
+  const outlineColor = uniform(new Color());
   const updateBefore = mask.updateBefore.bind(mask);
   mask.updateBefore = (frame) =>
     enabled.value ? updateBefore(frame) : undefined;
@@ -64,7 +63,7 @@ export function createWebGpuSelectionOutline(
             .lessThan(1)
             .and(closest.lessThanEqual(sceneDepth.sample(screenUV).r)),
           () => {
-            result.assign(vec4(color(SELECTION_OUTLINE_COLOR), 1));
+            result.assign(vec4(outlineColor, 1));
           },
         );
       });
@@ -73,6 +72,9 @@ export function createWebGpuSelectionOutline(
   })();
   return {
     node,
+    setColor(color: string) {
+      outlineColor.value.set(color);
+    },
     setEnabled(active: boolean) {
       enabled.value = active ? 1 : 0;
     },

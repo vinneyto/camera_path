@@ -45,7 +45,7 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
   ]);
   expect(
     features.flatMap((f) => f.settings?.content ?? []).map((c) => c.name),
-  ).toEqual(["RendererSettings", "GridSettings"]);
+  ).toEqual(["RendererSettings", "AccentColorSettings", "GridSettings"]);
   expect(
     features.flatMap((f) => f.profile?.account ?? []).map((c) => c.name),
   ).toEqual(["ProfileControl"]);

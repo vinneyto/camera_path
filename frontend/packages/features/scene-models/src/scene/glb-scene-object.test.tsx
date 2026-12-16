@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  createUserSettingsStore,
+  UserSettingsStoreProvider,
+} from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
 import { createRoot, events, extend } from "@react-three/fiber";
 import { act } from "react";
@@ -13,6 +18,7 @@ import {
   MeshPhysicalMaterial,
   Quaternion,
   Scene,
+  ShaderMaterial,
   Vector3,
   WebGLRenderer,
 } from "three";
@@ -115,27 +121,30 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
       }),
   );
   const store = createEditorStore();
+  const settings = createUserSettingsStore();
   const entries = [model("ready", 1), model("failed", 2), model("removed", 3)];
   const didLoad = vi.fn();
   const didFail = vi.fn();
   const progress = vi.fn();
   const show = (clouds: SceneObject[]) =>
     root.render(
-      <EditorStoreProvider store={store}>
-        {clouds.map((cloud) => (
-          <GlbSceneObject
-            key={cloud.id}
-            cloud={cloud}
-            effectiveVisible
-            parentMatrix={new Matrix4()}
-            parentRotation={new Quaternion()}
-            worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
-            onReady={() => didLoad(cloud.id)}
-            onError={(error) => didFail(cloud.id, error.message)}
-            onProgress={(event) => progress(cloud.id, event.fraction)}
-          />
-        ))}
-      </EditorStoreProvider>,
+      <UserSettingsStoreProvider store={settings}>
+        <EditorStoreProvider store={store}>
+          {clouds.map((cloud) => (
+            <GlbSceneObject
+              key={cloud.id}
+              cloud={cloud}
+              effectiveVisible
+              parentMatrix={new Matrix4()}
+              parentRotation={new Quaternion()}
+              worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
+              onReady={() => didLoad(cloud.id)}
+              onError={(error) => didFail(cloud.id, error.message)}
+              onProgress={(event) => progress(cloud.id, event.fraction)}
+            />
+          ))}
+        </EditorStoreProvider>
+      </UserSettingsStoreProvider>,
     );
   const rings = () =>
     scene
@@ -163,6 +172,16 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
     expect(didLoad.mock.calls).toEqual([["ready"]]);
     expect(scene.getObjectByName("loaded-model")).toBe(loaded);
     expect(scene.getObjectByName("Selection outline")).toBeDefined();
+    const outline = scene.getObjectByName("Selection outline") as Mesh;
+    const material = outline.material as ShaderMaterial;
+    expect(material.uniforms.outlineColor.value.getHexString()).toBe("c57642");
+    await act(async () =>
+      settings.setState((state) => ({
+        userSettings: { ...state.userSettings, accentColor: "#2266ee" },
+      })),
+    );
+    expect(scene.getObjectByName("Selection outline")).toBe(outline);
+    expect(material.uniforms.outlineColor.value.getHexString()).toBe("2266ee");
     const selectedMasks = meshes.map((mesh) => mesh.layers.mask);
     for (const [index, mesh] of meshes.entries()) {
       expect(mesh.layers.mask).not.toBe(originalMasks[index]);
@@ -233,6 +252,7 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
     >;
   });
   const store = createEditorStore();
+  const settings = createUserSettingsStore();
   const onHit = vi.fn();
   const clouds = [model("instance-a", -1), model("instance-b", 1)].map(
     (item) => ({
@@ -246,20 +266,22 @@ it("attributes a child mesh hit to each placed instance of the same GLB", async 
     let state: ReturnType<typeof root.render>;
     await act(async () => {
       state = root.render(
-        <EditorStoreProvider store={store}>
-          {clouds.map((cloud) => (
-            <GlbSceneObject
-              key={cloud.id}
-              cloud={cloud}
-              effectiveVisible
-              raycastable
-              parentMatrix={new Matrix4()}
-              parentRotation={new Quaternion()}
-              worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
-              onSurfacePointerDown={onHit}
-            />
-          ))}
-        </EditorStoreProvider>,
+        <UserSettingsStoreProvider store={settings}>
+          <EditorStoreProvider store={store}>
+            {clouds.map((cloud) => (
+              <GlbSceneObject
+                key={cloud.id}
+                cloud={cloud}
+                effectiveVisible
+                raycastable
+                parentMatrix={new Matrix4()}
+                parentRotation={new Quaternion()}
+                worldMatrix={new Matrix4().makeTranslation(...cloud.position)}
+                onSurfacePointerDown={onHit}
+              />
+            ))}
+          </EditorStoreProvider>
+        </UserSettingsStoreProvider>,
       );
     });
     expect(scene.getObjectsByProperty("name", "child-mesh")).toHaveLength(2);

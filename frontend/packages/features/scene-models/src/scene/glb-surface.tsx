@@ -1,4 +1,5 @@
 "use client";
+import { useUserSettings } from "@camera-path/store";
 import {
   MeshSelectionOutline,
   registerMeshOutlineDepth,
@@ -45,6 +46,7 @@ export function GlbSurface({
   onPointerOut,
   onPointerCancel,
 }: GlbSurfaceProps) {
+  const { accentColor } = useUserSettings();
   const group = useRef<Group>(null);
   const [outlineTarget, setOutlineTarget] = useState<{
     fileKey: string;
@@ -189,7 +191,7 @@ export function GlbSurface({
       onPointerCancel={raycastable ? onPointerCancel : undefined}
     >
       {selected && hasUrl && outlineTarget?.fileKey === fileKey && (
-        <MeshSelectionOutline target={outlineTarget.root} />
+        <MeshSelectionOutline color={accentColor} target={outlineTarget.root} />
       )}
     </group>
   );

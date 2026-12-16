@@ -2,14 +2,16 @@ import {
   getUserSettings,
   updateUserSettings,
 } from "@camera-path/api/client/generated/client";
-import type {
-  UserSettingsState,
-  UserSettingsStoreApi,
+import {
+  DEFAULT_ACCENT_COLOR,
+  type UserSettingsState,
+  type UserSettingsStoreApi,
 } from "@camera-path/store";
 import type { UserSettings, UserSettingsUpdate } from "@camera-path/types/api";
 import { EDITOR_SETTINGS_KEY } from "./editor-settings-key";
 import { readEditorSettings } from "./read-editor-settings";
 
+const ACCENT_COLOR_KEY = "camera-path-accent-color";
 const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
 
 /** Persistence, mutation status and renderer reloads belong to actions, not selectors. */
@@ -118,10 +120,36 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       status();
     }
   }
+  function setAccentColor(accentColor: string) {
+    if (!/^#[0-9a-f]{6}$/i.test(accentColor)) return;
+    patch({ accentColor });
+    try {
+      window.localStorage.setItem(ACCENT_COLOR_KEY, accentColor);
+    } catch {
+      // The new color still applies to the current session.
+    }
+  }
   return {
     load,
     retry: load,
     save,
+    restoreAccentColor() {
+      try {
+        const saved = window.localStorage.getItem(ACCENT_COLOR_KEY);
+        patch({
+          accentColor:
+            saved && /^#[0-9a-f]{6}$/i.test(saved)
+              ? saved
+              : DEFAULT_ACCENT_COLOR,
+        });
+      } catch {
+        // Keep the default even when browser storage is unavailable.
+      }
+    },
+    setAccentColor,
+    resetAccentColor() {
+      setAccentColor(DEFAULT_ACCENT_COLOR);
+    },
     restoreDesktopChatVisibility() {
       try {
         const saved = window.localStorage.getItem(CHAT_VISIBILITY_KEY);

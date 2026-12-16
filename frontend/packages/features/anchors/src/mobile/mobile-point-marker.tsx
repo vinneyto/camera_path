@@ -97,7 +97,7 @@ export function MobilePointMarker({
         >
           <span
             data-hovered={hovered || undefined}
-            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-[color:color-mix(in_oklab,var(--ring),var(--primary-foreground)_45%)] data-[hovered=true]:bg-[color:oklch(from_var(--primary)_calc(l_-_0.06)_c_h)]"
+            className="relative grid place-items-center rounded-full bg-primary text-primary-foreground shadow-md group-aria-expanded/comment-pin:outline-2 group-aria-expanded/comment-pin:-outline-offset-2 group-aria-expanded/comment-pin:outline-ring data-[hovered=true]:bg-[color:oklch(from_var(--primary)_calc(l_-_0.06)_c_h)]"
             style={{
               width: MOBILE_POINT_MARKER_SIZE.comment,
               height: MOBILE_POINT_MARKER_SIZE.comment,

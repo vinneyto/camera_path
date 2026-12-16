@@ -1,4 +1,5 @@
 "use client";
+import { useUserSettings } from "@camera-path/store";
 import {
   MeshSelectionOutline,
   registerMeshOutlineDepth,
@@ -53,6 +54,7 @@ export function PrimitiveSurface({
   onPointerOut,
   onPointerCancel,
 }: Props) {
+  const { accentColor } = useUserSettings();
   const group = useRef<Group>(null);
   const [resource, setResource] = useState<Mesh | null>(null);
   const reportError = useEffectEvent((error: Error) => onError?.(error));
@@ -149,7 +151,9 @@ export function PrimitiveSurface({
           }
         : {})}
     >
-      {selected && resource && <MeshSelectionOutline target={resource} />}
+      {selected && resource && (
+        <MeshSelectionOutline color={accentColor} target={resource} />
+      )}
     </group>
   );
 }

@@ -20,7 +20,8 @@
   --destructive: oklch(0.58 0.22 27);
   --border: oklch(0.88 0.008 70);
   --input: oklch(0.84 0.01 70);
-  --ring: oklch(0.62 0.13 48);
+  --app-accent: #c57642;
+  --ring: var(--app-accent);
   --chart-speed: #4563ff;
   --chart-aim: #13a4a8;
   --chart-dof: #22a55b;
@@ -53,7 +54,6 @@
   --destructive: oklch(0.69 0.2 25);
   --border: oklch(0.31 0.012 260);
   --input: oklch(0.35 0.014 260);
-  --ring: oklch(0.68 0.13 50);
   --chart-speed: #6f83ff;
   --chart-aim: #27b8bb;
   --chart-dof: #36c878;
@@ -91,8 +91,11 @@
   --radius-lg: calc(var(--radius) + 2px);
 }
 
-* {
-  border-color: var(--border);
+/* A default, not an override of focus/validation border utilities. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html,

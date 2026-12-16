@@ -59,11 +59,11 @@ export function MessageComposer({
       onSubmit={onSubmit}
     >
       {content}
-      <div className="rounded-xl border border-input bg-transparent shadow-xs focus-within:ring-2 focus-within:ring-ring">
+      <div className="rounded-xl border border-input bg-transparent shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring focus-within:outline-1 focus-within:outline-foreground">
         <AutoGrowingTextarea
           ref={inputRef}
           aria-label={label}
-          className="text-base md:text-xs min-h-10 rounded-none border-0 px-2.5 pb-1 pt-2.5 shadow-none focus-visible:ring-0"
+          className="text-base md:text-xs min-h-10 rounded-none border-0 px-2.5 pb-1 pt-2.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-none"
           disabled={disabled}
           maxLength={maxLength}
           onChange={(event) => onChange(event.target.value)}

@@ -17,7 +17,22 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const { canEdit } = useAuth();
   useLayoutEffect(() => {
     actions.restoreDesktopChatVisibility();
-  }, [actions]);
+    actions.restoreAccentColor();
+    const updateAccent = () =>
+      document.documentElement.style.setProperty(
+        "--app-accent",
+        store.getState().userSettings.accentColor,
+      );
+    updateAccent();
+    const unsubscribe = store.subscribe((state, previous) => {
+      if (state.userSettings.accentColor !== previous.userSettings.accentColor)
+        updateAccent();
+    });
+    return () => {
+      unsubscribe();
+      document.documentElement.style.removeProperty("--app-accent");
+    };
+  }, [actions, store]);
   useLayoutEffect(() => {
     actions.setCanEdit(canEdit);
   }, [actions, canEdit]);

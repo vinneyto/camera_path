@@ -14,6 +14,7 @@ import {
   getUserSettings,
   updateUserSettings,
 } from "@camera-path/api/client/generated/client";
+import { AccentColorSettings } from "@camera-path/feature-appearance/ui/accent-color-settings";
 import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
 import { RendererSettings } from "@camera-path/feature-renderer-preferences/ui/renderer-settings";
 import { slots } from "@camera-path/feature-chat-agent";
@@ -169,4 +170,33 @@ it("toggles desktop chat with blocked storage and keeps the editor permission ga
   } finally {
     storage.mockRestore();
   }
+});
+
+it("applies the app accent immediately, remembers it across project changes and reloads, and resets", async () => {
+  const tree = (projectId: string) => (
+    <UserSettingsProvider>
+      <AccentColorSettings />
+      <ProjectProviders key={projectId} projectId={projectId}>
+        <ReadSettings />
+      </ProjectProviders>
+    </UserSettingsProvider>
+  );
+  const view = render(tree("one"));
+  const color = () => screen.getByLabelText("Accent color") as HTMLInputElement;
+  const rootColor = () =>
+    document.documentElement.style.getPropertyValue("--app-accent");
+  expect(color().value).toBe("#c57642");
+  expect(rootColor()).toBe("#c57642");
+  fireEvent.change(color(), { target: { value: "#2266ee" } });
+  expect(rootColor()).toBe("#2266ee");
+  view.rerender(tree("two"));
+  expect(color().value).toBe("#2266ee");
+  view.unmount();
+  render(tree("two"));
+  expect(color().value).toBe("#2266ee");
+  expect(rootColor()).toBe("#2266ee");
+  fireEvent.click(screen.getByRole("button", { name: "Reset color" }));
+  expect(rootColor()).toBe("#c57642");
+  await act(async () => {});
+  expect(updateUserSettings).not.toHaveBeenCalled();
 });

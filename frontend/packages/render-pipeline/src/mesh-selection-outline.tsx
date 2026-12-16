@@ -10,12 +10,19 @@ import {
   SELECTION_OUTLINE_OCCLUDER_LAYER,
 } from "./selection-outline-constants";
 
-export function MeshSelectionOutline({ target }: { target: Object3D }) {
+export function MeshSelectionOutline({
+  target,
+  color,
+}: {
+  target: Object3D;
+  color: string;
+}) {
   const scene = useThree((state) => state.scene);
   const renderer = useThree((state) => state.gl);
   const invalidate = useThree((state) => state.invalidate);
-  const enableSelectionOutline =
-    useOptionalRenderPipeline()?.enableSelectionOutline;
+  const pipeline = useOptionalRenderPipeline();
+  const enableSelectionOutline = pipeline?.enableSelectionOutline;
+  const setSelectionOutlineColor = pipeline?.setSelectionOutlineColor;
   const webGl = useRef<ReturnType<typeof createWebGlSelectionOutline> | null>(
     null,
   );
@@ -49,6 +56,12 @@ export function MeshSelectionOutline({ target }: { target: Object3D }) {
       invalidate();
     };
   }, [enableSelectionOutline, invalidate, renderer, scene, target]);
+
+  useEffect(() => {
+    webGl.current?.setColor(color);
+    setSelectionOutlineColor?.(color);
+    invalidate();
+  }, [color, setSelectionOutlineColor, invalidate, target, renderer, scene]);
 
   // Use the current camera after orbit/projection updates, before R3F's draw.
   useFrame(({ camera }) => webGl.current?.drawMask(camera));
