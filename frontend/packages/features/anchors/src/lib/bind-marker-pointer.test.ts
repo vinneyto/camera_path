@@ -112,3 +112,23 @@ it.each([
   expect(test.end).toHaveBeenCalledExactlyOnceWith(ending !== "tap", null);
   test.cancel();
 });
+
+it("does not suppress the first stationary click when a focused control blurs", () => {
+  const composer = document.body.appendChild(
+    document.createElement("textarea"),
+  );
+  composer.focus();
+  const test = setup();
+  // Native primary pointerdown transfers focus to the button after setup.
+  test.button.focus();
+  expect(test.end).not.toHaveBeenCalled();
+  test.send("pointerup", 100);
+  expect(test.end).toHaveBeenCalledExactlyOnceWith(false, null);
+});
+
+it("still cancels if the window actually loses focus", () => {
+  const test = setup();
+  window.dispatchEvent(new FocusEvent("blur"));
+  test.send("pointerup", 100);
+  expect(test.end).toHaveBeenCalledExactlyOnceWith(true, null);
+});
