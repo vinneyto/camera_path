@@ -25,6 +25,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -36,7 +37,12 @@ import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms"
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
-  const clouds = query.data?.data ?? EMPTY;
+  const objects = query.data?.data ?? EMPTY;
+  // Keep the model-loading registrations stable across unrelated UI updates.
+  const clouds = useMemo(
+    () => objects.filter((object) => !object.skybox),
+    [objects],
+  );
   const canEdit = useAuth().canEdit;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();

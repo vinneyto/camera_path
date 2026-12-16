@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import BoundingBox
+from camera_path.persistence.skybox import has_skybox_file
 
 _TRANSFORM_COLUMNS = {
     name: tuple(f"{name}_{axis}" for axis in axes)
@@ -120,6 +121,12 @@ def calculate_project_bbox(entries) -> dict | None:
 
 async def refresh_project_bbox(session: AsyncSession, project_id: str) -> None:
     await session.flush()  # Core projections do not autoflush pending ORM geometry edits.
-    rows = await session.execute(scene_bounds_inputs.where(_objects.c.project_id == project_id))
+    # Keep the 0045 backfill projection unchanged; skip non-geometric skyboxes at runtime.
+    rows = await session.execute(
+        scene_bounds_inputs.where(
+            _objects.c.project_id == project_id,
+            ~has_skybox_file(_files, _objects.c.library_asset_id, _objects.c.library_asset_file_id),
+        )
+    )
     bbox = calculate_project_bbox(rows.mappings())
     await session.execute(projects.update().where(projects.c.id == project_id).values(bbox=bbox))

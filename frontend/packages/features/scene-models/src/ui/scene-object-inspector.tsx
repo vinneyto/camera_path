@@ -18,6 +18,7 @@ export function SceneObjectInspector({
   const [validationError, setValidationError] = useState<string | null>(null);
   const byId = new Map(objects.map((item) => [item.id, item]));
   const parents = objects.filter((item) => {
+    if (item.skybox) return false;
     for (
       let ancestor: SceneObject | undefined = item;
       ancestor;

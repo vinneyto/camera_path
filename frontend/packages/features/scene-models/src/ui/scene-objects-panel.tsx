@@ -7,6 +7,7 @@ import type { SceneObject } from "@camera-path/types/api";
 import { Layers } from "lucide-react";
 import { SceneObjectInspector } from "./scene-object-inspector";
 import { SceneObjectTree } from "./scene-object-tree";
+import { SkyboxAssetForm } from "./skybox-asset-form";
 
 export function SceneObjectsPanel() {
   const { canEdit } = useAuth();
@@ -15,6 +16,7 @@ export function SceneObjectsPanel() {
   const models = useSceneModels();
   const objects = models.data?.data ?? [];
   const selected = objects.find((object) => object.id === selectedObjectId);
+  const hasSkybox = objects.some((object) => object.skybox);
   const byParent = new Map<string | null, SceneObject[]>();
   for (const object of objects) {
     const children = byParent.get(object.parent_id);
@@ -53,11 +55,21 @@ export function SceneObjectsPanel() {
           onSelect={(object) =>
             selectObject({
               id: object.id,
-              name: canEdit ? object.name : undefined,
+              name: canEdit && !object.skybox ? object.name : undefined,
             })
           }
         />
-        {selected && canEdit && (
+        {canEdit && models.isSuccess && (!hasSkybox || selected?.skybox) && (
+          <SkyboxAssetForm
+            key={
+              selected?.skybox
+                ? `${selected.id}:${selected.library_asset_id}`
+                : "add-skybox"
+            }
+            skybox={selected?.skybox ? selected : undefined}
+          />
+        )}
+        {selected && canEdit && !selected.skybox && (
           <SceneObjectInspector
             key={JSON.stringify([
               selected.id,

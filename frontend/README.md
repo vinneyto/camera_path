@@ -46,6 +46,13 @@ an instance. Use **Scene objects** to select a placement from the hierarchy and 
 its name, parent, visibility, and scale. The viewport's move and rotate tools edit the
 selected placement. Each placement references the Library file independently.
 
+To set a background, upload an opaque RGB, 2:1 equirectangular PNG (up to
+4096 × 2048) to the Library. In **Scene objects**, choose that PNG and click
+**Add skybox**. A project can have one skybox. Select its row to replace the
+image, hide or show it, or remove it without deleting the Library asset. The
+skybox is only a background: it doesn't light the scene or affect picking or
+framing. If the image fails to load, the viewport keeps its default background.
+
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
 splat downloads run in parallel. Each splat appears independently after its Rust/WASM
 mipmap cut is ready to render. Pending visible instances show a horizontal loading ring at their

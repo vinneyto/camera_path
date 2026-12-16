@@ -13955,7 +13955,7 @@ export const getCreateSceneObjectUrl = (projectId: string,) => {
 }
 
 /**
- * Attach a ready library asset to the project.
+ * Place a model or primitive, or use a ready Library panorama PNG as the skybox.
  * @summary Add a scene object
  */
 export const createSceneObject = async (projectId: string,
@@ -14206,7 +14206,7 @@ export const getUpdateSceneObjectUrl = (projectId: string,
 }
 
 /**
- * Change name, local transform, parent, visibility or ordering of a scene object.
+ * Change a scene object, including replacing the Library asset of a skybox.
  * @summary Update a scene object
  */
 export const updateSceneObject = async (projectId: string,

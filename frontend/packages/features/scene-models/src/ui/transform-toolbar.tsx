@@ -1,6 +1,7 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useSceneModels } from "@camera-path/api/resources";
 import {
   useCameraState,
   useEditorTool,
@@ -11,12 +12,17 @@ import { Move3D, Rotate3D } from "lucide-react";
 
 export function TransformToolbar() {
   const { canEdit } = useAuth();
-  const { widget } = useSceneInteraction();
+  const { widget, selectedObjectId } = useSceneInteraction();
+  const scene = useSceneModels();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const { setSceneWidget } = useEditorActions();
   if (!canEdit) return null;
-  const disabled = cameraMode !== "orbit" || activeTool !== null;
+  const selectedSkybox = scene.data?.data.some(
+    (object) => object.id === selectedObjectId && object.skybox,
+  );
+  const disabled =
+    cameraMode !== "orbit" || activeTool !== null || selectedSkybox;
   return (
     <div
       role="group"

@@ -8,6 +8,7 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
   ).toEqual([
     "CameraViewScene",
     "SceneGrid",
+    "SceneSkybox",
     "SceneModels",
     "AnchorsScene",
     "TrajectoryScene",

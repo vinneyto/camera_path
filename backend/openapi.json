@@ -4779,7 +4779,8 @@
                 "enum": [
                   "ply",
                   "sog",
-                  "glb"
+                  "glb",
+                  "png"
                 ],
                 "type": "string"
               },
@@ -4901,6 +4902,12 @@
             ],
             "title": "Scale",
             "type": "array"
+          },
+          "skybox": {
+            "default": false,
+            "description": "A background, not scene geometry.",
+            "title": "Skybox",
+            "type": "boolean"
           },
           "sort_order": {
             "title": "Sort Order",
@@ -5053,6 +5060,12 @@
               }
             ],
             "title": "Scale"
+          },
+          "skybox": {
+            "default": false,
+            "description": "Use the Library PNG as the skybox background.",
+            "title": "Skybox",
+            "type": "boolean"
           }
         },
         "title": "SceneObjectCreate",
@@ -5076,6 +5089,18 @@
       "SceneObjectUpdate": {
         "additionalProperties": false,
         "properties": {
+          "library_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace the Library asset of a skybox.",
+            "title": "Library Asset Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -14480,7 +14505,7 @@
         ]
       },
       "post": {
-        "description": "Attach a ready library asset to the project.",
+        "description": "Place a model or primitive, or use a ready Library panorama PNG as the skybox.",
         "operationId": "createSceneObject",
         "parameters": [
           {
@@ -14699,7 +14724,7 @@
         ]
       },
       "patch": {
-        "description": "Change name, local transform, parent, visibility or ordering of a scene object.",
+        "description": "Change a scene object, including replacing the Library asset of a skybox.",
         "operationId": "updateSceneObject",
         "parameters": [
           {

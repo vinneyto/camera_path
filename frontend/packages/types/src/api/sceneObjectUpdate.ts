@@ -7,6 +7,8 @@
  */
 
 export interface SceneObjectUpdate {
+  /** Replace the Library asset of a skybox. */
+  library_asset_id?: string | null;
   name?: string | null;
   parent_id?: string | null;
   position?: [number, number, number] | null;
