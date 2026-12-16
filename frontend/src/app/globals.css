@@ -91,8 +91,11 @@
   --radius-lg: calc(var(--radius) + 2px);
 }
 
-* {
-  border-color: var(--border);
+/* A default, not an override of focus/validation border utilities. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html,

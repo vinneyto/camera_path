@@ -129,6 +129,9 @@ function Scene({
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
       <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      <output data-testid="comment-frame-marker-half-extent">
+        {frame?.markerHalfExtent}
+      </output>
       {pins.data?.status === 200 &&
         pins.data.data.map(({ id }) => <span key={id}>Scene marker {id}</span>)}
       <DesktopCommentOverlay />
@@ -789,6 +792,9 @@ it("deletes the displayed pin and clears its panel and projection even if the li
   await screen.findByText("Editor reply A");
   await screen.findByText("Scene marker pin-a");
   expect(commentFrame()).toBe("1,0,0");
+  expect(
+    screen.getByTestId("comment-frame-marker-half-extent").textContent,
+  ).toBe("16");
 
   const remove = deleteComment();
   expect(remove.nextElementSibling).toBe(closeComment());
