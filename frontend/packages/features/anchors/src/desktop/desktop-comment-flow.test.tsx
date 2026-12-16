@@ -389,3 +389,37 @@ it.each(["mobile", "guest"])(
     expect(screen.queryByTestId("placement-ring")).toBeNull();
   },
 );
+
+it.each([
+  ["pointer", "Escape", true],
+  ["pointer", "Close", true],
+  ["keyboard", "Escape", false],
+  ["keyboard", "Close", false],
+] as const)(
+  "restores %s marker focus after %s without confusing it with selection",
+  (activation, dismissal, suppressRing) => {
+    const { store } = mount();
+    const marker = screen.getByRole("button", {
+      name: "Open comment: First message",
+    });
+    const detail = activation === "pointer" ? 1 : 0;
+    marker.focus();
+    fireEvent.click(marker, { detail });
+    const field = screen.getByRole("textbox", { name: "Comment message" });
+    field.focus();
+    expect(marker.getAttribute("aria-expanded")).toBe("true");
+    if (dismissal === "Escape") {
+      fireEvent.keyDown(field, { key: "Escape" });
+    } else {
+      const close = screen.getByRole("button", { name: "Close comment" });
+      close.focus();
+      fireEvent.click(close, { detail });
+    }
+    expect(readDesktopCommentSelection(store.getState())).toBeNull();
+    expect(marker.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(marker);
+    expect(marker.hasAttribute("data-pointer-focus-return")).toBe(suppressRing);
+    fireEvent.keyDown(marker, { key: "Tab" });
+    expect(marker.hasAttribute("data-pointer-focus-return")).toBe(false);
+  },
+);

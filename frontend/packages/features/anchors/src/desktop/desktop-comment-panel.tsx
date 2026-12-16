@@ -6,6 +6,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   type ReactNode,
 } from "react";
@@ -37,11 +38,29 @@ export function DesktopCommentPanel({
 }: DesktopCommentPanelProps) {
   const panel = useRef<HTMLElement>(null);
   const titleId = useId();
+  const pointerActivated = useRef(false);
+  useLayoutEffect(() => {
+    const trigger = returnFocusId
+      ? panel.current?.ownerDocument.getElementById(returnFocusId)
+      : null;
+    if (trigger?.dataset.commentActivation) {
+      pointerActivated.current =
+        trigger.dataset.commentActivation === "pointer";
+      delete trigger.dataset.commentActivation;
+    }
+  }, [returnFocusId]);
   useDesktopCommentPanelBounds(panel, position, markerHalfExtent);
-  function closePanel() {
+  function closePanel(keyboardClose = false) {
     const doc = panel.current?.ownerDocument;
-    if (returnFocusId && doc && panel.current?.contains(doc.activeElement)) {
-      doc.getElementById(returnFocusId)?.focus({ preventScroll: true });
+    const trigger = returnFocusId ? doc?.getElementById(returnFocusId) : null;
+    if (trigger && panel.current?.contains(doc?.activeElement ?? null)) {
+      // Text inputs match :focus-visible even after a mouse click. Moving focus
+      // from one back to a pointer-activated marker must not paint its hit box.
+      // Keep DOM focus so Tab continues from the trigger, and keep the normal
+      // focus indicator for keyboard activation.
+      if (pointerActivated.current && !keyboardClose)
+        trigger.dataset.pointerFocusReturn = "";
+      trigger.focus({ preventScroll: true });
     }
     onClose();
   }
@@ -84,7 +103,7 @@ export function DesktopCommentPanel({
             variant="ghost"
             size="icon"
             aria-label="Close comment"
-            onClick={closePanel}
+            onClick={(event) => closePanel(event.detail === 0)}
           >
             <X aria-hidden="true" className="size-4" />
           </Button>

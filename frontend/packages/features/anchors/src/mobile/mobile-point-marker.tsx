@@ -81,6 +81,8 @@ export function MobilePointMarker({
           disabled={!onOpen}
           className={cn(
             "group/comment-pin grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-primary",
+            buttonId &&
+              "data-[pointer-focus-return]:focus-visible:outline-none",
             dragPointer ? "touch-none" : "touch-manipulation",
           )}
           onPointerOver={reportHover}
@@ -92,8 +94,23 @@ export function MobilePointMarker({
           }
           onPointerUp={(event) => event.stopPropagation()}
           onClickCapture={dragPointer?.onClickCapture}
+          onBlur={(event) => {
+            delete event.currentTarget.dataset.pointerFocusReturn;
+          }}
+          onKeyDown={(event) => {
+            // A new keyboard interaction restores native focus visibility.
+            if (event.key !== "Escape")
+              delete event.currentTarget.dataset.pointerFocusReturn;
+          }}
           onClick={(event) => {
             event.stopPropagation();
+            if (buttonId && onOpen) {
+              // Desktop panel focus is moved into its composer. Record how its
+              // trigger was activated before that focus transfer.
+              delete event.currentTarget.dataset.pointerFocusReturn;
+              event.currentTarget.dataset.commentActivation =
+                event.detail === 0 ? "keyboard" : "pointer";
+            }
             onOpen?.();
           }}
         >
