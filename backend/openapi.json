@@ -54,6 +54,33 @@
         "title": "AimTimeline",
         "type": "object"
       },
+      "AmbientSceneLight": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "intensity": {
+            "minimum": 0.0,
+            "title": "Intensity",
+            "type": "number"
+          },
+          "type": {
+            "const": "ambient",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "intensity",
+          "type"
+        ],
+        "title": "AmbientSceneLight",
+        "type": "object"
+      },
       "Anchor": {
         "properties": {
           "id": {
@@ -2314,6 +2341,56 @@
         "title": "DeviceExchange",
         "type": "object"
       },
+      "DirectionalSceneLight": {
+        "additionalProperties": false,
+        "properties": {
+          "cast_shadow": {
+            "title": "Cast Shadow",
+            "type": "boolean"
+          },
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "direction": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Direction",
+            "type": "array"
+          },
+          "intensity": {
+            "minimum": 0.0,
+            "title": "Intensity",
+            "type": "number"
+          },
+          "type": {
+            "const": "directional",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "intensity",
+          "type",
+          "cast_shadow",
+          "direction"
+        ],
+        "title": "DirectionalSceneLight",
+        "type": "object"
+      },
       "EditImageInput": {
         "additionalProperties": false,
         "properties": {
@@ -4391,6 +4468,38 @@
         "title": "PassState",
         "type": "object"
       },
+      "PointSceneLight": {
+        "additionalProperties": false,
+        "properties": {
+          "cast_shadow": {
+            "title": "Cast Shadow",
+            "type": "boolean"
+          },
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "intensity": {
+            "minimum": 0.0,
+            "title": "Intensity",
+            "type": "number"
+          },
+          "type": {
+            "const": "point",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "color",
+          "intensity",
+          "type",
+          "cast_shadow"
+        ],
+        "title": "PointSceneLight",
+        "type": "object"
+      },
       "ProjectCoverUpdate": {
         "properties": {
           "asset_id": {
@@ -4815,6 +4924,35 @@
             ],
             "title": "Library Asset Id"
           },
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4954,6 +5092,35 @@
             ],
             "title": "Library Asset Id"
           },
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -5076,6 +5243,35 @@
       "SceneObjectUpdate": {
         "additionalProperties": false,
         "properties": {
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
           "name": {
             "anyOf": [
               {
@@ -14480,7 +14676,7 @@
         ]
       },
       "post": {
-        "description": "Attach a ready library asset to the project.",
+        "description": "Attach a ready library asset, add a primitive, or add a scene light.",
         "operationId": "createSceneObject",
         "parameters": [
           {
@@ -14699,7 +14895,7 @@
         ]
       },
       "patch": {
-        "description": "Change name, local transform, parent, visibility or ordering of a scene object.",
+        "description": "Change name, transform, parent, visibility, order or light settings.",
         "operationId": "updateSceneObject",
         "parameters": [
           {

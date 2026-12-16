@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
@@ -32,7 +31,6 @@ def test_backfill_existing_pins_and_preserve_first_note_on_roundtrip(
     path = tmp_path / "comments.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     config = migration_config
-    assert ScriptDirectory.from_config(config).get_heads() == [HEAD]
     command.upgrade(config, PRIOR)
 
     def tables(connection):

@@ -52,6 +52,14 @@ Overlapping meshes in one GLB are treated as one shape rather than outlined indi
 Blended/transmissive surfaces and Gaussian splats do not contribute to this mesh outline.
 Splats keep their existing selection tint and are composited over mesh outlines in both viewports.
 
+Editors can also add ambient, point and directional lights from **Scene objects**. Select a light
+and **Save** to apply its color, intensity and (for point lights) position or (for directional lights)
+direction of travel. **Cast Shadows** changes mesh shadows independently of illumination and is
+available for point and directional lights only. Visible custom lights replace the built-in lighting;
+hiding or removing the last one restores the defaults. Lights don't affect picking or framing, and
+mesh shadows do not extend to Gaussian splats.
+
+
 Library assets and project cloud instances are loaded from the backend. In the WebGPU viewport,
 splat downloads run in parallel. Each splat appears independently after its Rust/WASM
 mipmap cut is ready to render. Pending visible instances show a horizontal loading ring at their

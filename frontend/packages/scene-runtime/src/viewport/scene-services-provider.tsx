@@ -10,6 +10,7 @@ export interface SceneServices {
   bottomInset: number;
   depthSupported: boolean;
   radius: number | null;
+  surfaceBounds: Readonly<Record<string, SceneSurfaceReady["bounds"]>>;
   orbitTarget: Vec3;
   setOrbitTarget: (target: Vec3) => void;
   frame: (bounds: SceneSurfaceReady["bounds"]) => void;

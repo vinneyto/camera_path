@@ -25,6 +25,7 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -36,7 +37,13 @@ import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms"
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
-  const clouds = query.data?.data ?? EMPTY;
+  const sceneObjects = query.data?.data ?? EMPTY;
+  // SceneClouds memoizes world matrices by this identity; changing it on local
+  // renders would report bounds again and trigger another render.
+  const clouds = useMemo(
+    () => sceneObjects.filter((object) => !object.light),
+    [sceneObjects],
+  );
   const canEdit = useAuth().canEdit;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();

@@ -83,6 +83,8 @@ export function PrimitiveSurface({
       material.userData.baseColor = material.color.clone();
       mesh = new Mesh(geometry, material);
       mesh.name = name ?? "";
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       parent.add(mesh);
     } catch (error) {
       reportError(error instanceof Error ? error : new Error(String(error)));

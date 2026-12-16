@@ -5,6 +5,7 @@ import { useSceneModels } from "@camera-path/api/resources";
 import { useSceneInteraction } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
 import { Layers } from "lucide-react";
+import { AddSceneLightForm } from "./add-scene-light-form";
 import { SceneObjectInspector } from "./scene-object-inspector";
 import { SceneObjectTree } from "./scene-object-tree";
 
@@ -46,6 +47,7 @@ export function SceneObjectsPanel() {
         {models.isSuccess && objects.length === 0 && (
           <p className="text-muted-foreground">No scene objects.</p>
         )}
+        {canEdit && models.isSuccess && <AddSceneLightForm />}
         <SceneObjectTree
           byParent={byParent}
           parentId={null}
@@ -53,7 +55,7 @@ export function SceneObjectsPanel() {
           onSelect={(object) =>
             selectObject({
               id: object.id,
-              name: canEdit ? object.name : undefined,
+              name: canEdit && !object.light ? object.name : undefined,
             })
           }
         />
@@ -65,6 +67,8 @@ export function SceneObjectsPanel() {
               selected.parent_id,
               selected.visible,
               selected.scale,
+              selected.light,
+              selected.light?.type === "point" ? selected.position : null,
             ])}
             object={selected}
             objects={objects}

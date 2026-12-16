@@ -3,6 +3,7 @@ import { useSceneObjectActionMutation } from "@camera-path/actions";
 import type { SceneObject } from "@camera-path/types/api";
 import { Button, Input } from "@camera-path/ui-kit";
 import { useId, useState, type FormEvent } from "react";
+import { SceneLightFields } from "./scene-light-fields";
 
 const AXES = ["X", "Y", "Z"] as const;
 
@@ -18,6 +19,7 @@ export function SceneObjectInspector({
   const [validationError, setValidationError] = useState<string | null>(null);
   const byId = new Map(objects.map((item) => [item.id, item]));
   const parents = objects.filter((item) => {
+    if (item.light) return false;
     for (
       let ancestor: SceneObject | undefined = item;
       ancestor;
@@ -32,27 +34,66 @@ export function SceneObjectInspector({
     event.preventDefault();
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name")).trim();
-    const parent_id = String(values.get("parent")) || null;
     const visible = values.has("visible");
+    const common = {
+      ...(name !== object.name && { name }),
+      ...(visible !== object.visible && { visible }),
+    };
+    if (!name) {
+      setValidationError("Enter a name.");
+      return;
+    }
+    if (object.light) {
+      const settings = { ...object.light };
+      settings.color = String(values.get("light-color"));
+      settings.intensity = Number(values.get("light-intensity"));
+      const vector: [number, number, number] = [
+        Number(values.get("light-vector-X")),
+        Number(values.get("light-vector-Y")),
+        Number(values.get("light-vector-Z")),
+      ];
+      if (settings.type !== "ambient")
+        settings.cast_shadow = values.has("light-cast-shadow");
+      if (settings.type === "directional") {
+        if (!vector.some((value) => value !== 0)) {
+          setValidationError("Enter a nonzero light direction.");
+          return;
+        }
+        settings.direction = vector;
+      }
+      setValidationError(null);
+      const changes = {
+        ...common,
+        ...(JSON.stringify(settings) !== JSON.stringify(object.light) && {
+          light: settings,
+        }),
+        ...(settings.type === "point" &&
+          vector.some((value, axis) => value !== object.position[axis]) && {
+            position: vector,
+          }),
+      };
+      if (Object.keys(changes).length)
+        mutation.mutate({ type: "update", cloudId: object.id, changes });
+      return;
+    }
+    const parent_id = String(values.get("parent")) || null;
     const scale: [number, number, number] = [
       Number(values.get("scale-X")),
       Number(values.get("scale-Y")),
       Number(values.get("scale-Z")),
     ];
     if (
-      !name ||
       scale.some(
         (coordinate) => !Number.isFinite(coordinate) || coordinate <= 0,
       )
     ) {
-      setValidationError("Enter a name and a positive scale for each axis.");
+      setValidationError("Enter a positive scale for each axis.");
       return;
     }
     setValidationError(null);
     const changes = {
-      ...(name !== object.name && { name }),
+      ...common,
       ...(parent_id !== object.parent_id && { parent_id }),
-      ...(visible !== object.visible && { visible }),
       ...(scale.some(
         (coordinate, axis) => coordinate !== object.scale[axis],
       ) && { scale }),
@@ -73,42 +114,48 @@ export function SceneObjectInspector({
           className="h-8"
         />
       </label>
-      <div className="space-y-1">
-        <label htmlFor={parentInputId}>Parent</label>
-        <select
-          id={parentInputId}
-          name="parent"
-          defaultValue={object.parent_id ?? ""}
-          className="h-8 w-full rounded-md border bg-background px-2"
-        >
-          <option value="">Scene root</option>
-          {parents.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <fieldset className="space-y-1">
-        <legend>Scale</legend>
-        <div className="flex gap-1.5">
-          {AXES.map((axis, index) => (
-            <label key={axis} className="min-w-0 flex-1">
-              <span className="text-muted-foreground">{axis}</span>
-              <Input
-                aria-label={`Scale ${axis}`}
-                name={`scale-${axis}`}
-                className="h-8 px-1.5"
-                type="number"
-                step="any"
-                min="0"
-                defaultValue={object.scale[index]}
-                required
-              />
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {object.light ? (
+        <SceneLightFields light={object.light} position={object.position} />
+      ) : (
+        <>
+          <div className="space-y-1">
+            <label htmlFor={parentInputId}>Parent</label>
+            <select
+              id={parentInputId}
+              name="parent"
+              defaultValue={object.parent_id ?? ""}
+              className="h-8 w-full rounded-md border bg-background px-2"
+            >
+              <option value="">Scene root</option>
+              {parents.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <fieldset className="space-y-1">
+            <legend>Scale</legend>
+            <div className="flex gap-1.5">
+              {AXES.map((axis, index) => (
+                <label key={axis} className="min-w-0 flex-1">
+                  <span className="text-muted-foreground">{axis}</span>
+                  <Input
+                    aria-label={`Scale ${axis}`}
+                    name={`scale-${axis}`}
+                    className="h-8 px-1.5"
+                    type="number"
+                    step="any"
+                    min="0"
+                    defaultValue={object.scale[index]}
+                    required
+                  />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </>
+      )}
       <label className="flex items-center gap-2">
         <input type="checkbox" name="visible" defaultChecked={object.visible} />{" "}
         Visible

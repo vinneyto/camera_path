@@ -13955,7 +13955,7 @@ export const getCreateSceneObjectUrl = (projectId: string,) => {
 }
 
 /**
- * Attach a ready library asset to the project.
+ * Attach a ready library asset, add a primitive, or add a scene light.
  * @summary Add a scene object
  */
 export const createSceneObject = async (projectId: string,
@@ -14206,7 +14206,7 @@ export const getUpdateSceneObjectUrl = (projectId: string,
 }
 
 /**
- * Change name, local transform, parent, visibility or ordering of a scene object.
+ * Change name, transform, parent, visibility, order or light settings.
  * @summary Update a scene object
  */
 export const updateSceneObject = async (projectId: string,

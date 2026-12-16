@@ -271,9 +271,11 @@ class SceneObjectRecord(Base):
         ),
         CheckConstraint("parent_id IS NULL OR parent_id != id", name="ck_scene_objects_parent"),
         CheckConstraint(
-            "(primitive IS NOT NULL AND library_asset_id IS NULL AND library_asset_file_id IS NULL)"
-            " OR (primitive IS NULL AND library_asset_id IS NOT NULL"
-            " AND library_asset_file_id IS NOT NULL)",
+            "(light IS NOT NULL AND primitive IS NULL AND library_asset_id IS NULL"
+            " AND library_asset_file_id IS NULL AND parent_id IS NULL)"
+            " OR (light IS NULL AND ((primitive IS NOT NULL AND library_asset_id IS NULL"
+            " AND library_asset_file_id IS NULL) OR (primitive IS NULL AND library_asset_id"
+            " IS NOT NULL AND library_asset_file_id IS NOT NULL)))",
             name="ck_scene_objects_source",
         ),
         CheckConstraint(
@@ -293,6 +295,7 @@ class SceneObjectRecord(Base):
     )
     library_asset_file_id: Mapped[str | None] = mapped_column(Text)
     primitive: Mapped[str | None] = mapped_column(Text)
+    light: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
     visible: Mapped[bool] = mapped_column(nullable=False, default=True)
     position_x: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
