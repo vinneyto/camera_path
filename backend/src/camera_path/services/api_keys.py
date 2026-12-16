@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 
 from camera_path.persistence.api_keys import ApiKeyRecord, LocalAgentKeyRecord
 from camera_path.persistence.records import EditorRecord
@@ -110,20 +110,38 @@ class ApiKeyService:
             session.add(key)
         return ApiKeyIssued(**ApiKeySummary.model_validate(key).model_dump(), api_key=token)
 
-    async def issue_local_agent(self, uid: int) -> str:
-        """Rotate the key for a UID already verified by the local issuer."""
+    @staticmethod
+    def _local_agent_key_ids(uid: int):
+        return select(LocalAgentKeyRecord.api_key_id).where(LocalAgentKeyRecord.uid == uid)
+
+    async def remove_local_agent_destructive_permission(self, uid: int) -> None:
+        """Retire the issuer's grant without affecting other keys or their TTL."""
+        async with self.repository.sessions.begin() as session:
+            await self.repository.lock_editor(session)
+            await session.execute(
+                update(ApiKeyRecord)
+                .where(ApiKeyRecord.id.in_(self._local_agent_key_ids(uid)))
+                .values(allow_destructive=False)
+            )
+
+    async def issue_local_agent(self, uid: int, *, allow_destructive: bool = False) -> str:
+        """Rotate the key for a verified UID using trusted issuer-side permissions."""
         async with self.repository.sessions.begin() as session:
             await self.repository.lock_editor(session)
             editor = await self.repository.editor(session)
             if editor is None or editor.temporary_password_expires_at is not None:
                 raise LocalAgentEditorRequired
-            previous_key = select(LocalAgentKeyRecord.api_key_id).where(
-                LocalAgentKeyRecord.uid == uid
-            )
             # Deleting the old key removes its local association via the foreign key.
-            await session.execute(delete(ApiKeyRecord).where(ApiKeyRecord.id.in_(previous_key)))
+            await session.execute(
+                delete(ApiKeyRecord).where(ApiKeyRecord.id.in_(self._local_agent_key_ids(uid)))
+            )
             key, token = self._new_key(
-                editor, ApiKeyCreate(name=f"Local agent (UID {uid})", role="agent")
+                editor,
+                ApiKeyCreate(
+                    name=f"Local agent (UID {uid})",
+                    role="agent",
+                    allow_destructive=allow_destructive,
+                ),
             )
             session.add(key)
             await session.flush()

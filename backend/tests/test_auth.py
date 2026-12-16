@@ -70,6 +70,67 @@ async def agent_bearer(client, editor, *, allow_destructive=False):
     return {"Authorization": f"Bearer {response.json()['api_key']}"}
 
 
+async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
+    keys = auth_app.state.api_key_service
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        project = (
+            await client.post("/api/v1/projects", headers=editor, json={"name": "Pins"})
+        ).json()
+        path = f"/api/v1/projects/{project['id']}/comment-pins"
+        etag = (await client.get(path)).headers["etag"]
+        created = await client.post(
+            path, headers={**editor, "If-Match": etag}, json={"position": [1, 2, 3], "text": "Pin"}
+        )
+        assert created.status_code == 201
+        pin = f"{path}/{created.json()['id']}"
+        current = created.headers["etag"]
+
+        def bearer(token):
+            return {"Authorization": f"Bearer {token}"}
+
+        async def delete_pin(token, revision):
+            return await client.delete(pin, headers={**bearer(token), "If-Match": revision})
+
+        standard = await keys.issue_local_agent(1000)
+        assert (await delete_pin(standard, current)).status_code == 403
+        granted = await keys.issue_local_agent(1000, allow_destructive=True)
+        assert (await delete_pin(standard, current)).status_code == 401
+        assert (await delete_pin(granted, etag)).status_code == 409
+        assert len((await client.get(path)).json()) == 1
+        management = "/api/v1/auth/api-keys"
+        assert (await client.get(management, headers=bearer(granted))).status_code == 401
+        assert (
+            await client.post(
+                management,
+                headers=bearer(granted),
+                json={"name": "Self grant", "role": "agent", "allow_destructive": True},
+            )
+        ).status_code == 401
+        assert (await delete_pin(granted, current)).status_code == 204
+        assert (await client.get(path)).json() == []
+
+        await keys.remove_local_agent_destructive_permission(1000)
+        current = (await client.get(path)).headers["etag"]
+        created = await client.post(
+            path,
+            headers={**bearer(granted), "If-Match": current},
+            json={"position": [1, 2, 3], "text": "Another pin"},
+        )
+        assert created.status_code == 201
+        pin = f"{path}/{created.json()['id']}"
+        current = created.headers["etag"]
+        assert (await delete_pin(granted, current)).status_code == 403
+        key_id = await keys.principal(granted, "agent")
+        # Documented safe rollback probe: empty JSON cannot create a job and
+        # distinguishes an authenticated key from a revoked one.
+        job_probe = "/api/v1/jobs"
+        assert (await client.post(job_probe, headers=bearer(granted), json={})).status_code == 422
+        assert (await client.delete(f"{management}/{key_id}", headers=editor)).status_code == 204
+        assert (await delete_pin(granted, current)).status_code == 401
+        assert (await client.post(job_probe, headers=bearer(granted), json={})).status_code == 401
+
+
 @pytest.mark.parametrize("suffix", ["", "/stream"], ids=["json", "sse"])
 @pytest.mark.parametrize("role", ["standard-key", "destructive-key", "editor"])
 async def test_chat_enforces_tool_permissions(auth_app, monkeypatch, role, suffix):

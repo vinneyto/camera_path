@@ -12,11 +12,17 @@ from camera_path.agent_key_issuer import _reply
 from camera_path.config import Settings
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.auth import AuthRepository
-from camera_path.services.api_keys import ApiKeyCreate, ApiKeyService, LocalAgentEditorRequired
+from camera_path.services.api_keys import (
+    API_KEY_TTL,
+    ApiKeyCreate,
+    ApiKeyService,
+    LocalAgentEditorRequired,
+)
 from camera_path.services.auth import AuthService
 
 
-async def test_issuer_uses_kernel_uid_and_a_fixed_request():
+@pytest.mark.parametrize("allow_destructive", [False, True])
+async def test_issuer_uses_kernel_uid_and_a_fixed_request(allow_destructive):
     if not hasattr(socket, "SO_PEERCRED"):
         pytest.skip("Linux peer credentials")
     connection = Mock()
@@ -29,13 +35,16 @@ async def test_issuer_uses_kernel_uid_and_a_fixed_request():
         connection.getsockopt.return_value = struct.pack("=iII", 10, uid, 10)
         reader = asyncio.StreamReader()
         reader.feed_data(data)
-        return await _reply(reader, writer, agent_uid=1000, keys=keys)
+        return await _reply(
+            reader, writer, agent_uid=1000, keys=keys, allow_destructive=allow_destructive
+        )
 
     assert await request(1001, b"issue\n") == b"denied\n"
     assert await request(1000, b"issue worker\n") == b"invalid-request\n"
     assert await request(1000, b"issue uid=1001\n") == b"invalid-request\n"
+    assert await request(1000, b"issue allow_destructive=true\n") == b"invalid-request\n"
     assert await request(1000, b"issue\n") == b"ok cpkey_" + b"a" * 43 + b"\n"
-    keys.issue_local_agent.assert_awaited_once_with(1000)
+    keys.issue_local_agent.assert_awaited_once_with(1000, allow_destructive=allow_destructive)
     connection.getsockopt.assert_called_with(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
 
 
@@ -90,5 +99,53 @@ async def test_parallel_issuance_rotates_only_the_managed_agent_key(tmp_path):
         await keys.revoke(editor_token, managed.id)
         with pytest.raises(HTTPException):
             await keys.principal(tokens[results.index(str(managed.id))], "agent")
+    finally:
+        await repo.close()
+
+
+async def test_local_destructive_grant_is_uid_scoped_and_preserves_key_metadata(tmp_path):
+    repo = ProjectRepository(f"sqlite+aiosqlite:///{tmp_path / 'agent.sqlite3'}")
+    try:
+        await repo.initialize()
+        auth = AuthService(
+            AuthRepository(repo.session_factory),
+            Settings(
+                _env_file=None,
+                auth_second_factor="off",
+                jwt_secret="synthetic-test-signing-secret-at-least-32-bytes",
+            ),
+        )
+        keys = ApiKeyService(auth)
+        await auth.create_editor("editor@example.test", "fixtures only")
+        editor_token = (await auth.login("editor@example.test", "fixtures only"))["access_token"]
+        manual = await keys.issue(
+            editor_token, ApiKeyCreate(name="Manual", role="agent", allow_destructive=True)
+        )
+        other_uid = await keys.issue_local_agent(1001, allow_destructive=True)
+        standard = await keys.issue_local_agent(1000)
+        assert not await keys.agent_allows_destructive(standard)
+
+        granted = await keys.issue_local_agent(1000, allow_destructive=True)
+        assert await keys.agent_allows_destructive(granted)
+        with pytest.raises(HTTPException) as revoked:
+            await keys.principal(standard, "agent")
+        assert revoked.value.status_code == 401
+        key_id = await keys.principal(granted, "agent")
+        before = next(key for key in await keys.list() if str(key.id) == key_id)
+        assert before.name == "Local agent (UID 1000)"
+        assert before.role == "agent" and before.allow_destructive
+        assert before.expires_at - before.created_at == API_KEY_TTL
+
+        await keys.remove_local_agent_destructive_permission(1000)
+        after = next(key for key in await keys.list() if str(key.id) == key_id)
+        assert after == before.model_copy(update={"allow_destructive": False})
+        assert not await keys.agent_allows_destructive(granted)
+        assert await keys.agent_allows_destructive(other_uid)
+        assert await keys.agent_allows_destructive(manual.api_key)
+
+        await keys.revoke(editor_token, after.id)
+        with pytest.raises(HTTPException) as revoked:
+            await keys.principal(granted, "agent")
+        assert revoked.value.status_code == 401
     finally:
         await repo.close()
