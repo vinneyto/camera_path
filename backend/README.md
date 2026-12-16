@@ -114,6 +114,22 @@ size and format signature before the asset appears in `GET /api/v1/library` with
 Preparing, uploading, confirming and deleting assets require an editor JWT. Downloading
 ready files is public.
 
+Ready files expose nullable model-local `files[].bbox`; `LibraryAsset.bbox` remains legacy
+metadata. Static GLBs use POSITION metadata from their default scene. Standard binary
+Gaussian PLY and SOG use splat center bounds. Missing or unsupported geometry stays null.
+Scene reads and edits use these stored file boxes, never the underlying model bytes.
+
+Migration 0050 uses only attributable single-file legacy metadata. To try deriving a missing
+box from an existing file, run the separate command from `backend/` with the intended migrated
+database and Library storage settings:
+
+```bash
+uv run python -m camera_path.library_bounds_backfill ASSET_ID FILE_ID
+```
+
+It does not replace a known box. If the file's box becomes known, affected project bounds are
+recomputed in the same commit, advancing the revision where the aggregate changed.
+
 `DELETE /api/v1/library/{id}` removes the asset, its stored files and every scene object
 that references it in every project. Remaining clouds retain their order with consecutive
 positions, and each affected project's revision advances once. A storage deletion error

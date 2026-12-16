@@ -3417,6 +3417,17 @@
       },
       "LibraryAssetFile": {
         "properties": {
+          "bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bounds in the file's model space."
+          },
           "download_url": {
             "anyOf": [
               {

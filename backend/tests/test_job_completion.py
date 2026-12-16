@@ -2,6 +2,7 @@ import asyncio
 import copy
 import hashlib
 import json
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -9,10 +10,12 @@ from conftest import create_editor_app
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from test_model_file_bounds import sog_fixture
 
 from camera_path.config import Settings
 from camera_path.dev.library_storage import LocalLibraryStorage
 from camera_path.persistence.records import LibraryAssetFileRecord
+from camera_path.services import job_completion
 from camera_path.services.job_completion import JobCompletionService
 from camera_path.services.job_completion_models import JobCompletionMessage
 from camera_path.services.jobs import JobCreate
@@ -84,6 +87,46 @@ async def first_asset(client, job_id):
     response = await client.get(f"/api/v1/jobs/{job_id}")
     assert response.status_code == 200
     return response.json()["assets"][0]
+
+
+async def test_import_persists_sog_bounds_but_never_copies_asset_bbox_to_siblings(
+    setup, monkeypatch
+):
+    app, client, root = setup
+    payload = await message(app, root)
+    manifest = payload["assets"][0]
+    manifest["bbox"] = {"min": [-100, -100, -100], "max": [100, 100, 100]}
+    data = sog_fixture()
+    (root / "incoming" / "tree.sog").write_bytes(data)
+    manifest["files"][0].update(size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    parse = job_completion.model_file_bounds
+    started, release = asyncio.Event(), Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_parse(stream, fmt, size):
+        if fmt == "sog":
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+        return parse(stream, fmt, size)
+
+    monkeypatch.setattr(job_completion, "model_file_bounds", paused_parse)
+    publishing = asyncio.create_task(process(app, payload))
+    try:
+        await asyncio.wait_for(started.wait(), 4)
+        # A separate write must commit while this model's extraction is paused.
+        response = await asyncio.wait_for(
+            client.post("/api/v1/projects", json={"name": "Other"}), 4
+        )
+        assert response.status_code == 201
+    finally:
+        release.set()
+        job_id = await publishing
+    asset = await first_asset(client, job_id)
+    assert asset["bbox"] == manifest["bbox"]
+    files = {f["id"]: f["bbox"] for f in asset["files"]}
+    assert files["sog"]["min"] == pytest.approx([-3, 0, -0.5])
+    assert files["sog"]["max"] == pytest.approx([2, 4, 7])
+    assert files["ply"] is None
 
 
 async def test_multiple_files_copy_primary_replay_delete_and_tombstone(setup):

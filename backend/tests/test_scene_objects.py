@@ -1,9 +1,11 @@
 import asyncio
+import hashlib
 import math
 
 import pytest
 from test_job_completion import first_asset, message, process  # noqa: F401
 from test_job_completion import setup as completion_setup  # noqa: F401
+from test_model_file_bounds import gaussian_ply
 
 from camera_path.persistence.records import LibraryAssetRecord, SceneObjectRecord
 
@@ -31,7 +33,16 @@ async def mutate(client, url, method="POST", data=None, expected=201):
 async def test_project_bounds_follow_ready_models_and_library_delete(completion_setup, monkeypatch):  # noqa: F811
     app, client, root = completion_setup
     payload = await message(app, root)
-    payload["assets"][0]["bbox"] = {"min": [-1, -2, -3], "max": [3, 2, 1]}
+    manifest = payload["assets"][0]
+    manifest["primary_file_id"] = "primary"
+    manifest["bbox"] = {"min": [-100, -100, -100], "max": [100, 100, 100]}
+    manifest["files"][0].update(id="primary", format="ply")
+    manifest["files"][0]["source"]["path"] = "primary.ply"
+    box = {"min": [-1, -2, -3], "max": [3, 2, 1]}
+    data = gaussian_ply(box["min"], box["max"])
+    for file in manifest["files"]:
+        (root / "incoming" / file["source"]["path"]).write_bytes(data)
+        file.update(size_bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     await process(app, payload)
     bounded = (await first_asset(client, payload["job_id"]))["id"]
     upload = (
@@ -72,7 +83,7 @@ async def test_project_bounds_follow_ready_models_and_library_delete(completion_
     remove_outer = await mutate(client, f"{objects}/{outer.json()['id']}", "DELETE", expected=204)
     remaining = await client.get(url)
     assert remaining.headers["etag"] == remove_outer.headers["etag"]
-    assert remaining.json()["bbox"] == payload["assets"][0]["bbox"]
+    assert remaining.json()["bbox"] == box
     assert (await client.get(objects)).json() == [first.json()]
 
     # The scene API replaces geometry by adding the new source and removing the old instance.

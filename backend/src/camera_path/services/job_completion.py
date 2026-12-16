@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from sqlalchemy import select, text
 
+from camera_path.models import BoundingBox
 from camera_path.persistence.enums import LibraryAssetStatus
 from camera_path.persistence.records import (
     JobRecord,
@@ -25,6 +26,7 @@ from camera_path.services.job_completion_models import JobCompletionMessage
 from camera_path.services.library import IMAGE_FORMATS, LibraryService
 from camera_path.services.library_metadata import LibraryError
 from camera_path.services.library_storage import LibraryStorage, has_library_file_header
+from camera_path.services.model_file_bounds import BOUNDED_FORMATS, model_file_bounds
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +48,7 @@ class JobCompletionService:
 
     def _verify(
         self, source, path, file_format, size, expected_hash, destination=None, owner=None
-    ) -> str:
+    ) -> BoundingBox | None:
         digest, count, header = hashlib.sha256(), 0, b""
         try:
             with source.open_reader(path) as stream, tempfile.TemporaryFile() as spool:
@@ -56,7 +58,7 @@ class JobCompletionService:
                     if count > size:
                         raise LibraryError("library_import_invalid_file", 422)
                     digest.update(chunk)
-                    if destination is not None:
+                    if destination is not None or file_format in BOUNDED_FORMATS:
                         spool.write(chunk)
                 value = digest.hexdigest()
                 if (
@@ -65,10 +67,14 @@ class JobCompletionService:
                     or (expected_hash is not None and expected_hash != value)
                 ):
                     raise LibraryError("library_import_invalid_file", 422)
+                bbox = None
+                if file_format in BOUNDED_FORMATS:
+                    spool.seek(0)
+                    bbox = model_file_bounds(spool, file_format, size)
                 if destination is not None:
                     spool.seek(0)
                     self.storage.write_import_object(destination, spool, owner)
-                return value
+                return bbox
         except FileExistsError as error:
             raise LibraryError("library_import_object_conflict", 422) from error
         except FileNotFoundError as error:
@@ -243,9 +249,11 @@ class JobCompletionService:
             results.append((asset, resolved))
         new_keys = [key for _, files in results for _, _, key, adopted in files if not adopted]
         async with self._attempt(new_keys) as marker:
+            verified = []
             for asset, files in results:
+                verified_files = []
                 for file, source, key, adopted in files:
-                    await blocking_io(
+                    bbox = await blocking_io(
                         lambda f=file, src=source, k=key, a=adopted: self._verify(
                             src,
                             f.source.path,
@@ -260,8 +268,10 @@ class JobCompletionService:
                         await blocking_io(
                             lambda k=key, f=file.format: self.library.validate_image(k, f)
                         )
+                    verified_files.append((file, key, bbox))
                 await self.library.check_thumbnail(asset.thumbnail_key)
-            yield marker, results
+                verified.append((asset, verified_files))
+            yield marker, verified
 
     async def insert_assets(
         self, session, marker, results, default_rotation_deg, *, job_id=None, fixed_asset_id=None
@@ -272,13 +282,15 @@ class JobCompletionService:
         except FileNotFoundError as error:
             raise OSError("Completion attempt expired") from error
         owned = await self._owned_keys(session)
-        target_keys = [key for _, files in results for _, _, key, _ in files]
+        target_keys = [key for _, files in results for _, key, _ in files]
         target_keys.extend(asset.thumbnail_key for asset, _ in results if asset.thumbnail_key)
         if any(key in owned for key in target_keys) or len(set(target_keys)) != len(target_keys):
             raise LibraryError("library_import_object_conflict", 422)
         asset_ids = []
         for position, (asset, files) in enumerate(results):
-            primary = next((f, k) for f, _, k, _ in files if f.id == asset.primary_file_id)
+            primary, primary_key, _ = next(
+                item for item in files if item[0].id == asset.primary_file_id
+            )
             asset_id = fixed_asset_id or str(uuid4())
             asset_ids.append(asset_id)
             session.add(
@@ -287,9 +299,9 @@ class JobCompletionService:
                     job_id=job_id,
                     job_position=position if job_id else None,
                     name=asset.name,
-                    format=primary[0].format,
-                    size_bytes=primary[0].size_bytes,
-                    object_key=primary[1],
+                    format=primary.format,
+                    size_bytes=primary.size_bytes,
+                    object_key=primary_key,
                     status=LibraryAssetStatus.READY,
                     created_at=datetime.now(UTC),
                     tags=asset.tags,
@@ -307,8 +319,9 @@ class JobCompletionService:
                             object_key=key,
                             size_bytes=f.size_bytes,
                             sha256=f.sha256,
+                            bbox=bbox.model_dump(mode="json") if bbox else None,
                         )
-                        for i, (f, _, key, _) in enumerate(files)
+                        for i, (f, key, bbox) in enumerate(files)
                     ],
                 )
             )
