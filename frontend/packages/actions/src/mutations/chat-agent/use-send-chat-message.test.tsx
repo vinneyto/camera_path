@@ -109,3 +109,67 @@ it("reuses uploaded images on message retry and sends the captured selection", a
   expect(accepted).toHaveBeenCalledOnce();
   expect(readSelectedObjectId(store.getState())).toBe("anchor:b");
 });
+
+it.each(["unchanged", "comment", "changed-back", "already-comment"] as const)(
+  "only auto-selects the trajectory when selection intent is unchanged: %s",
+  async (scenario) => {
+    const pending = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/user-messages"))
+          return Response.json({ id: "message" }, { status: 201 });
+        if (url.endsWith("/chat/messages")) {
+          started.resolve();
+          return pending.promise;
+        }
+        throw new Error(`Unexpected request: ${url}`);
+      }),
+    );
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    });
+    rememberProjectRevision("chat-test", 1);
+    const { result } = renderHook(() => useSendChatMessage(), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <ResourceScopeProvider projectId="chat-test">
+            <EditorStoreProvider store={store}>
+              <EditorActionsProvider actions={actions}>
+                {children}
+              </EditorActionsProvider>
+            </EditorStoreProvider>
+          </ResourceScopeProvider>
+        </QueryClientProvider>
+      ),
+    });
+    if (scenario === "already-comment")
+      actions.selectSceneTarget({ target: { kind: "comment", id: "A" } });
+    await act(async () => {
+      const request = result.current.mutateAsync({
+        id: "message",
+        message: "Create a trajectory",
+        onAccepted: vi.fn(),
+      });
+      await started.promise;
+      if (scenario === "comment")
+        actions.selectSceneTarget({ target: { kind: "comment", id: "A" } });
+      if (scenario === "changed-back") {
+        actions.selectObject({ id: "mesh" });
+        actions.selectObject({ id: null });
+      }
+      pending.resolve(Response.json({ compiled: { position_segments: [{}] } }));
+      await request;
+    });
+    expect(store.getState().sceneInteraction.selectedTarget).toEqual(
+      scenario === "unchanged"
+        ? { kind: "object", id: "trajectory" }
+        : scenario === "changed-back"
+          ? null
+          : { kind: "comment", id: "A" },
+    );
+  },
+);

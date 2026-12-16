@@ -271,7 +271,7 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
     position: [1, 2, 3],
     top: 40,
     bottom: 350,
-    markerHalfHeight: 14,
+    markerHalfHeight: 16,
   });
   act(() => {
     viewport.offsetTop = 70;
@@ -283,7 +283,7 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
     position: [1, 2, 3],
     top: 70,
     bottom: 210,
-    markerHalfHeight: 14,
+    markerHalfHeight: 16,
   });
   unmount();
   expect(onFrameChange).toHaveBeenLastCalledWith(null);

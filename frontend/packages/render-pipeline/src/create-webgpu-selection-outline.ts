@@ -3,7 +3,7 @@ import {
   Fn,
   If,
   float,
-  min,
+  max,
   pass,
   screenDPR,
   screenSize,
@@ -16,6 +16,8 @@ import type { Node } from "three/webgpu";
 import {
   SELECTION_OUTLINE_MASK_LAYER,
   SELECTION_OUTLINE_TAP_GROUPS,
+  SELECTION_OUTLINE_CSS_RADIUS,
+  SELECTION_OUTLINE_AA_FRINGE,
 } from "./selection-outline-constants";
 
 export function createWebGpuSelectionOutline(
@@ -47,24 +49,31 @@ export function createWebGpuSelectionOutline(
           .select(depth, float(1));
       };
       If(visibleSelectionDepth(screenUV).greaterThanEqual(1), () => {
-        const closest = float(1).toVar();
-        const tap = ([x, y]: readonly [number, number]) => {
-          const uv = screenUV.add(vec2(x, y).div(screenSize));
-          closest.assign(min(closest, visibleSelectionDepth(uv)));
-        };
-        for (const [minDpr, taps] of SELECTION_OUTLINE_TAP_GROUPS) {
-          If(screenDPR.greaterThanEqual(minDpr), () => {
-            taps.forEach(tap);
+        const coverage = float(0).toVar();
+        const targetDepth = sceneDepth.sample(screenUV).r.toVar();
+        const radius = screenDPR.mul(SELECTION_OUTLINE_CSS_RADIUS);
+        for (const [distance, taps] of SELECTION_OUTLINE_TAP_GROUPS) {
+          const weight = radius
+            .add(SELECTION_OUTLINE_AA_FRINGE)
+            .sub(distance)
+            .clamp(0, 1)
+            .toVar();
+          If(weight.greaterThan(0), () => {
+            for (const [x, y] of taps) {
+              const uv = screenUV.add(vec2(x, y).div(screenSize));
+              const depth = visibleSelectionDepth(uv).toVar();
+              If(
+                depth.lessThan(1).and(depth.lessThanEqual(targetDepth)),
+                () => {
+                  coverage.assign(max(coverage, weight));
+                },
+              );
+            }
           });
         }
-        If(
-          closest
-            .lessThan(1)
-            .and(closest.lessThanEqual(sceneDepth.sample(screenUV).r)),
-          () => {
-            result.assign(vec4(outlineColor, 1));
-          },
-        );
+        // The render pipeline expects premultiplied RGBA before compositing
+        // with opaque geometry and the existing splat pass.
+        result.assign(vec4(outlineColor.mul(coverage), coverage));
       });
     });
     return result;
