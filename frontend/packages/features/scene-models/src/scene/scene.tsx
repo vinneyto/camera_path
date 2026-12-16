@@ -41,7 +41,7 @@ export function SceneModels() {
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
-    () => sceneObjects.filter((object) => !object.light),
+    () => sceneObjects.filter((object) => !object.light && !object.skybox),
     [sceneObjects],
   );
   const canEdit = useAuth().canEdit;

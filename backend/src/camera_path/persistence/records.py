@@ -24,7 +24,14 @@ from sqlalchemy import (
 from sqlalchemy import (
     Enum as SqlEnum,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, composite, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    column_property,
+    composite,
+    mapped_column,
+    relationship,
+)
 
 from camera_path.models import CameraAim, CameraOrientation, FollowPathAim, LookAtPointAim
 from camera_path.persistence.enums import (
@@ -41,6 +48,7 @@ from camera_path.persistence.enums import (
     SegmentKind,
     SpiralDirection,
 )
+from camera_path.persistence.skybox import has_skybox_file
 
 
 def enum_column(enum_type: type, constraint_name: str) -> SqlEnum:
@@ -294,6 +302,10 @@ class SceneObjectRecord(Base):
         ForeignKey("library_assets.id", ondelete="RESTRICT"), index=True
     )
     library_asset_file_id: Mapped[str | None] = mapped_column(Text)
+    is_skybox: Mapped[bool] = column_property(
+        has_skybox_file(LibraryAssetFileRecord.__table__, library_asset_id, library_asset_file_id),
+        expire_on_flush=False,  # Replacements cannot change the scene-object kind.
+    )
     primitive: Mapped[str | None] = mapped_column(Text)
     light: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)

@@ -18,4 +18,6 @@ export interface SceneObjectCreate {
   primitive?: string | null;
   quaternion?: [number, number, number, number] | null;
   scale?: [number, number, number] | null;
+  /** Use the Library PNG as the skybox background. */
+  skybox?: boolean;
 }

@@ -13,4 +13,5 @@ export const SceneObjectFormat = {
   ply: 'ply',
   sog: 'sog',
   glb: 'glb',
+  png: 'png',
 } as const;

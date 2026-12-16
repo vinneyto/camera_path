@@ -289,7 +289,11 @@ async def test_invalid_expired_and_wrong_algorithm_tokens_are_rejected(auth_app)
         ).status_code == 401
 
 
-async def test_login_throttling_and_unconfigured_secret(auth_app):
+async def test_login_throttling_and_unconfigured_secret(auth_app, monkeypatch):
+    # All attempts in this test must use the same fixed-minute rate-limit bucket.
+    auth_service = auth_app.state.auth_service
+    now = auth_service.now()
+    monkeypatch.setattr(auth_service, "now", lambda: now)
     async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
         for _ in range(10):
             assert (

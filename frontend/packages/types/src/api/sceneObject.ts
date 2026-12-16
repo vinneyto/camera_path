@@ -36,6 +36,8 @@ export interface SceneObject {
      * @maxItems 3
      */
   scale: [number, number, number];
+  /** A background, not scene geometry. */
+  skybox?: boolean;
   sort_order: number;
   visible: boolean;
 }
