@@ -10,6 +10,7 @@ from fastapi import Request
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.persistence.enums import ChatRole, JobStatus, LibraryAssetStatus
 from camera_path.persistence.records import (
     ChatJobRecord,
@@ -468,7 +469,12 @@ class PassJobService:
     ) -> None:
         row = await session.get(LibraryAssetRecord, str(asset.asset_id))
         formats = IMAGE_FORMATS if schema is ImageAssetRef else {"ply", "sog"}
-        if row is None or row.status != LibraryAssetStatus.READY or row.format not in formats:
+        if (
+            row is None
+            or is_comment_annotation(row.object_key)
+            or row.status != LibraryAssetStatus.READY
+            or row.format not in formats
+        ):
             kind = "image" if schema is ImageAssetRef else "Gaussian splat"
             raise invalid([*path, "asset_id"], f"Expected a ready {kind} library asset.")
         if asset.file_id is not None:

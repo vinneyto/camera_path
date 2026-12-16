@@ -12,7 +12,7 @@ from test_library import upload
 
 PINS = "/comment-pins"
 CREATE = PINS + "/thread"
-MESSAGE_FIELDS = {"id", "text", "created_at", "edited_at", "is_solution"}
+MESSAGE_FIELDS = {"id", "text", "created_at", "edited_at", "is_solution", "annotation"}
 
 
 def note(text, **extra):
@@ -44,6 +44,7 @@ def test_plain_note_and_manual_reply_stay_on_their_pin(editor):
     assert saved["message"]["text"] == "Desktop note"
     assert isinstance(saved["message"]["created_at"], int)
     assert saved["message"]["edited_at"] is None
+    assert saved["message"]["annotation"] is None
 
     second = project.mutate("POST", CREATE, 201, json=note("Separate pin", position=[2, 0, 0]))
     second_pin = second.json()["pin"]["id"]

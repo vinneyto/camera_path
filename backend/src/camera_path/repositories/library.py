@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from camera_path.persistence.comment_annotations import COMMENT_ANNOTATION_PREFIX
 from camera_path.persistence.enums import LibraryAssetStatus
 from camera_path.persistence.records import LibraryAssetRecord
 
@@ -17,7 +18,12 @@ class LibraryRepository:
                 (
                     await session.scalars(
                         select(LibraryAssetRecord)
-                        .where(LibraryAssetRecord.status == LibraryAssetStatus.READY)
+                        .where(
+                            LibraryAssetRecord.status == LibraryAssetStatus.READY,
+                            ~LibraryAssetRecord.object_key.startswith(
+                                COMMENT_ANNOTATION_PREFIX, autoescape=True
+                            ),
+                        )
                         .order_by(LibraryAssetRecord.created_at.desc())
                     )
                 ).all()

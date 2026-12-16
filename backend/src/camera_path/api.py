@@ -60,6 +60,7 @@ from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
+from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.hermes_chat import HermesTurnStore
@@ -279,7 +280,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
-    application.state.comment_threads = CommentThreads(project_repository)
+    application.state.comment_threads = CommentThreads(
+        project_repository, CommentAnnotations(library_service.import_journal)
+    )
     application.state.marker_conversions = MarkerConversions(project_repository)
     application.state.image_jobs = image_jobs
 
