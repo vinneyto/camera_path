@@ -9,10 +9,12 @@ import {
   Group,
   Matrix4,
   Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
   Quaternion,
   Scene,
   Vector3,
-  type WebGLRenderer,
+  WebGLRenderer,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { afterEach, expect, it, vi } from "vitest";
@@ -58,16 +60,28 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
     scene,
     frameloop: "never",
     size: { width: 100, height: 100, top: 0, left: 0 },
-    gl: {
-      render: vi.fn(),
-      setSize: vi.fn(),
-      setPixelRatio: vi.fn(),
-      domElement: canvas,
-    } as unknown as WebGLRenderer,
+    gl: Object.assign(
+      Object.create(WebGLRenderer.prototype, {
+        outputColorSpace: { value: "", writable: true },
+      }),
+      {
+        render: vi.fn(),
+        setSize: vi.fn(),
+        setPixelRatio: vi.fn(),
+        domElement: canvas,
+      },
+    ) as WebGLRenderer,
   });
   const loaded = new Group();
   loaded.name = "loaded-model";
-  loaded.add(new Mesh(new BoxGeometry()));
+  const meshes = [new Mesh(new BoxGeometry()), new Mesh(new BoxGeometry())];
+  const excluded = [
+    new Mesh(new BoxGeometry(), new MeshBasicMaterial({ transparent: true })),
+    new Mesh(new BoxGeometry(), new MeshPhysicalMaterial({ transmission: 1 })),
+  ];
+  loaded.add(meshes[0], new Group().add(meshes[1]), ...excluded);
+  const originalMasks = meshes.map((mesh) => mesh.layers.mask);
+  const excludedMasks = excluded.map((mesh) => mesh.layers.mask);
   let completeDecode: (() => void) | undefined;
   const decode = vi
     .spyOn(GLTFLoader.prototype, "parseAsync")
@@ -134,12 +148,43 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
     });
     expect(rings()).toEqual([1, 2, 3]);
     expect(progress).toHaveBeenCalledWith("ready", 0.5);
+    const select = (selectedObjectId: string | null) =>
+      act(async () =>
+        store.setState((state) => ({
+          sceneInteraction: { ...state.sceneInteraction, selectedObjectId },
+        })),
+      );
+    await select("ready");
+    expect(scene.getObjectByName("Selection outline")).toBeUndefined();
     await act(async () => downloads.get("/ready.glb")?.finish());
     expect(rings()).toEqual([1, 2, 3]);
     await act(async () => completeDecode?.());
     expect(rings()).toEqual([2, 3]);
     expect(didLoad.mock.calls).toEqual([["ready"]]);
     expect(scene.getObjectByName("loaded-model")).toBe(loaded);
+    expect(scene.getObjectByName("Selection outline")).toBeDefined();
+    const selectedMasks = meshes.map((mesh) => mesh.layers.mask);
+    for (const [index, mesh] of meshes.entries()) {
+      expect(mesh.layers.mask).not.toBe(originalMasks[index]);
+      expect(mesh.layers.mask & originalMasks[index]).toBe(
+        originalMasks[index],
+      );
+    }
+    expect(excluded.map((mesh) => mesh.layers.mask)).toEqual(excludedMasks);
+    await select(null);
+    expect(scene.getObjectByName("Selection outline")).toBeUndefined();
+    const unselectedMasks = meshes.map((mesh) => mesh.layers.mask);
+    expect(unselectedMasks).not.toEqual(selectedMasks);
+    expect(unselectedMasks).not.toEqual(originalMasks); // Retain eligibility to occlude other outlines.
+    await act(async () =>
+      store.setState((state) => ({
+        sceneInteraction: {
+          ...state.sceneInteraction,
+          hoveredObjectId: "ready",
+        },
+      })),
+    );
+    expect(scene.getObjectByName("Selection outline")).toBeUndefined();
 
     await act(async () => downloads.get("/failed.glb")?.fail());
     expect(rings()).toEqual([3]);
@@ -155,6 +200,7 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
   } finally {
     await act(async () => root.unmount());
   }
+  expect(meshes.map((mesh) => mesh.layers.mask)).toEqual(originalMasks);
 });
 
 it("attributes a child mesh hit to each placed instance of the same GLB", async () => {

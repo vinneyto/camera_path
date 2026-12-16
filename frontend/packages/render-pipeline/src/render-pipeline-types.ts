@@ -32,7 +32,9 @@ export interface SceneRenderPipeline {
   renderer: WebGPURenderer;
 }
 
-export type RenderPipelineContextValue = SceneRenderPipeline;
+export interface RenderPipelineContextValue extends SceneRenderPipeline {
+  enableSelectionOutline: () => () => void;
+}
 
 export interface RenderPipelineLayer {
   depth: Node<"float"> | undefined;
