@@ -23,8 +23,12 @@ export function useCommentPlacementShortcut(canvas: HTMLCanvasElement) {
   const keydown = useEffectEvent((event: KeyboardEvent) => {
     const modifier = getAnchorToolModifier(event);
     if (event.key === "Escape") {
+      if (event.defaultPrevented || event.repeat || event.isComposing) return;
       cancelled.current = modifier.pressed;
-      setActiveTool(null);
+      if (activeTool !== null) {
+        event.preventDefault();
+        setActiveTool(null);
+      }
       return;
     }
     if (event.key !== modifier.key || event.repeat) return;

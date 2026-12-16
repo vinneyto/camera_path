@@ -10,6 +10,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import { useEditorTool } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
 import { useDesktopCommentPanelBounds } from "./use-desktop-comment-panel-bounds";
 
@@ -37,6 +38,7 @@ export function DesktopCommentPanel({
   deleting,
 }: DesktopCommentPanelProps) {
   const panel = useRef<HTMLElement>(null);
+  const { activeTool } = useEditorTool();
   const titleId = useId();
   const pointerActivated = useRef(false);
   useLayoutEffect(() => {
@@ -64,11 +66,21 @@ export function DesktopCommentPanel({
     }
     onClose();
   }
-  const close = useEffectEvent(() => (onEscape ?? closePanel)());
+  const close = useEffectEvent((event: KeyboardEvent) => {
+    // Let an active scene tool or gesture cancel before dismissing a thread.
+    if (!onEscape && activeTool !== null) return;
+    event.preventDefault();
+    (onEscape ?? closePanel)();
+  });
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.repeat && !event.defaultPrevented)
-        close();
+      if (
+        event.key === "Escape" &&
+        !event.repeat &&
+        !event.isComposing &&
+        !event.defaultPrevented
+      )
+        close(event);
     }
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);

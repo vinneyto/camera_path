@@ -228,22 +228,20 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       });
     },
-    closeDesktopComment: (selection: DesktopCommentSelection) =>
-      store.setState((state) => {
-        if (selection.kind === "surface") {
-          return state.desktopCommentDraft === selection
-            ? { desktopCommentDraft: null }
-            : state;
-        }
-        return state.sceneInteraction.selectedTarget === selection
-          ? {
-              sceneInteraction: {
-                ...state.sceneInteraction,
-                selectedTarget: null,
-              },
-            }
-          : state;
-      }),
+    closeDesktopComment: (selection: DesktopCommentSelection) => {
+      if (selection.kind === "comment") {
+        // Preserve the stale-panel identity guard: an old close must not
+        // deselect a later opening of even the same comment.
+        if (store.getState().sceneInteraction.selectedTarget === selection)
+          selectSceneTarget({ target: null, ifCurrentTarget: selection });
+        return;
+      }
+      store.setState((state) =>
+        state.desktopCommentDraft === selection
+          ? { desktopCommentDraft: null }
+          : state,
+      );
+    },
     closeDeletedDesktopComment: (pinId: string) =>
       selectSceneTarget({
         target: null,

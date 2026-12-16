@@ -100,7 +100,13 @@ it.each(["Escape", "pointercancel", "blur", "dispose", "mode"])(
     widget.controls.pointerDown({ x: 0.1, y: 0, button: 0 } as PointerEvent);
     widget.controls.pointerMove({ x: 0.3, y: 0, button: -1 } as PointerEvent);
     if (reason === "Escape")
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
     if (reason === "blur") window.dispatchEvent(new Event("blur"));
     if (reason === "pointercancel")
       canvas.dispatchEvent(new PointerEvent("pointercancel"));

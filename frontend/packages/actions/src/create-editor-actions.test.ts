@@ -1,4 +1,7 @@
-import { readSelectedObjectId } from "@camera-path/store";
+import {
+  readDesktopCommentSelection,
+  readSelectedObjectId,
+} from "@camera-path/store";
 import { createEditorStore } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
@@ -141,4 +144,18 @@ it("does not replace an in-progress surface draft or mobile point interaction wi
   cancelled.release();
   cancelled.trySelect("light");
   expect(readSelectedObjectId(store.getState())).toBe("trajectory");
+});
+
+it("uses the current canonical target when closing a saved comment, not an earlier opening of the same ID", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  actions.selectSceneTarget({ target: { kind: "comment", id: "a" } });
+  const original = readDesktopCommentSelection(store.getState())!;
+  actions.selectSceneTarget({ target: { kind: "object", id: "mesh" } });
+  actions.selectSceneTarget({ target: { kind: "comment", id: "a" } });
+  const reopened = readDesktopCommentSelection(store.getState())!;
+  actions.closeDesktopComment(original);
+  expect(readDesktopCommentSelection(store.getState())).toBe(reopened);
+  actions.closeDesktopComment(reopened);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
 });

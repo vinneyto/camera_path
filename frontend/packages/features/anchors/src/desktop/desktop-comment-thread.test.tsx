@@ -413,6 +413,8 @@ function setup({ observePins = false, capture = false } = {}) {
             sceneObjectId: "instance-a",
           },
         });
+        // Match releasing the placement modifier after a completed click.
+        actions.setActiveTool(null);
       });
     },
     readOnly() {
@@ -1611,6 +1613,36 @@ it.each(["draft", "thread"] as const)(
     fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
     expect(document.querySelector("[data-annotation-edge]")).toBeNull();
     expect(field().value).toBe("Unsaved annotation");
+    expect(test.writes).toEqual([]);
+  },
+);
+
+it.each(["saved", "draft"] as const)(
+  "consumes Escape for annotation mode before closing a %s comment",
+  async (kind) => {
+    const test = setup({ capture: true });
+    if (kind === "saved") {
+      test.open(pinA.id);
+      await screen.findByText("Editor reply A");
+    } else {
+      test.selectObject("mesh");
+      test.create();
+    }
+    const selected = test.store.getState().sceneInteraction.selectedTarget;
+    type("Keep this draft on the first Escape");
+    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    await screen.findByLabelText("Annotation canvas");
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+    expect(field().value).toBe("Keep this draft on the first Escape");
+    expect(test.store.getState().sceneInteraction.selectedTarget).toBe(
+      selected,
+    );
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    expect(test.store.getState().sceneInteraction.selectedTarget).toEqual(
+      kind === "draft" ? selected : null,
+    );
     expect(test.writes).toEqual([]);
   },
 );
