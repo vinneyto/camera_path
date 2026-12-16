@@ -4,7 +4,11 @@ import type { UserSettingsActions } from "./create-user-settings-actions";
 
 type PublicActions = Pick<
   UserSettingsActions,
-  "save" | "retry" | "toggleDesktopChatVisibility"
+  | "save"
+  | "retry"
+  | "toggleDesktopChatVisibility"
+  | "setAccentColor"
+  | "resetAccentColor"
 >;
 const Context = createContext<PublicActions | null>(null);
 

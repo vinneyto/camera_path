@@ -1,7 +1,6 @@
 // Auxiliary raster pass only: no viewport or picking camera enables this layer.
 export const SELECTION_OUTLINE_MASK_LAYER = 9;
 export const SELECTION_OUTLINE_OCCLUDER_LAYER = 10;
-export const SELECTION_OUTLINE_COLOR = 0x22b8ff;
 // Device-pixel offsets. Always sample adjacent texels so subpixel geometry
 // doesn't get a detached outline. The editor caps DPR at 2 in both viewports.
 export const SELECTION_OUTLINE_NEAR_TAPS = [

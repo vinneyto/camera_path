@@ -6,6 +6,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@camera-path/actions": "*",
+    "@camera-path/store": "*",
     "@camera-path/ui-kit": "*",
     "lucide-react": "^1.39.0",
     "@camera-path/slots": "*"

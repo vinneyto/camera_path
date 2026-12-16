@@ -1,8 +1,11 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
+export const DEFAULT_ACCENT_COLOR = "#c57642";
+
 export interface UserSettingsState {
   userSettings: {
     desktopChatVisible: boolean;
+    accentColor: string;
     webGpuTileRenderer: boolean;
     showGrid: boolean;
     gaussianDpr: "1x" | "system";
@@ -19,6 +22,7 @@ export function createUserSettingsStore(): UserSettingsStoreApi {
   return createStore<UserSettingsState>(() => ({
     userSettings: {
       desktopChatVisible: true,
+      accentColor: DEFAULT_ACCENT_COLOR,
       webGpuTileRenderer: false,
       showGrid: true,
       gaussianDpr: "1x",

@@ -35,6 +35,7 @@ export interface SceneRenderPipeline {
 
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
   enableSelectionOutline: () => () => void;
+  setSelectionOutlineColor: (color: string) => void;
 }
 
 export interface RenderPipelineLayer {

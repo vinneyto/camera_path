@@ -22,8 +22,8 @@ export const ANCHOR_GENERATION_SPINNER_CLASS =
   "size-3 animate-spin motion-reduce:animate-none";
 
 export const ANCHOR_ICON_COLOR_CLASS = {
-  normal: "fill-orange-500 text-orange-400",
-  highlighted: "fill-orange-400 text-orange-300",
+  normal: "fill-[var(--app-accent)] text-[color:var(--app-accent)]",
+  highlighted: "fill-[var(--app-accent)] text-foreground",
 } as const;
 
 export const ANCHOR_LABEL_BORDER_CLASS = {

@@ -2,7 +2,12 @@
 import { createRoot, extend } from "@react-three/fiber";
 import { SceneSurfaceProvider } from "@camera-path/scene-runtime/surface";
 import type { GaussianRenderingBackend } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  UserSettingsStoreProvider,
+  createUserSettingsStore,
+} from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
 import type {
   SceneObjectTransformDraft,
@@ -59,6 +64,7 @@ it("previews a parent's local transform on its descendants without reloading mod
   const scene = new Scene();
   const root = createRoot(canvas);
   const store = createEditorStore();
+  const settings = createUserSettingsStore();
   await root.configure({
     scene,
     frameloop: "never",
@@ -81,22 +87,24 @@ it("previews a parent's local transform on its descendants without reloading mod
   async function render(preview: SceneObjectTransformDraft | null) {
     await act(async () => {
       root.render(
-        <EditorStoreProvider store={store}>
-          <SceneSurfaceProvider backend={backend}>
-            <SceneClouds
-              clouds={clouds}
-              preview={null}
-              placed={null}
-              resourceKeyForCloud={() => undefined}
-              interactive={false}
-              surfaceEvents={{}}
-              transformInteraction={{ ...interaction, preview }}
-              onReady={vi.fn()}
-              onError={vi.fn()}
-              onLoading={vi.fn()}
-            />
-          </SceneSurfaceProvider>
-        </EditorStoreProvider>,
+        <UserSettingsStoreProvider store={settings}>
+          <EditorStoreProvider store={store}>
+            <SceneSurfaceProvider backend={backend}>
+              <SceneClouds
+                clouds={clouds}
+                preview={null}
+                placed={null}
+                resourceKeyForCloud={() => undefined}
+                interactive={false}
+                surfaceEvents={{}}
+                transformInteraction={{ ...interaction, preview }}
+                onReady={vi.fn()}
+                onError={vi.fn()}
+                onLoading={vi.fn()}
+              />
+            </SceneSurfaceProvider>
+          </EditorStoreProvider>
+        </UserSettingsStoreProvider>,
       );
     });
     scene.updateMatrixWorld(true);
@@ -186,24 +194,27 @@ it("renders persistent primitives with mesh picking, world bounds, mixed hierarc
     } as unknown as WebGLRenderer,
   });
   const store = createEditorStore();
+  const settings = createUserSettingsStore();
   async function render(clouds: SceneObject[]) {
     await act(async () =>
       root.render(
-        <EditorStoreProvider store={store}>
-          <SceneSurfaceProvider backend={backend}>
-            <SceneClouds
-              clouds={clouds}
-              preview={null}
-              placed={null}
-              resourceKeyForCloud={() => undefined}
-              interactive
-              surfaceEvents={{}}
-              onReady={ready}
-              onError={error}
-              onLoading={vi.fn()}
-            />
-          </SceneSurfaceProvider>
-        </EditorStoreProvider>,
+        <UserSettingsStoreProvider store={settings}>
+          <EditorStoreProvider store={store}>
+            <SceneSurfaceProvider backend={backend}>
+              <SceneClouds
+                clouds={clouds}
+                preview={null}
+                placed={null}
+                resourceKeyForCloud={() => undefined}
+                interactive
+                surfaceEvents={{}}
+                onReady={ready}
+                onError={error}
+                onLoading={vi.fn()}
+              />
+            </SceneSurfaceProvider>
+          </EditorStoreProvider>
+        </UserSettingsStoreProvider>,
       ),
     );
     scene.updateMatrixWorld(true);

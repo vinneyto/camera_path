@@ -12,7 +12,6 @@ import {
 } from "three";
 import { RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER } from "./render-pipeline-scene-layers";
 import {
-  SELECTION_OUTLINE_COLOR,
   SELECTION_OUTLINE_FAR_TAPS,
   SELECTION_OUTLINE_HIGH_DPR,
   SELECTION_OUTLINE_MASK_LAYER,
@@ -35,6 +34,7 @@ export function createWebGlSelectionOutline(
   const dpr = { value: 1 };
   const tap = ([x, y]: readonly [number, number]) =>
     `closest = min(closest, visibleSelectionDepth(uv + vec2(${x.toFixed(1)}, ${y.toFixed(1)}) * invSize));`;
+  const outlineColor = new Color();
   const material = new ShaderMaterial({
     transparent: true,
     depthTest: true,
@@ -45,7 +45,7 @@ export function createWebGlSelectionOutline(
       sceneDepth: { value: sceneDepth.depthTexture },
       invSize: { value: invSize },
       dpr,
-      outlineColor: { value: new Color(SELECTION_OUTLINE_COLOR) },
+      outlineColor: { value: outlineColor },
     },
     vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
     fragmentShader: /* glsl */ `
@@ -85,6 +85,9 @@ export function createWebGlSelectionOutline(
   scene.add(quad);
 
   return {
+    setColor(color: string) {
+      outlineColor.set(color);
+    },
     drawMask(camera: Camera) {
       renderer.getDrawingBufferSize(size);
       if (size.x <= 0 || size.y <= 0) return;
