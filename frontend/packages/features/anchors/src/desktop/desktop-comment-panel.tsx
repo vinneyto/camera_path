@@ -12,13 +12,14 @@ import {
 import type { Vec3 } from "@camera-path/types/project";
 import { useDesktopCommentPanelBounds } from "./use-desktop-comment-panel-bounds";
 
-interface DesktopCommentPanelProps {
+export interface DesktopCommentPanelProps {
   children: ReactNode;
   title: string;
   position?: Vec3;
   markerHalfExtent: number;
   returnFocusId?: string;
   onClose: () => void;
+  onEscape?: () => void;
   onDelete?: () => void;
   deleting: boolean;
 }
@@ -30,6 +31,7 @@ export function DesktopCommentPanel({
   markerHalfExtent,
   returnFocusId,
   onClose,
+  onEscape,
   onDelete,
   deleting,
 }: DesktopCommentPanelProps) {
@@ -43,7 +45,7 @@ export function DesktopCommentPanel({
     }
     onClose();
   }
-  const close = useEffectEvent(closePanel);
+  const close = useEffectEvent(() => (onEscape ?? closePanel)());
   useEffect(() => {
     function keyDown(event: KeyboardEvent) {
       if (event.key === "Escape" && !event.repeat && !event.defaultPrevented)

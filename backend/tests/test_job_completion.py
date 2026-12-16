@@ -300,7 +300,7 @@ async def test_expired_attempt_recovery_removes_only_uncommitted_copies(setup):
         orphan.name, io.BytesIO(PLY), "_imports/abandoned.json"
     )
     marker.write_text(json.dumps({"keys": [orphan.name, record.object_key], "expires_at": 0}))
-    await app.state.job_completion_service.recover()
+    await app.state.inference_artifacts.recover()
     assert not orphan.exists() and not marker.exists()
     assert (root / "library" / record.object_key).exists()
     async with app.state.project_repository.session_factory() as session:

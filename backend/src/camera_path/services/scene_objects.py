@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
+from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.persistence.records import LibraryAssetRecord, SceneObjectRecord
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -231,7 +232,11 @@ class SceneObjectService:
                     asset = await session.get(
                         LibraryAssetRecord, data.library_asset_id, with_for_update=True
                     )
-                    if asset is None or asset.status != "ready":
+                    if (
+                        asset is None
+                        or is_comment_annotation(asset.object_key)
+                        or asset.status != "ready"
+                    ):
                         raise KeyError("Library asset not found or not ready")
                     file = next(
                         (

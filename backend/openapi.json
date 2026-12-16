@@ -1326,6 +1326,197 @@
         "title": "CollapseAnchorMarker",
         "type": "object"
       },
+      "CommentAnnotation": {
+        "additionalProperties": false,
+        "properties": {
+          "css_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Height",
+            "type": "number"
+          },
+          "css_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Width",
+            "type": "number"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "library_asset_id": {
+            "title": "Library Asset Id",
+            "type": "string"
+          },
+          "ndc_depth": {
+            "enum": [
+              "minus_one_to_one",
+              "zero_to_one"
+            ],
+            "title": "Ndc Depth",
+            "type": "string"
+          },
+          "projection_matrix": {
+            "description": "Column-major view-to-clip matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Projection Matrix",
+            "type": "array"
+          },
+          "raster_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Height",
+            "type": "integer"
+          },
+          "raster_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Width",
+            "type": "integer"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/CommentStroke"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Strokes",
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "view_matrix": {
+            "description": "Column-major world-to-view matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "View Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "css_width",
+          "css_height",
+          "raster_width",
+          "raster_height",
+          "view_matrix",
+          "projection_matrix",
+          "ndc_depth",
+          "strokes",
+          "library_asset_id",
+          "image_url",
+          "thumbnail_url"
+        ],
+        "title": "CommentAnnotation",
+        "type": "object"
+      },
+      "CommentAnnotationCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "css_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Height",
+            "type": "number"
+          },
+          "css_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Width",
+            "type": "number"
+          },
+          "ndc_depth": {
+            "enum": [
+              "minus_one_to_one",
+              "zero_to_one"
+            ],
+            "title": "Ndc Depth",
+            "type": "string"
+          },
+          "png_base64": {
+            "description": "Standard padded base64 PNG without a data URL prefix (maximum 6 MiB decoded).",
+            "maxLength": 8388608,
+            "minLength": 4,
+            "title": "Png Base64",
+            "type": "string"
+          },
+          "projection_matrix": {
+            "description": "Column-major view-to-clip matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Projection Matrix",
+            "type": "array"
+          },
+          "raster_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Height",
+            "type": "integer"
+          },
+          "raster_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Width",
+            "type": "integer"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/CommentStroke"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Strokes",
+            "type": "array"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "view_matrix": {
+            "description": "Column-major world-to-view matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "View Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "css_width",
+          "css_height",
+          "raster_width",
+          "raster_height",
+          "view_matrix",
+          "projection_matrix",
+          "ndc_depth",
+          "strokes",
+          "png_base64"
+        ],
+        "title": "CommentAnnotationCreate",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -1444,6 +1635,52 @@
         "title": "CommentPinUpdate",
         "type": "object"
       },
+      "CommentStroke": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 2048,
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
+          },
+          "width_css_px": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 64.0,
+            "title": "Width Css Px",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color",
+          "width_css_px",
+          "points"
+        ],
+        "title": "CommentStroke",
+        "type": "object"
+      },
       "CommentThread": {
         "properties": {
           "messages": {
@@ -1467,6 +1704,16 @@
       "CommentThreadCreate": {
         "additionalProperties": false,
         "properties": {
+          "annotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAnnotationCreate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "client_message_id": {
             "format": "uuid",
             "title": "Client Message Id",
@@ -1518,6 +1765,16 @@
       },
       "CommentThreadMessage": {
         "properties": {
+          "annotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAnnotation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "anyOf": [
               {
@@ -1566,6 +1823,16 @@
       "CommentThreadMessageCreate": {
         "additionalProperties": false,
         "properties": {
+          "annotation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentAnnotationCreate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "client_message_id": {
             "format": "uuid",
             "title": "Client Message Id",
@@ -8788,7 +9055,7 @@
     },
     "/api/v1/library": {
       "get": {
-        "description": "List ready 3DGS files and original images in the reusable library.",
+        "description": "List ready Library files; a valid editor session also sees private annotations.",
         "operationId": "listLibraryAssets",
         "responses": {
           "200": {
@@ -8955,7 +9222,7 @@
         ]
       },
       "get": {
-        "description": "Get one ready library asset and its current transform defaults.",
+        "description": "Get one ready Library asset. Private annotations require a valid editor session.",
         "operationId": "getLibraryAsset",
         "parameters": [
           {
@@ -12980,7 +13247,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/thread": {
       "post": {
-        "description": "Atomically create a pin and its first plain-text message. Retry with the same project-scoped client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
+        "description": "Create a pin, its first message and optional private screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
         "operationId": "createCommentThread",
         "parameters": [
           {
@@ -13059,6 +13326,9 @@
             },
             "description": "Revision or reference conflict."
           },
+          "413": {
+            "description": "The comment request exceeds 9 MiB."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13078,6 +13348,9 @@
               }
             },
             "description": "The If-Match header is required."
+          },
+          "502": {
+            "description": "Private image storage is unavailable; no partial submission is saved."
           }
         },
         "security": [
@@ -13393,7 +13666,7 @@
         ]
       },
       "post": {
-        "description": "Append a plain-text message as an authenticated editor. Use the same client_message_id and original or current If-Match to safely retry.",
+        "description": "Append a message and optional private annotation as an authenticated editor. Retry the identical body with the same client_message_id and original or current If-Match.",
         "operationId": "appendCommentThreadMessage",
         "parameters": [
           {
@@ -13481,6 +13754,9 @@
             },
             "description": "Revision or reference conflict."
           },
+          "413": {
+            "description": "The comment request exceeds 9 MiB."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -13500,6 +13776,9 @@
               }
             },
             "description": "The If-Match header is required."
+          },
+          "502": {
+            "description": "Private image storage is unavailable; no partial submission is saved."
           }
         },
         "security": [
@@ -13508,6 +13787,92 @@
           }
         ],
         "summary": "Append a message to a comment thread",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/messages/{message_id}/annotation": {
+      "get": {
+        "description": "Read the saved PNG as an authenticated editor. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
+        "operationId": "getCommentAnnotationImage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thumbnail",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Thumbnail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "description": "No screenshot in the requested project, pin, and message scope."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Private image storage is unavailable."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read a private comment screenshot or thumbnail",
         "tags": [
           "Comment pins"
         ]

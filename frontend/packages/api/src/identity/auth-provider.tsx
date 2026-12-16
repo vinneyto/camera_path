@@ -5,7 +5,15 @@ import type {
   ChangePasswordRequest,
 } from "@camera-path/types/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { editorSessionQueryKey as SESSION_KEY } from "./editor-session-query-key";
 
 interface AuthContextValue {
   canEdit: boolean;
@@ -23,7 +31,6 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const SESSION_KEY = ["editor-session"];
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
@@ -49,8 +56,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refetchInterval: 60_000,
   });
 
+  const editor = session.isError ? null : (session.data?.username ?? null);
+  const previousEditor = useRef(editor);
+  useLayoutEffect(() => {
+    const previous = previousEditor.current;
+    previousEditor.current = editor;
+    if (previous === null || previous === editor) return;
+    // Drop old authenticated caches, including requests in flight. Public
+    // Library queries have separate keys and never send a session cookie.
+    queryClient.removeQueries({
+      predicate: ({ meta, queryKey }) =>
+        typeof meta?.commentThreadProjectId === "string" ||
+        (meta?.privateLibrary === true &&
+          Array.isArray(queryKey[1]) &&
+          queryKey[1][1] === previous),
+    });
+  }, [editor, queryClient]);
+
   useEffect(() => {
-    const expire = () => queryClient.setQueryData(SESSION_KEY, null);
+    const expire = () => {
+      void queryClient.cancelQueries({ queryKey: SESSION_KEY });
+      queryClient.setQueryData(SESSION_KEY, null);
+    };
     window.addEventListener("camera-path-auth-expired", expire);
     return () => window.removeEventListener("camera-path-auth-expired", expire);
   }, [queryClient]);
@@ -163,7 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        canEdit: !!session.data && !session.isError,
+        canEdit: editor !== null,
         loading: session.isPending,
         username: session.data?.username ?? null,
         error: error ?? session.error,

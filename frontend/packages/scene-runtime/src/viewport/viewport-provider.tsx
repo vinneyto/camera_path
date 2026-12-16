@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { SceneEvents } from "./scene-events";
+import { ViewportFrameCapture } from "./viewport-frame-capture";
 type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
 interface ViewportMessage {
   text: string;
@@ -19,6 +20,7 @@ interface ViewportMessage {
 
 interface ViewportServices {
   events: SceneEvents;
+  frameCapture: ViewportFrameCapture;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -71,6 +73,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   // Imperative services are stable so a scope cleanup can safely release its messages/menu.
   const [services] = useState<ViewportServices>(() => ({
     events,
+    frameCapture: new ViewportFrameCapture(),
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => setMenu({ items, position }),

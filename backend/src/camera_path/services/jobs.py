@@ -10,6 +10,10 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import selectinload
 
 from camera_path.models import Anchor
+from camera_path.persistence.comment_annotations import (
+    COMMENT_ANNOTATION_PREFIX,
+    is_comment_annotation,
+)
 from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.records import (
     ChatAttachmentRecord,
@@ -206,6 +210,7 @@ class JobService:
                     )
                 if (
                     image is None
+                    or is_comment_annotation(image.object_key)
                     or image.format not in IMAGE_FORMATS
                     or (image.status != "ready" and staged is None)
                 ):
@@ -399,7 +404,11 @@ class JobService:
         return (
             await session.scalars(
                 select(LibraryAssetRecord).where(
-                    LibraryAssetRecord.id.in_(asset_ids), LibraryAssetRecord.status == "ready"
+                    LibraryAssetRecord.id.in_(asset_ids),
+                    LibraryAssetRecord.status == "ready",
+                    ~LibraryAssetRecord.object_key.startswith(
+                        COMMENT_ANNOTATION_PREFIX, autoescape=True
+                    ),
                 )
             )
         ).all()
@@ -435,6 +444,7 @@ class JobService:
                 )
             if (
                 image is None
+                or is_comment_annotation(image.object_key)
                 or image.format not in IMAGE_FORMATS
                 or (not source and job.status != JobStatus.SUCCEEDED)
             ):

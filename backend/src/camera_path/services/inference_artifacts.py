@@ -330,14 +330,14 @@ class InferenceArtifacts:
             # Keep the final object on a new immutable key; the import marker
             # recovers crashes before/after the SQL commit.
             key = f"{uuid4()}.png"
-            async with self.importer._attempt([key]) as marker:
+            async with self.importer.journal.stage([key]) as marker:
                 await blocking_io(
                     lambda: self.storage.write_import_object(key, BytesIO(raw), marker)
                 )
                 async with self.sessions.begin() as session:
                     await session.execute(text("BEGIN IMMEDIATE"))
                     job = await guard(session)
-                    await blocking_io(lambda: self.importer._read_marker(marker))
+                    await self.importer.journal.require_marker(marker)
                     result = await self.images.publish(session, job, asset_id, key, len(raw))
                     await finalize(session, job, result)
             return result
@@ -436,7 +436,8 @@ class InferenceArtifacts:
         return True
 
     async def recover(self):
-        await self.importer.recover()
+        await self.importer.journal.recover()
+        await self.importer.library.reap_deleted_annotation_assets()
         # Wait beyond the greatest presigned URL lifetime, including a lease
         # race at issue time. Active attempts are never cleaned, even if overdue.
         cutoff = time.time() - RETAIN_AFTER_LEASE_SECONDS

@@ -245,3 +245,52 @@ def test_conversion_migration_refuses_downgrade_with_archived_thread(
         assert db.execute("SELECT revision FROM projects").fetchall() == [(7,)]
         assert db.execute("SELECT text FROM comment_pins").fetchall() == [("Existing note",)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_annotation_migration_preserves_receipts_and_refuses_public_downgrade(
+    tmp_path, monkeypatch, migration_config
+):
+    previous, annotations = "20261216_0050", "20261216_0051"
+    path = tmp_path / "comment-annotations.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
+    scripts = ScriptDirectory.from_config(migration_config)
+    assert scripts.get_revision(annotations).down_revision == previous
+    assert len(scripts.get_heads()) == 1
+    command.upgrade(migration_config, previous)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO projects (id, name, revision) VALUES ('p','p',7), ('old','old',2)")
+        db.execute(
+            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
+            "VALUES ('note','p',1,2,3,'Existing note')"
+        )
+        db.execute(
+            "INSERT INTO comment_messages (id,pin_id,text) VALUES ('note','note','Existing note')"
+        )
+        db.execute("INSERT INTO comment_submissions VALUES ('p','request','old-digest','note',6)")
+        messages = db.execute("SELECT * FROM comment_messages").fetchall()
+        receipts = db.execute("SELECT * FROM comment_submissions").fetchall()
+    command.upgrade(migration_config, annotations)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute(
+            "INSERT INTO library_assets (id,name,format,object_key,size_bytes,status,created_at) "
+            "VALUES ('asset','Screenshot','png','_comment_annotations/asset.png',1,'ready',"
+            "'2026-12-16')"
+        )
+        db.execute("INSERT INTO comment_annotations VALUES ('asset','old','pin','message','{}')")
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    with pytest.raises(RuntimeError, match="private comment annotation assets exist"):
+        command.downgrade(migration_config, previous)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (annotations,)
+        db.execute("DELETE FROM projects WHERE id='old'")
+        assert db.execute("SELECT project_id FROM comment_annotations").fetchone() == (None,)
+        db.execute("DELETE FROM library_assets WHERE id='asset'")
+        assert db.execute("SELECT * FROM comment_annotations").fetchall() == []
+    command.downgrade(migration_config, previous)
+    command.upgrade(migration_config, annotations)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT * FROM comment_messages").fetchall() == messages
+        assert db.execute("SELECT * FROM comment_submissions").fetchall() == receipts
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []

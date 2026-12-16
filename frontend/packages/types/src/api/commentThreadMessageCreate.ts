@@ -5,8 +5,10 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { CommentAnnotationCreate } from './commentAnnotationCreate';
 
 export interface CommentThreadMessageCreate {
+  annotation?: CommentAnnotationCreate | null;
   client_message_id: string;
   /**
      * @minLength 1
