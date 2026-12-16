@@ -27,7 +27,7 @@ import { DesktopCommentReframeSettings } from "../ui/desktop-comment-reframe-set
 
 const state = vi.hoisted(() => ({
   current: {} as unknown,
-  frame: vi.fn<(value: unknown) => void>(),
+  frame: (() => {}) as (value: unknown) => void,
   invalidate: vi.fn(),
 }));
 
