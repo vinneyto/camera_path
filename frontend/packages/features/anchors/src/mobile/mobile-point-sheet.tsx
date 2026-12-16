@@ -22,7 +22,7 @@ import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import type { CommentSubmission } from "../comments/use-comment-submission";
-import { MOBILE_POINT_MARKER_SIZE } from "../constants";
+import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 import { MobileAnnotationLayer } from "./mobile-annotation-layer";
 import { MobileCommentComposer } from "./mobile-comment-composer";
 import { usePointSheetPosition } from "./use-point-sheet-position";
@@ -77,7 +77,7 @@ export function MobilePointSheet({
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
-    MOBILE_POINT_MARKER_SIZE[selection.kind] / 2,
+    MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
     onFrameChange,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);

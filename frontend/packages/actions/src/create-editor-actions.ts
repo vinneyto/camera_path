@@ -52,7 +52,43 @@ export function createEditorActions(store: EditorStoreApi) {
       };
     });
   }
+
+  // An async result may suggest an object, but must never override a later
+  // user interaction (even A -> B -> A) or an already open comment editor.
+  // The observer is scoped to the mutation, not the project lifetime.
+  function captureDeferredObjectSelection() {
+    const before = store.getState();
+    let active = true;
+    let changed = Boolean(
+      before.sceneInteraction.selectedTarget?.kind === "comment" ||
+      before.desktopCommentDraft ||
+      before.mobilePointSelection,
+    );
+    const unsubscribe = store.subscribe((state, previous) => {
+      if (
+        state.sceneInteraction.selectedTarget !==
+          previous.sceneInteraction.selectedTarget ||
+        state.desktopCommentDraft !== previous.desktopCommentDraft ||
+        state.mobilePointSelection !== previous.mobilePointSelection
+      )
+        changed = true;
+    });
+    function release() {
+      if (!active) return;
+      active = false;
+      unsubscribe();
+    }
+    return {
+      trySelect(id: string) {
+        if (!active) return;
+        release();
+        if (!changed) selectSceneTarget({ target: { kind: "object", id } });
+      },
+      release,
+    };
+  }
   return {
+    captureDeferredObjectSelection,
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>

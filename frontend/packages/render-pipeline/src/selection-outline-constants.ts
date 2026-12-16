@@ -5,20 +5,24 @@ export const SELECTION_OUTLINE_CSS_RADIUS = 2;
 
 // Sample an integer-texel disk, not a rescaled sparse kernel: the latter skips
 // thin selected geometry on high-DPR canvases. Both shaders consume the same
-// groups, activating offsets only when their physical distance is within 2 CSS
-// pixels. The viewport caps the drawing-buffer DPR at 2.
+// groups. A tap at distance d covers clamp(radius + 1 - d, 0, 1) of
+// the destination pixel: complete pixels inside the requested radius and a
+// fractional pixel at the outside edge. In particular an axis-aligned edge
+// has exactly radius device-pixels of integrated coverage at fractional DPR.
+// The viewport caps the drawing-buffer DPR at 2; retain the AA fringe too.
+export const SELECTION_OUTLINE_AA_FRINGE = 1;
 type Tap = readonly [number, number];
 const byDistance = new Map<number, Tap[]>();
 const maxRadius = SELECTION_OUTLINE_CSS_RADIUS * 2;
 for (let y = -maxRadius; y <= maxRadius; y++) {
   for (let x = -maxRadius; x <= maxRadius; x++) {
     const distanceSquared = x * x + y * y;
-    if (distanceSquared === 0 || distanceSquared > maxRadius * maxRadius)
+    const distance = Math.sqrt(distanceSquared);
+    if (distance === 0 || distance >= maxRadius + SELECTION_OUTLINE_AA_FRINGE)
       continue;
-    const minDpr = Math.sqrt(distanceSquared) / SELECTION_OUTLINE_CSS_RADIUS;
-    const group = byDistance.get(minDpr) ?? [];
+    const group = byDistance.get(distance) ?? [];
     group.push([x, y]);
-    byDistance.set(minDpr, group);
+    byDistance.set(distance, group);
   }
 }
 export const SELECTION_OUTLINE_TAP_GROUPS = [...byDistance.entries()].sort(

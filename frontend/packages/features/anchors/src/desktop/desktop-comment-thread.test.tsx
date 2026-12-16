@@ -130,6 +130,9 @@ function Scene({
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
       <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      <output data-testid="comment-frame-marker-half-extent">
+        {frame?.markerHalfExtent}
+      </output>
       {pins.data?.status === 200 &&
         pins.data.data.map(({ id }) => <span key={id}>Scene marker {id}</span>)}
       <DesktopCommentOverlay />
@@ -350,6 +353,7 @@ function setup({ observePins = false, capture = false } = {}) {
     store,
     threads,
     writes,
+    captureDeferredObjectSelection: actions.captureDeferredObjectSelection,
     sceneControl: screen.getByRole("button", { name: "Scene control" }),
     otherControl: screen.getByRole("button", { name: "Other control" }),
     cacheThread(id: string) {
@@ -793,6 +797,9 @@ it("deletes the displayed pin and clears its panel and projection even if the li
   await screen.findByText("Editor reply A");
   await screen.findByText("Scene marker pin-a");
   expect(commentFrame()).toBe("1,0,0");
+  expect(
+    screen.getByTestId("comment-frame-marker-half-extent").textContent,
+  ).toBe("16");
 
   const remove = deleteComment();
   expect(remove.nextElementSibling).toBe(closeComment());
@@ -1489,6 +1496,9 @@ it.each(["network", "stale"] as const)(
   "keeps PNG and UUID on a %s failure and shows only the private thumbnail on success",
   async (failure) => {
     const test = setup({ capture: true });
+    // Simulate an earlier general-chat/scene mutation whose response will
+    // suggest a different selection after the comment's drawing has started.
+    const deferredSelection = test.captureDeferredObjectSelection();
     // The byte/pixel behavior is separately exercised in Chromium. These ports
     // let the real composer, mutation, and HTTP serialization run in happy-dom.
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
@@ -1532,6 +1542,9 @@ it.each(["network", "stale"] as const)(
       clientX: 260,
       clientY: 95,
     });
+    act(() => deferredSelection.trySelect("trajectory"));
+    expect(screen.getByLabelText("Annotation canvas")).toBe(canvas);
+    expect(field().value).toBe("Annotated reply");
     expect(send().disabled).toBe(false);
     test.fail(failure);
     fireEvent.click(send());

@@ -35,6 +35,8 @@ export function useSendChatMessage(explicitProjectId?: string) {
   const queryClient = useQueryClient();
   const actions = useEditorActions();
   return useMutation({
+    onMutate: ({ selectedObjectId }: SendChatMessageVariables) =>
+      selectedObjectId ? undefined : actions.captureDeferredObjectSelection(),
     mutationFn: async ({
       id,
       message,
@@ -70,12 +72,13 @@ export function useSendChatMessage(explicitProjectId?: string) {
         selectedObjectId,
       };
     },
-    onSuccess: ({ response, selectedObjectId }) => {
-      if (!selectedObjectId && response.compiled.position_segments.length)
-        actions.selectObject({ id: trajectoryObjectId });
+    onSuccess: ({ response }, _variables, selection) => {
+      if (response.compiled.position_segments.length)
+        selection?.trySelect(trajectoryObjectId);
     },
-    onSettled: () =>
-      Promise.all([
+    onSettled: (_data, _error, _variables, selection) => {
+      selection?.release();
+      return Promise.all([
         invalidateProjectResource(queryClient, projectId, "all"),
         ...[
           getListSceneObjectsQueryKey(projectId),
@@ -83,6 +86,7 @@ export function useSendChatMessage(explicitProjectId?: string) {
           getListJobsQueryKey(),
           getListProjectGenerationJobsQueryKey(projectId),
         ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      ]),
+      ]);
+    },
   });
 }

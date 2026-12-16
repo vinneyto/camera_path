@@ -1,6 +1,7 @@
 import { readSelectedObjectId } from "@camera-path/store";
 import { createEditorStore } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
+import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { expect, it } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
 it("isolates two projects and guards against stale pointer-out clearing another object's selection", () => {
@@ -107,4 +108,37 @@ it("shares one selected target for persisted pins and scene objects without cros
     id: "A",
   });
   expect(store.getState().desktopCommentDraft).toBeNull();
+});
+
+it("does not replace an in-progress surface draft or mobile point interaction with a delayed selection", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const before = actions.captureDeferredObjectSelection();
+  actions.setActiveTool("comment");
+  const draft: DesktopCommentSelection = {
+    kind: "surface",
+    hit: { position: [1, 2, 3], normal: null, sceneObjectId: null },
+  };
+  actions.selectDesktopComment(draft);
+  before.trySelect("trajectory");
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+  actions.closeDesktopComment(draft);
+  actions.setActiveTool(null);
+  const mobile = { kind: "comment", id: "A" } as const;
+  actions.selectMobilePoint(mobile);
+  const whileEditing = actions.captureDeferredObjectSelection();
+  whileEditing.trySelect("light");
+  expect(store.getState().mobilePointSelection).toBe(mobile);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+  actions.closeMobilePoint(mobile);
+  const unrelated = actions.captureDeferredObjectSelection();
+  actions.hoverObject({ id: "mesh" });
+  actions.changeChatMessage("typing");
+  unrelated.trySelect("trajectory");
+  expect(readSelectedObjectId(store.getState())).toBe("trajectory");
+  const cancelled = actions.captureDeferredObjectSelection();
+  cancelled.release();
+  cancelled.trySelect("light");
+  expect(readSelectedObjectId(store.getState())).toBe("trajectory");
 });

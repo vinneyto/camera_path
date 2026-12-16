@@ -15,6 +15,8 @@ import {
   SELECTION_OUTLINE_MASK_LAYER,
   SELECTION_OUTLINE_TAP_GROUPS,
   SELECTION_OUTLINE_OCCLUDER_LAYER,
+  SELECTION_OUTLINE_CSS_RADIUS,
+  SELECTION_OUTLINE_AA_FRINGE,
 } from "./selection-outline-constants";
 
 export function createWebGlSelectionOutline(
@@ -30,8 +32,13 @@ export function createWebGlSelectionOutline(
   });
   const invSize = new Vector2();
   const dpr = { value: 1 };
-  const tap = ([x, y]: readonly [number, number]) =>
-    `closest = min(closest, visibleSelectionDepth(uv + vec2(${x.toFixed(1)}, ${y.toFixed(1)}) * invSize));`;
+  const tap = ([x, y]: readonly [number, number]) => /* glsl */ `{
+    float depth = visibleSelectionDepth(uv + vec2(${x.toFixed(1)}, ${y.toFixed(1)}) * invSize);
+    if (depth < 1.0 && depth <= targetDepth) {
+      closest = min(closest, depth);
+      coverage = max(coverage, weight);
+    }
+  }`;
   const outlineColor = new Color();
   const material = new ShaderMaterial({
     transparent: true,
@@ -61,14 +68,19 @@ export function createWebGlSelectionOutline(
         vec2 uv = gl_FragCoord.xy * invSize;
         if (visibleSelectionDepth(uv) < 1.0) discard;
         float closest = 1.0;
+        float coverage = 0.0;
+        float targetDepth = texture2D(sceneDepth, uv).r;
+        float radius = dpr * ${SELECTION_OUTLINE_CSS_RADIUS.toFixed(1)};
         ${SELECTION_OUTLINE_TAP_GROUPS.map(
-          ([minDpr, taps]) =>
-            `if (dpr >= ${minDpr.toFixed(8)}) { ${taps.map(tap).join("\n")} }`,
+          ([distance, taps]) => /* glsl */ `{
+            float weight = clamp(radius + ${SELECTION_OUTLINE_AA_FRINGE.toFixed(1)} - ${distance.toFixed(8)}, 0.0, 1.0);
+            if (weight > 0.0) { ${taps.map(tap).join("\n")} }
+          }`,
         ).join("\n")}
-        if (closest >= 1.0) discard;
+        if (coverage <= 0.0) discard;
         // Test the expanded edge against opaque depth in the normal scene.
         gl_FragDepth = closest;
-        gl_FragColor = vec4(outlineColor, 1.0);
+        gl_FragColor = vec4(outlineColor, coverage);
         #include <colorspace_fragment>
       }
     `,

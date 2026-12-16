@@ -15,6 +15,12 @@ export const ANCHOR_SELECTION_MIDPOINT = 0.5;
 // Drei's centered HTML markers are fixed-size in CSS pixels. Measure the
 // visible glyph, not the saved comment button's larger touch target.
 export const MOBILE_POINT_MARKER_SIZE = { comment: 28, surface: 32 } as const;
+// Persisted, selected pins have a 2px outer outline (outline-2 on the glyph).
+// Use painted bounds for camera/sheet overlap; the button stays 44px wide.
+export const MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT = {
+  comment: MOBILE_POINT_MARKER_SIZE.comment / 2 + 2,
+  surface: MOBILE_POINT_MARKER_SIZE.surface / 2,
+} as const;
 
 export const ANCHOR_GENERATION_INDICATOR_CLASS =
   "absolute bottom-7 left-0 flex size-4 -translate-x-1/2 items-center justify-center rounded-full border border-orange-400/60 bg-background/90 text-orange-400 shadow-sm";
