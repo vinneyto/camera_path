@@ -6,12 +6,18 @@ import { EditorStoreProvider } from "./store-provider";
 import { useCameraState } from "./use-camera-state";
 import { usePlaybackState } from "./use-playback-state";
 import { useEditorTool } from "./use-editor-tool";
+import { useDesktopCommentPanelSide } from "./use-desktop-comment-panel-side";
 import { useSceneInteraction } from "./use-scene-interaction";
 import { useChatComposerState } from "./use-chat-composer-state";
 
 afterEach(cleanup);
 
 it.each([
+  {
+    section: "desktopCommentPanelSide" as const,
+    hook: useDesktopCommentPanelSide,
+    next: "right" as const,
+  },
   {
     section: "chatComposer" as const,
     hook: useChatComposerState,

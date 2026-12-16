@@ -130,6 +130,9 @@ function Scene({
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
       <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      <output data-testid="comment-frame-dock">
+        {frame ? [frame.side, frame.left, frame.right].join(",") : ""}
+      </output>
       <output data-testid="comment-frame-marker-half-extent">
         {frame?.markerHalfExtent}
       </output>
@@ -1646,3 +1649,105 @@ it.each(["saved", "draft"] as const)(
     expect(test.writes).toEqual([]);
   },
 );
+
+it("moves the same panel and composer between measured docks and remembers the chosen side across threads and drafts", async () => {
+  const test = setup();
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (this.dataset.commentPanelSide === "left")
+        return new DOMRect(12, 12, 300, 500);
+      if (this.dataset.commentPanelSide === "right")
+        return new DOMRect(688, 12, 300, 500);
+      return originalRect.call(this);
+    },
+  );
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  const panel = screen.getByRole("complementary", { name: "Comment thread" });
+  const input = field();
+  const history = screen.getByLabelText("Comment history");
+  history.scrollTop = 42;
+  type("Unsent reply");
+  const selected = test.store.getState().sceneInteraction.selectedTarget;
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("left");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "left,12,312",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to right" }),
+  );
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("right");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "right,688,988",
+  );
+  expect(screen.getByRole("complementary")).toBe(panel);
+  expect(field()).toBe(input);
+  expect(field().value).toBe("Unsent reply");
+  expect(screen.getByLabelText("Comment history")).toBe(history);
+  expect(history.scrollTop).toBe(42);
+  expect(test.store.getState().sceneInteraction.selectedTarget).toBe(selected);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to left" }),
+  );
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("left");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "left,12,312",
+  );
+  expect(field().value).toBe("Unsent reply");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to right" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe("");
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(
+    screen.getByRole("complementary").getAttribute("data-comment-panel-side"),
+  ).toBe("right");
+  test.create();
+  expect(
+    screen
+      .getByRole("complementary", { name: "New comment" })
+      .getAttribute("data-comment-panel-side"),
+  ).toBe("right");
+});
+
+it("keeps the active annotation and moves its controls out of the panel's way", async () => {
+  const test = setup({ capture: true });
+  test.create();
+  type("Draft drawing");
+  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  const canvas = await screen.findByLabelText("Annotation canvas");
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 500, 300),
+  );
+  (canvas as HTMLCanvasElement).setPointerCapture = vi.fn();
+  fireEvent.pointerDown(canvas, {
+    isPrimary: true,
+    button: 0,
+    pointerId: 1,
+    clientX: 250,
+    clientY: 150,
+  });
+  fireEvent.pointerUp(canvas, {
+    isPrimary: true,
+    button: 0,
+    pointerId: 1,
+    clientX: 250,
+    clientY: 150,
+  });
+  expect(send().disabled).toBe(false);
+  const controls = screen.getByRole("button", {
+    name: "Close annotation",
+  }).parentElement!;
+  expect(controls.classList.contains("right-3")).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to right" }),
+  );
+  expect(screen.getByLabelText("Annotation canvas")).toBe(canvas);
+  expect(controls.classList.contains("left-3")).toBe(true);
+  expect(field().value).toBe("Draft drawing");
+  expect(send().disabled).toBe(false);
+  expect(test.writes).toEqual([]);
+});

@@ -1,5 +1,6 @@
 "use client";
 import { ContextMenu, type ContextMenuPosition } from "@camera-path/ui-kit";
+import type { DesktopCommentPanelSide } from "@camera-path/types/editor-state";
 import type { Vec3 } from "@camera-path/types/project";
 import {
   createContext,
@@ -40,6 +41,7 @@ export interface PointFrame {
 const PointFrameContext = createContext<PointFrame | null>(null);
 export interface DesktopCommentFrame {
   position: Vec3;
+  side: DesktopCommentPanelSide;
   /** Panel bounds and marker extent in layout viewport CSS pixels. */
   left: number;
   right: number;

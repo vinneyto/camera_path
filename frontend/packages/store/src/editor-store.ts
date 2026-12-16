@@ -1,6 +1,7 @@
 import type {
   CameraMode,
   DesktopCommentSelection,
+  DesktopCommentPanelSide,
   MobilePointSelection,
   PlaybackState,
   ToolState,
@@ -17,6 +18,7 @@ export interface EditorState {
     DesktopCommentSelection,
     { kind: "surface" }
   > | null;
+  desktopCommentPanelSide: DesktopCommentPanelSide;
   chatComposer: { message: string };
   sceneInteraction: {
     hoveredObjectId: string | null;
@@ -33,6 +35,7 @@ export function createEditorStore(): EditorStoreApi {
     tool: { activeTool: null, pendingCloud: null },
     mobilePointSelection: null,
     desktopCommentDraft: null,
+    desktopCommentPanelSide: "left",
     chatComposer: { message: "" },
     sceneInteraction: {
       hoveredObjectId: null,

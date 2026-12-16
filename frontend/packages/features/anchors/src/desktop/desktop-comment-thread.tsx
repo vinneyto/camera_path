@@ -167,6 +167,7 @@ export function DesktopCommentThread({
     <>
       {annotation.frame && (
         <DesktopAnnotationLayer
+          panelSide={panel.side}
           frame={annotation.frame}
           strokes={annotation.strokes}
           setStrokes={annotation.setStrokes}

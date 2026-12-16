@@ -57,6 +57,7 @@ export function inspectSource(
         "useEditorTool",
         "useMobilePointSelection",
         "useDesktopCommentSelection",
+        "useDesktopCommentPanelSide",
         "useSceneInteraction",
         "useChatComposerState",
         "useProjectId",
