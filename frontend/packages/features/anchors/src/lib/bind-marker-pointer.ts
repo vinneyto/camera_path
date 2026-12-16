@@ -73,7 +73,10 @@ export function bindMarkerPointer(
     },
     capture,
   );
-  view.addEventListener("blur", cancel, capture);
+  // A normal click transfers focus from the composer (or canvas) to the
+  // marker after pointerdown. Capturing descendant blur cancels that very
+  // gesture, suppressing the first click. Only actual window blur cancels it.
+  view.addEventListener("blur", cancel, { signal: listeners.signal });
   view.addEventListener("resize", cancel, capture);
   doc.addEventListener("visibilitychange", cancel, capture);
   try {
