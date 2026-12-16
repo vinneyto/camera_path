@@ -14,8 +14,8 @@ from camera_path.persistence.project_bounds import (
     scene_bounds_inputs,
 )
 
-revision = "20261216_0050"
-down_revision = "20261215_0049"
+revision = "20261216_0051"
+down_revision = "20261216_0050"
 branch_labels = None
 depends_on = None
 
@@ -27,6 +27,7 @@ def _refresh_projects(connection, inputs):
         sa.column("project_id"),
         sa.column("library_asset_id"),
         sa.column("library_asset_file_id"),
+        sa.column("light"),
     )
     files = sa.table(
         "library_asset_files",
@@ -51,7 +52,12 @@ def _refresh_projects(connection, inputs):
         )
         .where(files.c.format.in_(("png", "jpg", "jpeg", "webp")))
     )
-    query = inputs.where(project_id.in_(affected), inputs.selected_columns.id.not_in(backgrounds))
+    non_geometry = sa.select(scene.c.id).where(scene.c.light.is_not(None))
+    query = inputs.where(
+        project_id.in_(affected),
+        inputs.selected_columns.id.not_in(backgrounds),
+        inputs.selected_columns.id.not_in(non_geometry),
+    )
     with connection.execute(query.order_by(project_id)) as result:
         for pid, objects in groupby(result.mappings(), key=itemgetter("project_id")):
             connection.execute(

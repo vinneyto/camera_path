@@ -57,7 +57,10 @@ export function SceneObjectsPanel() {
           onSelect={(object) =>
             selectObject({
               id: object.id,
-              name: canEdit && !object.light && !object.skybox ? object.name : undefined,
+              name:
+                canEdit && !object.light && !object.skybox
+                  ? object.name
+                  : undefined,
             })
           }
         />

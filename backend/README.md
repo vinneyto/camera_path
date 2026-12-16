@@ -123,7 +123,7 @@ resetting its project removes thread access, but its protected Library original 
 project deletion. Ordinary Library mutations cannot remove or republish a managed screenshot.
 Project deletion revokes access immediately, and the storage maintenance pass removes the
 original and thumbnail. Do not serve the predecessor version with private Library originals
-still present: migration `20261216_0051` refuses downgrade while they exist.
+still present: migration `20261216_0052` refuses downgrade while they exist.
 
 `POST /comment-pins/convert` (under `/api/v1/projects/{project_id}`) is editor-only.
 It accepts a `client_conversion_id`, `marker_id`, and `destination` (`anchor` with a

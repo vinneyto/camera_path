@@ -92,7 +92,7 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
     path = tmp_path / "file-bounds.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     config = migration_config()
-    prior = "20261215_0049"
+    prior = "20261216_0050"  # Bounds runs after the independent scene-light revision.
     command.upgrade(config, prior)
     box = {"min": [-1, -2, -3], "max": [3, 2, 1]}
     with sqlite3.connect(path) as db:
@@ -137,6 +137,20 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
                 ) VALUES (?, ?, ?, 0, 1, ?, ?, 1,0,0, 0,0,0,1, 1,1,1)""",
                 (project, project, project, asset, file),
             )
+        light = '{"type":"point","color":"#ffffff","intensity":1}'
+        db.execute(
+            """INSERT INTO scene_objects (
+            id,name,project_id,sort_order,visible,light,
+            position_x,position_y,position_z,quaternion_x,quaternion_y,quaternion_z,
+            quaternion_w,scale_x,scale_y,scale_z
+            ) VALUES ('light','Light','one',1,1,?, 100,0,0, 0,0,0,1, 1,1,1)""",
+            (light,),
+        )
+        db.execute("""INSERT INTO scene_objects (
+            id,name,project_id,sort_order,visible,library_asset_id,library_asset_file_id,
+            position_x,position_y,position_z,quaternion_x,quaternion_y,quaternion_z,
+            quaternion_w,scale_x,scale_y,scale_z
+            ) VALUES ('skybox','Skybox','one',2,1,'image','main', 0,0,0, 0,0,0,1, 1,1,1)""")
         assets = db.execute("SELECT * FROM library_assets ORDER BY id").fetchall()
 
     with monkeypatch.context() as migration:
@@ -170,6 +184,9 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
                 ("primary", 9, None),
             ]
             assert db.execute("SELECT * FROM library_assets ORDER BY id").fetchall() == assets
+            assert db.execute("SELECT light FROM scene_objects WHERE id='light'").fetchone() == (
+                light,
+            )
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
     command.upgrade(config, "head")

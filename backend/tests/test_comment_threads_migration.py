@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
 from alembic import command
@@ -250,7 +251,7 @@ def test_conversion_migration_refuses_downgrade_with_archived_thread(
 def test_annotation_migration_preserves_receipts_and_refuses_public_downgrade(
     tmp_path, monkeypatch, migration_config
 ):
-    previous, annotations = "20261216_0050", "20261216_0051"
+    previous, annotations = "20261216_0051", "20261216_0052"
     path = tmp_path / "comment-annotations.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     scripts = ScriptDirectory.from_config(migration_config)

@@ -47,7 +47,9 @@ async def list_scene_objects(
     status_code=201,
     operation_id="createSceneObject",
     summary="Add a scene object",
-    description="Place a model, primitive, or light, or use a ready Library panorama PNG as the skybox.",
+    description=(
+        "Place a model, primitive, or light, or use a ready Library panorama PNG as the skybox."
+    ),
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated

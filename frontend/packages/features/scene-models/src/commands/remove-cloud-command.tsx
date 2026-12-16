@@ -11,7 +11,9 @@ export function RemoveCloudCommand() {
   const projectClouds = useSceneModels(projectId);
   const actions = useSceneObjectActionMutation(projectId);
   const clouds =
-    projectClouds.data?.data.filter((object) => !object.skybox && !object.light) ?? [];
+    projectClouds.data?.data.filter(
+      (object) => !object.skybox && !object.light,
+    ) ?? [];
   if (!canEdit) return null;
   return (
     <Command

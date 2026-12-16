@@ -76,7 +76,6 @@ class JobCompletionService:
         except ValueError as error:
             raise LibraryError("library_import_invalid_source", 422) from error
 
-
     async def register(
         self,
         message: JobCompletionMessage,

@@ -5166,7 +5166,8 @@
                 "enum": [
                   "ply",
                   "sog",
-                  "glb"
+                  "glb",
+                  "png"
                 ],
                 "type": "string"
               },
@@ -5317,6 +5318,12 @@
             ],
             "title": "Scale",
             "type": "array"
+          },
+          "skybox": {
+            "default": false,
+            "description": "A background, not scene geometry.",
+            "title": "Skybox",
+            "type": "boolean"
           },
           "sort_order": {
             "title": "Sort Order",
@@ -5498,6 +5505,12 @@
               }
             ],
             "title": "Scale"
+          },
+          "skybox": {
+            "default": false,
+            "description": "Use the Library PNG as the skybox background.",
+            "title": "Skybox",
+            "type": "boolean"
           }
         },
         "title": "SceneObjectCreate",
@@ -5521,6 +5534,18 @@
       "SceneObjectUpdate": {
         "additionalProperties": false,
         "properties": {
+          "library_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Replace the Library asset of a skybox.",
+            "title": "Library Asset Id"
+          },
           "light": {
             "anyOf": [
               {
@@ -15052,7 +15077,7 @@
         ]
       },
       "post": {
-        "description": "Attach a ready library asset, add a primitive, or add a scene light.",
+        "description": "Place a model, primitive, or light, or use a ready Library panorama PNG as the skybox.",
         "operationId": "createSceneObject",
         "parameters": [
           {
@@ -15271,7 +15296,7 @@
         ]
       },
       "patch": {
-        "description": "Change name, transform, parent, visibility, order or light settings.",
+        "description": "Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox.",
         "operationId": "updateSceneObject",
         "parameters": [
           {

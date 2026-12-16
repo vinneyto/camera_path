@@ -10,6 +10,8 @@ import type { DirectionalSceneLight } from './directionalSceneLight';
 import type { PointSceneLight } from './pointSceneLight';
 
 export interface SceneObjectUpdate {
+  /** Replace the Library asset of a skybox. */
+  library_asset_id?: string | null;
   light?: AmbientSceneLight | PointSceneLight | DirectionalSceneLight | null;
   name?: string | null;
   parent_id?: string | null;
