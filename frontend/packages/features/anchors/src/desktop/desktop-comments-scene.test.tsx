@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
+import { readDesktopCommentSelection } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -248,7 +250,7 @@ it("moves the outer outline between pins without changing either icon or hit tar
     "true",
   ]);
   act(() =>
-    actions.closeDesktopComment(store.getState().desktopCommentSelection!),
+    actions.closeDesktopComment(readDesktopCommentSelection(store.getState())!),
   );
   expect([a, b].map((pin) => pin.getAttribute("aria-expanded"))).toEqual([
     "false",
@@ -258,6 +260,29 @@ it("moves the outer outline between pins without changing either icon or hit tar
   expect(glyphs.map((glyph) => glyph.getAttribute("style"))).toEqual(
     appearance,
   );
+});
+
+it("moves selection from A to B to an object and back to A", async () => {
+  const { actions, store } = setup();
+  const a = await screen.findByRole("button", {
+    name: "Open comment: Waiting note",
+  });
+  const b = screen.getByRole("button", { name: "Open comment: Done note" });
+  fireEvent.click(a);
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual({
+    kind: "comment",
+    id: "waiting",
+  });
+  fireEvent.click(b);
+  expect(a.getAttribute("aria-expanded")).toBe("false");
+  expect(b.getAttribute("aria-expanded")).toBe("true");
+  act(() => actions.selectObject({ id: "mesh" }));
+  expect(b.getAttribute("aria-expanded")).toBe("false");
+  expect(readDesktopCommentSelection(store.getState())).toBeNull();
+  expect(readSelectedObjectId(store.getState())).toBe("mesh");
+  fireEvent.click(a);
+  expect(a.getAttribute("aria-expanded")).toBe("true");
+  expect(readSelectedObjectId(store.getState())).toBeNull();
 });
 
 it("uses the shared hover target to darken only the active comment without opening it", async () => {
@@ -284,8 +309,8 @@ it("uses the shared hover target to darken only the active comment without openi
   expect(markerHovered(done)).toBe(true);
   expect(done.getAttribute("aria-expanded")).toBe("false");
   expect(statusDot(done)?.getAttribute("data-comment-status")).toBe("done");
-  expect(store.getState().desktopCommentSelection).toBeNull();
-  expect(store.getState().sceneInteraction.selectedObjectId).toBeNull();
+  expect(readDesktopCommentSelection(store.getState())).toBeNull();
+  expect(readSelectedObjectId(store.getState())).toBeNull();
 
   fireEvent.pointerOut(done, { pointerType: "mouse" });
   expect(store.getState().sceneInteraction.hoveredObjectId).toBeNull();

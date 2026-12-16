@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -106,5 +107,5 @@ it("reuses uploaded images on message retry and sends the captured selection", a
     }),
   );
   expect(accepted).toHaveBeenCalledOnce();
-  expect(store.getState().sceneInteraction.selectedObjectId).toBe("anchor:b");
+  expect(readSelectedObjectId(store.getState())).toBe("anchor:b");
 });

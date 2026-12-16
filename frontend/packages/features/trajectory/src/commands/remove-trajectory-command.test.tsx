@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -112,7 +113,7 @@ it("deletes the selected trajectory once through the real API and resets playbac
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
   expect(store.getState().sceneInteraction).toEqual({
     hoveredObjectId: null,
-    selectedObjectId: null,
+    selectedTarget: null,
     widget: "position",
   });
   expect(store.getState().playback).toEqual({
@@ -143,9 +144,7 @@ it("keeps the trajectory selected and shows an API error when deletion fails", a
   fireEvent.focus(search);
   fireEvent.keyDown(search, { key: "Enter" });
   await screen.findByText("Deletion unavailable");
-  expect(store.getState().sceneInteraction.selectedObjectId).toBe(
-    trajectoryObjectId,
-  );
+  expect(readSelectedObjectId(store.getState())).toBe(trajectoryObjectId);
   expect(store.getState().playback.playing).toBe(true);
 });
 

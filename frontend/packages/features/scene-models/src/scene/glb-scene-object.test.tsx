@@ -160,7 +160,13 @@ it("renders GLBs independently and drops failed and removed loading rings", asyn
     const select = (selectedObjectId: string | null) =>
       act(async () =>
         store.setState((state) => ({
-          sceneInteraction: { ...state.sceneInteraction, selectedObjectId },
+          sceneInteraction: {
+            ...state.sceneInteraction,
+            selectedTarget:
+              selectedObjectId === null
+                ? null
+                : { kind: "object", id: selectedObjectId },
+          },
         })),
       );
     await select("ready");

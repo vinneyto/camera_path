@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import { CLICKABLE, HOVERABLE, SELECTABLE } from "@camera-path/render-pipeline";
 import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
 import { createRoot, extend } from "@react-three/fiber";
@@ -27,7 +28,10 @@ async function createScene() {
   const store = createEditorStore();
   const onSelect = vi.fn((id: string | null) =>
     store.setState((state) => ({
-      sceneInteraction: { ...state.sceneInteraction, selectedObjectId: id },
+      sceneInteraction: {
+        ...state.sceneInteraction,
+        selectedTarget: id === null ? null : { kind: "object", id },
+      },
     })),
   );
   const onActivate = vi.fn();
@@ -88,7 +92,7 @@ async function createScene() {
       });
     },
     selected() {
-      return store.getState().sceneInteraction.selectedObjectId;
+      return readSelectedObjectId(store.getState());
     },
     async unmount() {
       await act(async () => root.unmount());

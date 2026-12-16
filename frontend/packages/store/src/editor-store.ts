@@ -5,6 +5,7 @@ import type {
   PlaybackState,
   ToolState,
   SceneWidgetMode,
+  SceneSelectionTarget,
 } from "@camera-path/types/editor-state";
 import { createStore, type StoreApi } from "zustand/vanilla";
 export interface EditorState {
@@ -12,11 +13,14 @@ export interface EditorState {
   playback: PlaybackState;
   tool: ToolState;
   mobilePointSelection: MobilePointSelection | null;
-  desktopCommentSelection: DesktopCommentSelection | null;
+  desktopCommentDraft: Extract<
+    DesktopCommentSelection,
+    { kind: "surface" }
+  > | null;
   chatComposer: { message: string };
   sceneInteraction: {
     hoveredObjectId: string | null;
-    selectedObjectId: string | null;
+    selectedTarget: SceneSelectionTarget | null;
     widget: SceneWidgetMode;
   };
 }
@@ -28,11 +32,11 @@ export function createEditorStore(): EditorStoreApi {
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },
     mobilePointSelection: null,
-    desktopCommentSelection: null,
+    desktopCommentDraft: null,
     chatComposer: { message: "" },
     sceneInteraction: {
       hoveredObjectId: null,
-      selectedObjectId: null,
+      selectedTarget: null,
       widget: "position",
     },
   }));

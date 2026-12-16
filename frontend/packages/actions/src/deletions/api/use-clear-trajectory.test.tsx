@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 
 import {
   createEditorStore,
@@ -105,7 +106,7 @@ describe("useClearTrajectory", () => {
     await act(() => result.current.mutateAsync());
     expect(store.getState().sceneInteraction).toEqual({
       hoveredObjectId: null,
-      selectedObjectId: null,
+      selectedTarget: null,
       widget: "position",
     });
     expect(store.getState().playback).toEqual({
@@ -146,9 +147,7 @@ describe("useClearTrajectory", () => {
     expect(queryClient.getQueryData(projectKeys.detail(project.id))).toBe(
       cachedProject,
     );
-    expect(store.getState().sceneInteraction.selectedObjectId).toBe(
-      trajectoryObjectId,
-    );
+    expect(readSelectedObjectId(store.getState())).toBe(trajectoryObjectId);
     await waitFor(() => expect(result.current.error).toBe(error));
   });
 });

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readSelectedObjectId } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
@@ -121,7 +122,7 @@ it("clears a deleted instance without clearing another instance's hover or widge
   );
   expect(test.store.getState().sceneInteraction).toEqual({
     hoveredObjectId: "survivor",
-    selectedObjectId: null,
+    selectedTarget: null,
     widget: "rotation",
   });
 });
@@ -134,14 +135,12 @@ it("clears every removed descendant after library bulk deletion", async () => {
     test.result.current.removeAssets.mutateAsync(["shared-asset"]),
   );
   await waitFor(() =>
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBeNull(),
+    expect(readSelectedObjectId(test.store.getState())).toBeNull(),
   );
   expect(test.store.getState().sceneInteraction.hoveredObjectId).toBeNull();
   test.actions.selectObject({ id: "survivor" });
   await act(async () => test.refresh());
-  expect(test.store.getState().sceneInteraction.selectedObjectId).toBe(
-    "survivor",
-  );
+  expect(readSelectedObjectId(test.store.getState())).toBe("survivor");
 });
 
 it("does not clear selection on failed deletion, failed reads, visibility or transform changes", async () => {
@@ -157,7 +156,7 @@ it("does not clear selection on failed deletion, failed reads, visibility or tra
       }),
     ).rejects.toThrow("Cannot remove");
   });
-  expect(test.store.getState().sceneInteraction.selectedObjectId).toBe("leaf");
+  expect(readSelectedObjectId(test.store.getState())).toBe("leaf");
   expect(test.store.getState().sceneInteraction.hoveredObjectId).toBe("leaf");
   test.replace(
     test.objects.map((object) => ({
@@ -167,11 +166,11 @@ it("does not clear selection on failed deletion, failed reads, visibility or tra
     })),
   );
   await act(async () => test.refresh());
-  expect(test.store.getState().sceneInteraction.selectedObjectId).toBe("leaf");
+  expect(readSelectedObjectId(test.store.getState())).toBe("leaf");
   test.replace([]);
   await act(async () => test.refresh());
   await waitFor(() =>
-    expect(test.store.getState().sceneInteraction.selectedObjectId).toBeNull(),
+    expect(readSelectedObjectId(test.store.getState())).toBeNull(),
   );
   expect(test.store.getState().sceneInteraction.hoveredObjectId).toBeNull();
 });
@@ -184,6 +183,6 @@ it("keeps IDs owned by anchors or the trajectory when model snapshots change", a
   await act(async () => test.refresh());
   expect(test.store.getState().sceneInteraction).toMatchObject({
     hoveredObjectId: "anchor:a",
-    selectedObjectId: "trajectory",
+    selectedTarget: { kind: "object", id: "trajectory" },
   });
 });
