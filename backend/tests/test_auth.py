@@ -122,8 +122,13 @@ async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
         current = created.headers["etag"]
         assert (await delete_pin(granted, current)).status_code == 403
         key_id = await keys.principal(granted, "agent")
+        # Documented safe rollback probe: empty JSON cannot create a job and
+        # distinguishes an authenticated key from a revoked one.
+        job_probe = "/api/v1/jobs"
+        assert (await client.post(job_probe, headers=bearer(granted), json={})).status_code == 422
         assert (await client.delete(f"{management}/{key_id}", headers=editor)).status_code == 204
         assert (await delete_pin(granted, current)).status_code == 401
+        assert (await client.post(job_probe, headers=bearer(granted), json={})).status_code == 401
 
 
 @pytest.mark.parametrize("suffix", ["", "/stream"], ids=["json", "sse"])

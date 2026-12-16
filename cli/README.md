@@ -160,4 +160,39 @@ it in **Profile & settings → API keys**. Stop the issuer first if further issu
 must be prevented. When changing or removing the designated UID, stop its issuer
 and revoke that UID's old managed key before starting the replacement service.
 
+#### Rollback or unsuccessful issuer restart
+
+The API authorizes the persisted API-key record, not the running issuer. Stopping
+the issuer, rolling its executable back to a version without this feature, or a
+failed restart without the flag does **not** by itself clear a previously granted
+key. Do not rely on an issuer startup to revoke access during a rollback.
+
+1. Stop/disable the issuer to prevent another rotation with the grant, and pause
+   the affected agent (including its outstanding destructive work).
+2. With a signed-in editor session, identify the managed key by its UID in
+   **Profile & settings → API keys** (or `GET /api/v1/auth/api-keys`). Revoke the
+   key using that UI or `DELETE /api/v1/auth/api-keys/{key_id}` and confirm the
+   key ID is absent from the editor's list. Do this before rolling back whenever
+   possible; if a restart or rollback has already failed, do it immediately
+   while the API is available. If the API is unavailable, keep the agent and
+   issuer stopped until revocation can be performed. Repeat verification after
+   any database restore, since the restored database may contain old keys.
+3. Before allowing the agent to resume, verify that the *previous* key receives
+   `401 Unauthorized` at a client-authenticated endpoint. A non-mutating probe
+   is `POST /api/v1/jobs` with JSON body `{}` and that key as its bearer token:
+   the required `definition` is absent, so a valid key gets a validation error
+   (`422`) without creating a job, whereas a revoked key gets `401`. Do not put
+   the token on the command line, print it, or use a public GET or an editor-only
+   route for this check. Use a client reading the private key file. If the probe
+   does not return `401`, keep issuance/agent access stopped and investigate.
+4. Only then restart the issuer without `--allow-destructive` (or its previous
+   non-destructive version), rotate the local key if ordinary agent access is
+   desired, and confirm the new key is non-destructive in the editor's list.
+
+**Revocation boundary:** Changes to the key record take effect for subsequent
+authorization checks. They do not cancel already authorized in-flight requests
+(including chat actions) or jobs which have already been submitted or queued.
+Review and cancel outstanding work separately using the existing editor controls
+before resuming automation; a successful key revocation is not a job rollback.
+
 [job-skill]: https://api.camerapath.dev/skills/camera-path-job-execution/v1/SKILL.md
