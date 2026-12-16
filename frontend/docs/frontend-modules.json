@@ -2923,10 +2923,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-marker.tsx",
@@ -4183,10 +4183,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/depth-of-field/src/commands/add-depth-of-field-command.tsx",
@@ -4919,10 +4919,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/lidar/src/commands/add-lidar-command.tsx",
@@ -5255,10 +5255,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/playback/src/ui/controls.tsx",
@@ -6324,10 +6324,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/scene-models/src/ui/scene-objects-panel.tsx",
@@ -6709,10 +6709,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/features/trajectory/src/commands/remove-trajectory-command.tsx",
@@ -7373,10 +7373,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
@@ -7608,10 +7608,10 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/use-scene-interaction.ts",
-            "line": 6,
+            "line": 4,
             "column": 1
           },
-          "statePaths": [],
+          "statePaths": ["sceneInteraction"],
           "usages": [
             {
               "file": "packages/scene-runtime/src/interaction/scene-object-interactor.tsx",
@@ -7746,6 +7746,7 @@
             "desktopCommentDraft",
             "mobilePointSelection",
             "playback",
+            "sceneInteraction",
             "sceneInteraction.selectedTarget",
             "sceneInteraction.selectedTarget.kind",
             "tool"
@@ -7789,9 +7790,9 @@
             },
             {
               "file": "packages/store/src/use-scene-interaction.ts",
-              "line": 7,
-              "column": 10,
-              "expression": "useEditorStore(\n    useShallow((state) => ({\n      hoveredObjectId: state.sceneInteraction.hoveredObjectId,\n      selectedObjectId: readSelectedObjectId(state),\n      widget: state.sceneInteraction.widget,\n    })),\n  )"
+              "line": 5,
+              "column": 55,
+              "expression": "useEditorStore(\n    (state) => state.sceneInteraction,\n  )"
             }
           ]
         },
@@ -7924,14 +7925,5 @@
       "selectors": []
     }
   ],
-  "diagnostics": [
-    {
-      "severity": "warning",
-      "code": "unresolved-selector",
-      "file": "packages/store/src/use-scene-interaction.ts",
-      "line": 7,
-      "column": 10,
-      "message": "Cannot statically resolve this selector function."
-    }
-  ]
+  "diagnostics": []
 }
