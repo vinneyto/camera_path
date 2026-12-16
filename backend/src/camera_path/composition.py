@@ -17,7 +17,7 @@ from camera_path.services.telegram_bot import TelegramBot, TelegramSecondFactor
 API_PREFIX = "/api/v1"
 
 
-def _library_storage(configured: Settings) -> LibraryStorage:
+def make_library_storage(configured: Settings) -> LibraryStorage:
     if configured.library_storage == "s3":
         from camera_path.aws.library_storage import S3LibraryStorage
 
@@ -94,7 +94,7 @@ def with_infrastructure(
             repository=project_repository,
             owns_repository=repository is None,
             library_storage=(
-                library_storage if library_storage is not None else _library_storage(configured)
+                library_storage if library_storage is not None else make_library_storage(configured)
             ),
             second_factor=_second_factor(configured, telegram_bot),
             telegram_bot=telegram_bot,

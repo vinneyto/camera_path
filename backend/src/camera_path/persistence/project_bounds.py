@@ -13,7 +13,7 @@ _TRANSFORM_COLUMNS = {
     name: tuple(f"{name}_{axis}" for axis in axes)
     for name, axes in (("position", "xyz"), ("quaternion", "xyzw"), ("scale", "xyz"))
 }
-# Explicit 0045 schema projection so historical backfill does not depend on ORM definitions.
+# Explicit projections so historical backfills do not depend on ORM definitions.
 projects = sa.table("projects", sa.column("id"), sa.column("bbox", sa.JSON(none_as_null=True)))
 _objects = sa.table(
     "scene_objects",
@@ -33,15 +33,14 @@ _objects = sa.table(
 )
 _assets = sa.table("library_assets", *(sa.column(name) for name in ("id", "bbox", "status")))
 _files = sa.table(
-    "library_asset_files", *(sa.column(name) for name in ("asset_id", "id", "format"))
+    "library_asset_files", *(sa.column(name) for name in ("asset_id", "id", "format", "bbox"))
 )
-scene_bounds_inputs = sa.select(
+_scene_inputs = sa.select(
     _objects.c.id,
     _objects.c.project_id,
     _objects.c.parent_id,
     _objects.c.primitive,
     *(_objects.c[name] for columns in _TRANSFORM_COLUMNS.values() for name in columns),
-    sa.cast(_assets.c.bbox, sa.Text).label("asset_bbox"),
 ).select_from(
     _objects.outerjoin(
         _files,
@@ -49,6 +48,12 @@ scene_bounds_inputs = sa.select(
         & (_files.c.id == _objects.c.library_asset_file_id)
         & _files.c.format.in_(("ply", "sog", "glb")),
     ).outerjoin(_assets, (_assets.c.id == _files.c.asset_id) & (_assets.c.status == "ready"))
+)
+legacy_scene_bounds_inputs = _scene_inputs.add_columns(
+    sa.cast(_assets.c.bbox, sa.Text).label("asset_bbox")
+)
+scene_bounds_inputs = _scene_inputs.add_columns(
+    sa.cast(sa.case((_assets.c.id.is_not(None), _files.c.bbox)), sa.Text).label("asset_bbox")
 )
 
 # All three procedural geometries are centered unit shapes (frontend primitive-constants.ts).

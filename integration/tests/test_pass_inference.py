@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from test_chat_assets import PNG
 from test_cli_inference import PLY, WORKERS, attempt_path, pair, register, worker_request
+from test_library import gaussian_ply
 from test_pass_jobs import JOBS, definition, pass_, ref
 from websockets.sync.client import connect
 
@@ -22,12 +23,12 @@ def register_pass_worker(backend, bearer):
     )
 
 
-def stage(backend, bearer, path, attempt, fmt, content):
+def stage(backend, bearer, path, attempt, fmt, content, *, file_id="main"):
     data = {
         **attempt,
         "files": [
             {
-                "file_id": "main",
+                "file_id": file_id,
                 "format": fmt,
                 "size_bytes": len(content),
                 "sha256": hashlib.sha256(content).hexdigest(),
@@ -257,7 +258,7 @@ def test_worker_replaces_three_anchors_in_one_job(editor):
         for model in model_ids:
             route = f"{path}/passes/{model}"
             worker_request(b, bearer, "POST", route + "/start", json=attempt)
-            uploaded = stage(b, bearer, route, attempt, "ply", PLY)
+            uploaded = stage(b, bearer, route, attempt, "ply", gaussian_ply((0, 0, 0), (1, 1, 1)))
             data = manifest(attempt, model, uploaded, bbox={"min": [0, 0, 0], "max": [1, 1, 1]})
             asset = worker_request(b, bearer, "POST", route + "/publish", json=data).json()
             assets.append(asset["id"])

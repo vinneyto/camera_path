@@ -13,7 +13,7 @@ PRIOR = "20261213_0045"
 THREADS = "20261214_0046"
 WORKFLOW = "20261215_0047"
 SCENE_OBJECT = "20261215_0048"
-HEAD = "20261215_0049"
+MARKER_CONVERSIONS = "20261215_0049"
 
 
 @pytest.fixture
@@ -31,6 +31,12 @@ def test_backfill_existing_pins_and_preserve_first_note_on_roundtrip(
     path = tmp_path / "comments.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     config = migration_config
+    scripts = ScriptDirectory.from_config(config)
+    heads = scripts.get_heads()
+    assert len(heads) == 1
+    assert MARKER_CONVERSIONS in {
+        script.revision for script in scripts.iterate_revisions(heads[0], "base")
+    }
     command.upgrade(config, PRIOR)
 
     def tables(connection):
@@ -207,7 +213,7 @@ def test_conversion_migration_refuses_downgrade_with_archived_thread(
             "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
             "VALUES ('note','p',1,2,3,'Existing note')"
         )
-    command.upgrade(migration_config, HEAD)
+    command.upgrade(migration_config, MARKER_CONVERSIONS)
     with closing(sqlite3.connect(path)) as db, db:
         assert db.execute("SELECT text FROM comment_pins").fetchall() == [("Existing note",)]
         # Test the migration guard independently of the conversion service.
@@ -215,7 +221,9 @@ def test_conversion_migration_refuses_downgrade_with_archived_thread(
     with pytest.raises(RuntimeError, match="Restore raised comment threads"):
         command.downgrade(migration_config, SCENE_OBJECT)
     with closing(sqlite3.connect(path)) as db, db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(HEAD,)]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            (MARKER_CONVERSIONS,)
+        ]
         assert db.execute("SELECT anchor_id FROM archived_comment_threads").fetchall() == [("a",)]
         assert db.execute("SELECT * FROM marker_conversions").fetchall() == []
         db.execute("DELETE FROM archived_comment_threads WHERE anchor_id='a'")
@@ -229,9 +237,11 @@ def test_conversion_migration_refuses_downgrade_with_archived_thread(
         db.execute("DELETE FROM marker_conversions WHERE project_id='p'")
 
     command.downgrade(migration_config, SCENE_OBJECT)
-    command.upgrade(migration_config, HEAD)
-    with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(HEAD,)]
+    command.upgrade(migration_config, MARKER_CONVERSIONS)
+    with closing(sqlite3.connect(path)) as db, db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            (MARKER_CONVERSIONS,)
+        ]
         assert db.execute("SELECT revision FROM projects").fetchall() == [(7,)]
         assert db.execute("SELECT text FROM comment_pins").fetchall() == [("Existing note",)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

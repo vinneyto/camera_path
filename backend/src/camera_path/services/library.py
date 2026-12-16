@@ -30,6 +30,7 @@ from camera_path.services.library_metadata import (
     validate_thumbnail,
 )
 from camera_path.services.library_storage import LibraryStorage
+from camera_path.services.model_file_bounds import read_model_file_bounds, static_glb_bounds
 from camera_path.services.revisions import check_project_revision
 
 MAX_LIBRARY_FILE_BYTES = 2 * 1024**3
@@ -57,6 +58,7 @@ class LibraryAssetFile(BaseModel):
     size_bytes: int
     sha256: str | None = None
     download_url: str | None = None
+    bbox: BoundingBox | None = Field(default=None, description="Bounds in the file's model space.")
 
 
 class LibraryAsset(BaseModel):
@@ -144,6 +146,7 @@ class LibraryService:
                     size_bytes=file.size_bytes,
                     sha256=file.sha256,
                     download_url=url,
+                    bbox=file.bbox,
                 )
             )
         primary = next(f for f in record.files if f.is_primary)
@@ -348,10 +351,19 @@ class LibraryService:
         # Storage promotion can be retried if the database rejects the publication.
         if not await self.storage.finalize_upload(upload.object_key, upload.size_bytes):
             raise HTTPException(422, "Uploaded file is missing, incomplete or invalid")
+        bbox = None
         if upload.format in IMAGE_FORMATS:
             await blocking_io(lambda: self.validate_image(upload.object_key, upload.format))
-        if upload.format == "glb":
-            await blocking_io(lambda: self.validate_glb(upload.object_key, upload.size_bytes))
+        elif upload.format == "glb":
+            bbox = await blocking_io(
+                lambda: self.validate_glb(upload.object_key, upload.size_bytes)
+            )
+        else:
+            bbox = await blocking_io(
+                lambda: read_model_file_bounds(
+                    self.storage, upload.object_key, upload.format, upload.size_bytes
+                )
+            )
         await self.check_thumbnail(upload.thumbnail_key)
 
         async with self.repository.sessions.begin() as session:
@@ -369,19 +381,28 @@ class LibraryService:
                     or record.thumbnail_key != upload.thumbnail_key
                 ):
                     raise LibraryError("library_upload_changed", 409)
+                primary = next(file for file in record.files if file.is_primary)
+                if (primary.object_key, primary.format, primary.size_bytes) != (
+                    upload.object_key,
+                    upload.format,
+                    upload.size_bytes,
+                ):
+                    raise LibraryError("library_upload_changed", 409)
+                primary.bbox = bbox.model_dump(mode="json") if bbox else None
                 record.status = LibraryAssetStatus.READY
                 await session.flush()
         return await self._model(record, request)
 
-    def validate_glb(self, key: str, size: int) -> None:
+    def validate_glb(self, key: str, size: int) -> BoundingBox | None:
         try:
             with self.storage.open_reader(key) as stream:
-                validate_glb(stream, size)
+                document = validate_glb(stream, size)
         except (ValueError, RecursionError) as error:
             detail = str(error) if type(error) is ValueError else "Invalid GLB JSON or resource"
             raise HTTPException(422, detail) from error
         except FileNotFoundError as error:
             raise HTTPException(422, "Uploaded GLB file is missing") from error
+        return static_glb_bounds(document)
 
     def validate_image(self, key: str, file_format: str) -> None:
         from io import BytesIO

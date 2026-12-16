@@ -172,7 +172,7 @@ def _validate_scene(document: dict) -> None:
         raise ValueError("GLB default scene must contain a mesh")
 
 
-def validate_glb(stream: BinaryIO, size: int) -> None:
+def validate_glb(stream: BinaryIO, size: int) -> dict:
     signature, version, total = struct.unpack("<4sII", _read(stream, 12))
     if signature != b"glTF" or version != 2 or total != size:
         raise ValueError("Expected a complete glTF 2.0 binary file")
@@ -199,3 +199,4 @@ def validate_glb(stream: BinaryIO, size: int) -> None:
             raise ValueError("Invalid GLB binary chunk")
     _validate_resources(document, binary_length)
     _validate_scene(document)
+    return document

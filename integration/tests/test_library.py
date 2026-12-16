@@ -1,7 +1,18 @@
+import struct
+
 import pytest
 
 PLY = b"ply\nformat ascii 1.0\nelement vertex 0\nend_header\n"
 SOG = b"PK\x03\x04integration-fixture"
+
+
+def gaussian_ply(*points):
+    fields = "x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3"
+    header = f"ply\nformat binary_little_endian 1.0\nelement vertex {len(points)}\n"
+    header += "".join(f"property float {name}\n" for name in fields.split()) + "end_header\n"
+    return header.encode() + b"".join(
+        struct.pack("<14f", *point, 0, 0, 0, 1, -3, -3, -3, 1, 0, 0, 0) for point in points
+    )
 
 
 def upload(b, data=PLY, fmt="ply"):

@@ -5,9 +5,12 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { BoundingBox } from './boundingBox';
 import type { LibraryAssetFileFormat } from './libraryAssetFileFormat';
 
 export interface LibraryAssetFile {
+  /** Bounds in the file's model space. */
+  bbox?: BoundingBox | null;
   download_url?: string | null;
   format: LibraryAssetFileFormat;
   id: string;
