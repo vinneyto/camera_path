@@ -6855,6 +6855,7 @@
         "apps/host/src/composition/feature-pages.ts",
         "apps/host/src/composition/feature-slots.ts",
         "apps/host/src/providers/application-ui.tsx",
+        "apps/host/src/providers/get-app-accent-contrast-color.ts",
         "apps/host/src/providers/project-providers.tsx",
         "apps/host/src/providers/user-settings-provider.tsx",
         "apps/host/src/server/normalize-authentik-return-path.ts",
@@ -7031,7 +7032,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 41,
+              "line": 47,
               "column": 12,
               "expression": "actions.cancel"
             }
@@ -7049,7 +7050,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 20,
+              "line": 21,
               "column": 5,
               "expression": "actions.restoreAccentColor"
             }
@@ -7067,7 +7068,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 19,
+              "line": 20,
               "column": 5,
               "expression": "actions.restoreDesktopChatVisibility"
             }
@@ -7085,7 +7086,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 37,
+              "line": 43,
               "column": 5,
               "expression": "actions.setCanEdit"
             }
@@ -7103,7 +7104,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 16,
+              "line": 17,
               "column": 36,
               "expression": "createUserSettingsActions"
             },
@@ -7127,7 +7128,7 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 40,
+              "line": 46,
               "column": 10,
               "expression": "actions.load"
             }
@@ -7225,7 +7226,7 @@
             },
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 17,
+              "line": 18,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -7539,9 +7540,21 @@
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 24,
-              "column": 9,
+              "line": 23,
+              "column": 22,
               "expression": "store.getState().userSettings.accentColor"
+            },
+            {
+              "file": "apps/host/src/providers/user-settings-provider.tsx",
+              "line": 25,
+              "column": 41,
+              "expression": "accent"
+            },
+            {
+              "file": "apps/host/src/providers/user-settings-provider.tsx",
+              "line": 28,
+              "column": 35,
+              "expression": "accent"
             }
           ]
         }

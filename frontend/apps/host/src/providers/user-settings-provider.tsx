@@ -9,6 +9,7 @@ import {
   UserSettingsStoreProvider,
 } from "@camera-path/store";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { getAppAccentContrastColor } from "./get-app-accent-contrast-color";
 
 /** Host owns one settings store/action set for the whole application. */
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
@@ -18,11 +19,15 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     actions.restoreDesktopChatVisibility();
     actions.restoreAccentColor();
-    const updateAccent = () =>
-      document.documentElement.style.setProperty(
-        "--app-accent",
-        store.getState().userSettings.accentColor,
+    const updateAccent = () => {
+      const accent = store.getState().userSettings.accentColor;
+      const style = document.documentElement.style;
+      style.setProperty("--app-accent", accent);
+      style.setProperty(
+        "--app-accent-contrast",
+        getAppAccentContrastColor(accent),
       );
+    };
     updateAccent();
     const unsubscribe = store.subscribe((state, previous) => {
       if (state.userSettings.accentColor !== previous.userSettings.accentColor)
@@ -31,6 +36,7 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       unsubscribe();
       document.documentElement.style.removeProperty("--app-accent");
+      document.documentElement.style.removeProperty("--app-accent-contrast");
     };
   }, [actions, store]);
   useLayoutEffect(() => {

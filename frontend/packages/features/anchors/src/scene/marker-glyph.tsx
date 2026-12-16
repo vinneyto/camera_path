@@ -56,7 +56,7 @@ export function MarkerGlyph({
         cy={10}
         r={3}
         fill={body}
-        stroke={stroke}
+        stroke="var(--app-accent-contrast)"
         opacity={anchor ? 1 : 0}
         className="transition-[opacity,fill,stroke] duration-150 motion-reduce:transition-none"
       />

@@ -21,6 +21,7 @@
   --border: oklch(0.88 0.008 70);
   --input: oklch(0.84 0.01 70);
   --app-accent: #c57642;
+  --app-accent-contrast: #000000;
   --ring: var(--app-accent);
   --chart-speed: #4563ff;
   --chart-aim: #13a4a8;
