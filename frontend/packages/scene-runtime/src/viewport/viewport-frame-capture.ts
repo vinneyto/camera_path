@@ -1,0 +1,55 @@
+import type { CommentAnnotationCreate } from "@camera-path/types/api";
+
+export type CapturedSceneFrame = Pick<
+  CommentAnnotationCreate,
+  "css_width" | "css_height" | "view_matrix" | "projection_matrix" | "ndc_depth"
+> & { pixels: HTMLCanvasElement };
+
+type Capture = () => CapturedSceneFrame;
+
+/** One queued snapshot, resolved only by the mounted viewport's rendered frame. */
+export class ViewportFrameCapture {
+  private pending?: {
+    finish: (capture?: Capture) => void;
+    invalidate: () => void;
+  };
+  private invalidate?: () => void;
+
+  connect(invalidate: () => void) {
+    this.invalidate = invalidate;
+    return () => {
+      if (this.invalidate !== invalidate) return;
+      this.invalidate = undefined;
+      this.pending?.finish();
+    };
+  }
+
+  request(signal: AbortSignal): Promise<CapturedSceneFrame> {
+    return new Promise((resolve, reject) => {
+      if (!this.invalidate || signal.aborted || this.pending) {
+        reject(new Error("The scene frame is not ready to capture."));
+        return;
+      }
+      const abort = () => finish();
+      const timer = setTimeout(abort, 4000);
+      const finish = (capture?: Capture) => {
+        this.pending = undefined;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        try {
+          if (!capture) throw new Error("Could not capture the scene frame.");
+          resolve(capture());
+        } catch (error) {
+          reject(error);
+        }
+      };
+      this.pending = { finish, invalidate: this.invalidate };
+      signal.addEventListener("abort", abort, { once: true });
+      this.pending.invalidate();
+    });
+  }
+
+  accept(capture: Capture) {
+    this.pending?.finish(capture);
+  }
+}

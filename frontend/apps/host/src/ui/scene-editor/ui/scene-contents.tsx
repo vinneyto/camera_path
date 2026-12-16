@@ -11,6 +11,7 @@ import {
 } from "@camera-path/scene-runtime/surface";
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState, useProjectId } from "@camera-path/store";
@@ -95,6 +96,7 @@ export function SceneContents({
         }}
       >
         <TrajectoryPoseProvider trajectory={trajectory}>
+          <SceneFrameCapture />
           <SceneHoverEffect />
           <SceneSelectEffect />
           <Slot name="project.scene" />
