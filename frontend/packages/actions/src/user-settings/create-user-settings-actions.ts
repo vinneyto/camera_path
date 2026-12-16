@@ -13,6 +13,7 @@ import { readEditorSettings } from "./read-editor-settings";
 
 const ACCENT_COLOR_KEY = "camera-path-accent-color";
 const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
+const REFRAME_COMMENTS_KEY = "camera-path-always-reframe-desktop-comments";
 
 /** Persistence, mutation status and renderer reloads belong to actions, not selectors. */
 export function createUserSettingsActions(store: UserSettingsStoreApi) {
@@ -169,6 +170,27 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
         );
       } catch {
         // The user's choice still applies for this application session.
+      }
+    },
+    restoreAlwaysReframeDesktopComments() {
+      try {
+        patch({
+          alwaysReframeDesktopComments:
+            window.localStorage.getItem(REFRAME_COMMENTS_KEY) === "true",
+        });
+      } catch {
+        // Keep the default when browser storage is unavailable.
+      }
+    },
+    setAlwaysReframeDesktopComments(alwaysReframeDesktopComments: boolean) {
+      patch({ alwaysReframeDesktopComments });
+      try {
+        window.localStorage.setItem(
+          REFRAME_COMMENTS_KEY,
+          String(alwaysReframeDesktopComments),
+        );
+      } catch {
+        // The current application session still uses the selected preference.
       }
     },
     setCanEdit(value: boolean) {

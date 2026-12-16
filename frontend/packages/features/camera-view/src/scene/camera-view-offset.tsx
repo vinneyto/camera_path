@@ -3,6 +3,7 @@ import {
   useDesktopCommentFrame,
   usePointFrame,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useUserSettings } from "@camera-path/store";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useState } from "react";
 import { Vector3, type PerspectiveCamera } from "three";
@@ -20,6 +21,7 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
   const invalidate = useThree((state) => state.invalidate);
   const frame = usePointFrame();
   const panel = useDesktopCommentFrame();
+  const { alwaysReframeDesktopComments } = useUserSettings();
   const [position] = useState(() => new Vector3());
   const [desktopPosition] = useState(() => new Vector3());
 
@@ -47,7 +49,16 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
         bottomInset,
       );
     invalidate();
-  }, [bottomInset, camera, frame, height, invalidate, panel, width]);
+  }, [
+    alwaysReframeDesktopComments,
+    bottomInset,
+    camera,
+    frame,
+    height,
+    invalidate,
+    panel,
+    width,
+  ]);
 
   // OrbitControls runs at -1; project the marker with that frame's updated camera.
   useFrame(({ camera: currentCamera, size: currentSize, gl }) => {
@@ -80,6 +91,7 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
             right: (panel.right - rect.left) * scaleX,
             top: (panel.top - rect.top) * scaleY,
             bottom: (panel.bottom - rect.top) * scaleY,
+            alwaysReframe: alwaysReframeDesktopComments,
             markerHalfWidth: panel.markerHalfExtent * scaleX,
             markerHalfHeight: panel.markerHalfExtent * scaleY,
           }

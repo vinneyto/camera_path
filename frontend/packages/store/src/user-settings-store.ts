@@ -5,6 +5,7 @@ export const DEFAULT_ACCENT_COLOR = "#c57642";
 export interface UserSettingsState {
   userSettings: {
     desktopChatVisible: boolean;
+    alwaysReframeDesktopComments: boolean;
     accentColor: string;
     webGpuTileRenderer: boolean;
     showGrid: boolean;
@@ -22,6 +23,7 @@ export function createUserSettingsStore(): UserSettingsStoreApi {
   return createStore<UserSettingsState>(() => ({
     userSettings: {
       desktopChatVisible: true,
+      alwaysReframeDesktopComments: false,
       accentColor: DEFAULT_ACCENT_COLOR,
       webGpuTileRenderer: false,
       showGrid: true,

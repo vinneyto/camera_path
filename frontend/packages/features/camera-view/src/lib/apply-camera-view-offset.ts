@@ -1,7 +1,5 @@
 import { MathUtils, type PerspectiveCamera, type Vector3 } from "three";
 
-const desktopCorrected = new WeakSet<PerspectiveCamera>();
-
 export function applyCameraViewOffset(
   camera: PerspectiveCamera,
   viewportWidth: number,
@@ -21,12 +19,11 @@ export function applyCameraViewOffset(
     bottom: number;
     markerHalfWidth: number;
     markerHalfHeight: number;
+    alwaysReframe?: boolean;
   },
 ) {
-  const restoreBaseline = desktopCorrected.delete(camera);
   if (viewportWidth <= 0 || viewportHeight <= 0) {
     if (camera.view?.enabled) camera.clearViewOffset();
-    else if (restoreBaseline) camera.updateProjectionMatrix();
     return;
   }
 
@@ -57,41 +54,21 @@ export function applyCameraViewOffset(
       }
     }
   }
-  // The timeline and mobile sheet own the lens view. Rebuild that baseline
-  // before measuring desktop overlap, never using a previous X correction.
-  const view = camera.view;
-  if (!offsetY) {
-    if (view?.enabled) camera.clearViewOffset();
-    else if (restoreBaseline) camera.updateProjectionMatrix();
-  } else if (
-    !view?.enabled ||
-    view.fullWidth !== viewportWidth ||
-    view.fullHeight !== viewportHeight ||
-    view.offsetX !== 0 ||
-    view.offsetY !== offsetY ||
-    view.width !== viewportWidth ||
-    view.height !== viewportHeight
-  ) {
-    camera.setViewOffset(
-      viewportWidth,
-      viewportHeight,
-      0,
-      offsetY,
-      viewportWidth,
-      viewportHeight,
-    );
-  } else if (restoreBaseline) {
-    camera.updateProjectionMatrix();
-  }
-  if (panel) {
+  // Measure desktop framing in the unshifted lens with only the timeline
+  // offset. Neither the previous view offset nor a previous camera matrix
+  // participates in this calculation, so repeated frames cannot oscillate.
+  let offsetX = 0;
+  if (panel && !focus) {
     const left = Math.max(0, panel.left);
     const right = Math.min(viewportWidth, panel.right);
     const top = Math.max(0, panel.top);
-    const bottom = Math.min(viewportHeight - clampedBottomInset, panel.bottom);
+    const visibleBottom = viewportHeight - clampedBottomInset;
+    const bottom = Math.min(visibleBottom, panel.bottom);
     if (
       right > left &&
       bottom > top &&
-      viewportWidth - right >= panel.markerHalfWidth * 2
+      viewportWidth - right >= panel.markerHalfWidth * 2 &&
+      visibleBottom >= panel.markerHalfHeight * 2
     ) {
       camera.updateWorldMatrix(true, false);
       const { x, y, z } = panel.position;
@@ -100,25 +77,63 @@ export function applyCameraViewOffset(
       if (depth >= camera.near && depth <= camera.far) {
         const cameraX = m[0] * x + m[4] * y + m[8] * z + m[12];
         const cameraY = m[1] * x + m[5] * y + m[9] * z + m[13];
-        const p = camera.projectionMatrix.elements;
+        const slope =
+          Math.tan(MathUtils.degToRad(camera.fov) / 2) / camera.zoom;
+        // setViewOffset uses the full viewport aspect. Three's film offset
+        // shifts the left frustum plane by near * filmOffset / filmWidth.
+        const aspect = viewportWidth / viewportHeight;
+        const filmWidth = camera.filmGauge * Math.min(aspect, 1);
         const pinX =
-          ((1 + (p[0] * cameraX) / depth - p[8]) * viewportWidth) / 2;
+          ((1 +
+            (cameraX / depth - camera.filmOffset / filmWidth) /
+              (slope * aspect)) *
+            viewportWidth) /
+          2;
         const pinY =
-          ((1 - (p[5] * cameraY) / depth + p[9]) * viewportHeight) / 2;
-        if (
+          ((1 - cameraY / (depth * slope)) * viewportHeight) / 2 - offsetY;
+        const covered =
           pinX + panel.markerHalfWidth > left &&
           pinX - panel.markerHalfWidth < right &&
           pinY + panel.markerHalfHeight > top &&
-          pinY - panel.markerHalfHeight < bottom
+          pinY - panel.markerHalfHeight < bottom;
+        if (
+          Number.isFinite(pinX) &&
+          Number.isFinite(pinY) &&
+          pinY - panel.markerHalfHeight >= 0 &&
+          pinY + panel.markerHalfHeight <= visibleBottom &&
+          (covered || panel.alwaysReframe)
         ) {
           const targetX = (right + viewportWidth) / 2;
-          // A perspective camera has clip.w = -view.z. Changing this one
-          // coefficient translates NDC X without changing the lens or pose.
-          p[8] -= (2 * (targetX - pinX)) / viewportWidth;
-          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-          desktopCorrected.add(camera);
+          const correction = pinX - targetX;
+          // A positive view offset moves the projected point to the left.
+          if (Math.abs(correction) > 1e-6) offsetX = correction;
         }
       }
     }
+  }
+
+  // This is the single projection owner. Set both offsets at once with a
+  // full-size render window; Three updates the projection and inverse.
+  const view = camera.view;
+  if (!offsetX && !offsetY) {
+    if (view?.enabled) camera.clearViewOffset();
+  } else if (
+    !view?.enabled ||
+    view.fullWidth !== viewportWidth ||
+    view.fullHeight !== viewportHeight ||
+    view.offsetX !== offsetX ||
+    view.offsetY !== offsetY ||
+    view.width !== viewportWidth ||
+    view.height !== viewportHeight ||
+    camera.aspect !== viewportWidth / viewportHeight
+  ) {
+    camera.setViewOffset(
+      viewportWidth,
+      viewportHeight,
+      offsetX,
+      offsetY,
+      viewportWidth,
+      viewportHeight,
+    );
   }
 }

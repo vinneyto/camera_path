@@ -26,7 +26,6 @@ it("corrects a partially covered marker once, and restores only the horizontal c
     aspect: camera.aspect,
     fov: camera.fov,
     zoom: camera.zoom,
-    view: { ...camera.view },
   };
   const baselinePin = pin.clone().project(camera);
   const pinX = x(pin, camera);
@@ -73,6 +72,16 @@ it("corrects a partially covered marker once, and restores only the horizontal c
   expect(camera.matrixWorld.equals(pose)).toBe(true);
   expect(pin.equals(world)).toBe(true);
   expect(camera).toMatchObject(lens);
+  expect(camera.view).toMatchObject({
+    enabled: true,
+    fullWidth: width,
+    fullHeight: height,
+    width,
+    height,
+    offsetX: expect.any(Number),
+    offsetY: timeline / 2,
+  });
+  expect(camera.view?.offsetX).toBeCloseTo(pinX - (width + panel.right) / 2);
   const projected = pin.clone().project(camera);
   const raycaster = new Raycaster();
   raycaster.setFromCamera(new Vector2(projected.x, projected.y), camera);
@@ -107,5 +116,109 @@ it("does not shift a marker that passes above the actual panel or is behind the 
       position,
     });
     expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  }
+});
+
+it.each([0, timeline])(
+  "always reframes a clear point, restores defaults on toggle/close and stays stable (timeline %s)",
+  (inset) => {
+    const camera = new PerspectiveCamera(50, width / height, 0.1, 200);
+    camera.zoom = 1.3;
+    camera.filmOffset = -3;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const pin = new Vector3(1, 0, -6);
+    const panel = {
+      position: pin,
+      left: 12,
+      right: 350,
+      top: 12,
+      bottom: height - inset,
+      markerHalfWidth: 16,
+      markerHalfHeight: 16,
+    };
+    applyCameraViewOffset(camera, width, height, inset);
+    const baseline = camera.projectionMatrix.clone();
+    const baselineX = x(pin, camera);
+    expect(baselineX).toBeGreaterThan(panel.right + panel.markerHalfWidth);
+    const pose = camera.matrixWorld.clone();
+    applyCameraViewOffset(camera, width, height, inset, undefined, panel);
+    expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+    const always = { ...panel, alwaysReframe: true };
+    const target = (width + panel.right) / 2;
+    applyCameraViewOffset(camera, width, height, inset, undefined, always);
+    expect(x(pin, camera)).toBeCloseTo(target, 10);
+    const corrected = camera.projectionMatrix.clone();
+    for (let i = 0; i < 10; i++) {
+      applyCameraViewOffset(camera, width, height, inset, undefined, always);
+      expect(camera.projectionMatrix.equals(corrected)).toBe(true);
+    }
+    expect(camera.matrixWorld.equals(pose)).toBe(true);
+    expect(camera.view?.offsetX).toBeCloseTo(baselineX - target);
+    expect(camera.view?.offsetY).toBe(inset / 2);
+    // Switch to a different comment while the panel stays open.
+    const other = new Vector3(-1, 0.2, -6);
+    applyCameraViewOffset(camera, width, height, inset, undefined, {
+      ...always,
+      position: other,
+    });
+    expect(x(other, camera)).toBeCloseTo(target, 10);
+    applyCameraViewOffset(camera, width, height, inset, undefined, panel);
+    expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+    applyCameraViewOffset(camera, width, height, inset, undefined, always);
+    applyCameraViewOffset(camera, width, height, inset);
+    expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+    expect(camera.view?.enabled ? camera.view.offsetX : 0).toBe(0);
+  },
+);
+
+it("uses the current camera and viewport after orbit and resize; does not frame invalid or unfit points", () => {
+  const camera = new PerspectiveCamera(45, width / height, 0.1, 100);
+  camera.position.set(1, 1, 5);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const position = new Vector3(0, 0, 0);
+  const panel = {
+    position,
+    left: 12,
+    right: 350,
+    top: 12,
+    bottom: 600,
+    markerHalfWidth: 16,
+    markerHalfHeight: 16,
+    alwaysReframe: true,
+  };
+  applyCameraViewOffset(camera, width, height, 0, undefined, panel);
+  expect(x(position, camera)).toBeCloseTo((width + panel.right) / 2);
+  camera.position.set(3, 2, 6);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const newWidth = 1000;
+  const newHeight = 700;
+  applyCameraViewOffset(camera, newWidth, newHeight, 100, undefined, panel);
+  expect(camera.view).toMatchObject({
+    fullWidth: newWidth,
+    fullHeight: newHeight,
+    width: newWidth,
+    height: newHeight,
+    offsetY: 50,
+  });
+  expect(((position.clone().project(camera).x + 1) * newWidth) / 2).toBeCloseTo(
+    (newWidth + panel.right) / 2,
+  );
+  for (const invalid of [
+    {
+      ...panel,
+      position: new Vector3(0, 0, 10).applyMatrix4(camera.matrixWorld),
+    },
+    {
+      ...panel,
+      position: new Vector3(0, 100, -10).applyMatrix4(camera.matrixWorld),
+    },
+    { ...panel, right: newWidth - 10 },
+  ]) {
+    applyCameraViewOffset(camera, newWidth, newHeight, 100, undefined, invalid);
+    expect(camera.view?.offsetX).toBe(0);
+    expect(camera.view?.offsetY).toBe(50);
   }
 });

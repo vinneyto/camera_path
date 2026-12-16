@@ -17,6 +17,7 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [actions] = useState(() => createUserSettingsActions(store));
   const { canEdit } = useAuth();
   useLayoutEffect(() => {
+    actions.restoreAlwaysReframeDesktopComments();
     actions.restoreDesktopChatVisibility();
     actions.restoreAccentColor();
     const updateAccent = () => {
