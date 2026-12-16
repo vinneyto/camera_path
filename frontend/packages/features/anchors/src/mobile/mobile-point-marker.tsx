@@ -71,6 +71,7 @@ export function MobilePointMarker({
     >
       {text !== undefined ? (
         <button
+          data-scene-marker
           id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
@@ -130,6 +131,7 @@ export function MobilePointMarker({
         </button>
       ) : (
         <span
+          data-scene-marker
           aria-hidden="true"
           className="pointer-events-none grid place-items-center rounded-full bg-background text-primary shadow-lg"
           style={{

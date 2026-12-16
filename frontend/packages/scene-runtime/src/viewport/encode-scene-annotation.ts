@@ -6,9 +6,26 @@ import { paintAnnotationStrokes } from "./paint-annotation-strokes";
 import type { CapturedSceneFrame } from "./viewport-frame-capture";
 
 export function encodeSceneAnnotation(
-  { pixels, ...view }: CapturedSceneFrame,
+  frame: CapturedSceneFrame,
   strokes: CommentStroke[],
 ): CommentAnnotationCreate {
+  // Only the image and replay metadata are serialized. Marker DOM snapshots
+  // are presentation-only and never enter the PNG/thumbnail or request body.
+  const {
+    pixels,
+    css_width,
+    css_height,
+    view_matrix,
+    projection_matrix,
+    ndc_depth,
+  } = frame;
+  const view = {
+    css_width,
+    css_height,
+    view_matrix,
+    projection_matrix,
+    ndc_depth,
+  };
   const canvas = pixels.ownerDocument.createElement("canvas");
   const prefix = "data:image/png;base64,";
   // Leave room for stroke metadata, text and the rest of the 4 MB JSON body.

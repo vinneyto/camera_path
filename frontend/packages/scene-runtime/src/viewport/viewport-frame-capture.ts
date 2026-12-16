@@ -1,9 +1,19 @@
 import type { CommentAnnotationCreate } from "@camera-path/types/api";
 
+export interface CapturedMarkerOverlay {
+  /** Normalized center in the original captured viewport, not the live camera. */
+  x: number;
+  y: number;
+  element: HTMLElement;
+}
+
 export type CapturedSceneFrame = Pick<
   CommentAnnotationCreate,
   "css_width" | "css_height" | "view_matrix" | "projection_matrix" | "ndc_depth"
-> & { pixels: HTMLCanvasElement };
+> & {
+  pixels: HTMLCanvasElement;
+  markerOverlays?: readonly CapturedMarkerOverlay[];
+};
 
 type Capture = () => CapturedSceneFrame;
 

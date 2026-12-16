@@ -107,7 +107,7 @@ export function AnchorMarkerContent({
         style={{ pointerEvents: "none" }}
         zIndexRange={ANCHOR_ICON_Z_INDEX_RANGE}
       >
-        <div className="relative size-0 select-none">
+        <div data-scene-marker className="relative size-0 select-none">
           {generationPending && <AnchorGenerationIndicator />}
           <MarkerIcon
             aria-hidden

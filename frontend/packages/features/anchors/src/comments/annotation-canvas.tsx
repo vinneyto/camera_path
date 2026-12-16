@@ -12,6 +12,8 @@ import {
   type SetStateAction,
 } from "react";
 
+import { AnnotationMarkerOverlays } from "./annotation-marker-overlays";
+
 export interface AnnotationCanvasProps {
   frame: CapturedSceneFrame;
   strokes: CommentStroke[];
@@ -129,6 +131,7 @@ export function AnnotationCanvas({
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-background [&>canvas]:size-full"
       />
+      <AnnotationMarkerOverlays overlays={frame.markerOverlays} />
       <canvas
         ref={marks}
         aria-label="Annotation canvas"
