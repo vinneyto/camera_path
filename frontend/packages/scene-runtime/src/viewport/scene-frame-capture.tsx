@@ -21,6 +21,9 @@ export function SceneFrameCapture() {
     function capture() {
       frameCapture.accept(() => {
         const { gl, camera } = get();
+        if (!registerAfterRender && gl.getContext().isContextLost()) {
+          throw new Error("The scene graphics context was lost.");
+        }
         return copySceneFrame(gl.domElement, camera);
       });
     }

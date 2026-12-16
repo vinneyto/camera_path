@@ -1,8 +1,10 @@
 "use client";
 
 import {
-  appendCommentThreadMessage,
-  createCommentThread,
+  getAppendCommentThreadMessageUrl,
+  getCreateCommentThreadUrl,
+  getListLibraryAssetsQueryKey,
+  type createCommentThreadResponse,
   type getCommentThreadResponseSuccess,
   type listCommentPinsResponseSuccess,
 } from "@camera-path/api/client/generated/client";
@@ -10,6 +12,8 @@ import {
   ApiError,
   getLatestObservedProjectRevision,
   getProjectRevision,
+  orvalFetchWithReviewedRevision,
+  ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
@@ -29,6 +33,7 @@ export function useSubmitCommentThreadMessage() {
   const client = useQueryClient();
   // Recovery resubmits the same immutable submission, even after changing pins.
   const originalRevisions = useRef(new WeakMap<Submission, number>());
+  const wireRevisions = useRef(new WeakMap<Submission, number>());
 
   function revision(headers: Headers) {
     return Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1] ?? -1);
@@ -43,24 +48,47 @@ export function useSubmitCommentThreadMessage() {
       projectId: string;
       submission: Submission;
     }) => {
-      // Capture the same If-Match the generated transport will use below.
-      const expectedRevision = getProjectRevision(projectId);
-      if (
-        expectedRevision !== undefined &&
-        !originalRevisions.current.has(submission)
-      ) {
+      // Reconcile an ambiguous outcome against the revision actually sent.
+      // Only a definitive revision conflict permits replacing that revision.
+      const expectedRevision =
+        (submission.body.annotation && wireRevisions.current.get(submission)) ||
+        getProjectRevision(projectId);
+      if (expectedRevision === undefined) {
+        throw new ProjectRevisionUnavailableError(
+          "Project revision is unavailable; reload the project before editing.",
+        );
+      }
+      if (!originalRevisions.current.has(submission)) {
         originalRevisions.current.set(submission, expectedRevision);
       }
-      const response =
+      wireRevisions.current.set(submission, expectedRevision);
+      const url =
         submission.kind === "create"
-          ? await createCommentThread(projectId, submission.body)
-          : await appendCommentThreadMessage(
-              projectId,
-              submission.pinId,
-              submission.body,
-            );
-      if (response.status !== 201) throw new Error("Could not save comment");
-      return { response, expectedRevision };
+          ? getCreateCommentThreadUrl(projectId)
+          : getAppendCommentThreadMessageUrl(projectId, submission.pinId);
+      const session = client.getQueryData(["editor-session"]);
+      try {
+        const response =
+          await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
+            url,
+            {
+              method: "POST",
+              headers: { "If-Match": `"${expectedRevision}"` },
+              body: JSON.stringify(submission.body),
+            },
+          );
+        if (response.status !== 201) throw new Error("Could not save comment");
+        return { response, expectedRevision, session };
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          error.payload?.code === "revision_conflict"
+        ) {
+          wireRevisions.current.delete(submission);
+          originalRevisions.current.delete(submission);
+        }
+        throw error;
+      }
     },
     onSuccess: async (
       {
@@ -69,6 +97,7 @@ export function useSubmitCommentThreadMessage() {
           headers,
         },
         expectedRevision,
+        session,
       },
       { projectId, submission },
     ) => {
@@ -90,6 +119,7 @@ export function useSubmitCommentThreadMessage() {
       await client.cancelQueries({ queryKey, exact: true });
       const failure = client.getQueryState(queryKey)?.error;
       if (
+        session !== client.getQueryData(["editor-session"]) ||
         confirmed < getLatestObservedProjectRevision(projectId) ||
         (failure instanceof ApiError && failure.status === 404)
       )
@@ -117,6 +147,11 @@ export function useSubmitCommentThreadMessage() {
       );
     },
     onSettled: (result, _error, { projectId, submission }) => {
+      if (result?.response.data.message.annotation) {
+        void client.invalidateQueries({
+          queryKey: getListLibraryAssetsQueryKey(),
+        });
+      }
       const pinId =
         result?.response.data.pin.id ??
         (submission.kind === "append" ? submission.pinId : undefined);

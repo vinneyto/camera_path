@@ -9,7 +9,7 @@ import { useDesktopCommentSelection } from "@camera-path/store";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { useEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SIZE } from "../constants";
-import { DesktopCommentPanel } from "./desktop-comment-panel";
+
 import { DesktopCommentRecovery } from "./desktop-comment-recovery";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useDesktopCommentSubmission } from "./use-desktop-comment-submission";
@@ -74,35 +74,29 @@ export function DesktopCommentOverlay() {
       ? deletion.error.message || "Could not delete the comment."
       : undefined;
   return (
-    <DesktopCommentPanel
-      title={draft ? "New comment" : "Comment thread"}
-      position={draft?.hit.position ?? pin?.position}
-      markerHalfExtent={MOBILE_POINT_MARKER_SIZE[selection.kind] / 2}
-      returnFocusId={
+    <DesktopCommentThread
+      key={
         selection.kind === "comment"
-          ? `desktop-comment-pin-${selection.id}`
-          : undefined
+          ? `pin:${selection.id}:${canEdit}`
+          : `draft:${selection.hit.position.join(",")}`
       }
-      onClose={() => closeDesktopComment(selection)}
-      onDelete={canEdit && pin ? deletePin : undefined}
-      deleting={deletion.isPending}
-    >
-      {deleteError && (
-        <p role="alert" className="shrink-0 px-3 pt-2 text-xs text-destructive">
-          {deleteError}
-        </p>
-      )}
-      <DesktopCommentThread
-        key={
+      selection={selection}
+      pin={pin}
+      canEdit={canEdit}
+      submission={submission}
+      deleteError={deleteError}
+      panel={{
+        title: draft ? "New comment" : "Comment thread",
+        position: draft?.hit.position ?? pin?.position,
+        markerHalfExtent: MOBILE_POINT_MARKER_SIZE[selection.kind] / 2,
+        returnFocusId:
           selection.kind === "comment"
-            ? `pin:${selection.id}:${canEdit}`
-            : `draft:${selection.hit.position.join(",")}`
-        }
-        selection={selection}
-        pin={pin}
-        canEdit={canEdit}
-        submission={submission}
-      />
-    </DesktopCommentPanel>
+            ? `desktop-comment-pin-${selection.id}`
+            : undefined,
+        onClose: () => closeDesktopComment(selection),
+        onDelete: canEdit && pin ? deletePin : undefined,
+        deleting: deletion.isPending,
+      }}
+    />
   );
 }

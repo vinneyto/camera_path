@@ -9,10 +9,7 @@ type Capture = () => CapturedSceneFrame;
 
 /** One queued snapshot, resolved only by the mounted viewport's rendered frame. */
 export class ViewportFrameCapture {
-  private pending?: {
-    finish: (capture?: Capture) => void;
-    invalidate: () => void;
-  };
+  private pending?: (capture?: Capture) => void;
   private invalidate?: () => void;
 
   connect(invalidate: () => void) {
@@ -20,7 +17,7 @@ export class ViewportFrameCapture {
     return () => {
       if (this.invalidate !== invalidate) return;
       this.invalidate = undefined;
-      this.pending?.finish();
+      this.pending?.();
     };
   }
 
@@ -43,13 +40,13 @@ export class ViewportFrameCapture {
           reject(error);
         }
       };
-      this.pending = { finish, invalidate: this.invalidate };
+      this.pending = finish;
       signal.addEventListener("abort", abort, { once: true });
-      this.pending.invalidate();
+      this.invalidate();
     });
   }
 
   accept(capture: Capture) {
-    this.pending?.finish(capture);
+    this.pending?.(capture);
   }
 }

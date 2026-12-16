@@ -6,6 +6,7 @@ import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
+import { Pencil, X } from "lucide-react";
 import {
   useEffectEvent,
   useLayoutEffect,
@@ -14,7 +15,13 @@ import {
   type FormEvent,
 } from "react";
 import { DesktopCommentHistory } from "./desktop-comment-history";
+import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
+import {
+  DesktopCommentPanel,
+  type DesktopCommentPanelProps,
+} from "./desktop-comment-panel";
 import { DesktopCommentRecovery } from "./desktop-comment-recovery";
+import { useDesktopAnnotation } from "./use-desktop-annotation";
 import type { DesktopCommentSubmission } from "./use-desktop-comment-submission";
 
 interface DesktopCommentThreadProps {
@@ -22,6 +29,8 @@ interface DesktopCommentThreadProps {
   pin: CommentPin | undefined;
   canEdit: boolean;
   submission: DesktopCommentSubmission;
+  panel: Omit<DesktopCommentPanelProps, "children" | "onEscape">;
+  deleteError?: string;
 }
 
 export function DesktopCommentThread({
@@ -29,10 +38,16 @@ export function DesktopCommentThread({
   pin,
   canEdit,
   submission,
+  panel,
+  deleteError,
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin } = submission;
+  const annotation = useDesktopAnnotation();
+  const annotating = Boolean(
+    annotation.frame || annotation.capturing || annotation.error,
+  );
   const [message, setMessage] = useState("");
   const [sendError, setSendError] = useState<"conflict" | "rejected">();
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -46,6 +61,8 @@ export function DesktopCommentThread({
   const disabled = submitting || (pinId !== undefined && !thread);
   const blocksSend =
     Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
+  const incompleteAnnotation =
+    !attempt && annotating && annotation.strokes.length === 0;
   const isSaveHandoff = useEffectEvent(() =>
     submission.isSaveHandoff(selection),
   );
@@ -86,96 +103,183 @@ export function DesktopCommentThread({
 
   async function send() {
     setSendError(undefined);
-    const result = await submission.submit(selection, message.trim());
-    if (result === "saved" || result === "deleted") {
-      setMessage("");
-    } else if (result === "conflict" || result === "rejected") {
-      setSendError(result);
+    annotation.setError(undefined);
+    try {
+      const attachment = attempt ? undefined : annotation.encode();
+      const result = await submission.submit(
+        selection,
+        message.trim(),
+        attachment,
+      );
+      if (result === "saved" || (result === "deleted" && !annotation.frame)) {
+        setMessage("");
+        annotation.cancel();
+      } else if (result === "conflict" || result === "rejected") {
+        setSendError(result);
+      }
+    } catch (error) {
+      annotation.setError(
+        error instanceof Error
+          ? error.message
+          : "Could not prepare the screenshot.",
+      );
     }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canEdit && !disabled && !blocksSend) void send();
+    if (canEdit && !disabled && !blocksSend && !incompleteAnnotation)
+      void send();
+  }
+
+  function closeAnnotation() {
+    annotation.cancel();
+    inputRef.current?.focus({ preventScroll: true });
   }
 
   if (!canEdit) {
-    return pin ? (
-      <p className="min-h-0 overflow-y-auto p-3 whitespace-pre-wrap wrap-anywhere text-sm">
-        {pin.text}
-      </p>
-    ) : null;
+    return (
+      <DesktopCommentPanel {...panel}>
+        {pin && (
+          <p className="min-h-0 overflow-y-auto p-3 whitespace-pre-wrap wrap-anywhere text-sm">
+            {pin.text}
+          </p>
+        )}
+      </DesktopCommentPanel>
+    );
   }
 
   return (
     <>
-      {thread ? (
-        <DesktopCommentHistory thread={thread} />
-      ) : (
-        <div className="min-h-0 flex-1" />
+      {annotation.frame && (
+        <DesktopAnnotationLayer
+          frame={annotation.frame}
+          strokes={annotation.strokes}
+          setStrokes={annotation.setStrokes}
+          locked={Boolean(attempt)}
+          onClose={closeAnnotation}
+        />
       )}
-      {pinId !== undefined && history.isPending && (
-        <p role="status" className="p-3 text-xs text-muted-foreground">
-          Loading comment thread…
-        </p>
-      )}
-      {history.isError && (
-        <div className="flex shrink-0 items-center gap-2 px-3 py-1 text-xs">
-          <p role="status">
-            {missing
-              ? "This comment no longer exists."
-              : "Could not load the comment thread."}
+      <DesktopCommentPanel
+        {...panel}
+        onEscape={annotating ? closeAnnotation : undefined}
+      >
+        {deleteError && (
+          <p
+            role="alert"
+            className="shrink-0 px-3 pt-2 text-xs text-destructive"
+          >
+            {deleteError}
           </p>
-          {!missing && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void history.refetch()}
-            >
-              Retry
-            </Button>
-          )}
-        </div>
-      )}
-      <MessageComposer
-        inputRef={inputRef}
-        message={message}
-        onChange={changeMessage}
-        onSubmit={submit}
-        disabled={disabled}
-        sendDisabled={blocksSend}
-        label="Comment message"
-        placeholder={pinId ? "Reply to this pin…" : "Leave a note on this pin…"}
-        sendLabel="Send comment"
-        submitOnEnter
-        maxLength={2000}
-        content={
-          <>
-            {pinId === undefined && (
-              <p className="text-xs text-muted-foreground">
-                Your first message is public and visible to anyone who can view
-                this project.
-              </p>
+        )}
+        {thread ? (
+          <DesktopCommentHistory thread={thread} />
+        ) : (
+          <div className="min-h-0 flex-1" />
+        )}
+        {pinId !== undefined && history.isPending && (
+          <p role="status" className="p-3 text-xs text-muted-foreground">
+            Loading comment thread…
+          </p>
+        )}
+        {history.isError && (
+          <div className="flex shrink-0 items-center gap-2 px-3 py-1 text-xs">
+            <p role="status">
+              {missing
+                ? "This comment no longer exists."
+                : "Could not load the comment thread."}
+            </p>
+            {!missing && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void history.refetch()}
+              >
+                Retry
+              </Button>
             )}
-            {attempt || deletedPin ? (
-              <DesktopCommentRecovery
-                attempt={attempt}
-                deletedPin={deletedPin}
-                onDismiss={submission.dismissDeletedPin}
-                onRetry={() => void (blocksSend ? submission.retry() : send())}
-              />
-            ) : (
-              sendError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {sendError === "conflict"
-                    ? "The project changed. Review the latest data, then send again."
-                    : "The comment was not saved. Your draft is still here."}
+          </div>
+        )}
+        <MessageComposer
+          inputRef={inputRef}
+          message={message}
+          onChange={changeMessage}
+          onSubmit={submit}
+          disabled={disabled}
+          sendDisabled={blocksSend || incompleteAnnotation}
+          actions={[
+            {
+              id: "annotate",
+              label: "Draw on scene",
+              icon: <Pencil className="size-4" />,
+              onClick: () => void annotation.start(),
+              disabled: Boolean(
+                attempt || annotation.frame || annotation.capturing,
+              ),
+            },
+            ...(!annotation.frame && annotating
+              ? [
+                  {
+                    id: "cancel-annotation",
+                    label: "Cancel annotation capture",
+                    icon: <X className="size-4" />,
+                    onClick: closeAnnotation,
+                  },
+                ]
+              : []),
+          ]}
+          label="Comment message"
+          placeholder={
+            pinId ? "Reply to this pin…" : "Leave a note on this pin…"
+          }
+          sendLabel="Send comment"
+          submitOnEnter
+          maxLength={2000}
+          content={
+            <>
+              {pinId === undefined && (
+                <p className="text-xs text-muted-foreground">
+                  Your first message is public and visible to anyone who can
+                  view this project.
                 </p>
-              )
-            )}
-          </>
-        }
-      />
+              )}
+              {annotation.capturing && (
+                <p role="status" className="text-xs">
+                  Capturing scene…
+                </p>
+              )}
+              {annotation.frame && (
+                <p className="text-xs text-muted-foreground">
+                  The screenshot and drawing are visible only to editors.
+                </p>
+              )}
+              {annotation.error && (
+                <p role="alert" className="text-xs text-destructive">
+                  {annotation.error} Your draft is still here.
+                </p>
+              )}
+              {attempt || deletedPin ? (
+                <DesktopCommentRecovery
+                  attempt={attempt}
+                  deletedPin={deletedPin}
+                  onDismiss={submission.dismissDeletedPin}
+                  onRetry={() =>
+                    void (blocksSend ? submission.retry() : send())
+                  }
+                />
+              ) : (
+                sendError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {sendError === "conflict"
+                      ? "The project changed. Review the latest data, then send again."
+                      : "The comment was not saved. Your draft is still here."}
+                  </p>
+                )
+              )}
+            </>
+          }
+        />
+      </DesktopCommentPanel>
     </>
   );
 }
