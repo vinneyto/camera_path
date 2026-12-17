@@ -42,7 +42,8 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     project_id: Identifier
-    camera_path_url: str
+    camera_path_url: str | None = None
+    camera_path_socket: Path | None = None
     signing_secret: SecretStr = Field(min_length=32)
     read_secret: SecretStr = Field(min_length=32)
     bridge_executable: Path
@@ -297,17 +298,22 @@ def read_settings(location: Path) -> Settings:
     ):
         raise ValueError("Relay settings must be an owner-private regular file")
     settings = Settings.model_validate_json(location.read_bytes())
-    url = urlsplit(settings.camera_path_url)
-    if (
-        url.scheme not in {"http", "https"}
-        or url.hostname not in {"127.0.0.1", "::1"}
-        or url.username is not None
-        or url.password is not None
-        or url.path not in {"", "/"}
-        or url.query
-        or url.fragment
-    ):
-        raise ValueError("Use an exact loopback Camera Path origin")
+    if (settings.camera_path_socket is None) == (settings.camera_path_url is None):
+        raise ValueError("Configure exactly one Camera Path reader transport")
+    if settings.camera_path_socket is not None:
+        reader_directory(settings.camera_path_socket)
+    else:
+        url = urlsplit(settings.camera_path_url or "")
+        if (
+            url.scheme not in {"http", "https"}
+            or url.hostname not in {"127.0.0.1", "::1"}
+            or url.username is not None
+            or url.password is not None
+            or url.path not in {"", "/"}
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("Use an exact loopback Camera Path origin")
     read_secret = settings.read_secret.get_secret_value()
     if (
         not re.fullmatch(r"[!-~]{32,}", read_secret)
@@ -315,6 +321,56 @@ def read_settings(location: Path) -> Settings:
     ):
         raise ValueError("Expected distinct signing and bearer secrets")
     return settings
+
+
+def reader_directory(address: Path) -> None:
+    if not address.is_absolute() or address.parent.resolve() != address.parent:
+        raise ValueError(
+            "Use an absolute private reader path without directory aliases"
+        )
+    parent = address.parent.lstat()
+    if (
+        not stat.S_ISDIR(parent.st_mode)
+        or parent.st_uid != os.geteuid()
+        or parent.st_mode & 0o077
+    ):
+        raise ValueError("Reader socket directory must be owner-private")
+
+
+class PrivateReaderTransport(httpx.HTTPTransport):
+    def __init__(self, address: Path):
+        self.address = address
+        super().__init__(uds=str(address), trust_env=False, retries=0)
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            reader_directory(self.address)
+            entry = self.address.lstat()
+            if (
+                not stat.S_ISSOCK(entry.st_mode)
+                or entry.st_uid != os.geteuid()
+                or entry.st_mode & 0o077
+            ):
+                raise ValueError("Reader socket must be owner-private")
+        except (OSError, ValueError):
+            raise httpx.ConnectError(
+                "Private Camera Path reader unavailable", request=request
+            ) from None
+        return super().handle_request(request)
+
+
+def private_reader(settings: Settings) -> httpx.Client:
+    address = settings.camera_path_socket
+    return httpx.Client(
+        base_url="http://camera-path-private"
+        if address is not None
+        else settings.camera_path_url or "",
+        transport=PrivateReaderTransport(address) if address is not None else None,
+        timeout=8,
+        follow_redirects=False,
+        trust_env=False,
+        headers={"Authorization": "Bearer " + settings.read_secret.get_secret_value()},
+    )
 
 
 def serve(settings: Settings, state: Path):
@@ -349,15 +405,7 @@ def serve(settings: Settings, state: Path):
                 ),
             ),
             listener(state / "control.sock", control_handler(inbox)),
-            httpx.Client(
-                base_url=settings.camera_path_url,
-                timeout=8,
-                follow_redirects=False,
-                trust_env=False,
-                headers={
-                    "Authorization": "Bearer " + settings.read_secret.get_secret_value()
-                },
-            ) as client,
+            private_reader(settings) as client,
         ):
             while not stop.is_set():
                 if not process_one(
