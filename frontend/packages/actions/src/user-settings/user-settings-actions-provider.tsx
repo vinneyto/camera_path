@@ -7,6 +7,7 @@ type PublicActions = Pick<
   | "save"
   | "retry"
   | "toggleDesktopChatVisibility"
+  | "setAlwaysReframeDesktopComments"
   | "setAccentColor"
   | "resetAccentColor"
 >;

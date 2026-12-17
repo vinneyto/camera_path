@@ -14,6 +14,7 @@ import {
   getUserSettings,
   updateUserSettings,
 } from "@camera-path/api/client/generated/client";
+import { DesktopCommentReframeSettings } from "@camera-path/feature-camera-view/ui/desktop-comment-reframe-settings";
 import { AccentColorSettings } from "@camera-path/feature-appearance/ui/accent-color-settings";
 import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
 import { RendererSettings } from "@camera-path/feature-renderer-preferences/ui/renderer-settings";
@@ -206,6 +207,37 @@ it("applies the app accent immediately, remembers it across project changes and 
   fireEvent.click(screen.getByRole("button", { name: "Reset color" }));
   expect(rootColor()).toBe("#c57642");
   expect(contrast()).toBe("#000000");
+  await act(async () => {});
+  expect(updateUserSettings).not.toHaveBeenCalled();
+});
+
+it("restores the desktop comment reframe setting across reloads and project switches", async () => {
+  const tree = (projectId: string) => (
+    <UserSettingsProvider>
+      <DesktopCommentReframeSettings />
+      <ProjectProviders key={projectId} projectId={projectId}>
+        <ReadSettings />
+      </ProjectProviders>
+    </UserSettingsProvider>
+  );
+  const view = render(tree("one"));
+  const checkbox = () =>
+    screen.getByRole("checkbox", {
+      name: "Always reframe when opening a comment on desktop",
+    }) as HTMLInputElement;
+  expect(checkbox().checked).toBe(false);
+  fireEvent.click(checkbox());
+  expect(checkbox().checked).toBe(true);
+  view.rerender(tree("two"));
+  expect(checkbox().checked).toBe(true);
+  view.unmount();
+  const next = render(tree("two"));
+  expect(checkbox().checked).toBe(true);
+  fireEvent.click(checkbox());
+  expect(checkbox().checked).toBe(false);
+  next.unmount();
+  render(tree("one"));
+  expect(checkbox().checked).toBe(false);
   await act(async () => {});
   expect(updateUserSettings).not.toHaveBeenCalled();
 });
