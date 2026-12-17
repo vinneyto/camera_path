@@ -3,6 +3,7 @@ import { readDesktopCommentSelection } from "@camera-path/store";
 import {
   createEditorActions,
   EditorActionsProvider,
+  useConvertSceneMarker,
 } from "@camera-path/actions";
 import {
   forgetProjectRevision,
@@ -39,6 +40,8 @@ import {
   within,
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
+import { PerspectiveCamera, Vector3 } from "three";
+import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
@@ -106,6 +109,34 @@ function Scene({
   const frame = useDesktopCommentFrame();
   const { frameCapture } = useViewportServices();
   const pins = useCommentPins(observePins);
+  const conversion = useConvertSceneMarker();
+  const camera = new PerspectiveCamera(55, 800 / 600, 0.1, 100);
+  camera.position.set(2, 0, 6);
+  camera.lookAt(2, 0, 0);
+  camera.updateMatrixWorld();
+  applyCameraViewOffset(
+    camera,
+    800,
+    600,
+    0,
+    undefined,
+    frame
+      ? {
+          ...frame,
+          position: new Vector3(...frame.position),
+          markerHalfWidth: frame.markerHalfExtent,
+          markerHalfHeight: frame.markerHalfExtent,
+        }
+      : undefined,
+  );
+  const projectedPreviewX =
+    (new Vector3(
+      pinA.position[0],
+      pinA.position[1] + 1,
+      pinA.position[2],
+    ).project(camera).x +
+      1) *
+    400;
   useLayoutEffect(() => {
     if (!capture) return;
     return frameCapture.connect(() => {
@@ -126,6 +157,23 @@ function Scene({
   }, [capture, frameCapture]);
   return (
     <>
+      <button
+        onClick={() =>
+          conversion.mutate({
+            request: {
+              destination: "anchor",
+              marker_id: pinA.id,
+              client_conversion_id: "549af9b4-a8fd-43ab-9c2c-dfbc7a8706a7",
+              lift: 1,
+            },
+            revision: '"4"',
+            sourcePosition: pinA.position,
+          })
+        }
+      >
+        Raise pin A
+      </button>
+      <output data-testid="projected-preview-x">{projectedPreviewX}</output>
       <button>Scene control</button>
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
@@ -222,6 +270,7 @@ function setup({ observePins = false, capture = false } = {}) {
             return json({ detail: "Failed to refresh thread" }, 503);
           return json(threads.get(pinId));
         }
+        if (pinId) return json({ detail: "Comment pin not found" }, 404);
       }
       if (options.method === "DELETE") {
         deletes.push({
@@ -237,6 +286,24 @@ function setup({ observePins = false, capture = false } = {}) {
           status: 204,
           headers: { ETag: `"${++revision}"` },
         });
+      }
+      if (options.method === "POST" && input === `${pinsUrl}/convert`) {
+        threads.delete(pinA.id);
+        const receipt = json({
+          marker_id: pinA.id,
+          destination: "anchor",
+          applied_revision: ++revision,
+          marker: {
+            id: pinA.id,
+            label: pinA.text,
+            surface_position: pinA.position,
+            surface_normal: [0, 1, 0],
+            lift: 1,
+            lift_axis: "world_up",
+          },
+        });
+        if (delayedReceipt) await delayedReceipt;
+        return receipt;
       }
       if (options.method === "POST") {
         const body = JSON.parse(
@@ -505,6 +572,62 @@ const closeComment = () =>
 const commentFrame = () => screen.getByTestId("comment-frame").textContent;
 const waiting = "Waiting for an agent.";
 
+it.each([false, true])(
+  "keeps the projected raised marker framed through the receipt and held refetch (switch thread=%s)",
+  async (switchThread) => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        return this.tagName === "ASIDE"
+          ? new DOMRect(12, 12, 350, 560)
+          : new DOMRect();
+      },
+    );
+    try {
+      const test = setup({ observePins: true });
+      test.open(pinA.id);
+      await screen.findByText("Editor reply A");
+      await screen.findByText("Scene marker pin-a");
+      const projected = () =>
+        Number(screen.getByTestId("projected-preview-x").textContent);
+      expect(projected()).toBeCloseTo(581);
+      const releaseReceipt = test.holdReceipt();
+      const releaseRefresh = test.delayPinRefresh();
+      fireEvent.click(screen.getByRole("button", { name: "Raise pin A" }));
+      await waitFor(() => expect(test.threads.has(pinA.id)).toBe(false));
+      expect(projected()).toBeCloseTo(581);
+      expect(commentFrame()).toBe(pinA.position.join(","));
+      // The conversion receipt evicts the pin before its separately held list
+      // refresh is released. Keep the camera correction during that whole gap.
+      await releaseReceipt();
+      await waitFor(() =>
+        expect(screen.queryByText("Scene marker pin-a")).toBeNull(),
+      );
+      expect(
+        screen.getByRole("complementary", { name: "Comment thread" }),
+      ).toBeTruthy();
+      expect(commentFrame()).toBe(pinA.position.join(","));
+      expect(projected()).toBeCloseTo(581);
+      if (switchThread) {
+        test.open(pinB.id);
+        await screen.findByText("Editor reply B");
+        expect(commentFrame()).toBe(pinB.position.join(","));
+      }
+      await releaseRefresh();
+      await waitFor(() => expect(test.client.isMutating()).toBe(0));
+      if (switchThread) {
+        expect(commentFrame()).toBe(pinB.position.join(","));
+        expect(screen.getByText("Editor reply B")).toBeTruthy();
+      } else {
+        expect(screen.queryByRole("complementary")).toBeNull();
+        expect(commentFrame()).toBe("");
+        expect(projected()).not.toBeCloseTo(581);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  },
+);
+
 it("shows the saved first note and one waiting line while its first GET is still held", async () => {
   const test = setup({ observePins: true });
   await screen.findByText("Scene marker pin-a");
@@ -742,6 +865,7 @@ it("still refreshes a confirmed thread on its revision event if the first GET fa
 it("replaces one per-pin workflow response across refresh, switch, solution and follow-up", async () => {
   const test = setup();
   const waiting = "Waiting for an agent.";
+
   const working = "An agent is working on this.";
   const solution = "Private agent solution A";
   test.updateWorkflow(pinA.id, "not_in_progress");
