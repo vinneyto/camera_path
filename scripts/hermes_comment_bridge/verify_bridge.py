@@ -89,7 +89,7 @@ def boot_fixture(root, scratch):
 
 
 @contextmanager
-def relay_fixture(scratch, hermes_socket, *, project=PID, origin="http://127.0.0.1:1"):
+def relay_fixture(scratch, hermes_socket, *, project=PID, reader_socket=None):
     relay_dir = scratch / "r"
     settings = scratch / "relay.json"
     signing, reader = secrets.token_hex(32), secrets.token_hex(32)
@@ -97,7 +97,11 @@ def relay_fixture(scratch, hermes_socket, *, project=PID, origin="http://127.0.0
         json.dumps(
             {
                 "project_id": project,
-                "camera_path_url": origin,
+                **(
+                    {"camera_path_socket": str(reader_socket)}
+                    if reader_socket is not None
+                    else {"camera_path_url": "http://127.0.0.1:1"}
+                ),
                 "signing_secret": signing,
                 "read_secret": reader,
                 "bridge_executable": str(HERE / "submit-card"),

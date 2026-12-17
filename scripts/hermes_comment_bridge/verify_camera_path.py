@@ -254,7 +254,10 @@ def main():
             cp.setup()
             cp.login()
             project = cp.project()
-            with relay_fixture(scratch, sock, project=project.id, origin=cp.url) as (
+            reader_socket = scratch / "cp-reader.sock"
+            with relay_fixture(
+                scratch, sock, project=project.id, reader_socket=reader_socket
+            ) as (
                 state,
                 signing,
                 reader,
@@ -266,6 +269,7 @@ def main():
                         "project_id": project.id,
                         "editor_username": cp.email,
                         "receiver_socket": str(state / "events.sock"),
+                        "reader_socket": str(reader_socket),
                         "signing_secret": signing,
                         "read_secret": reader,
                     }
@@ -282,6 +286,12 @@ def main():
                             state / "control.sock",
                         )
                     )
+                    event_id = next(iter(saved))
+                    probe = cp.client.get(
+                        f"/internal/comment-events/{event_id}",
+                        headers={"Authorization": f"Bearer {reader}"},
+                    )
+                    assert probe.status_code == 404
                 with daemon(root, home, env, barrier=False) as (_, desc):
                     asyncio.run(
                         verify_reopen(
@@ -304,7 +314,7 @@ def main():
             peer.shutdown()
             peer.server_close()
     print(
-        "PASS: authenticated chat-only control, failed-control recovery across restart, real Camera Path HTTP to exact Webapp transcript, zero model calls"
+        "PASS: real Camera Path HTTP, Unix-only private reads, authenticated chat control and recovery, exact persistent transcript, zero model calls"
     )
 
 
