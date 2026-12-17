@@ -36,6 +36,7 @@ from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
+from camera_path.routers.comment_events import router as comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
@@ -61,6 +62,7 @@ from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
+from camera_path.services.comment_events import CommentEvents
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.hermes_chat import HermesTurnStore
@@ -193,6 +195,11 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         job_service, default_rotation_deg=configured.generation_default_rotation_deg
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
+    comment_events = (
+        CommentEvents(project_repository, configured.comment_events)
+        if configured.comment_events is not None
+        else None
+    )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(
         project_repository,
@@ -228,6 +235,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
             ]
+            if comment_events is not None:
+                tasks.append(asyncio.create_task(comment_events.run()))
             try:
                 yield
             finally:
@@ -281,8 +290,11 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
     application.state.comment_threads = CommentThreads(
-        project_repository, CommentAnnotations(library_service.import_journal)
+        project_repository, CommentAnnotations(library_service.import_journal), comment_events
     )
+    if comment_events is not None:
+        application.state.comment_events = comment_events
+        application.include_router(comment_event_router)
     application.state.marker_conversions = MarkerConversions(project_repository)
     application.state.image_jobs = image_jobs
 

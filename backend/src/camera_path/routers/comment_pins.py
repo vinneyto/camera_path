@@ -4,7 +4,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.exc import SQLAlchemyError
 
-from camera_path.routers.auth import AuthenticatedRoute, authenticated, client_authenticated
+from camera_path.routers.auth import (
+    AuthenticatedRoute,
+    authenticated,
+    client_authenticated,
+    require_editor,
+)
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
 from camera_path.routers.dependencies import (
     MutationGuard,
@@ -90,6 +95,7 @@ def required_revision(if_match: Annotated[str | None, Header(alias="If-Match")] 
 
 Threads = Annotated[CommentThreads, Depends(get_thread_service)]
 ThreadRevision = Annotated[int, Depends(required_revision)]
+EditorUsername = Annotated[str, Depends(require_editor)]
 THREAD_SUBMISSION_ERRORS = {
     **MUTATION_ERROR_RESPONSES,
     413: {"description": "The comment request exceeds 9 MiB."},
@@ -278,8 +284,9 @@ async def create_comment_thread(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
+    editor: EditorUsername,
 ) -> CommentThreadSubmission:
-    return await submit_thread(project_id, None, data, response, threads, expected)
+    return await submit_thread(project_id, None, data, response, threads, expected, editor)
 
 
 @router.post(
@@ -299,8 +306,9 @@ async def append_comment_thread_message(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
+    editor: EditorUsername,
 ) -> CommentThreadSubmission:
-    return await submit_thread(project_id, pin_id, data, response, threads, expected)
+    return await submit_thread(project_id, pin_id, data, response, threads, expected, editor)
 
 
 @router.put(
@@ -337,9 +345,12 @@ async def submit_thread(
     response: Response,
     threads: CommentThreads,
     expected: int,
+    editor: str,
 ) -> CommentThreadSubmission:
     try:
-        submitted, revision = await threads.submit(project_id, pin_id, expected, data)
+        submitted, revision = await threads.submit(
+            project_id, pin_id, expected, data, editor=editor
+        )
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error
     set_revision_etag(response, revision)
