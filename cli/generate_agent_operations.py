@@ -3,14 +3,37 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 DESTINATION = ROOT / "cli/src/camera_path_cli/agent_operations.json"
 CLIENT_RESOURCES = ("/projects", "/jobs", "/library", "/profile/settings")
+APPROVED_LOCAL_AGENT = "approved-local-agent"
+LOCAL_AGENT_401 = "Valid editor session or operator-approved local agent API key required."
+
+
+def operation_auth(operation: dict) -> str:
+    security = operation.get("security", [])
+    marker = operation.get("x-camera-path-auth")
+    responses = operation["responses"]
+    denial = responses.get("401", {}).get("description")
+    if security == [] and "x-camera-path-auth" not in operation and "401" not in responses:
+        return "public"
+    if security == [{"HTTPBearer": []}]:
+        if marker == APPROVED_LOCAL_AGENT and denial == LOCAL_AGENT_401:
+            return APPROVED_LOCAL_AGENT
+        if "x-camera-path-auth" not in operation:
+            if denial == "Valid editor JWT required.":
+                return "editor"
+            if denial == "Valid editor session or agent API key required.":
+                return "agent"
+    raise ValueError(f"Unrecognized authentication for {operation['operationId']}")
 
 
 def generate() -> str:
     schema = json.loads((ROOT / "backend/openapi.json").read_text())
+    if schema.get("security"):
+        raise ValueError("Default OpenAPI authentication is not supported by the agent catalogue")
     operations = {}
     for path, methods in schema["paths"].items():
         if not path.startswith("/api/v1/"):
@@ -22,18 +45,16 @@ def generate() -> str:
             continue
         for method, operation in methods.items():
             name = operation["operationId"]
-            if operation.get("security"):
-                auth = operation["responses"].get("401", {}).get("description")
-                # Editor-only routes share project URLs but are not agent commands.
-                if auth == "Valid editor JWT required.":
-                    continue
-                if auth != "Valid editor session or agent API key required.":
-                    raise ValueError(f"Agent API key access is not declared for {name}")
-            command = {
+            auth = operation_auth(operation)
+            if auth == "editor":
+                continue
+            command: dict[str, Any] = {
                 "method": method.upper(),
                 "path": resource[1:],
                 "summary": operation["summary"],
             }
+            if auth == APPROVED_LOCAL_AGENT:
+                command["auth"] = APPROVED_LOCAL_AGENT
             for parameter in operation.get("parameters", []):
                 location, key = parameter["in"], parameter["name"]
                 if location == "path":

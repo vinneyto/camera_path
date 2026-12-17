@@ -6,7 +6,11 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from camera_path.services.api_keys import API_KEY_PREFIX, require_destructive_permission
+from camera_path.services.api_keys import (
+    API_KEY_PREFIX,
+    ApprovedLocalAgent,
+    require_destructive_permission,
+)
 from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
@@ -49,6 +53,17 @@ async def require_client(
 ClientDestructivePermission = Annotated[bool, Depends(require_client)]
 
 
+async def require_project_data_actor(
+    request: Request, service: AuthServiceDep, credentials: Credentials
+) -> str | ApprovedLocalAgent:
+    if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
+        return await request.app.state.api_key_service.approved_local_agent(credentials.credentials)
+    return await require_editor(service, credentials)
+
+
+ProjectDataActor = Annotated[str | ApprovedLocalAgent, Depends(require_project_data_actor)]
+
+
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
 
 
@@ -64,6 +79,12 @@ def client_authenticated(endpoint: Endpoint) -> Endpoint:
     return endpoint
 
 
+def project_data_authenticated(endpoint: Endpoint) -> Endpoint:
+    """Allow an editor or approved local agent on an explicitly selected data route."""
+    endpoint.__requires_project_data_actor__ = True
+    return endpoint
+
+
 def destructive_client_operation(endpoint: Endpoint) -> Endpoint:
     endpoint.__destructive__ = True
     return client_authenticated(endpoint)
@@ -73,24 +94,36 @@ class AuthenticatedRoute(APIRoute):
     """Attach the endpoint's authentication dependency at registration."""
 
     def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
-        client = getattr(endpoint, "__requires_client__", False)
-        if client or getattr(endpoint, "__requires_editor__", False):
-            auth = require_client if client else require_editor
+        policies = {
+            "__requires_client__": (
+                require_client, "Valid editor session or agent API key required."
+            ),
+            "__requires_editor__": (require_editor, "Valid editor JWT required."),
+            "__requires_project_data_actor__": (
+                require_project_data_actor,
+                "Valid editor session or operator-approved local agent API key required.",
+            ),
+        }
+        declared = [value for marker, value in policies.items() if getattr(endpoint, marker, False)]
+        if len(declared) > 1:
+            raise ValueError(f"Conflicting authentication policies on {path}")
+        if declared:
+            [(auth, description)] = declared
             dependencies = kwargs.get("dependencies") or []
             kwargs["dependencies"] = [
                 Depends(auth),
                 *(d for d in dependencies if d.dependency is not auth),
             ]
-            description = (
-                "Valid editor session or agent API key required."
-                if client
-                else "Valid editor JWT required."
-            )
             kwargs["responses"] = {
                 **(kwargs.get("responses") or {}),
                 401: {"description": description},
             }
-            if client and (
+            if auth is require_project_data_actor:
+                kwargs["openapi_extra"] = {
+                    **(kwargs.get("openapi_extra") or {}),
+                    "x-camera-path-auth": "approved-local-agent",
+                }
+            if auth is require_client and (
                 "DELETE" in (kwargs.get("methods") or ())
                 or getattr(endpoint, "__destructive__", False)
             ):

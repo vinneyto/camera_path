@@ -6,8 +6,10 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    ProjectDataActor,
     authenticated,
     client_authenticated,
+    project_data_authenticated,
     require_editor,
 )
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
@@ -16,6 +18,7 @@ from camera_path.routers.dependencies import (
     PreconditionRequiredError,
     parse_if_match,
 )
+from camera_path.services.api_keys import ApprovedLocalAgent
 from camera_path.services.comment_annotations import MAX_ANNOTATED_REQUEST_BYTES
 from camera_path.services.comment_pins import (
     CommentPin,
@@ -111,23 +114,24 @@ def get_conversion_service(request: Request) -> MarkerConversions:
     "/convert",
     operation_id="convertSceneMarker",
     summary="Convert a comment pin or anchor",
-    description="Swap the active marker type at the same base as an authenticated editor. "
+    description="Swap the active marker type at the same base. "
     "Raising archives the thread and uses positive world Y; collapsing restores the thread "
     "and is forbidden while the anchor is referenced by a trajectory. Retry with the identical "
     "payload, conversion ID and original or current If-Match to get the historical receipt "
     "without repeating the swap. The ETag always reports the current project revision.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@project_data_authenticated
 async def convert_scene_marker(
     project_id: str,
     data: MarkerConversion,
     response: Response,
     service: Annotated[MarkerConversions, Depends(get_conversion_service)],
     expected: ThreadRevision,
+    actor: ProjectDataActor,
 ) -> MarkerConversionReceipt:
     try:
-        receipt, revision = await service.convert(project_id, expected, data)
+        receipt, revision = await service.convert(project_id, expected, data, actor=actor)
     except KeyError as error:
         raise HTTPException(404, "Source marker not found") from error
     set_revision_etag(response, revision)
@@ -224,12 +228,12 @@ async def delete_comment_pin(
     "/{pin_id}/thread",
     operation_id="getCommentThread",
     summary="Read a comment thread",
-    description="Read the pin (including workflow status) and its messages in posting order "
-    "as an authenticated editor. "
+    description="Read the pin (including workflow status) and its private messages in posting "
+    "order. "
     "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
     responses={404: {"description": "Project or pin not found."}},
 )
-@authenticated
+@project_data_authenticated
 async def get_comment_thread(
     project_id: str, pin_id: str, response: Response, threads: Threads
 ) -> CommentThread:
@@ -246,7 +250,7 @@ async def get_comment_thread(
     "/{pin_id}/thread/messages/{message_id}/annotation",
     operation_id="getCommentAnnotationImage",
     summary="Read a private comment screenshot or thumbnail",
-    description="Read the saved PNG as an authenticated editor. Project, pin, and message "
+    description="Read the saved private PNG. Project, pin, and message "
     "must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
     response_class=Response,
     responses={
@@ -255,7 +259,7 @@ async def get_comment_thread(
         502: {"description": "Private image storage is unavailable."},
     },
 )
-@authenticated
+@project_data_authenticated
 async def get_comment_annotation_image(
     project_id: str, pin_id: str, message_id: str, threads: Threads, thumbnail: bool = False
 ) -> Response:
@@ -293,12 +297,13 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a message and optional private annotation as an authenticated editor. "
-    "Retry the identical body with the same client_message_id and original or current If-Match.",
+    description="Append a message and optional private annotation. Approved local-agent replies "
+    "are attributed to the agent and do not send owner events. Retry as the same actor with the "
+    "identical body, client_message_id and original or current If-Match.",
     status_code=201,
     responses=THREAD_SUBMISSION_ERRORS,
 )
-@authenticated
+@project_data_authenticated
 async def append_comment_thread_message(
     project_id: str,
     pin_id: str,
@@ -306,21 +311,21 @@ async def append_comment_thread_message(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
-    editor: EditorUsername,
+    actor: ProjectDataActor,
 ) -> CommentThreadSubmission:
-    return await submit_thread(project_id, pin_id, data, response, threads, expected, editor)
+    return await submit_thread(project_id, pin_id, data, response, threads, expected, actor)
 
 
 @router.put(
     "/{pin_id}/thread/workflow",
     operation_id="setCommentThreadWorkflow",
     summary="Record a comment thread workflow status or solution",
-    description="Record workflow state as an authenticated editor without invoking an agent. "
+    description="Record workflow state without invoking an agent. "
     "Completing a thread requires a solution and atomically appends that private message. "
     "A new ordinary follow-up is required before changing a completed thread again.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@authenticated
+@project_data_authenticated
 async def set_comment_thread_workflow(
     project_id: str,
     pin_id: str,
@@ -328,9 +333,10 @@ async def set_comment_thread_workflow(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
+    actor: ProjectDataActor,
 ) -> CommentPin:
     try:
-        pin, revision = await threads.set_workflow(project_id, pin_id, expected, data)
+        pin, revision = await threads.set_workflow(project_id, pin_id, expected, data, actor=actor)
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error
     set_revision_etag(response, revision)
@@ -345,11 +351,11 @@ async def submit_thread(
     response: Response,
     threads: CommentThreads,
     expected: int,
-    editor: str,
+    actor: str | ApprovedLocalAgent,
 ) -> CommentThreadSubmission:
     try:
         submitted, revision = await threads.submit(
-            project_id, pin_id, expected, data, editor=editor
+            project_id, pin_id, expected, data, actor=actor
         )
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error

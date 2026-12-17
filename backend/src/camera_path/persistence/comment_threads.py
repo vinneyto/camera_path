@@ -15,6 +15,7 @@ class CommentMessageRecord(Base):
     created_at: Mapped[int | None] = mapped_column(BigInteger)
     edited_at: Mapped[int | None] = mapped_column(BigInteger)
     is_solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    author_kind: Mapped[str | None] = mapped_column(Text)
 
 
 class CommentSubmissionRecord(Base):

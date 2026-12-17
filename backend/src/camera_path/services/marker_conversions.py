@@ -1,4 +1,4 @@
-"""Reversible, editor-only marker conversions serialized with project writes."""
+"""Reversible marker conversions serialized with project writes."""
 
 import hashlib
 from math import isfinite
@@ -26,6 +26,7 @@ from camera_path.persistence.records import (
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.anchor import to_anchor
 from camera_path.repositories.exceptions import ReferenceConflictError
+from camera_path.services.api_keys import ApprovedLocalAgent
 from camera_path.services.comment_pins import CommentPin, comment_time, scoped_pin, to_pin
 from camera_path.services.comment_threads import CommentThreadMessage
 from camera_path.services.revisions import advance_project_revision, require_project_revision
@@ -73,7 +74,8 @@ class MarkerConversions:
         self.sessions = repository.session_factory
 
     async def convert(
-        self, project_id: str, expected: int, data: MarkerConversion
+        self, project_id: str, expected: int, data: MarkerConversion,
+        *, actor: str | ApprovedLocalAgent,
     ) -> tuple[MarkerConversionReceipt, int]:
         client_id = str(data.client_conversion_id)
         digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
@@ -101,7 +103,9 @@ class MarkerConversions:
                 if isinstance(data, RaiseCommentMarker):
                     await self._raise_comment(session, project_id, data.marker_id, data.lift)
                 else:
-                    await self._collapse_anchor(session, project_id, data.marker_id)
+                    await self._collapse_anchor(
+                        session, project_id, data.marker_id, actor=actor
+                    )
                 session.add(
                     MarkerConversionRecord(
                         project_id=project_id,
@@ -173,7 +177,8 @@ class MarkerConversions:
         )
 
     async def _collapse_anchor(
-        self, session: AsyncSession, project_id: str, marker_id: str
+        self, session: AsyncSession, project_id: str, marker_id: str,
+        *, actor: str | ApprovedLocalAgent,
     ) -> None:
         anchor = await session.get(AnchorRecord, marker_id)
         if anchor is None or anchor.project_id != project_id:
@@ -224,6 +229,9 @@ class MarkerConversions:
                         created_at=comment_time(),
                         edited_at=None,
                         is_solution=False,
+                        author_kind=(
+                            "local_agent" if isinstance(actor, ApprovedLocalAgent) else None
+                        ),
                     )
                 ],
             )

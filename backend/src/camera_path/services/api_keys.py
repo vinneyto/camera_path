@@ -2,6 +2,7 @@
 
 import secrets
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 from uuid import UUID, uuid4
 
@@ -51,6 +52,12 @@ class ApiKeyIssued(ApiKeySummary):
 
 class LocalAgentEditorRequired(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class ApprovedLocalAgent:
+    key_id: str
+    uid: int
 
 
 class ApiKeyService:
@@ -163,17 +170,33 @@ class ApiKeyService:
     async def agent_allows_destructive(self, token: str) -> bool:
         return (await self._authenticate(token, "agent")).allow_destructive
 
-    async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
+    def _active_key(self, token: str, role: ApiKeyRole):
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:
             raise self.editor_auth.unauthorized()
+        return self._for_current_editor(ApiKeyRecord).where(
+            ApiKeyRecord.digest == self._digest(token),
+            ApiKeyRecord.role == role,
+            ApiKeyRecord.expires_at > self.editor_auth.now(),
+        )
+
+    async def approved_local_agent(self, token: str) -> ApprovedLocalAgent:
+        """Require the operator's grant on the exact active key bound to a local UID."""
+        query = (
+            self._active_key(token, "agent")
+            .join(LocalAgentKeyRecord, LocalAgentKeyRecord.api_key_id == ApiKeyRecord.id)
+            .where(ApiKeyRecord.allow_destructive.is_(True))
+            .add_columns(LocalAgentKeyRecord.uid)
+        )
         async with self.repository.sessions() as session:
-            key = await session.scalar(
-                self._for_current_editor(ApiKeyRecord).where(
-                    ApiKeyRecord.digest == self._digest(token),
-                    ApiKeyRecord.role == role,
-                    ApiKeyRecord.expires_at > self.editor_auth.now(),
-                )
-            )
+            row = (await session.execute(query)).one_or_none()
+            if row is None:
+                raise self.editor_auth.unauthorized()
+            key, uid = row
+            return ApprovedLocalAgent(key.id, uid)
+
+    async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
+        async with self.repository.sessions() as session:
+            key = await session.scalar(self._active_key(token, role))
             if key is None:
                 raise self.editor_auth.unauthorized()
             return key
