@@ -33,6 +33,6 @@ export const ANCHOR_GENERATION_SPINNER_CLASS =
   "size-3 animate-spin motion-reduce:animate-none";
 
 export const ANCHOR_LABEL_BORDER_CLASS = {
-  normal: "border-orange-400/40",
-  highlighted: "border-orange-300/70",
+  normal: "border-[color:var(--app-accent)]/40",
+  highlighted: "border-[color:var(--app-accent)]/70",
 } as const;
