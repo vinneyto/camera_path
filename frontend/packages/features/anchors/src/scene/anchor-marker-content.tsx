@@ -1,7 +1,7 @@
 "use client";
 import { Html } from "@react-three/drei";
 import type { ThreeElements } from "@react-three/fiber";
-import { MapPin, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
@@ -10,11 +10,13 @@ import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
 import { cn } from "@camera-path/ui-kit/lib/cn";
 import {
   ANCHOR_ICON_STROKE_WIDTH,
+  ANCHOR_LABEL_BOTTOM,
   ANCHOR_MARKER_HIT_POSITION,
   ANCHOR_MARKER_HIT_RADIUS,
   ANCHOR_MARKER_HIT_SEGMENTS,
 } from "../constants";
 import { selectAnchorMarkerAppearance } from "../selectors/select-anchor-marker-appearance";
+import { AnchorGlyph } from "./anchor-glyph";
 import { AnchorSelectionCollider } from "./anchor-selection-collider";
 import { AnchorGenerationIndicator } from "./anchor-generation-indicator";
 import { observeAnchorMarkerTransform } from "./observe-anchor-marker-transform";
@@ -74,7 +76,6 @@ export function AnchorMarkerContent({
     selected,
     dragging,
   });
-  const MarkerIcon = previewComment ? MessageSquare : MapPin;
 
   return (
     <group {...groupProps} position={position}>
@@ -109,20 +110,25 @@ export function AnchorMarkerContent({
       >
         <div data-scene-marker className="relative size-0 select-none">
           {generationPending && <AnchorGenerationIndicator />}
-          <MarkerIcon
-            aria-hidden
-            className={cn(
-              "absolute bottom-0 left-0 size-3.5 -translate-x-1/2 drop-shadow-sm transition-colors",
-              appearance.iconColorClass,
-            )}
-            strokeWidth={ANCHOR_ICON_STROKE_WIDTH}
-          />
+          {previewComment ? (
+            <MessageSquare
+              aria-hidden
+              className={cn(
+                "absolute bottom-0 left-0 size-3.5 -translate-x-1/2 drop-shadow-sm transition-colors",
+                appearance.iconColorClass,
+              )}
+              strokeWidth={ANCHOR_ICON_STROKE_WIDTH}
+            />
+          ) : (
+            <AnchorGlyph colorClass={appearance.iconColorClass} />
+          )}
           {!previewComment && (
             <span
               className={cn(
-                "absolute bottom-3 left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-xs font-semibold leading-none text-foreground shadow-sm",
+                "absolute left-0 -translate-x-1/2 whitespace-nowrap rounded border bg-background/90 px-1 py-0.5 text-xs font-semibold leading-none text-foreground shadow-sm",
                 appearance.labelBorderClass,
               )}
+              style={{ bottom: ANCHOR_LABEL_BOTTOM }}
             >
               {anchor.label}
             </span>

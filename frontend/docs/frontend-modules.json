@@ -2100,6 +2100,7 @@
         "packages/features/anchors/src/ports/use-active-editor-tool.tsx",
         "packages/features/anchors/src/ports/use-generating-anchors.ts",
         "packages/features/anchors/src/scene/anchor-generation-indicator.tsx",
+        "packages/features/anchors/src/scene/anchor-glyph.tsx",
         "packages/features/anchors/src/scene/anchor-marker-content.tsx",
         "packages/features/anchors/src/scene/anchor-marker.tsx",
         "packages/features/anchors/src/scene/anchor-selection-collider.tsx",
