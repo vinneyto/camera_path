@@ -221,7 +221,10 @@ def _parser() -> argparse.ArgumentParser:
         "operations", help="List all client API operation IDs and arguments as JSON"
     )
     for name, operation in OPERATIONS.items():
-        command = commands.add_parser(name, help=operation["summary"])
+        help_text = operation["summary"]
+        if operation.get("auth") == "approved-local-agent":
+            help_text += " (requires an operator-approved local agent key)"
+        command = commands.add_parser(name, help=help_text, description=help_text)
         for key in operation.get("path_parameters", ()):
             command.add_argument("--" + key.replace("_", "-"), required=True)
         for key in operation.get("boolean_queries", ()):

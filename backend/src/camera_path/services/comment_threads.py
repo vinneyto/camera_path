@@ -1,4 +1,4 @@
-"""Per-pin thread reads and atomic, idempotent editor submissions."""
+"""Per-pin thread reads and atomic, idempotent submissions."""
 
 import hashlib
 import json
@@ -17,6 +17,7 @@ from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
+from camera_path.services.api_keys import ApprovedLocalAgent
 from camera_path.services.comment_annotations import (
     CommentAnnotation,
     CommentAnnotationCreate,
@@ -63,6 +64,11 @@ class CommentThreadMessage(BaseModel):
     edited_at: int | None
     is_solution: bool
     annotation: CommentAnnotation | None = None
+    author_kind: Literal["local_agent"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Present for approved local-agent messages; otherwise omitted.",
+    )
 
 
 class CommentThread(BaseModel):
@@ -148,7 +154,8 @@ class CommentThreads:
         ), revision
 
     async def set_workflow(
-        self, project_id: str, pin_id: str, expected: int, data: CommentWorkflow
+        self, project_id: str, pin_id: str, expected: int, data: CommentWorkflow,
+        *, actor: str | ApprovedLocalAgent,
     ) -> tuple[CommentPin, int]:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
@@ -163,6 +170,9 @@ class CommentThreads:
                         text=data.solution,
                         created_at=comment_time(),
                         is_solution=True,
+                        author_kind=(
+                            "local_agent" if isinstance(actor, ApprovedLocalAgent) else None
+                        ),
                     )
                 )
             pin.status = data.status
@@ -175,7 +185,7 @@ class CommentThreads:
         expected: int,
         data: CommentThreadMessageCreate | CommentThreadCreate,
         *,
-        editor: str,
+        actor: str | ApprovedLocalAgent,
     ) -> tuple[CommentThreadSubmission, int]:
         fields = data.model_dump(mode="json", exclude={"annotation"})
         # Omitted and explicit null both use the digest from before these optional fields.
@@ -186,17 +196,22 @@ class CommentThreads:
             raw, image_digest = await blocking_io(lambda: decode_png(annotation.png_base64))
             fields["annotation"] = annotation.model_dump(mode="json", exclude={"png_base64"})
             fields["annotation"]["png_sha256"] = image_digest
-        payload = json.dumps([pin_id, fields], sort_keys=True)
+        receipt_payload: list = [pin_id, fields]
+        if isinstance(actor, ApprovedLocalAgent):
+            # Keep all existing editor receipt hashes. A grant on a different key (or
+            # an editor session) must never replay a receipt written by this agent.
+            receipt_payload.append(["local_agent", actor.key_id, actor.uid])
+        payload = json.dumps(receipt_payload, sort_keys=True)
         digest = hashlib.sha256(payload.encode()).hexdigest()
 
         if annotation is None or await self._preflight(project_id, pin_id, expected, data):
             return await self._commit_submission(
-                project_id, pin_id, expected, data, digest, editor=editor
+                project_id, pin_id, expected, data, digest, actor=actor
             )
         try:
             async with self.annotations.stage(annotation, raw, image_digest) as staged:
                 return await self._commit_submission(
-                    project_id, pin_id, expected, data, digest, staged, editor=editor
+                    project_id, pin_id, expected, data, digest, staged, actor=actor
                 )
         except OSError as error:
             raise LibraryStorageError("Comment annotation storage unavailable") from error
@@ -234,7 +249,7 @@ class CommentThreads:
         digest: str,
         staged: StagedAnnotation | None = None,
         *,
-        editor: str,
+        actor: str | ApprovedLocalAgent,
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         async with self.sessions.begin() as session:
@@ -291,6 +306,8 @@ class CommentThreads:
                 )
                 session.add(message)
             owner = None
+            if isinstance(actor, ApprovedLocalAgent):
+                message.author_kind = "local_agent"
             if staged is not None:
                 owner = await self.annotations.publish(
                     session, staged, project_id, pin.id, message.id
@@ -304,9 +321,9 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
-            if self.events is not None:
+            if self.events is not None and isinstance(actor, str):
                 await self.events.enqueue(
-                    session, editor=editor, project_id=project_id, pin_id=pin.id,
+                    session, editor=actor, project_id=project_id, pin_id=pin.id,
                     message=message, revision=revision, has_annotation=owner is not None,
                 )
         return to_submission(pin, message, owner), revision

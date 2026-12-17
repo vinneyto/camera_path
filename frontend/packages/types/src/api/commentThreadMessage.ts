@@ -9,6 +9,8 @@ import type { CommentAnnotation } from './commentAnnotation';
 
 export interface CommentThreadMessage {
   annotation?: CommentAnnotation | null;
+  /** Present for approved local-agent messages; otherwise omitted. */
+  author_kind?: 'local_agent' | null;
   created_at: number | null;
   edited_at: number | null;
   id: string;

@@ -11540,7 +11540,7 @@ export const getConvertSceneMarkerUrl = (projectId: string,) => {
 }
 
 /**
- * Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.
+ * Swap the active marker type at the same base. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.
  * @summary Convert a comment pin or anchor
  */
 export const convertSceneMarker = async (projectId: string,
@@ -12051,7 +12051,7 @@ export const getGetCommentThreadUrl = (projectId: string,
 }
 
 /**
- * Read the pin (including workflow status) and its messages in posting order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
+ * Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
  * @summary Read a comment thread
  */
 export const getCommentThread = async (projectId: string,
@@ -12210,7 +12210,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message and optional private annotation as an authenticated editor. Retry the identical body with the same client_message_id and original or current If-Match.
+ * Append a message and optional private annotation. Approved local-agent replies are attributed to the agent and do not send owner events. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,
@@ -12345,7 +12345,7 @@ export const getGetCommentAnnotationImageUrl = (projectId: string,
 }
 
 /**
- * Read the saved PNG as an authenticated editor. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.
+ * Read the saved private PNG. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.
  * @summary Read a private comment screenshot or thumbnail
  */
 export const getCommentAnnotationImage = async (projectId: string,
@@ -12508,7 +12508,7 @@ export const getSetCommentThreadWorkflowUrl = (projectId: string,
 }
 
 /**
- * Record workflow state as an authenticated editor without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.
+ * Record workflow state without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.
  * @summary Record a comment thread workflow status or solution
  */
 export const setCommentThreadWorkflow = async (projectId: string,

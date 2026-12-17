@@ -222,6 +222,33 @@ async def test_versioned_errors_follow_error_response_schema(app) -> None:
     assert body["field_errors"][0]["location"] == ["body", "name"]
 
 
+def test_approved_local_agent_auth_is_explicit_and_limited_to_project_data(app) -> None:
+    operations = {
+        op["operationId"]: op
+        for routes in app.openapi()["paths"].values()
+        for op in routes.values()
+    }
+    approved = {
+        name for name, op in operations.items()
+        if op.get("x-camera-path-auth") == "approved-local-agent"
+    }
+    assert approved == {
+        "convertSceneMarker", "getCommentThread", "getCommentAnnotationImage",
+        "appendCommentThreadMessage", "setCommentThreadWorkflow",
+    }
+    for name in approved:
+        assert operations[name]["security"] == [{"HTTPBearer": []}]
+        assert operations[name]["responses"]["401"]["description"] == (
+            "Valid editor session or operator-approved local agent API key required."
+        )
+    for name in ("createProject", "resetProject", "createLibraryUpload", "deleteLibraryAssets"):
+        assert operations[name]["responses"]["401"]["description"] == (
+            "Valid editor session or agent API key required."
+        )
+    for name in ("createCommentThread", "changeEditorPassword", "createApiKey"):
+        assert operations[name]["responses"]["401"]["description"] == "Valid editor JWT required."
+
+
 def test_exported_schema_is_generated_from_the_application(app, tmp_path) -> None:
     destination = tmp_path / "openapi.json"
     export_schema(destination)

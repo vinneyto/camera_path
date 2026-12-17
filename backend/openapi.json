@@ -1775,6 +1775,19 @@
               }
             ]
           },
+          "author_kind": {
+            "anyOf": [
+              {
+                "const": "local_agent",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Present for approved local-agent messages; otherwise omitted.",
+            "title": "Author Kind"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -13155,7 +13168,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/convert": {
       "post": {
-        "description": "Swap the active marker type at the same base as an authenticated editor. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.",
+        "description": "Swap the active marker type at the same base. Raising archives the thread and uses positive world Y; collapsing restores the thread and is forbidden while the anchor is referenced by a trajectory. Retry with the identical payload, conversion ID and original or current If-Match to get the historical receipt without repeating the swap. The ETag always reports the current project revision.",
         "operationId": "convertSceneMarker",
         "parameters": [
           {
@@ -13216,7 +13229,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or operator-approved local agent API key required."
           },
           "404": {
             "content": {
@@ -13267,7 +13280,8 @@
         "summary": "Convert a comment pin or anchor",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "approved-local-agent"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/thread": {
@@ -13619,7 +13633,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread": {
       "get": {
-        "description": "Read the pin (including workflow status) and its messages in posting order as an authenticated editor. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
+        "description": "Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
         "operationId": "getCommentThread",
         "parameters": [
           {
@@ -13664,7 +13678,7 @@
             }
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or operator-approved local agent API key required."
           },
           "404": {
             "description": "Project or pin not found."
@@ -13688,10 +13702,11 @@
         "summary": "Read a comment thread",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "approved-local-agent"
       },
       "post": {
-        "description": "Append a message and optional private annotation as an authenticated editor. Retry the identical body with the same client_message_id and original or current If-Match.",
+        "description": "Append a message and optional private annotation. Approved local-agent replies are attributed to the agent and do not send owner events. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
         "operationId": "appendCommentThreadMessage",
         "parameters": [
           {
@@ -13757,7 +13772,7 @@
             }
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or operator-approved local agent API key required."
           },
           "404": {
             "content": {
@@ -13814,12 +13829,13 @@
         "summary": "Append a message to a comment thread",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "approved-local-agent"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/messages/{message_id}/annotation": {
       "get": {
-        "description": "Read the saved PNG as an authenticated editor. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
+        "description": "Read the saved private PNG. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
         "operationId": "getCommentAnnotationImage",
         "parameters": [
           {
@@ -13873,7 +13889,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or operator-approved local agent API key required."
           },
           "404": {
             "description": "No screenshot in the requested project, pin, and message scope."
@@ -13900,12 +13916,13 @@
         "summary": "Read a private comment screenshot or thumbnail",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "approved-local-agent"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow": {
       "put": {
-        "description": "Record workflow state as an authenticated editor without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.",
+        "description": "Record workflow state without invoking an agent. Completing a thread requires a solution and atomically appends that private message. A new ordinary follow-up is required before changing a completed thread again.",
         "operationId": "setCommentThreadWorkflow",
         "parameters": [
           {
@@ -13987,7 +14004,7 @@
             }
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or operator-approved local agent API key required."
           },
           "404": {
             "content": {
@@ -14038,7 +14055,8 @@
         "summary": "Record a comment thread workflow status or solution",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "approved-local-agent"
       }
     },
     "/api/v1/projects/{project_id}/cover": {
