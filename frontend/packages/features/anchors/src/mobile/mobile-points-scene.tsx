@@ -36,7 +36,12 @@ export function MobilePointsScene({
     selectMobilePoint,
   );
   if (!show) return null;
-  const pins = query.data?.status === 200 ? query.data.data : [];
+  const savedPins = query.data?.status === 200 ? query.data.data : [];
+  const pendingPin =
+    drag?.pending?.kind === "comment" ? drag.pending.marker : null;
+  const pins = pendingPin
+    ? [...savedPins.filter(({ id }) => id !== pendingPin.id), pendingPin]
+    : savedPins;
   // The open sheet owns selection until it closes; a background click, including
   // a click synthesized at the end of a drag, must not replace its draft.
   const canOpenPin =
@@ -47,7 +52,7 @@ export function MobilePointsScene({
         <MobilePointMarker position={selection.hit.position} />
       )}
       {pins
-        .filter(({ id }) => !hiddenIds?.has(id))
+        .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
         .map((pin) => (
           <MobilePointMarker
             key={pin.id}
@@ -68,13 +73,14 @@ export function MobilePointsScene({
                     {
                       kind: "comment",
                       base: pin.position,
+                      marker: pin,
                     },
                   )
                 : undefined
             }
             text={pin.text}
             onOpen={
-              canOpenPin
+              canOpenPin && pendingPin?.id !== pin.id
                 ? () => selectMobilePoint({ kind: "comment", id: pin.id })
                 : undefined
             }

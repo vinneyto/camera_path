@@ -53,6 +53,21 @@ export function AnchorsScene() {
   const generating = useGeneratingAnchors();
   const deletion = useDeleteAnchorMutation();
   const drag = useMarkerDrag(canEdit && orbit && !playing);
+  const pending = drag.pending;
+  // Do not hand over to the destination until the mutation (including cache
+  // reconciliation) settles. Retain the source even if its own query finishes
+  // before the destination list, and suppress the duplicate in the other list.
+  if (pending?.kind === "comment") {
+    hiddenAnchors.add(pending.marker.id);
+    hiddenPins.delete(pending.marker.id);
+  } else if (pending?.kind === "anchor") {
+    hiddenPins.add(pending.marker.id);
+    hiddenAnchors.delete(pending.marker.id);
+  }
+  const displayedAnchors =
+    pending?.kind === "anchor"
+      ? [...items.filter(({ id }) => id !== pending.marker.id), pending.marker]
+      : items;
   const error = deletion.error ?? query.error;
   useEffect(() => {
     services.backend.invalidate();
@@ -71,12 +86,13 @@ export function AnchorsScene() {
       <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
       <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
       {orbit &&
-        [...items]
+        [...displayedAnchors]
           .sort((a, b) => a.id.localeCompare(b.id))
           .map((anchor) => {
             if (hiddenAnchors.has(anchor.id)) return null;
             const id = anchorObjectId(anchor.id);
-            const pending = generating.has(anchor.id);
+            const generationPending = generating.has(anchor.id);
+            const converting = pending?.marker.id === anchor.id;
             const preview =
               drag.preview?.id === anchor.id ? drag.preview : null;
             function menu(x: number, y: number) {
@@ -96,13 +112,13 @@ export function AnchorsScene() {
               <SceneObject
                 key={anchor.id}
                 sceneObjectID={id}
-                hoverable={activeTool === null}
+                hoverable={activeTool === null && !converting}
                 selectable={false}
-                clickable={activeTool === null}
+                clickable={activeTool === null && !converting}
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
-                    generationPending={pending}
+                    generationPending={generationPending}
                     anchor={
                       preview
                         ? {
@@ -114,16 +130,17 @@ export function AnchorsScene() {
                     }
                     previewComment={preview?.icon === "comment"}
                     hovered={hovered}
-                    selectable={activeTool === null}
+                    selectable={activeTool === null && !converting}
                     dragging={preview !== null}
                     selected={selected}
                     markerButton={
-                      canEdit
+                      canEdit && !converting
                         ? {
-                            ...(!pending && !playing
+                            ...(!generationPending && !playing
                               ? drag.interaction(anchor.id, anchorRevision, {
                                   base: anchor.surface_position,
                                   kind: "anchor",
+                                  marker: anchor,
                                   // Convert the legacy offset's length into a world-Y preview;
                                   // the axis changes at drag start, never the stored base.
                                   height:
@@ -172,7 +189,7 @@ export function AnchorsScene() {
                         : undefined
                     }
                     onContextMenu={
-                      canEdit
+                      canEdit && !converting
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();
