@@ -25,6 +25,7 @@ from camera_path.services.comment_annotations import (
     decode_png,
     to_annotation,
 )
+from camera_path.services.comment_events import CommentEvents
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -114,9 +115,13 @@ def with_attachment(query):
 
 
 class CommentThreads:
-    def __init__(self, repository: ProjectRepository, annotations: CommentAnnotations):
+    def __init__(
+        self, repository: ProjectRepository, annotations: CommentAnnotations,
+        events: CommentEvents | None = None,
+    ):
         self.sessions = repository.session_factory
         self.annotations = annotations
+        self.events = events
 
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
         async with self.sessions() as session:
@@ -169,6 +174,8 @@ class CommentThreads:
         pin_id: str | None,
         expected: int,
         data: CommentThreadMessageCreate | CommentThreadCreate,
+        *,
+        editor: str,
     ) -> tuple[CommentThreadSubmission, int]:
         fields = data.model_dump(mode="json", exclude={"annotation"})
         # Omitted and explicit null both use the digest from before these optional fields.
@@ -183,11 +190,13 @@ class CommentThreads:
         digest = hashlib.sha256(payload.encode()).hexdigest()
 
         if annotation is None or await self._preflight(project_id, pin_id, expected, data):
-            return await self._commit_submission(project_id, pin_id, expected, data, digest)
+            return await self._commit_submission(
+                project_id, pin_id, expected, data, digest, editor=editor
+            )
         try:
             async with self.annotations.stage(annotation, raw, image_digest) as staged:
                 return await self._commit_submission(
-                    project_id, pin_id, expected, data, digest, staged
+                    project_id, pin_id, expected, data, digest, staged, editor=editor
                 )
         except OSError as error:
             raise LibraryStorageError("Comment annotation storage unavailable") from error
@@ -224,6 +233,8 @@ class CommentThreads:
         data: CommentThreadMessageCreate | CommentThreadCreate,
         digest: str,
         staged: StagedAnnotation | None = None,
+        *,
+        editor: str,
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         async with self.sessions.begin() as session:
@@ -293,4 +304,9 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
+            if self.events is not None:
+                await self.events.enqueue(
+                    session, editor=editor, project_id=project_id, pin_id=pin.id,
+                    message=message, revision=revision, has_annotation=owner is not None,
+                )
         return to_submission(pin, message, owner), revision

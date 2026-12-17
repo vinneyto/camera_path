@@ -146,11 +146,62 @@ removes workflow state and the solution marker, not message text.
 Downgrading migration 0046 preserves the pins and their current first-note text, but drops replies
 and submission receipts.
 
-A desktop pin message does not trigger a model call, notification, or background work. If the
-owner wants an agent to help, they ask in a separate chat and identify the project and pin. Read
-and post the reply manually on that pin using the existing authenticated editor UI. Generic
-agent and worker keys cannot read or post thread replies. There is no automated runner or separate
-agent credential for pin threads.
+By default a desktop pin message does not trigger a model call, notification, or background work.
+Generic agent and worker keys cannot read or post thread replies. Use the existing authenticated
+editor UI to read or reply manually.
+
+#### Opt-in private comment events
+
+Leave `CAMERA_PATH_COMMENT_EVENTS` unset to keep both the producer and private reader off:
+no enqueue, retry worker, or private listener. Deploying the code does not activate the hook.
+The single JSON object has `project_id` (UUID), `editor_username` (canonical editor email),
+`receiver_socket` (relay-owned event input socket), `reader_socket` (API-owned private read
+socket, required in production), `signing_secret` and `read_secret`. Use distinct absolute
+socket paths. Generate both secrets independently from at least 32 random bytes (for example
+`secrets.token_urlsafe(32)`) and keep them separate from existing app credentials and out of
+source and logs. The signing key is the configured ASCII value, not decoded bytes.
+
+With `reader_socket` set, the API serves the two private GET routes **only** on that Unix
+socket, never on its ordinary HTTP listener. Keep production authentication unchanged. Run
+one API worker with lifespan enabled; provision a real `0700` directory owned by the API
+runtime UID, shared only with the relay running under the same effective filesystem UID. In
+containers, mount only that private directory for both services (the two sides can use
+different absolute paths for the same socket); do not mount it into an ingress or frontend
+container. The backend binds `reader_socket` with `0600` permissions and removes it on
+graceful exit. It refuses to overwrite an existing path; after an unclean exit, verify there
+is no live listener before removing a stale socket. A missing/insecure parent or unavailable
+reader path fails backend startup before the producer starts. A temporarily absent relay
+does not block backend startup; delivery still uses the bounded outbox retry policy.
+
+Only `development` retains the legacy private staging option: omitting `reader_socket`
+mounts the reads on the development API's existing HTTP listener. Use that option only on
+a trusted loopback staging server. Never forward `/internal/comment-events` via public ingress
+or the browser proxy, even as a fallback.
+
+Only a new ordinary message committed by the configured editor in the configured project via one
+of the two thread POSTs produces an event. No events are created by replays, failed writes, legacy
+pin operations, solution/workflow updates, or from pre-existing rows. The producer does not
+inspect comment content to decide whether to enqueue or take action on that content.
+Wire IDs are canonical UUIDs; a pin with a non-UUID legacy marker ID is not a relay source.
+
+The app's lifespan worker sends an ID-only JSON `POST /camera-path/events` on the configured socket.
+The body is `{type: "comment.message.created", version: 1, event_id, project_id, pin_id, message_id,
+project_revision, has_annotation}`. It sends `X-Camera-Path-Timestamp` (current epoch seconds),
+`X-Camera-Path-Event-Created-Ms` (original epoch milliseconds), and `X-Camera-Path-Signature`
+(`v1=` plus hex HMAC-SHA256 of ASCII `attempt_seconds.created_ms.` followed by the raw body).
+Only HTTP `204` acknowledges delivery; redirects are not followed. Each attempt has a two-second
+deadline, and at most six attempts are persisted with backoff. The event ID and body remain stable
+across retries (including restart); receivers must deduplicate by `event_id` if acknowledgment
+is lost. An outage is not a failed comment write. Exhausted rows are not retried automatically.
+
+Use the dedicated `Authorization: Bearer <read_secret>` on `GET /internal/comment-events/{event_id}`
+for `{event, message}` and on `GET /internal/comment-events/{event_id}/annotation` for the PNG.
+Reads are available once the event is first attempted, so the relay can fetch context before
+acknowledging. `message` is the current editor DTO for the exact active message, not a frozen
+copy of its text; annotation URLs in it are ordinary editor routes, never signed storage URLs.
+Removing a message, deleting or archiving its pin, or deleting/resetting its project removes
+the corresponding outbox rows and revokes their private reads. Restoring an archived pin does
+not restore event receipts. Downgrading `20261217_0053` drops only the event outbox.
 
 ### Local 3DGS library
 

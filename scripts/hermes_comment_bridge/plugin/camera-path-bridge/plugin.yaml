@@ -1,0 +1,5 @@
+name: camera-path-bridge
+version: 0.1.0
+description: Display-only Camera Path comment acknowledgments in one opted-in Hermes conversation.
+capabilities:
+  - conversation.cards

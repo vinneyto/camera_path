@@ -1,6 +1,8 @@
+import os
 import re
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import (
     AliasChoices,
@@ -47,6 +49,52 @@ class HermesProfile(BaseModel):
         return key
 
 
+class CommentEventSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    project_id: UUID
+    editor_username: str
+    receiver_socket: Path
+    signing_secret: SecretStr
+    read_secret: SecretStr
+    reader_socket: Path | None = None
+
+    @field_validator("editor_username")
+    @classmethod
+    def canonical_editor(cls, value: str) -> str:
+        from camera_path.services.auth_email import normalize_email
+
+        if normalize_email(value) != value:
+            raise ValueError("Set the canonical editor email address")
+        return value
+
+    @field_validator("receiver_socket", "reader_socket")
+    @classmethod
+    def local_socket(cls, value: Path | None) -> Path | None:
+        if value is None:
+            return value
+        path = os.fsencode(value)
+        if (
+            value.anchor != "/" or not value.name or ".." in value.parts
+            or b"\x00" in path or len(path) > 107
+        ):
+            raise ValueError("Set a fixed absolute local Unix socket path")
+        return value
+
+    @model_validator(mode="after")
+    def distinct_sockets(self) -> "CommentEventSettings":
+        if self.reader_socket == self.receiver_socket:
+            raise ValueError("Comment event reader_socket and receiver_socket must be distinct")
+        return self
+
+    @field_validator("signing_secret", "read_secret")
+    @classmethod
+    def urlsafe_secret(cls, value: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()):
+            raise ValueError("Use a dedicated URL-safe secret with at least 32 random bytes")
+        return value
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_prefix="CAMERA_PATH_", extra="ignore", hide_input_in_errors=True
@@ -56,6 +104,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5.6-luna"
     hermes_chat_enabled: bool = False
     hermes_profiles: dict[str, HermesProfile] = Field(default_factory=dict)
+    comment_events: CommentEventSettings | None = None
     openai_image_model: str = "gpt-image-1.5"
     image_generation_provider: Literal["openai", "painter", "none"] = "painter"
     painter_model: str = "black-forest-labs/FLUX.2-klein-4B"
@@ -110,6 +159,23 @@ class Settings(BaseSettings):
     auth_telegram_transport: Literal["webhook", "polling"] = "webhook"
     auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
+
+    @model_validator(mode="after")
+    def validate_comment_events(self) -> "Settings":
+        if self.comment_events is None:
+            return self
+        if self.environment == "production" and self.comment_events.reader_socket is None:
+            raise ValueError("Production comment events require a private reader_socket")
+        signing, reader = self.comment_events.signing_secret, self.comment_events.read_secret
+        app_secrets = [
+            self.jwt_secret,
+            self.auth_authentik_client_secret,
+            self.openai_api_key,
+            *(profile.api_key for profile in self.hermes_profiles.values()),
+        ]
+        if signing == reader or any(value in (signing, reader) for value in app_secrets):
+            raise ValueError("Use dedicated and distinct comment event signing and read secrets")
+        return self
 
     @model_validator(mode="after")
     def validate_hermes_profiles(self) -> "Settings":
