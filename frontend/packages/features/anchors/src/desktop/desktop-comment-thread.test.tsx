@@ -1710,3 +1710,31 @@ it("never fetches a transcript when opening a pin as a viewer", async () => {
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(document.activeElement).toBe(test.sceneControl);
 });
+
+it.each(["draft", "thread"] as const)(
+  "keeps the soft desktop drawing edge outside the annotation canvas for a %s",
+  async (kind) => {
+    const test = setup({ capture: true });
+    if (kind === "draft") test.create();
+    else {
+      test.open(pinA.id);
+      await screen.findByText("Editor reply A");
+    }
+    type("Unsaved annotation");
+    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    const canvas = await screen.findByLabelText("Annotation canvas");
+    const layer = canvas.closest("[data-scene-annotation]")!;
+    const edge = layer.querySelector("[data-annotation-edge]")!;
+    expect(edge.getAttribute("aria-hidden")).toBe("true");
+    expect(edge.classList.contains("pointer-events-none")).toBe(true);
+    expect(edge.classList.contains("shadow-[inset_0_0_12px_#ff3e8670]")).toBe(
+      true,
+    );
+    expect(edge.parentElement).toBe(canvas.parentElement);
+    expect(edge.contains(canvas)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+    expect(document.querySelector("[data-annotation-edge]")).toBeNull();
+    expect(field().value).toBe("Unsaved annotation");
+    expect(test.writes).toEqual([]);
+  },
+);

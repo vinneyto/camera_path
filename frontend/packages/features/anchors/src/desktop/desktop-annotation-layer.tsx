@@ -18,7 +18,11 @@ export function DesktopAnnotationLayer({
       style={{ zIndex: FLOATING_PANEL_Z_INDEX - 1 }}
     >
       <AnnotationCanvas {...canvas} />
-      <div className="pointer-events-none absolute inset-0 border-2 border-[#ff3e86]" />
+      <div
+        data-annotation-edge
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_#ff3e8670]"
+      />
       <div className="absolute right-3 top-3 flex items-center gap-2 rounded-lg border bg-background px-2 py-1 shadow">
         <p className="text-xs">
           {canvas.locked ? "Annotation ready" : "Draw on the scene"}
