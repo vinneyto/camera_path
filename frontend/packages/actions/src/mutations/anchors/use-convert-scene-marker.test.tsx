@@ -8,7 +8,9 @@ import {
   rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
-import { ResourceScopeProvider } from "@camera-path/store";
+import { createEditorStore, ResourceScopeProvider } from "@camera-path/store";
+import { EditorActionsProvider } from "../../actions-provider";
+import { createEditorActions } from "../../create-editor-actions";
 import { useConvertSceneMarker } from "./use-convert-scene-marker";
 
 const project = "marker-project";
@@ -39,11 +41,14 @@ it.each([200, 409, "lost"] as const)(
     });
     vi.stubGlobal("fetch", fetch);
     rememberProjectRevision(project, 4);
+    const actions = createEditorActions(createEditorStore());
     const { result } = renderHook(useConvertSceneMarker, {
       wrapper: ({ children }: PropsWithChildren) => (
         <QueryClientProvider client={client}>
           <ResourceScopeProvider projectId={project}>
-            {children}
+            <EditorActionsProvider actions={actions}>
+              {children}
+            </EditorActionsProvider>
           </ResourceScopeProvider>
         </QueryClientProvider>
       ),
@@ -56,7 +61,7 @@ it.each([200, 409, "lost"] as const)(
     } as const;
     await act(async () => {
       await result.current
-        .mutateAsync({ request, revision: '"2"' })
+        .mutateAsync({ request, revision: '"2"', sourcePosition: [1, 2, 3] })
         .catch(() => undefined);
     });
     expect(fetch).toHaveBeenCalledTimes(1);
