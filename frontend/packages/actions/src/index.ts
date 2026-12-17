@@ -12,6 +12,7 @@ export {
 export { useAddAnchor as useAddAnchorMutation } from "./mutations/anchors/use-add-anchor";
 export { useUpdateAnchor as useUpdateAnchorMutation } from "./mutations/anchors/use-update-anchor";
 export { useConvertSceneMarker } from "./mutations/anchors/use-convert-scene-marker";
+export { usePendingCommentConversionPosition } from "./mutations/anchors/use-pending-comment-conversion-position";
 export { useAddCameraOrientationKeyframe as useAddCameraOrientationKeyframeMutation } from "./mutations/camera-orientation/use-add-camera-orientation-keyframe";
 export { useUpdateCameraOrientationKeyframe as useUpdateCameraOrientationKeyframeMutation } from "./mutations/camera-orientation/use-update-camera-orientation-keyframe";
 export { useUpdateDefaultCameraOrientation as useUpdateDefaultCameraOrientationMutation } from "./mutations/camera-orientation/use-update-default-camera-orientation";
