@@ -20,8 +20,10 @@
         "packages/actions/src/deletions/api/use-project-deletions.ts",
         "packages/actions/src/deletions/index.ts",
         "packages/actions/src/index.ts",
+        "packages/actions/src/mutations/anchors/scene-marker-conversion.ts",
         "packages/actions/src/mutations/anchors/use-add-anchor.ts",
         "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
+        "packages/actions/src/mutations/anchors/use-pending-comment-conversion-position.ts",
         "packages/actions/src/mutations/anchors/use-update-anchor.ts",
         "packages/actions/src/mutations/camera-aim/use-delete-aim-timeline.ts",
         "packages/actions/src/mutations/camera-orientation/use-add-camera-orientation-keyframe.ts",
@@ -301,6 +303,24 @@
               "line": 15,
               "column": 7,
               "expression": "actions.clearRemovedSceneObjects"
+            }
+          ]
+        },
+        {
+          "name": "createEditorActions.closeDeletedDesktopComment",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 252,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
+              "line": 75,
+              "column": 9,
+              "expression": "closeDeletedDesktopComment"
             }
           ]
         },
@@ -761,6 +781,24 @@
           ]
         },
         {
+          "name": "sceneMarkerConversionKey",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/anchors/scene-marker-conversion.ts",
+            "line": 16,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
+              "line": 31,
+              "column": 18,
+              "expression": "sceneMarkerConversionKey"
+            }
+          ]
+        },
+        {
           "name": "selectSceneTarget",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1023,6 +1061,12 @@
               "expression": "useEditorActions"
             },
             {
+              "file": "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
+              "line": 26,
+              "column": 42,
+              "expression": "useEditorActions"
+            },
+            {
               "file": "packages/actions/src/mutations/chat-agent/use-send-chat-message.ts",
               "line": 36,
               "column": 19,
@@ -1214,7 +1258,13 @@
             },
             {
               "file": "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
-              "line": 23,
+              "line": 24,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
+              "file": "packages/actions/src/mutations/anchors/use-pending-comment-conversion-position.ts",
+              "line": 11,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -2158,7 +2208,7 @@
             {
               "name": "DesktopCommentOverlay",
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 22,
+              "line": 25,
               "column": 1
             }
           ],
@@ -2193,14 +2243,8 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 51,
+              "line": 57,
               "column": 24,
-              "expression": "closeDeletedDesktopComment"
-            },
-            {
-              "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
-              "line": 125,
-              "column": 48,
               "expression": "closeDeletedDesktopComment"
             }
           ]
@@ -2217,19 +2261,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 57,
+              "line": 63,
               "column": 34,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 58,
+              "line": 64,
               "column": 18,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 133,
+              "line": 139,
               "column": 24,
               "expression": "closeDesktopComment"
             }
@@ -2283,7 +2327,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 42,
+              "line": 48,
               "column": 7,
               "expression": "completeDesktopComment"
             }
@@ -2451,7 +2495,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 125,
+              "line": 131,
               "column": 11,
               "expression": "setDesktopCommentPanelSide"
             }
@@ -2505,7 +2549,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 50,
+              "line": 56,
               "column": 20,
               "expression": "useCommentPinMutation"
             },
@@ -2523,7 +2567,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/anchors/use-convert-scene-marker.ts",
-            "line": 22,
+            "line": 23,
             "column": 1
           },
           "usages": [
@@ -2565,7 +2609,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 33,
+              "line": 39,
               "column": 7,
               "expression": "useEditorActions"
             },
@@ -2602,8 +2646,26 @@
             {
               "file": "packages/features/anchors/src/scene/use-marker-drag.ts",
               "line": 38,
-              "column": 57,
+              "column": 29,
               "expression": "useEditorActions"
+            }
+          ]
+        },
+        {
+          "name": "usePendingCommentConversionPosition",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/anchors/use-pending-comment-conversion-position.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
+              "line": 31,
+              "column": 27,
+              "expression": "usePendingCommentConversionPosition"
             }
           ]
         },
@@ -2699,7 +2761,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 24,
+              "line": 27,
               "column": 33,
               "expression": "useAuth()"
             },
@@ -2753,7 +2815,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 54,
+              "line": 60,
               "column": 16,
               "expression": "useCommentPins(!mobile && selection?.kind === \"comment\")"
             },
@@ -2905,7 +2967,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 27,
+              "line": 30,
               "column": 16,
               "expression": "useDesktopCommentPanelSide()"
             }
@@ -2928,7 +2990,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 26,
+              "line": 29,
               "column": 21,
               "expression": "useDesktopCommentSelection()"
             },
@@ -2953,7 +3015,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-panel.tsx",
-              "line": 47,
+              "line": 49,
               "column": 26,
               "expression": "useEditorTool()"
             },

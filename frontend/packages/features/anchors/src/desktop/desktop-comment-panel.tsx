@@ -21,6 +21,7 @@ export interface DesktopCommentPanelProps {
   title: string;
   side: DesktopCommentPanelSide;
   onToggleSide: () => void;
+  dockLocked?: boolean;
   position?: Vec3;
   markerHalfExtent: number;
   returnFocusId?: string;
@@ -35,6 +36,7 @@ export function DesktopCommentPanel({
   title,
   side,
   onToggleSide,
+  dockLocked = false,
   position,
   markerHalfExtent,
   returnFocusId,
@@ -60,6 +62,7 @@ export function DesktopCommentPanel({
   useDesktopCommentPanelBounds(panel, position, markerHalfExtent, side);
   const destination = side === "left" ? "right" : "left";
   const toggleLabel = `Move comment panel to ${destination}`;
+  const dockLockReason = "Finish or cancel drawing before moving the panel";
   const DockIcon = side === "left" ? PanelRight : PanelLeft;
   function closePanel(keyboardClose = false) {
     const doc = panel.current?.ownerDocument;
@@ -110,13 +113,20 @@ export function DesktopCommentPanel({
           <h2 id={titleId} className="text-sm font-semibold">
             {title}
           </h2>
-          <Tooltip label={toggleLabel}>
+          <Tooltip label={dockLocked ? dockLockReason : toggleLabel}>
             <Button
               type="button"
               variant="ghost"
               size="icon"
               aria-label={toggleLabel}
-              onClick={onToggleSide}
+              aria-disabled={dockLocked || undefined}
+              aria-description={dockLocked ? dockLockReason : undefined}
+              className={
+                dockLocked ? "cursor-not-allowed opacity-50" : undefined
+              }
+              onClick={() => {
+                if (!dockLocked) onToggleSide();
+              }}
             >
               <DockIcon aria-hidden="true" className="size-4" />
             </Button>

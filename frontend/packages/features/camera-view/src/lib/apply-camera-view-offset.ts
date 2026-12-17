@@ -71,8 +71,7 @@ export function applyCameraViewOffset(
     if (
       right > left &&
       bottom > top &&
-      freeRight - freeLeft >= panel.markerHalfWidth * 2 &&
-      visibleBottom >= panel.markerHalfHeight * 2
+      freeRight - freeLeft >= panel.markerHalfWidth * 2
     ) {
       camera.updateWorldMatrix(true, false);
       const { x, y, z } = panel.position;
@@ -103,8 +102,13 @@ export function applyCameraViewOffset(
         if (
           Number.isFinite(pinX) &&
           Number.isFinite(pinY) &&
-          pinY - panel.markerHalfHeight >= 0 &&
-          pinY + panel.markerHalfHeight <= visibleBottom &&
+          // Horizontal framing cannot repair vertical clipping, but it can
+          // uncover a partially visible glyph. Reject only wholly invisible
+          // points; do not demand that the full height fits above the timeline.
+          pinX + panel.markerHalfWidth > 0 &&
+          pinX - panel.markerHalfWidth < viewportWidth &&
+          pinY + panel.markerHalfHeight > 0 &&
+          pinY - panel.markerHalfHeight < visibleBottom &&
           (covered || panel.alwaysReframe)
         ) {
           const targetX = (freeLeft + freeRight) / 2;

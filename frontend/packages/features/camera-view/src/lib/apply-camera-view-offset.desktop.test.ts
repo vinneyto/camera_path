@@ -339,3 +339,76 @@ it("uses the right panel's measured left edge, including outline-only coverage a
   expect(camera.view?.offsetX).toBe(0);
   expect(camera.view?.offsetY).toBe(timeline / 2);
 });
+it.each([
+  [14, "left"],
+  [height - timeline - 2, "left"],
+  [14, "right"],
+  [height - timeline - 2, "right"],
+] as const)(
+  "unveils a partially clipped marker at CSS y=%s from the %s dock without moving it vertically",
+  (pinY, side) => {
+    const camera = new PerspectiveCamera(50, width / height, 0.1, 100);
+    camera.updateMatrixWorld();
+    const panel = {
+      side,
+      left: side === "left" ? 12 : width - 350,
+      right: side === "left" ? 350 : width - 12,
+      top: 12,
+      bottom: height - timeline - 12,
+      markerHalfWidth: 16,
+      markerHalfHeight: 16,
+    };
+    applyCameraViewOffset(camera, width, height, timeline);
+    const pinX = side === "left" ? 200 : width - 200;
+    const pin = new Vector3(
+      (pinX / width) * 2 - 1,
+      1 - (pinY / height) * 2,
+      0,
+    ).unproject(camera);
+    const baselineY = pin.clone().project(camera).y;
+    for (const alwaysReframe of [false, true]) {
+      applyCameraViewOffset(camera, width, height, timeline, undefined, {
+        ...panel,
+        position: pin,
+        alwaysReframe,
+      });
+      expect(x(pin, camera)).toBeCloseTo(
+        side === "left" ? (panel.right + width) / 2 : panel.left / 2,
+      );
+      expect(pin.clone().project(camera).y).toBeCloseTo(baselineY);
+      expect(camera.view?.offsetY).toBe(timeline / 2);
+    }
+  },
+);
+
+it.each([
+  [200, -17],
+  [200, height - timeline + 17],
+  [-20, 200],
+  [width + 20, 200],
+])(
+  "does not always reframe wholly offscreen glyph at (%s, %s)",
+  (pinX, pinY) => {
+    const camera = new PerspectiveCamera(50, width / height, 0.1, 100);
+    camera.updateMatrixWorld();
+    applyCameraViewOffset(camera, width, height, timeline);
+    const position = new Vector3(
+      (pinX / width) * 2 - 1,
+      1 - (pinY / height) * 2,
+      0,
+    ).unproject(camera);
+    const baseline = camera.projectionMatrix.clone();
+    applyCameraViewOffset(camera, width, height, timeline, undefined, {
+      position,
+      side: "left",
+      left: 12,
+      right: 350,
+      top: 12,
+      bottom: height - timeline - 12,
+      markerHalfWidth: 16,
+      markerHalfHeight: 16,
+      alwaysReframe: true,
+    });
+    expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  },
+);
