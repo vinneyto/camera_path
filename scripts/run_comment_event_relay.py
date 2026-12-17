@@ -2,15 +2,19 @@
 
 import argparse
 import base64
+import fcntl
 import json
 import os
 import re
 import signal
+import socket
 import socketserver
 import sqlite3
 import stat
+import struct
 import subprocess
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
@@ -19,6 +23,7 @@ from urllib.parse import urlsplit
 import httpx
 from comment_event_relay import (
     MAX_EVENT_BYTES,
+    Control,
     Event,
     Identifier,
     Inbox,
@@ -30,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 MAX_RECORD_BYTES = 2_000_000
 MAX_IMAGE_BYTES = 6 * 1024 * 1024
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+MAX_CONTROL_BYTES = 2048
 
 
 class Settings(BaseModel):
@@ -100,7 +106,7 @@ def process_one(inbox: Inbox, get_context, admit) -> bool:
     if session is None:
         return True  # Operator disabled/rebound while the private read was in flight.
     try:
-        admit(session, row.event, context, row.created_ms)
+        admit(session, row.event, context, row.created_ms, row.generation)
     except (OSError, ValueError, subprocess.SubprocessError):
         # Do not retry a call that might already have admitted work to Hermes.
         inbox.uncertain(row)
@@ -110,10 +116,16 @@ def process_one(inbox: Inbox, get_context, admit) -> bool:
 
 
 def send_to_bridge(
-    executable: Path, session_id: str, event: Event, context: Context, created_ms: int
+    executable: Path,
+    session_id: str,
+    event: Event,
+    context: Context,
+    created_ms: int,
+    generation: str,
 ):
     payload = {
         "session_id": session_id,
+        "generation": generation,
         "created_ms": created_ms,
         "event": event.model_dump(),
         "message": context.message,
@@ -154,6 +166,71 @@ class SocketServer(socketserver.ThreadingUnixStreamServer):
     def handle_error(self, request, client_address):
         # Do not emit request input or secrets from an unhandled client failure.
         return
+
+
+def control_handler(inbox: Inbox):
+    class ControlHandler(socketserver.StreamRequestHandler):
+        def handle(self):
+            # The socket is owner-private, and only the daemon's UID can issue a request.
+            _, uid, _ = struct.unpack(
+                "3i",
+                self.request.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+                ),
+            )
+            if uid != os.geteuid():
+                return
+            raw = self.rfile.readline(MAX_CONTROL_BYTES + 1)
+            if not raw.endswith(b"\n") or len(raw) > MAX_CONTROL_BYTES:
+                return
+            try:
+                result = inbox.control(Control.model_validate_json(raw))
+            except ValueError:
+                result = {"error": "invalid_request"}
+            except sqlite3.Error:
+                result = {"error": "unavailable"}
+            self.wfile.write(json.dumps(result).encode() + b"\n")
+
+    return ControlHandler
+
+
+@contextmanager
+def listener(path: Path, handler):
+    # Called only by the process holding serve.lock. Reclaim stale sockets from killed daemons.
+    try:
+        old = path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if (
+            not stat.S_ISSOCK(old.st_mode)
+            or old.st_uid != os.geteuid()
+            or old.st_mode & 0o077
+        ):
+            raise ValueError("Unsafe socket path")
+        with socket.socket(socket.AF_UNIX) as probe:
+            probe.settimeout(0.25)
+            try:
+                probe.connect(str(path))
+            except ConnectionRefusedError:
+                path.unlink()
+            else:
+                raise ValueError("Socket already in use")
+    with SocketServer(str(path), handler) as server:
+        address = path.lstat()
+        path.chmod(0o600)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            try:
+                current = path.lstat()
+                if (current.st_dev, current.st_ino) == (address.st_dev, address.st_ino):
+                    path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def handler_type(inbox: Inbox, secret: bytes):
@@ -240,7 +317,7 @@ def read_settings(location: Path) -> Settings:
     return settings
 
 
-def serve(settings: Settings, inbox: Inbox, socket_path: Path):
+def serve(settings: Settings, state: Path):
     bridge = settings.bridge_executable
     if (
         not bridge.is_absolute()
@@ -250,22 +327,29 @@ def serve(settings: Settings, inbox: Inbox, socket_path: Path):
         raise ValueError(
             "Provide the absolute path to the configured Hermes bridge executable"
         )
+    if not hasattr(socket, "SO_PEERCRED"):
+        raise ValueError("Private relay control requires Linux peer credentials")
     stop = threading.Event()
-    with SocketServer(
-        str(socket_path),
-        handler_type(inbox, settings.signing_secret.get_secret_value().encode()),
-    ) as server:
-        address = socket_path.lstat()
-        listener = threading.Thread(target=server.serve_forever, daemon=True)
 
-        def shutdown(_sig, _frame):
-            stop.set()
+    def shutdown(_sig, _frame):
+        stop.set()
 
-        signal.signal(signal.SIGTERM, shutdown)
-        signal.signal(signal.SIGINT, shutdown)
-        listener.start()
-        try:
-            with httpx.Client(
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
+    fd = os.open(state / "serve.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "rb+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        inbox = Inbox(state / "inbox.sqlite3", settings.project_id)
+        inbox.recover_claimed()
+        with (
+            listener(
+                state / "events.sock",
+                handler_type(
+                    inbox, settings.signing_secret.get_secret_value().encode()
+                ),
+            ),
+            listener(state / "control.sock", control_handler(inbox)),
+            httpx.Client(
                 base_url=settings.camera_path_url,
                 timeout=8,
                 follow_redirects=False,
@@ -273,24 +357,19 @@ def serve(settings: Settings, inbox: Inbox, socket_path: Path):
                 headers={
                     "Authorization": "Bearer " + settings.read_secret.get_secret_value()
                 },
-            ) as client:
-                while not stop.is_set():
-                    if not process_one(
-                        inbox,
-                        lambda event: fetch(client, event),
-                        lambda session, event, context, created_ms: send_to_bridge(
-                            bridge, session, event, context, created_ms
-                        ),
-                    ):
-                        stop.wait(0.25)
-        finally:
-            server.shutdown()
-            try:
-                current = socket_path.lstat()
-                if (current.st_dev, current.st_ino) == (address.st_dev, address.st_ino):
-                    socket_path.unlink()
-            except FileNotFoundError:
-                pass
+            ) as client,
+        ):
+            while not stop.is_set():
+                if not process_one(
+                    inbox,
+                    lambda event: fetch(client, event),
+                    lambda session, event, context, created_ms, generation: (
+                        send_to_bridge(
+                            bridge, session, event, context, created_ms, generation
+                        )
+                    ),
+                ):
+                    stop.wait(0.25)
 
 
 def main():
@@ -298,34 +377,34 @@ def main():
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--settings", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
-    enable = commands.add_parser("enable")
-    enable.add_argument("--session", required=True)
-    for name in ("status", "disable", "serve"):
+    for name in ("status", "serve"):
         commands.add_parser(name)
     args = parser.parse_args()
     os.umask(0o077)
     state = args.state_dir
     if not state.is_absolute():
         parser.error("The state directory must be absolute")
-    state.mkdir(mode=0o700, exist_ok=True)
-    info = state.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
-        parser.error("The state directory must be owner-private and not a symlink")
     try:
-        settings = read_settings(args.settings)
-        inbox = Inbox(state / "inbox.sqlite3", settings.project_id)
         if args.command == "serve":
-            serve(settings, inbox, state / "events.sock")
-            return
-        if args.command == "enable":
-            inbox.bind(args.session)
-        if args.command == "disable":
-            inbox.disable()
-        print(json.dumps(inbox.status()))
+            state.mkdir(mode=0o700, exist_ok=True)
+        info = state.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+        ):
+            parser.error("The state directory must be owner-private and not a symlink")
+        settings = read_settings(args.settings)
+        if args.command == "serve":
+            serve(settings, state)
+        else:
+            print(
+                json.dumps(
+                    Inbox(
+                        state / "inbox.sqlite3", settings.project_id, initialize=False
+                    ).status()
+                )
+            )
     except (OSError, ValueError, sqlite3.Error) as error:
         # Some exceptions include inputs. Never print paths/payloads/values here.
         raise SystemExit(

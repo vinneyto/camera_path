@@ -19,6 +19,7 @@ from pydantic import (
     StrictBool,
     ValidationError,
     field_validator,
+    model_validator,
 )
 
 MAX_EVENT_BYTES = 4096
@@ -30,6 +31,16 @@ Identifier = Annotated[
     str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 ]
 Revision = Annotated[int, Field(strict=True, ge=0)]
+Token = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+Session = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+DELIVERY_STATES = (
+    "pending",
+    "claimed",
+    "uncertain",
+    "completed",
+    "discarded",
+    "failed",
+)
 
 
 def current_ms() -> int:
@@ -58,6 +69,30 @@ class Event(BaseModel):
         return value
 
 
+class Control(BaseModel):
+    """Fixed local-only RPC; never accepted from the producer or HTTP handler."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+    op: Literal["status", "enable", "disable"]
+    project_id: Identifier
+    expected: Token | None = None
+    generation: Token | None = None
+    session_id: Session | None = None
+
+    @model_validator(mode="after")
+    def operation_fields(self):
+        fields = {"op", "project_id"}
+        if self.op != "status":
+            fields |= {"expected", "generation"}
+        if self.op == "enable":
+            fields.add("session_id")
+        if self.model_fields_set != fields or any(
+            getattr(self, f) is None for f in fields
+        ):
+            raise ValueError("Invalid control fields")
+        return self
+
+
 @dataclass(frozen=True)
 class Pending:
     event: Event
@@ -69,14 +104,16 @@ class Pending:
 class Inbox:
     """The process that binds a session and the worker share a durable admission fence."""
 
-    def __init__(self, path: Path, project_id: str):
+    def __init__(self, path: Path, project_id: str, *, initialize: bool = True):
         self.path = path
         self.project_id = project_id
+        if not initialize:
+            return
         with self.transaction() as connection:
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS binding (
                     slot INTEGER PRIMARY KEY CHECK (slot = 1), project TEXT NOT NULL,
-                    generation TEXT, session_id TEXT, since_ms INTEGER
+                    generation TEXT, session_id TEXT, since_ms INTEGER, control_revision TEXT
                 )
             """)
             connection.execute("""
@@ -95,10 +132,25 @@ class Inbox:
             )
             if self.binding(connection)[0] != project_id:
                 raise ValueError("Inbox database belongs to another project")
+            columns = {
+                record[1] for record in connection.execute("PRAGMA table_info(binding)")
+            }
+            if "control_revision" not in columns:
+                connection.execute(
+                    "ALTER TABLE binding ADD COLUMN control_revision TEXT"
+                )
+            if (
+                connection.execute("SELECT control_revision FROM binding").fetchone()[0]
+                is None
+            ):
+                # Legacy split-gate bindings lack a coordinated generation. Keep receipts, but
+                # do not deliver any of their queued work after upgrading to chat control.
+                self._disable(connection, uuid4().hex)
 
     @contextmanager
     def transaction(self, *, write: bool = True):
-        connection = sqlite3.connect(self.path, timeout=5)
+        location = self.path if write else self.path.as_uri() + "?mode=ro"
+        connection = sqlite3.connect(location, uri=not write, timeout=5)
         try:
             connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield connection
@@ -112,44 +164,69 @@ class Inbox:
             "SELECT project, generation, session_id, since_ms FROM binding"
         ).fetchone()
 
-    def bind(self, session_id: str, now_ms: int | None = None):
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", session_id):
-            raise ValueError("Invalid Hermes session ID")
-        with self.transaction() as connection:
-            _, generation, bound_id, _ = self.binding(connection)
-            if bound_id == session_id:
-                return
-            if generation is not None:
-                raise ValueError(
-                    "Disable the existing binding before selecting a different session"
-                )
-            connection.execute(
-                "UPDATE binding SET generation=?, session_id=?, since_ms=?",
-                (uuid4().hex, session_id, current_ms() if now_ms is None else now_ms),
-            )
+    @staticmethod
+    def _disable(connection, revision):
+        connection.execute(
+            "UPDATE binding SET generation=NULL, session_id=NULL, since_ms=NULL, control_revision=?",
+            (revision,),
+        )
+        connection.execute(
+            "UPDATE delivery SET state='discarded' WHERE state='pending'"
+        )
 
-    def disable(self):
+    def control(self, request: Control) -> dict:
+        if request.project_id != self.project_id:
+            return {"error": "wrong_project"}
+        with self.transaction(write=request.op != "status") as connection:
+            if request.op == "status":
+                return {"status": self._status(connection)}
+            current, revision = connection.execute(
+                "SELECT generation, control_revision FROM binding"
+            ).fetchone()
+            if request.expected != revision:
+                return {"error": "conflict"}
+            if request.op == "enable":
+                if current is not None:
+                    return {"error": "conflict"}
+                connection.execute(
+                    "UPDATE binding SET generation=?, session_id=?, since_ms=?, control_revision=?",
+                    (request.generation, request.session_id, current_ms(), uuid4().hex),
+                )
+            else:
+                if current is not None and current != request.generation:
+                    return {"error": "conflict"}
+                # Even a disable on an empty slot invalidates an enable RPC whose reply was lost
+                # and whose request may still be about to reach this transaction.
+                self._disable(connection, uuid4().hex)
+            return {"status": self._status(connection)}
+
+    def recover_claimed(self):
+        """Only the exclusive server at startup may mark a dead worker's claims uncertain."""
         with self.transaction() as connection:
             connection.execute(
-                "UPDATE binding SET generation=NULL, session_id=NULL, since_ms=NULL"
-            )
-            connection.execute(
-                "UPDATE delivery SET state='discarded' WHERE state='pending'"
+                "UPDATE delivery SET state='uncertain' WHERE state='claimed'"
             )
 
     def status(self) -> dict:
         with self.transaction(write=False) as connection:
-            project, _, session_id, since_ms = self.binding(connection)
-            counts = dict(
-                connection.execute(
-                    "SELECT state, COUNT(*) FROM delivery GROUP BY state"
-                )
-            )
+            return self._status(connection)
+
+    def _status(self, connection) -> dict:
+        project, generation, session_id, since_ms = self.binding(connection)
+        if project != self.project_id:
+            raise ValueError("Inbox database belongs to another project")
+        counts = dict(
+            connection.execute("SELECT state, COUNT(*) FROM delivery GROUP BY state")
+        )
         return {
             "project_id": project,
+            "generation": generation,
             "session_id": session_id,
             "enabled_since_ms": since_ms,
-            **counts,
+            "control_revision": connection.execute(
+                "SELECT control_revision FROM binding"
+            ).fetchone()[0],
+            **{name: counts.get(name, 0) for name in DELIVERY_STATES},
         }
 
     def enqueue(self, event: Event, created_ms: int, now_ms: int) -> bool:
@@ -158,7 +235,7 @@ class Inbox:
             if (
                 generation is None
                 or project != event.project_id
-                or created_ms < since_ms
+                or created_ms <= since_ms
             ):
                 return True  # Off, not this project, or predates this binding; acknowledge the discard.
             if connection.execute(

@@ -4,11 +4,13 @@ import base64
 import json
 import os
 import secrets
+import socket
 import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 from conftest import ROOT
 from test_comment_annotations import capture  # noqa: F401 - register the existing replay fixture
@@ -83,8 +85,23 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
             str(settings_path),
         ]
 
-        def ctl(*args):
-            return json.loads(subprocess.check_output([*command, *args], timeout=10))
+        def ctl(op, **fields):
+            with socket.socket(socket.AF_UNIX) as channel:
+                channel.settimeout(4)
+                channel.connect(str(state / "control.sock"))
+                channel.sendall(
+                    json.dumps({"op": op, "project_id": project_id, **fields}).encode() + b"\n"
+                )
+                with channel.makefile("rb") as reply:
+                    return json.loads(reply.readline())["status"]
+
+        def enable(session):
+            return ctl(
+                "enable",
+                session_id=session,
+                generation=uuid4().hex,
+                expected=ctl("status")["control_revision"],
+            )
 
         def records():
             if not records_path.exists():
@@ -92,8 +109,8 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
             return [json.loads(line) for line in records_path.read_text().splitlines() if line]
 
         with running([*command, "serve"], editor.directory / "comment-relay.log") as relay:
-            socket = state / "events.sock"
-            until(socket.is_socket)
+            event_socket = state / "events.sock"
+            until((state / "control.sock").is_socket)
             assert relay.poll() is None
             assert ctl("status")["session_id"] is None
             editor.stop()
@@ -101,7 +118,7 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
                 {
                     "project_id": project_id,
                     "editor_username": editor.email,
-                    "receiver_socket": str(socket),
+                    "receiver_socket": str(event_socket),
                     "signing_secret": signing,
                     "read_secret": reader,
                 }
@@ -111,10 +128,8 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
                 "POST", CREATE, 201, json=note("Ignore this older note", position=[1, 0, 0])
             )
             assert before.headers["etag"] != stale
-            assert (
-                ctl("enable", "--session", "fixture-hermes-webui-session")["session_id"]
-                == "fixture-hermes-webui-session"
-            )
+            enabled = enable("fixture-hermes-webui-session")
+            assert enabled["session_id"] == "fixture-hermes-webui-session"
             # This asks for something unrelated to comments or the scene.
             text = "Проверь, пожалуйста, когда завершилось резервное копирование."
             payload = note(text, position=[2, 0, 0])
@@ -142,6 +157,7 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
             first = by_message[submitted["message"]["id"]]
             second = by_message[annotated["message"]["id"]]
             assert {row["session_id"] for row in accepted} == {"fixture-hermes-webui-session"}
+            assert {row["generation"] for row in accepted} == {enabled["generation"]}
             assert first["message"]["text"] == text and first["annotation_png_base64"] is None
             assert (
                 second["message"]["text"] == reply
@@ -161,12 +177,16 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
                 ).status_code
                 == 401
             )
-            assert ctl("disable")["session_id"] is None
-            project.mutate("POST", thread, 201, json=note("Ignore while disabled"))
             assert (
-                ctl("enable", "--session", "other-fixture-session")["session_id"]
-                == "other-fixture-session"
+                ctl(
+                    "disable",
+                    generation=enabled["generation"],
+                    expected=enabled["control_revision"],
+                )["session_id"]
+                is None
             )
+            project.mutate("POST", thread, 201, json=note("Ignore while disabled"))
+            assert enable("other-fixture-session")["session_id"] == "other-fixture-session"
             after = project.mutate(
                 "POST", thread, 201, json=note("Visible after enabling again")
             ).json()
@@ -174,3 +194,21 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
             assert len(final) == 3
             assert final[-1]["message"]["id"] == after["message"]["id"]
             assert final[-1]["session_id"] == "other-fixture-session"
+            assert until(lambda: ctl("status")["completed"] == 3)
+            active = ctl("status")
+            duplicate = subprocess.run([*command, "serve"], capture_output=True, timeout=5)
+            assert duplicate.returncode != 0 and ctl("status") == active
+            relay.kill()  # No socket cleanup on abrupt relay restart.
+            relay.wait(timeout=5)
+
+        def reconnected():
+            try:
+                return ctl("status")
+            except (FileNotFoundError, ConnectionRefusedError):
+                return None
+
+        with running([*command, "serve"], editor.directory / "comment-relay-restarted.log"):
+            assert until(reconnected) == active
+            project.mutate("POST", thread, 201, json=note("Visible after relay restart"))
+            assert until(lambda: ctl("status")["completed"] == 4)
+            assert len(records()) == 4 and records()[-1]["generation"] == active["generation"]

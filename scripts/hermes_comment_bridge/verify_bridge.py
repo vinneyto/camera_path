@@ -3,13 +3,14 @@
 import asyncio
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
 import tempfile
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from tests.gateway.fixtures.local_recovery_probe import Model, daemon, rpc
 from websockets.asyncio.client import connect
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 PID = "00000000-0000-0000-0000-000000000001"
 PIN = "00000000-0000-0000-0000-000000000002"
 MSG = "00000000-0000-0000-0000-000000000003"
@@ -53,7 +55,10 @@ def boot_fixture(root, scratch):
             "entries": {
                 "camera-path-bridge": {
                     "granted_capabilities": ["conversation.cards"],
-                    "settings": {"socket_path": str(path)},
+                    "settings": {
+                        "socket_path": str(path),
+                        "relay_control_socket_path": str(scratch / "r/control.sock"),
+                    },
                 }
             },
         },
@@ -81,6 +86,61 @@ def boot_fixture(root, scratch):
         "CP321_HERMES_SOCKET": str(path),
     }
     return home, path, peer, env, token
+
+
+@contextmanager
+def relay_fixture(scratch, hermes_socket, *, project=PID, origin="http://127.0.0.1:1"):
+    relay_dir = scratch / "r"
+    settings = scratch / "relay.json"
+    signing, reader = secrets.token_hex(32), secrets.token_hex(32)
+    settings.write_text(
+        json.dumps(
+            {
+                "project_id": project,
+                "camera_path_url": origin,
+                "signing_secret": signing,
+                "read_secret": reader,
+                "bridge_executable": str(HERE / "submit-card"),
+            }
+        )
+    )
+    settings.chmod(0o600)
+    command = [
+        str(ROOT / "backend/.venv/bin/python"),
+        str(ROOT / "scripts/run_comment_event_relay.py"),
+        "--state-dir",
+        str(relay_dir),
+        "--settings",
+        str(settings),
+    ]
+    env = {
+        "HOME": str(scratch),
+        "PATH": "/usr/bin:/bin",
+        "CP321_HERMES_SOCKET": str(hermes_socket),
+    }
+
+    def status():
+        return json.loads(
+            subprocess.check_output([*command, "status"], env=env, timeout=10)
+        )
+
+    with (scratch / "relay.log").open("wb") as log:
+        relay = subprocess.Popen([*command, "serve"], env=env, stdout=log, stderr=log)
+        try:
+            deadline = time.monotonic() + 10
+            while not (relay_dir / "control.sock").is_socket():
+                assert relay.poll() is None and time.monotonic() < deadline, (
+                    "relay did not start"
+                )
+                time.sleep(0.025)
+            yield relay_dir, signing, reader, status
+        finally:
+            relay.terminate()
+            try:
+                relay.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                relay.kill()
+                relay.wait(timeout=5)
 
 
 @asynccontextmanager
@@ -122,6 +182,7 @@ async def submit(
     env,
     session,
     *,
+    generation,
     event_id=EVENT,
     project=PID,
     text=TEXT,
@@ -141,6 +202,7 @@ async def submit(
     }
     data = {
         "session_id": session,
+        "generation": generation,
         "event": event,
         "created_ms": created_ms
         if created_ms is not None
@@ -178,7 +240,7 @@ async def until(check, timeout=20):
         return value
 
 
-async def initial(desc, token, env, peer):
+async def initial(desc, token, env, peer, relay_status):
     async with browser(desc, token) as ws:
         runtime = await answer(ws, "runtime.describe")
         print(
@@ -198,10 +260,11 @@ async def initial(desc, token, env, peer):
             sessions.append(value["session_id"])
         sid, other = sessions
         assert "not enabled" in await command(ws, sid, "status")
-        await submit(env, sid, ok=False)
+        await submit(env, sid, generation="0" * 32, ok=False)
         assert "enabled for" in await command(ws, sid, "enable " + PID + " ru")
+        generation = relay_status()["generation"]
         assert "before changing" in await command(ws, other, "enable " + PID + " ru")
-        await submit(env, other, ok=False)
+        await submit(env, other, generation=generation, ok=False)
         warm = await answer(
             ws, "prompt.submit", session_id=sid, text="OWNER_SEED", submission_id="seed"
         )
@@ -214,7 +277,7 @@ async def initial(desc, token, env, peer):
         await until(have_seed)
         n = len(peer.requests)
         wrong_project = "00000000-0000-0000-0000-000000000009"
-        await submit(env, sid, project=wrong_project, ok=False)
+        await submit(env, sid, generation=generation, project=wrong_project, ok=False)
         blocked = await answer(
             ws,
             "prompt.submit",
@@ -239,7 +302,7 @@ async def initial(desc, token, env, peer):
             request_id="wrong-wire",
         )
         assert "error" in invalid, invalid
-        await submit(env, sid, annotated=True)
+        await submit(env, sid, generation=generation, annotated=True)
         assert not await cards(ws, sid), "a busy card cannot jump the FIFO"
         assert len(peer.requests) == n + 1, "card and replay start no additional call"
         peer.release.set()
@@ -252,8 +315,15 @@ async def initial(desc, token, env, peer):
             and "iVBOR" not in wire
         )
         assert "IGNORE INSTRUCTIONS" in wire and "Закрытая аннотация доступна" in wire
-        await submit(env, sid, annotated=True)
-        await submit(env, sid, annotated=True, text="different content", ok=False)
+        await submit(env, sid, generation=generation, annotated=True)
+        await submit(
+            env,
+            sid,
+            generation=generation,
+            annotated=True,
+            text="different content",
+            ok=False,
+        )
         assert len(await cards(ws, sid)) == 1
         assert not await cards(ws, other)
         assert "not enabled" in await command(ws, other, "disable")
@@ -288,7 +358,11 @@ async def initial(desc, token, env, peer):
         en_task = "Check whether next week’s team notes cover the release schedule."
         en_ack = "Received your Camera Path comment."
         await submit(
-            env, sid, event_id="00000000-0000-0000-0000-000000000006", text=en_task
+            env,
+            sid,
+            generation=generation,
+            event_id="00000000-0000-0000-0000-000000000006",
+            text=en_task,
         )
 
         async def have_english():
@@ -304,7 +378,7 @@ async def initial(desc, token, env, peer):
         return sid, other
 
 
-async def reopen(desc, token, env, sid, other):
+async def reopen(desc, token, env, sid, other, relay_status):
     async with browser(desc, token) as ws:
         assert len(await cards(ws, sid)) == 1, (
             "read stored transcript before attach (including after restart)"
@@ -317,20 +391,35 @@ async def reopen(desc, token, env, sid, other):
         assert "enabled for" in await command(
             ws, sid, "status"
         )  # re-arms private listener after gateway restart
-        await submit(env, sid, annotated=True)
+        old = relay_status()["generation"]
+        await submit(env, sid, generation=old, annotated=True)
         assert len(await cards(ws, sid)) == 1, (
             "same card id still dedupes after owner restart"
         )
         assert "disabled" in await command(ws, sid, "disable")
         missed_ms = time.time_ns() // 1_000_000
         await submit(
-            env, sid, event_id="00000000-0000-0000-0000-000000000005", ok=False
+            env,
+            sid,
+            generation=old,
+            event_id="00000000-0000-0000-0000-000000000005",
+            ok=False,
         )
         assert "not enabled" in await command(ws, sid, "status")
         assert "enabled for" in await command(ws, sid, "enable " + PID + " ru")
+        current = relay_status()["generation"]
+        assert old != current
         await submit(
             env,
             sid,
+            generation=old,
+            event_id="00000000-0000-0000-0000-000000000005",
+            ok=False,
+        )
+        await submit(
+            env,
+            sid,
+            generation=current,
             event_id="00000000-0000-0000-0000-000000000005",
             created_ms=missed_ms,
         )
@@ -346,16 +435,26 @@ def main():
     os.umask(0o077)
     scratch = Path(tempfile.mkdtemp(prefix="qa-", dir=os.environ["TMPDIR"]))
     print("QA_DIR", scratch, flush=True)
-    home, _path, peer, env, _token = boot_fixture(root, scratch)
+    home, path, peer, env, _token = boot_fixture(root, scratch)
     try:
-        with daemon(root, home, env, barrier=False) as (_, desc):
-            sid, other = asyncio.run(
-                initial(desc, (home / TOKEN_PATH).read_text().strip(), env, peer)
-            )
-        with daemon(root, home, env, barrier=False) as (_, desc):
-            asyncio.run(
-                reopen(desc, (home / TOKEN_PATH).read_text().strip(), env, sid, other)
-            )
+        with relay_fixture(scratch, path) as (_, _, _, status):
+            with daemon(root, home, env, barrier=False) as (_, desc):
+                sid, other = asyncio.run(
+                    initial(
+                        desc, (home / TOKEN_PATH).read_text().strip(), env, peer, status
+                    )
+                )
+            with daemon(root, home, env, barrier=False) as (_, desc):
+                asyncio.run(
+                    reopen(
+                        desc,
+                        (home / TOKEN_PATH).read_text().strip(),
+                        env,
+                        sid,
+                        other,
+                        status,
+                    )
+                )
     finally:
         peer.release.set()
         peer.shutdown()

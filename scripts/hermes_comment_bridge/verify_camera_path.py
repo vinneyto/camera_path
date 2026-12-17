@@ -4,12 +4,14 @@ import asyncio
 import base64
 import json
 import os
-import secrets
-import subprocess
+import socket
+import socketserver
 import sys
 import tempfile
+import threading
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import UUID
 
 from verify_bridge import (
     TOKEN_PATH,
@@ -18,6 +20,7 @@ from verify_bridge import (
     browser,
     command,
     daemon,
+    relay_fixture,
     until,
 )
 
@@ -31,62 +34,54 @@ RU = "Проверь, пожалуйста, когда закончился бэ
 EN = "Reference only: the light fixture is here."
 DISABLED = "Do not backfill this message."
 RESUMED = "New work after enabling again."
+UNCONFIRMED = "No card while disable is pending."
+RECOVERED = "Reference after restart and recovery."
 
 
 @contextmanager
-def relay_for(cp, project, scratch, hermes_socket):
-    relay_dir = scratch / "r"
-    config = scratch / "r.json"
-    signing, reader = secrets.token_hex(32), secrets.token_hex(32)
-    config.write_text(
-        json.dumps(
-            {
-                "project_id": project.id,
-                "camera_path_url": cp.url,
-                "signing_secret": signing,
-                "read_secret": reader,
-                "bridge_executable": str(Path(__file__).with_name("submit-card")),
-            }
-        )
-    )
-    config.chmod(0o600)
-    cmd = [
-        str(ROOT / "backend/.venv/bin/python"),
-        str(ROOT / "scripts/run_comment_event_relay.py"),
-        "--state-dir",
-        str(relay_dir),
-        "--settings",
-        str(config),
-    ]
-    env = {
-        "HOME": str(scratch),
-        "PATH": "/usr/bin:/bin",
-        "CP321_HERMES_SOCKET": str(hermes_socket),
-    }
+def hide_control(path):
+    hidden = path.with_name("control-away.sock")
+    path.rename(hidden)
+    try:
+        yield hidden
+    finally:
+        hidden.rename(path)
 
-    def ctl(*args):
-        return json.loads(subprocess.check_output([*cmd, *args], env=env, timeout=10))
 
-    with (scratch / "relay.log").open("wb") as log:
-        relay = subprocess.Popen([*cmd, "serve"], env=env, stdout=log, stderr=log)
-        try:
-            assert ctl("status")["session_id"] is None
-            cp.stop()
-            cp.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
-                {
-                    "project_id": project.id,
-                    "editor_username": cp.email,
-                    "receiver_socket": str(relay_dir / "events.sock"),
-                    "signing_secret": signing,
-                    "read_secret": reader,
-                }
-            )
-            cp.start()
-            assert relay.poll() is None
-            yield ctl
-        finally:
-            relay.terminate()
-            relay.wait(timeout=15)
+@contextmanager
+def lose_enable_reply(path, *, commit=True):
+    """Fault injection: interrupt enable before or after it reaches the actual relay."""
+    with hide_control(path) as hidden:
+        seen = []
+
+        class Forward(socketserver.StreamRequestHandler):
+            def handle(self):
+                raw = self.rfile.readline(2048)
+                op = json.loads(raw)["op"]
+                if op == "enable" and not commit:
+                    seen.append(json.loads(raw)["generation"])
+                    return
+                with socket.socket(socket.AF_UNIX) as upstream:
+                    upstream.settimeout(4)
+                    upstream.connect(str(hidden))
+                    upstream.sendall(raw)
+                    with upstream.makefile("rb") as reply:
+                        payload = reply.readline(4096)
+                if op == "enable":
+                    seen.append(json.loads(payload)["status"]["generation"])
+                else:
+                    self.wfile.write(payload)
+
+        with socketserver.UnixStreamServer(str(path), Forward) as proxy:
+            path.chmod(0o600)
+            thread = threading.Thread(target=proxy.serve_forever)
+            thread.start()
+            try:
+                yield seen
+            finally:
+                proxy.shutdown()
+                thread.join(timeout=5)
+                path.unlink()
 
 
 def attachment():
@@ -104,7 +99,36 @@ def attachment():
     }
 
 
-async def test_chain(desc, token, cp, project, scratch, hermes_socket):
+def expected_card(project, created, text, *, russian=False, annotated=False):
+    ack = (
+        "Комментарий из Camera Path получен."
+        if russian
+        else "Received your Camera Path comment."
+    )
+    text = f"{ack}\n\nCamera Path • {project.id} / {created['pin']['id']} / {created['message']['id']}\n│ {text}"
+    return text + (
+        "\n\nPrivate annotation available in Camera Path." if annotated else ""
+    )
+
+
+async def transcript_cards(ws, sid):
+    page = await answer(ws, "session.transcript", session_id=sid)
+    rows = [
+        r["display_metadata"]
+        for r in page["rows"]
+        if (r.get("display_metadata") or {}).get("plugin_card")
+    ]
+    cards = {}
+    for row in rows:
+        descriptor = row["plugin_card"]
+        assert descriptor["plugin_id"] == "camera-path-bridge"
+        key = descriptor["card_id"]
+        assert str(UUID(key)) == key and key not in cards
+        cards[key] = row["display_text"]
+    return cards
+
+
+async def test_chain(desc, token, cp, project, status, control):
     async with browser(desc, token) as ws:
         opened = await answer(
             ws, "session.create", request_id="target", source="gui", toolsets=[]
@@ -114,72 +138,107 @@ async def test_chain(desc, token, cp, project, scratch, hermes_socket):
         )
         sid, oid = opened["session_id"], other["session_id"]
         assert "not enabled" in await command(ws, sid, "status")
-        assert "enabled for" in await command(ws, sid, "enable " + project.id + " ru")
-        with relay_for(cp, project, scratch, hermes_socket) as ctl:
-            assert ctl("enable", "--session", sid)["session_id"] == sid
-            revision = project.get().headers["etag"]
-            payload = note(RU, position=[1, 2, 3])
-            created = project.mutate("POST", CREATE, 201, json=payload).json()
-            route = pin_thread(created["pin"]["id"])
-            project.mutate("POST", route, 201, json=note(EN, annotation=attachment()))
+        wrong = "00000000-0000-0000-0000-000000000001"
+        assert "does not match" in await command(ws, sid, "enable " + wrong)
+        assert status()["session_id"] is None
+        enable = "enable " + project.id + " ru"
+        before = status()["control_revision"]
+        with lose_enable_reply(control, commit=False) as dropped:
+            assert "Enable pending" in await command(ws, sid, enable)
+        assert len(dropped) == 1 and status()["control_revision"] == before
+        assert "bridge disabled" in await command(ws, sid, "status")
+        assert status()["control_revision"] != before
+        with lose_enable_reply(control) as seen:
+            assert "Enable pending" in await command(ws, sid, enable)
+        generation = status()["generation"]
+        assert seen == [generation] and status()["session_id"] == sid
+        assert "not enabled" in await command(ws, oid, "disable")
+        assert "not enabled" in await command(ws, oid, "status")
+        assert "before changing" in await command(ws, oid, enable)
+        assert "enabled for" in await command(ws, sid, "status")
+        assert "enabled for" in await command(ws, sid, enable)
+        assert status()["generation"] == generation
+        revision = project.get().headers["etag"]
+        payload = note(RU, position=[1, 2, 3])
+        created = project.mutate("POST", CREATE, 201, json=payload).json()
+        route = pin_thread(created["pin"]["id"])
+        annotated = project.mutate(
+            "POST", route, 201, json=note(EN, annotation=attachment())
+        ).json()
+        assert (
+            cp.request(
+                "POST",
+                project.path + CREATE,
+                201,
+                json=payload,
+                headers={"If-Match": revision},
+            ).json()
+            == created
+        )
+        expected = [
+            expected_card(project, created, RU, russian=True),
+            expected_card(
+                project, {**annotated, "pin": created["pin"]}, EN, annotated=True
+            ),
+        ]
+
+        async def have_expected():
+            cards = await transcript_cards(ws, sid)
+            return cards if sorted(cards.values()) == sorted(expected) else None
+
+        await until(have_expected)
+        assert not await transcript_cards(ws, oid)
+        assert "bridge disabled" in await command(ws, sid, "disable")
+        assert status()["session_id"] is None
+        project.mutate("POST", route, 201, json=note(DISABLED))
+        assert "enabled for" in await command(ws, sid, enable)
+        assert status()["generation"] != generation and status()["session_id"] == sid
+        resumed = project.mutate("POST", route, 201, json=note(RESUMED)).json()
+        expected.append(
+            expected_card(project, {**resumed, "pin": created["pin"]}, RESUMED)
+        )
+        confirmed_cards = await until(have_expected)
+        with hide_control(control):
+            assert "Disable pending; local admission is off" in await command(
+                ws, sid, "disable"
+            )
             assert (
-                cp.request(
-                    "POST",
-                    project.path + CREATE,
-                    201,
-                    json=payload,
-                    headers={"If-Match": revision},
-                ).json()
-                == created
-            )
+                status()["session_id"] == sid
+            )  # Control really failed; data path is still reachable.
+            project.mutate("POST", route, 201, json=note(UNCONFIRMED))
 
-            async def delivered():
-                page = await answer(ws, "session.transcript", session_id=sid)
-                wire = json.dumps(page["rows"], ensure_ascii=False)
-                return wire if RU in wire and EN in wire else None
+            async def uncertain():
+                return (await asyncio.to_thread(status))["uncertain"] == 1
 
-            wire = await until(delivered)
-            assert wire.count(RU) == wire.count(EN) == 1
-            assert (
-                "Комментарий из Camera Path получен." in wire
-                and "Received your Camera Path comment." in wire
-            )
-            assert (
-                "Private annotation available in Camera Path." in wire
-                and "iVBOR" not in wire
-            )
-            assert "plugin_card" in wire
-            untouched = await answer(ws, "session.transcript", session_id=oid)
-            assert RU not in json.dumps(untouched, ensure_ascii=False)
-            assert "disabled" in await command(ws, sid, "disable")
-            assert ctl("disable")["session_id"] is None
-            project.mutate("POST", route, 201, json=note(DISABLED))
-            assert "enabled for" in await command(
-                ws, sid, "enable " + project.id + " ru"
-            )
-            assert ctl("enable", "--session", sid)["session_id"] == sid
-            project.mutate("POST", route, 201, json=note(RESUMED))
-
-            async def resumed():
-                page = await answer(ws, "session.transcript", session_id=sid)
-                data = json.dumps(page["rows"], ensure_ascii=False)
-                return data if RESUMED in data else None
-
-            assert DISABLED not in await until(resumed)
-        return sid
+            await until(uncertain)
+            assert "Disable pending" in await command(ws, sid, "status")
+        assert await transcript_cards(ws, sid) == confirmed_cards
+        return sid, route, created["pin"], confirmed_cards
 
 
-async def verify_reopen(desc, token, sid):
+async def verify_reopen(desc, token, sid, project, route, pin, saved, status):
     async with browser(desc, token) as ws:
         reopened = await answer(ws, "session.resume", session_id=sid)
-        wire = json.dumps(reopened, ensure_ascii=False)
+        assert reopened["session_id"] == sid
+        assert await transcript_cards(ws, sid) == saved
+        recovered = await command(ws, sid, "status")
         assert (
-            reopened["session_id"] == sid
-            and RU in wire
-            and EN in wire
-            and RESUMED in wire
+            "bridge disabled" in recovered
+            and "pending=0" in recovered
+            and "uncertain=1" in recovered
         )
-        assert DISABLED not in wire
+        assert status()["session_id"] is None
+        assert "enabled for" in await command(ws, sid, "enable " + project.id + " ru")
+        message = project.mutate("POST", route, 201, json=note(RECOVERED)).json()
+        exact = expected_card(project, {**message, "pin": pin}, RECOVERED)
+
+        async def delivered():
+            cards = await transcript_cards(ws, sid)
+            return cards if exact in cards.values() else None
+
+        cards = await until(delivered)
+        assert {k: v for k, v in cards.items() if v != exact} == saved
+        assert len(cards) == len(saved) + 1
 
 
 def main():
@@ -195,21 +254,47 @@ def main():
             cp.setup()
             cp.login()
             project = cp.project()
-            with daemon(root, home, env, barrier=False) as (_, desc):
-                sid = asyncio.run(
-                    test_chain(
-                        desc,
-                        (home / TOKEN_PATH).read_text().strip(),
-                        cp,
-                        project,
-                        scratch,
-                        sock,
+            with relay_fixture(scratch, sock, project=project.id, origin=cp.url) as (
+                state,
+                signing,
+                reader,
+                status,
+            ):
+                cp.stop()
+                cp.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
+                    {
+                        "project_id": project.id,
+                        "editor_username": cp.email,
+                        "receiver_socket": str(state / "events.sock"),
+                        "signing_secret": signing,
+                        "read_secret": reader,
+                    }
+                )
+                cp.start()
+                with daemon(root, home, env, barrier=False) as (_, desc):
+                    sid, route, pin, saved = asyncio.run(
+                        test_chain(
+                            desc,
+                            (home / TOKEN_PATH).read_text().strip(),
+                            cp,
+                            project,
+                            status,
+                            state / "control.sock",
+                        )
                     )
-                )
-            with daemon(root, home, env, barrier=False) as (_, desc):
-                asyncio.run(
-                    verify_reopen(desc, (home / TOKEN_PATH).read_text().strip(), sid)
-                )
+                with daemon(root, home, env, barrier=False) as (_, desc):
+                    asyncio.run(
+                        verify_reopen(
+                            desc,
+                            (home / TOKEN_PATH).read_text().strip(),
+                            sid,
+                            project,
+                            route,
+                            pin,
+                            saved,
+                            status,
+                        )
+                    )
             assert not peer.requests, (
                 "Display cards must not send comment data to the model"
             )
@@ -219,7 +304,7 @@ def main():
             peer.shutdown()
             peer.server_close()
     print(
-        "PASS: real Camera Path HTTP -> signed Unix delivery -> scoped fetch -> exact Hermes Webapp transcript after gateway restart; no model calls"
+        "PASS: authenticated chat-only control, failed-control recovery across restart, real Camera Path HTTP to exact Webapp transcript, zero model calls"
     )
 
 
