@@ -30,7 +30,7 @@ interface DesktopCommentThreadProps {
   canEdit: boolean;
   submission: CommentSubmission<DesktopCommentSelection>;
   isSaveHandoff: () => boolean;
-  panel: Omit<DesktopCommentPanelProps, "children" | "onEscape">;
+  panel: Omit<DesktopCommentPanelProps, "children" | "onEscape" | "dockLocked">;
   deleteError?: string;
 }
 
@@ -167,6 +167,7 @@ export function DesktopCommentThread({
     <>
       {annotation.frame && (
         <DesktopAnnotationLayer
+          panelSide={panel.side}
           frame={annotation.frame}
           strokes={annotation.strokes}
           setStrokes={annotation.setStrokes}
@@ -176,6 +177,9 @@ export function DesktopCommentThread({
       )}
       <DesktopCommentPanel
         {...panel}
+        // The visible background and marker overlay share the frozen camera.
+        // Do not move the dock until capture/drawing finishes.
+        dockLocked={Boolean(annotation.capturing || annotation.frame)}
         onEscape={annotating ? closeAnnotation : undefined}
       >
         {deleteError && (

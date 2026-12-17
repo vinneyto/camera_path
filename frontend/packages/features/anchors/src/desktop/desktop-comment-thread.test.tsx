@@ -101,9 +101,15 @@ class TestEventSource extends EventTarget {
 function Scene({
   observePins,
   capture,
+  captureGate,
+  capturedMarkerX,
+  alwaysReframe,
 }: {
   observePins: boolean;
   capture: boolean;
+  captureGate?: Promise<void>;
+  capturedMarkerX?: number;
+  alwaysReframe: boolean;
 }) {
   useProjectUpdates(projectId, true);
   const frame = useDesktopCommentFrame();
@@ -126,6 +132,7 @@ function Scene({
           position: new Vector3(...frame.position),
           markerHalfWidth: frame.markerHalfExtent,
           markerHalfHeight: frame.markerHalfExtent,
+          alwaysReframe,
         }
       : undefined,
   );
@@ -140,21 +147,38 @@ function Scene({
   useLayoutEffect(() => {
     if (!capture) return;
     return frameCapture.connect(() => {
-      frameCapture.accept(() => ({
-        css_width: 500,
-        css_height: 300,
-        ndc_depth: "minus_one_to_one",
-        projection_matrix: Array.from({ length: 16 }, (_, i) =>
-          Number(i % 5 === 0),
-        ),
-        view_matrix: Array.from({ length: 16 }, (_, i) => Number(i % 5 === 0)),
-        pixels: Object.assign(document.createElement("canvas"), {
-          width: 750,
-          height: 450,
-        }),
-      }));
+      const accept = () =>
+        frameCapture.accept(() => ({
+          css_width: 500,
+          css_height: 300,
+          ndc_depth: "minus_one_to_one",
+          projection_matrix: Array.from({ length: 16 }, (_, i) =>
+            Number(i % 5 === 0),
+          ),
+          view_matrix: Array.from({ length: 16 }, (_, i) =>
+            Number(i % 5 === 0),
+          ),
+          pixels: Object.assign(document.createElement("canvas"), {
+            width: 750,
+            height: 450,
+          }),
+          markerOverlays:
+            capturedMarkerX === undefined
+              ? undefined
+              : [
+                  {
+                    x: capturedMarkerX,
+                    y: 0.5,
+                    element: Object.assign(document.createElement("span"), {
+                      textContent: "Captured marker",
+                    }),
+                  },
+                ],
+        }));
+      if (captureGate) void captureGate.then(accept);
+      else accept();
     });
-  }, [capture, frameCapture]);
+  }, [capture, captureGate, capturedMarkerX, frameCapture]);
   return (
     <>
       <button
@@ -178,6 +202,9 @@ function Scene({
       <button>Other control</button>
       <button id={`desktop-comment-pin-${pinA.id}`}>Pin A marker</button>
       <output data-testid="comment-frame">{frame?.position.join(",")}</output>
+      <output data-testid="comment-frame-dock">
+        {frame ? [frame.side, frame.left, frame.right].join(",") : ""}
+      </output>
       <output data-testid="comment-frame-marker-half-extent">
         {frame?.markerHalfExtent}
       </output>
@@ -188,7 +215,13 @@ function Scene({
   );
 }
 
-function setup({ observePins = false, capture = false } = {}) {
+function setup({
+  observePins = false,
+  capture = false,
+  captureGate = undefined as Promise<void> | undefined,
+  capturedMarkerX = undefined as number | undefined,
+  alwaysReframe = false,
+} = {}) {
   let revision = 4;
   let nextError:
     "unsent" | "network" | "server" | "stale" | "missing" | undefined;
@@ -405,7 +438,13 @@ function setup({ observePins = false, capture = false } = {}) {
         <EditorActionsProvider actions={actions}>
           <QueryClientProvider client={client}>
             <ViewportProvider>
-              <Scene observePins={observePins} capture={capture} />
+              <Scene
+                observePins={observePins}
+                capture={capture}
+                captureGate={captureGate}
+                capturedMarkerX={capturedMarkerX}
+                alwaysReframe={alwaysReframe}
+              />
             </ViewportProvider>
           </QueryClientProvider>
         </EditorActionsProvider>
@@ -1768,5 +1807,210 @@ it.each(["saved", "draft"] as const)(
       kind === "draft" ? selected : null,
     );
     expect(test.writes).toEqual([]);
+  },
+);
+
+it("moves the same panel and composer between measured docks and remembers the chosen side across threads and drafts", async () => {
+  const test = setup();
+  const originalRect = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      if (this.dataset.commentPanelSide === "left")
+        return new DOMRect(12, 12, 300, 500);
+      if (this.dataset.commentPanelSide === "right")
+        return new DOMRect(688, 12, 300, 500);
+      return originalRect.call(this);
+    },
+  );
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  const panel = screen.getByRole("complementary", { name: "Comment thread" });
+  const input = field();
+  const history = screen.getByLabelText("Comment history");
+  history.scrollTop = 42;
+  type("Unsent reply");
+  const selected = test.store.getState().sceneInteraction.selectedTarget;
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("left");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "left,12,312",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to right" }),
+  );
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("right");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "right,688,988",
+  );
+  expect(screen.getByRole("complementary")).toBe(panel);
+  expect(field()).toBe(input);
+  expect(field().value).toBe("Unsent reply");
+  expect(screen.getByLabelText("Comment history")).toBe(history);
+  expect(history.scrollTop).toBe(42);
+  expect(test.store.getState().sceneInteraction.selectedTarget).toBe(selected);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to left" }),
+  );
+  expect(panel.getAttribute("data-comment-panel-side")).toBe("left");
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+    "left,12,312",
+  );
+  expect(field().value).toBe("Unsent reply");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Move comment panel to right" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  expect(screen.getByTestId("comment-frame-dock").textContent).toBe("");
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(
+    screen.getByRole("complementary").getAttribute("data-comment-panel-side"),
+  ).toBe("right");
+  test.create();
+  expect(
+    screen
+      .getByRole("complementary", { name: "New comment" })
+      .getAttribute("data-comment-panel-side"),
+  ).toBe("right");
+});
+
+it.each([false, true])(
+  "keeps the captured marker and strokes visible until drawing ends (Always reframe=%s)",
+  async (alwaysReframe) => {
+    const gate = Promise.withResolvers<void>();
+    const capturedX = 581;
+    const rightDockLeft = 438;
+    const originalRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.dataset.commentPanelSide === "left")
+          return new DOMRect(12, 12, 350, 560);
+        if (this.dataset.commentPanelSide === "right")
+          return new DOMRect(rightDockLeft, 12, 350, 560);
+        return originalRect.call(this);
+      });
+    try {
+      const test = setup({
+        capture: true,
+        captureGate: gate.promise,
+        capturedMarkerX: capturedX / 800,
+        alwaysReframe,
+      });
+      test.open(pinA.id);
+      await screen.findByText("Editor reply A");
+      const panel = screen.getByRole("complementary");
+      const moveRight = screen.getByRole("button", {
+        name: "Move comment panel to right",
+      });
+      const projectedX = () =>
+        Number(screen.getByTestId("projected-preview-x").textContent);
+      expect(projectedX()).toBeCloseTo(capturedX);
+      expect(capturedX).toBeGreaterThan(rightDockLeft + 16);
+      expect(capturedX).toBeGreaterThan(362 + 16);
+      type("Draft drawing");
+      fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+      await screen.findByText("Capturing scene…");
+      expect(moveRight.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(moveRight);
+      expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+        "left,12,362",
+      );
+      expect(projectedX()).toBeCloseTo(capturedX);
+      await act(async () => gate.resolve());
+      const canvas =
+        await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+      const layer = canvas.closest("[data-scene-annotation]")!;
+      const pixels = [...layer.querySelectorAll("canvas")].find(
+        (node) => node !== canvas,
+      );
+      expect(pixels).toBeTruthy();
+      expect(pixels).not.toBe(canvas);
+      const marker = screen.getByText("Captured marker").parentElement!;
+      expect(parseFloat(marker.style.left) * 8).toBeCloseTo(capturedX);
+      Object.defineProperty(canvas, "getBoundingClientRect", {
+        value: () => new DOMRect(0, 0, 500, 300),
+        configurable: true,
+      });
+      canvas.setPointerCapture = vi.fn();
+      fireEvent.pointerDown(canvas, {
+        isPrimary: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 400,
+        clientY: 150,
+      });
+      fireEvent.pointerUp(canvas, {
+        isPrimary: true,
+        button: 0,
+        pointerId: 1,
+        clientX: 400,
+        clientY: 150,
+      });
+      expect(send().disabled).toBe(false);
+      expect(moveRight.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(moveRight);
+      expect(panel.getAttribute("data-comment-panel-side")).toBe("left");
+      expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+        "left,12,362",
+      );
+      expect(projectedX()).toBeCloseTo(capturedX);
+      expect(screen.getByText("Captured marker").parentElement).toBe(marker);
+      expect(parseFloat(marker.style.left) * 8).toBeCloseTo(capturedX);
+      expect(
+        [...layer.querySelectorAll("canvas")].find((node) => node !== canvas),
+      ).toBe(pixels);
+      expect(screen.getByLabelText("Annotation canvas")).toBe(canvas);
+      expect(
+        screen
+          .getByRole("button", { name: "Close annotation" })
+          .parentElement?.classList.contains("right-3"),
+      ).toBe(true);
+      expect(field().value).toBe("Draft drawing");
+      expect(send().disabled).toBe(false);
+      expect(test.writes).toEqual([]);
+      if (alwaysReframe) {
+        vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+          function (this: HTMLCanvasElement) {
+            const noop = () => undefined;
+            return {
+              canvas: this,
+              clearRect: noop,
+              drawImage: noop,
+              save: noop,
+              restore: noop,
+              setTransform: noop,
+              beginPath: noop,
+              arc: noop,
+              fill: noop,
+            } as unknown as CanvasRenderingContext2D;
+          },
+        );
+        vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+          "data:image/png;base64,AAAA",
+        );
+        fireEvent.click(send());
+        await waitFor(() =>
+          expect(screen.queryByLabelText("Annotation canvas")).toBeNull(),
+        );
+        expect(test.writes[0].body.annotation?.strokes).toMatchObject([
+          { points: [[0.8, 0.5]] },
+        ]);
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Close annotation" }),
+        );
+        expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+      }
+      expect(moveRight.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(moveRight);
+      expect(panel.getAttribute("data-comment-panel-side")).toBe("right");
+      expect(screen.getByTestId("comment-frame-dock").textContent).toBe(
+        "right,438,788",
+      );
+      expect(projectedX()).toBeLessThan(rightDockLeft - 16);
+      expect(field().value).toBe(alwaysReframe ? "" : "Draft drawing");
+    } finally {
+      rect.mockRestore();
+    }
   },
 );

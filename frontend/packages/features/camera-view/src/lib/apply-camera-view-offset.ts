@@ -1,3 +1,4 @@
+import type { DesktopCommentPanelSide } from "@camera-path/types/editor-state";
 import { MathUtils, type PerspectiveCamera, type Vector3 } from "three";
 
 export function applyCameraViewOffset(
@@ -13,6 +14,7 @@ export function applyCameraViewOffset(
   },
   panel?: {
     position: Vector3;
+    side: DesktopCommentPanelSide;
     left: number;
     right: number;
     top: number;
@@ -64,10 +66,12 @@ export function applyCameraViewOffset(
     const top = Math.max(0, panel.top);
     const visibleBottom = viewportHeight - clampedBottomInset;
     const bottom = Math.min(visibleBottom, panel.bottom);
+    const freeLeft = panel.side === "left" ? right : 0;
+    const freeRight = panel.side === "left" ? viewportWidth : left;
     if (
       right > left &&
       bottom > top &&
-      viewportWidth - right >= panel.markerHalfWidth * 2
+      freeRight - freeLeft >= panel.markerHalfWidth * 2
     ) {
       camera.updateWorldMatrix(true, false);
       const { x, y, z } = panel.position;
@@ -107,7 +111,7 @@ export function applyCameraViewOffset(
           pinY - panel.markerHalfHeight < visibleBottom &&
           (covered || panel.alwaysReframe)
         ) {
-          const targetX = (right + viewportWidth) / 2;
+          const targetX = (freeLeft + freeRight) / 2;
           const correction = pinX - targetX;
           // A positive view offset moves the projected point to the left.
           if (Math.abs(correction) > 1e-6) offsetX = correction;

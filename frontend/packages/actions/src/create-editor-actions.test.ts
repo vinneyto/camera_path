@@ -159,3 +159,17 @@ it("uses the current canonical target when closing a saved comment, not an earli
   actions.closeDesktopComment(reopened);
   expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
 });
+
+it("keeps desktop panel docking project-local and independent of selection", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  expect(store.getState().desktopCommentPanelSide).toBe("left");
+  actions.selectSceneTarget({ target: { kind: "comment", id: "a" } });
+  const target = store.getState().sceneInteraction.selectedTarget;
+  actions.setDesktopCommentPanelSide("right");
+  expect(store.getState().desktopCommentPanelSide).toBe("right");
+  expect(store.getState().sceneInteraction.selectedTarget).toBe(target);
+  actions.selectObject({ id: "mesh" });
+  expect(store.getState().desktopCommentPanelSide).toBe("right");
+  expect(createEditorStore().getState().desktopCommentPanelSide).toBe("left");
+});

@@ -5,12 +5,14 @@ import {
   useViewportServices,
   type DesktopCommentFrame,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import type { DesktopCommentPanelSide } from "@camera-path/types/editor-state";
 import type { Vec3 } from "@camera-path/types/project";
 
 export function useDesktopCommentPanelBounds(
   ref: RefObject<HTMLElement | null>,
   position: Vec3 | undefined,
   markerHalfExtent: number,
+  side: DesktopCommentPanelSide,
 ) {
   const { setDesktopCommentFrame } = useViewportServices();
   useLayoutEffect(() => {
@@ -28,7 +30,7 @@ export function useDesktopCommentPanelBounds(
         previous.bottom === bottom
       )
         return;
-      previous = { position, left, right, top, bottom, markerHalfExtent };
+      previous = { position, side, left, right, top, bottom, markerHalfExtent };
       setDesktopCommentFrame(previous);
     }
     const observer = new ResizeObserver(measure);
@@ -36,6 +38,8 @@ export function useDesktopCommentPanelBounds(
     if (panel.parentElement) observer.observe(panel.parentElement);
     view.addEventListener("resize", measure);
     view.addEventListener("scroll", measure, true);
+    // A dock change moves the element without resizing it, so explicitly
+    // remeasure in this layout effect before rendering the next camera frame.
     measure();
     return () => {
       observer.disconnect();
@@ -43,5 +47,5 @@ export function useDesktopCommentPanelBounds(
       view.removeEventListener("scroll", measure, true);
       setDesktopCommentFrame(null);
     };
-  }, [ref, position, markerHalfExtent, setDesktopCommentFrame]);
+  }, [ref, position, markerHalfExtent, side, setDesktopCommentFrame]);
 }

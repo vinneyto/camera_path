@@ -87,6 +87,7 @@ export function CameraViewOffset({ bottomInset }: CameraViewOffsetProps) {
       !frame && panel
         ? {
             position: desktopPosition.fromArray(panel.position),
+            side: panel.side,
             left: (panel.left - rect.left) * scaleX,
             right: (panel.right - rect.left) * scaleX,
             top: (panel.top - rect.top) * scaleY,

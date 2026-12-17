@@ -3,6 +3,7 @@ import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
   DesktopCommentSelection,
+  DesktopCommentPanelSide,
   EditorTool,
   MobilePointSelection,
   SceneWidgetMode,
@@ -228,6 +229,12 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       });
     },
+    setDesktopCommentPanelSide: (side: DesktopCommentPanelSide) =>
+      store.setState((state) =>
+        state.desktopCommentPanelSide === side
+          ? state
+          : { desktopCommentPanelSide: side },
+      ),
     closeDesktopComment: (selection: DesktopCommentSelection) => {
       if (selection.kind === "comment") {
         // Preserve the stale-panel identity guard: an old close must not

@@ -52,6 +52,7 @@ function FrameControls() {
   function open(position: Vec3, markerHalfExtent: number) {
     viewport.setDesktopCommentFrame({
       position,
+      side: "left",
       left: canvasLeft + 10,
       right: canvasLeft + panelRight,
       top: canvasTop + 10,

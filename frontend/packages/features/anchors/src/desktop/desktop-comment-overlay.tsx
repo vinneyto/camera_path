@@ -8,8 +8,12 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
-import { useDesktopCommentSelection } from "@camera-path/store";
+import {
+  useDesktopCommentPanelSide,
+  useDesktopCommentSelection,
+} from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
+import { cn } from "@camera-path/ui-kit/lib/cn";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
@@ -23,6 +27,7 @@ export function DesktopCommentOverlay() {
   const { canEdit, username } = useAuth();
   const owner = canEdit ? (username ?? "") : null;
   const selection = useDesktopCommentSelection();
+  const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
     selection?.kind === "comment" ? selection.id : undefined,
   );
@@ -30,6 +35,7 @@ export function DesktopCommentOverlay() {
     closeDesktopComment,
     closeDeletedDesktopComment,
     completeDesktopComment,
+    setDesktopCommentPanelSide,
   } = useEditorActions();
   const committedSelection = useRef(selection);
   const completedDraftPin = useRef<string | undefined>(undefined);
@@ -60,7 +66,10 @@ export function DesktopCommentOverlay() {
   if (!selection) {
     return canEdit && (submission.attempt || submission.deletedPin) ? (
       <div
-        className="absolute top-3 left-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3"
+        className={cn(
+          "absolute top-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3",
+          side === "left" ? "left-3" : "right-3",
+        )}
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <CommentRecovery
@@ -117,6 +126,9 @@ export function DesktopCommentOverlay() {
       deleteError={deleteError}
       panel={{
         title: draft ? "New comment" : "Comment thread",
+        side,
+        onToggleSide: () =>
+          setDesktopCommentPanelSide(side === "left" ? "right" : "left"),
         position: draft?.hit.position ?? pendingPosition ?? pin?.position,
         markerHalfExtent:
           MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],

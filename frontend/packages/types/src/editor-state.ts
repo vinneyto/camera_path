@@ -5,6 +5,7 @@ export type EditorTool =
   "anchor-height" | "cloud" | "comment" | "object-transform";
 export type SceneSelectionTarget =
   { kind: "object"; id: string } | { kind: "comment"; id: string };
+export type DesktopCommentPanelSide = "left" | "right";
 export type DesktopCommentSelection =
   | {
       kind: "surface";

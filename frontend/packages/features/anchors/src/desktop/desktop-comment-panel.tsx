@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
-import { Trash2, X } from "lucide-react";
+import { Button, FLOATING_PANEL_Z_INDEX, Tooltip } from "@camera-path/ui-kit";
+import { PanelLeft, PanelRight, Trash2, X } from "lucide-react";
 import {
   useEffect,
   useEffectEvent,
@@ -10,6 +10,8 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import type { DesktopCommentPanelSide } from "@camera-path/types/editor-state";
+import { cn } from "@camera-path/ui-kit/lib/cn";
 import { useEditorTool } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
 import { useDesktopCommentPanelBounds } from "./use-desktop-comment-panel-bounds";
@@ -17,6 +19,9 @@ import { useDesktopCommentPanelBounds } from "./use-desktop-comment-panel-bounds
 export interface DesktopCommentPanelProps {
   children: ReactNode;
   title: string;
+  side: DesktopCommentPanelSide;
+  onToggleSide: () => void;
+  dockLocked?: boolean;
   position?: Vec3;
   markerHalfExtent: number;
   returnFocusId?: string;
@@ -29,6 +34,9 @@ export interface DesktopCommentPanelProps {
 export function DesktopCommentPanel({
   children,
   title,
+  side,
+  onToggleSide,
+  dockLocked = false,
   position,
   markerHalfExtent,
   returnFocusId,
@@ -51,7 +59,11 @@ export function DesktopCommentPanel({
       delete trigger.dataset.commentActivation;
     }
   }, [returnFocusId]);
-  useDesktopCommentPanelBounds(panel, position, markerHalfExtent);
+  useDesktopCommentPanelBounds(panel, position, markerHalfExtent, side);
+  const destination = side === "left" ? "right" : "left";
+  const toggleLabel = `Move comment panel to ${destination}`;
+  const dockLockReason = "Finish or cancel drawing before moving the panel";
+  const DockIcon = side === "left" ? PanelRight : PanelLeft;
   function closePanel(keyboardClose = false) {
     const doc = panel.current?.ownerDocument;
     const trigger = returnFocusId ? doc?.getElementById(returnFocusId) : null;
@@ -89,13 +101,37 @@ export function DesktopCommentPanel({
     <aside
       ref={panel}
       aria-labelledby={titleId}
-      className="absolute top-3 bottom-[calc(var(--project-timeline-inset,0px)+var(--spacing)*3)] left-3 flex w-[min(22rem,55%)] min-h-0 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl"
+      data-comment-panel-side={side}
+      className={cn(
+        "absolute top-3 bottom-[calc(var(--project-timeline-inset,0px)+var(--spacing)*3)] flex w-[min(22rem,55%)] min-h-0 flex-col overflow-hidden rounded-xl border bg-background text-foreground shadow-xl",
+        side === "left" ? "left-3" : "right-3",
+      )}
       style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
     >
       <header className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5">
-        <h2 id={titleId} className="text-sm font-semibold">
-          {title}
-        </h2>
+        <div className="flex min-w-0 items-center gap-1">
+          <h2 id={titleId} className="text-sm font-semibold">
+            {title}
+          </h2>
+          <Tooltip label={dockLocked ? dockLockReason : toggleLabel}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={toggleLabel}
+              aria-disabled={dockLocked || undefined}
+              aria-description={dockLocked ? dockLockReason : undefined}
+              className={
+                dockLocked ? "cursor-not-allowed opacity-50" : undefined
+              }
+              onClick={() => {
+                if (!dockLocked) onToggleSide();
+              }}
+            >
+              <DockIcon aria-hidden="true" className="size-4" />
+            </Button>
+          </Tooltip>
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           {onDelete && (
             <Button
