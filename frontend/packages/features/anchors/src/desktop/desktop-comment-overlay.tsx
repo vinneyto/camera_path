@@ -1,6 +1,9 @@
 "use client";
 
-import { useEditorActions } from "@camera-path/actions";
+import {
+  useEditorActions,
+  usePendingCommentConversionPosition,
+} from "@camera-path/actions";
 import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pins/use-comment-pin-mutation";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
@@ -20,6 +23,9 @@ export function DesktopCommentOverlay() {
   const { canEdit, username } = useAuth();
   const owner = canEdit ? (username ?? "") : null;
   const selection = useDesktopCommentSelection();
+  const pendingPosition = usePendingCommentConversionPosition(
+    selection?.kind === "comment" ? selection.id : undefined,
+  );
   const {
     closeDesktopComment,
     closeDeletedDesktopComment,
@@ -111,7 +117,7 @@ export function DesktopCommentOverlay() {
       deleteError={deleteError}
       panel={{
         title: draft ? "New comment" : "Comment thread",
-        position: draft?.hit.position ?? pin?.position,
+        position: draft?.hit.position ?? pendingPosition ?? pin?.position,
         markerHalfExtent:
           MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
         returnFocusId:

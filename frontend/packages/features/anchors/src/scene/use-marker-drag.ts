@@ -35,7 +35,7 @@ export function useMarkerDrag(enabled: boolean) {
   // may start a drag that would dismiss the sheet and its unsaved text.
   const mobileSelection = useMobilePointSelection();
   const canDrag = enabled && mobileSelection === null;
-  const { setActiveTool, closeDeletedDesktopComment } = useEditorActions();
+  const { setActiveTool } = useEditorActions();
   const mutation = useConvertSceneMarker();
   const [preview, setPreview] = useState<
     (MarkerDragSample & { id: string }) | null
@@ -116,13 +116,11 @@ export function useMarkerDrag(enabled: boolean) {
             void mutation
               .mutateAsync({
                 revision,
+                sourcePosition: source.base,
                 request:
                   source.kind === "anchor"
                     ? { ...token, destination: "comment" }
                     : { ...token, destination: "anchor", lift: commit.lift },
-              })
-              .then(() => {
-                if (source.kind === "comment") closeDeletedDesktopComment(id);
               })
               .catch((error: unknown) => {
                 viewport.setMessage("marker.conversion", {
