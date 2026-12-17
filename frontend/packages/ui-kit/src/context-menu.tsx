@@ -36,15 +36,19 @@ export function ContextMenu({ items, onClose, position }: ContextMenuProps) {
     }
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented && !event.repeat) {
+        event.preventDefault();
+        onClose();
+      }
     }
 
     window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
+    // The menu consumes Escape before window-level scene selection shortcuts.
+    document.addEventListener("keydown", handleKeyDown);
     window.addEventListener("blur", onClose);
     return () => {
       window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("blur", onClose);
     };
   }, [onClose, position]);

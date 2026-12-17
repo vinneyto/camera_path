@@ -142,7 +142,12 @@ export function createSceneWidget({
     pointerId = event.pointerId;
   }
   function keyDown(event: KeyboardEvent) {
-    if (event.key === "Escape" && session) {
+    if (
+      event.key === "Escape" &&
+      session &&
+      !event.defaultPrevented &&
+      !event.repeat
+    ) {
       event.preventDefault();
       cancel();
     }
@@ -155,7 +160,9 @@ export function createSceneWidget({
   canvas.addEventListener("pointercancel", cancel);
   canvas.addEventListener("lostpointercapture", cancel);
   target.addEventListener("blur", cancel);
-  target.addEventListener("keydown", keyDown);
+  // Cancel the gesture before the window-level selection fallback, but
+  // after modal key handlers have had an opportunity to consume Escape.
+  canvas.ownerDocument.addEventListener("keydown", keyDown);
   function update(next: WidgetOptions) {
     if (disposed) return;
     if (session && (!next.enabled || next.mode !== options.mode)) cancel();
@@ -180,7 +187,7 @@ export function createSceneWidget({
       canvas.removeEventListener("pointercancel", cancel);
       canvas.removeEventListener("lostpointercapture", cancel);
       target.removeEventListener("blur", cancel);
-      target.removeEventListener("keydown", keyDown);
+      canvas.ownerDocument.removeEventListener("keydown", keyDown);
       controls.removeEventListener("mouseDown", start);
       controls.removeEventListener("objectChange", change);
       controls.removeEventListener("mouseUp", finish);

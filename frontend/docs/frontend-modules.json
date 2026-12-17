@@ -312,7 +312,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 247,
+            "line": 245,
             "column": 5
           },
           "usages": [
@@ -390,7 +390,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 308,
+            "line": 306,
             "column": 5
           },
           "usages": [
@@ -480,7 +480,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 312,
+            "line": 310,
             "column": 5
           },
           "usages": [
@@ -498,7 +498,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 293,
+            "line": 291,
             "column": 5
           },
           "usages": [
@@ -834,7 +834,13 @@
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 248,
+              "line": 236,
+              "column": 11,
+              "expression": "selectSceneTarget"
+            },
+            {
+              "file": "packages/actions/src/create-editor-actions.ts",
+              "line": 246,
               "column": 7,
               "expression": "selectSceneTarget"
             }
@@ -1378,6 +1384,7 @@
           "statePaths": [
             "desktopCommentDraft",
             "mobilePointSelection",
+            "sceneInteraction.selectedTarget",
             "sceneInteraction.selectedTarget.kind"
           ],
           "usages": [
@@ -1398,6 +1405,12 @@
               "line": 65,
               "column": 7,
               "expression": "before.mobilePointSelection"
+            },
+            {
+              "file": "packages/actions/src/create-editor-actions.ts",
+              "line": 235,
+              "column": 13,
+              "expression": "store.getState().sceneInteraction.selectedTarget"
             }
           ]
         },
@@ -2224,7 +2237,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 247,
+            "line": 245,
             "column": 5
           },
           "usages": [
@@ -2272,7 +2285,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 278,
+            "line": 276,
             "column": 5
           },
           "usages": [
@@ -2308,7 +2321,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 252,
+            "line": 250,
             "column": 5
           },
           "usages": [
@@ -2326,7 +2339,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 284,
+            "line": 282,
             "column": 5
           },
           "usages": [
@@ -2428,7 +2441,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 267,
+            "line": 265,
             "column": 5
           },
           "usages": [
@@ -2963,6 +2976,12 @@
           },
           "statePaths": ["tool"],
           "usages": [
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-panel.tsx",
+              "line": 41,
+              "column": 26,
+              "expression": "useEditorTool()"
+            },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
               "line": 30,
@@ -5237,7 +5256,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 308,
+            "line": 306,
             "column": 5
           },
           "usages": [
@@ -5303,7 +5322,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 312,
+            "line": 310,
             "column": 5
           },
           "usages": [
@@ -5351,7 +5370,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 322,
+            "line": 320,
             "column": 5
           },
           "usages": [
@@ -7030,6 +7049,7 @@
         "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
         "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
         "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
+        "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
         "apps/host/src/ui/project-workspace/ui/use-element-height.ts",
         "apps/host/src/ui/scene-editor/constants.ts",
         "apps/host/src/ui/scene-editor/index.ts",
@@ -7299,6 +7319,24 @@
           ]
         },
         {
+          "name": "selectSceneTarget",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 148,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 36,
+              "column": 5,
+              "expression": "selectSceneTarget"
+            }
+          ]
+        },
+        {
           "name": "useEditorActions",
           "kind": "hook",
           "package": "@camera-path/actions",
@@ -7318,6 +7356,12 @@
               "file": "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
               "line": 17,
               "column": 18,
+              "expression": "useEditorActions"
+            },
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 14,
+              "column": 33,
               "expression": "useEditorActions"
             },
             {
@@ -7426,7 +7470,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 25,
+              "line": 27,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             },
@@ -7486,7 +7530,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 24,
+              "line": 26,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
             }
@@ -7504,7 +7548,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 27,
+              "line": 29,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -7566,6 +7610,29 @@
           ]
         },
         {
+          "name": "useDesktopCommentSelection",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-desktop-comment-selection.ts",
+            "line": 6,
+            "column": 1
+          },
+          "statePaths": [
+            "desktopCommentDraft",
+            "sceneInteraction.selectedTarget",
+            "sceneInteraction.selectedTarget.kind"
+          ],
+          "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 17,
+              "column": 26,
+              "expression": "useDesktopCommentSelection()"
+            }
+          ]
+        },
+        {
           "name": "useEditorTool",
           "kind": "store-hook",
           "package": "@camera-path/store",
@@ -7576,6 +7643,12 @@
           },
           "statePaths": ["tool"],
           "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 16,
+              "column": 26,
+              "expression": "useEditorTool()"
+            },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-hover-effect.tsx",
               "line": 9,
@@ -7601,6 +7674,12 @@
           },
           "statePaths": ["mobilePointSelection"],
           "usages": [
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 18,
+              "column": 23,
+              "expression": "useMobilePointSelection()"
+            },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
               "line": 21,
@@ -7663,6 +7742,12 @@
               "line": 16,
               "column": 5,
               "expression": "useSceneInteraction()"
+            },
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
+              "line": 15,
+              "column": 32,
+              "expression": "useSceneInteraction()"
             }
           ]
         },
@@ -7679,7 +7764,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 23,
+              "line": 25,
               "column": 60,
               "expression": "useUserSettings()"
             },

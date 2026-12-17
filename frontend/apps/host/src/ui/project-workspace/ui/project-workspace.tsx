@@ -13,6 +13,7 @@ import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
+import { useClearSceneSelectionOnEscape } from "./use-clear-scene-selection-on-escape";
 import { useElementHeight } from "./use-element-height";
 
 interface ProjectWorkspaceProps {
@@ -20,6 +21,7 @@ interface ProjectWorkspaceProps {
 }
 
 export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
+  useClearSceneSelectionOnEscape();
   const { webGpuTileRenderer, loading: settingsLoading } = useUserSettings();
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);

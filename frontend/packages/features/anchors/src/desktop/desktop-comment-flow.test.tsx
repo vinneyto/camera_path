@@ -423,3 +423,18 @@ it.each([
     expect(marker.hasAttribute("data-pointer-focus-return")).toBe(false);
   },
 );
+
+it("cancels the placement tool before closing the saved selection", () => {
+  const { store, actions } = mount();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open comment: First message" }),
+  );
+  const selected = store.getState().sceneInteraction.selectedTarget;
+  act(() => actions.setActiveTool("comment"));
+  const field = screen.getByRole("textbox", { name: "Comment message" });
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(store.getState().tool.activeTool).toBeNull();
+  expect(store.getState().sceneInteraction.selectedTarget).toBe(selected);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+});
