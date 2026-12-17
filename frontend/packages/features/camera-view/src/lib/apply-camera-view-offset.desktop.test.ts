@@ -222,3 +222,67 @@ it("uses the current camera and viewport after orbit and resize; does not frame 
     expect(camera.view?.offsetY).toBe(50);
   }
 });
+
+it.each([14, height - timeline - 2])(
+  "unveils a partially clipped marker at CSS y=%s without moving it vertically",
+  (pinY) => {
+    const camera = new PerspectiveCamera(50, width / height, 0.1, 100);
+    camera.updateMatrixWorld();
+    const panel = {
+      left: 12,
+      right: 350,
+      top: 12,
+      bottom: height - timeline - 12,
+      markerHalfWidth: 16,
+      markerHalfHeight: 16,
+    };
+    applyCameraViewOffset(camera, width, height, timeline);
+    const pin = new Vector3(
+      (200 / width) * 2 - 1,
+      1 - (pinY / height) * 2,
+      0,
+    ).unproject(camera);
+    const baselineY = pin.clone().project(camera).y;
+    for (const alwaysReframe of [false, true]) {
+      applyCameraViewOffset(camera, width, height, timeline, undefined, {
+        ...panel,
+        position: pin,
+        alwaysReframe,
+      });
+      expect(x(pin, camera)).toBeCloseTo((panel.right + width) / 2);
+      expect(pin.clone().project(camera).y).toBeCloseTo(baselineY);
+      expect(camera.view?.offsetY).toBe(timeline / 2);
+    }
+  },
+);
+
+it.each([
+  [200, -17],
+  [200, height - timeline + 17],
+  [-20, 200],
+  [width + 20, 200],
+])(
+  "does not always reframe wholly offscreen glyph at (%s, %s)",
+  (pinX, pinY) => {
+    const camera = new PerspectiveCamera(50, width / height, 0.1, 100);
+    camera.updateMatrixWorld();
+    applyCameraViewOffset(camera, width, height, timeline);
+    const position = new Vector3(
+      (pinX / width) * 2 - 1,
+      1 - (pinY / height) * 2,
+      0,
+    ).unproject(camera);
+    const baseline = camera.projectionMatrix.clone();
+    applyCameraViewOffset(camera, width, height, timeline, undefined, {
+      position,
+      left: 12,
+      right: 350,
+      top: 12,
+      bottom: height - timeline - 12,
+      markerHalfWidth: 16,
+      markerHalfHeight: 16,
+      alwaysReframe: true,
+    });
+    expect(camera.projectionMatrix.equals(baseline)).toBe(true);
+  },
+);

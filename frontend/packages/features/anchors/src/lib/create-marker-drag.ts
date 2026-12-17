@@ -91,7 +91,7 @@ export function createMarkerDrag(
         point.y < bounds.top + bounds.height;
       return {
         position: [source.base[0], source.base[1] + lift, source.base[2]],
-        icon: snap || (!collapsing && lift === 0) ? "comment" : "anchor",
+        icon: lift === 0 ? "comment" : "anchor",
         lift,
         commit: inside && (collapsing ? snap : along >= RAISE_THRESHOLD),
       };

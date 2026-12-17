@@ -9,10 +9,11 @@ import { getLatestObservedProjectRevision } from "@camera-path/api/client/orval-
 import { invalidateProjectResource } from "@camera-path/api/project/invalidate-project-resource";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
-import type {
-  CollapseAnchorMarker,
-  RaiseCommentMarker,
-} from "@camera-path/types/api";
+import { useEditorActions } from "../../actions-provider";
+import {
+  sceneMarkerConversionKey,
+  type SceneMarkerConversion,
+} from "./scene-marker-conversion";
 import {
   notifyManager,
   useMutation,
@@ -22,17 +23,13 @@ import {
 export function useConvertSceneMarker() {
   const projectId = useProjectId();
   const client = useQueryClient();
+  const { closeDeletedDesktopComment } = useEditorActions();
   const anchors = projectKeys.anchors(projectId);
   const comments = projectKeys.commentPins(projectId);
   return useMutation({
     retry: false,
-    mutationFn: ({
-      request,
-      revision,
-    }: {
-      request: CollapseAnchorMarker | RaiseCommentMarker;
-      revision: string;
-    }) =>
+    mutationKey: sceneMarkerConversionKey(projectId),
+    mutationFn: ({ request, revision }: SceneMarkerConversion) =>
       convertSceneMarker(projectId, request, {
         headers: { "If-Match": revision },
       }),
@@ -64,7 +61,7 @@ export function useConvertSceneMarker() {
     },
     // A lost response can mean a committed swap. Refresh both sides without
     // resending the drop or inferring the destination from the local preview.
-    onSettled: async (_result, _error, { request }) => {
+    onSettled: async (result, _error, { request }) => {
       await Promise.all([
         invalidateProjectResource(client, projectId, "anchors"),
         client.invalidateQueries({ queryKey: comments }),
@@ -73,6 +70,9 @@ export function useConvertSceneMarker() {
         }),
         client.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),
       ]);
+      // Close the converted thread before the pending framing snapshot expires.
+      if (result?.status === 200 && request.destination === "anchor")
+        closeDeletedDesktopComment(request.marker_id);
     },
   });
 }
