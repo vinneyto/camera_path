@@ -1,4 +1,4 @@
-"""Durable, ID-only delivery to a single staging relay over a Unix socket."""
+"""Durable, ID-only delivery to a single opted-in relay over a Unix socket."""
 
 import asyncio
 import hmac

@@ -57,6 +57,7 @@ class CommentEventSettings(BaseModel):
     receiver_socket: Path
     signing_secret: SecretStr
     read_secret: SecretStr
+    reader_socket: Path | None = None
 
     @field_validator("editor_username")
     @classmethod
@@ -67,9 +68,11 @@ class CommentEventSettings(BaseModel):
             raise ValueError("Set the canonical editor email address")
         return value
 
-    @field_validator("receiver_socket")
+    @field_validator("receiver_socket", "reader_socket")
     @classmethod
-    def local_socket(cls, value: Path) -> Path:
+    def local_socket(cls, value: Path | None) -> Path | None:
+        if value is None:
+            return value
         path = os.fsencode(value)
         if (
             value.anchor != "/" or not value.name or ".." in value.parts
@@ -77,6 +80,12 @@ class CommentEventSettings(BaseModel):
         ):
             raise ValueError("Set a fixed absolute local Unix socket path")
         return value
+
+    @model_validator(mode="after")
+    def distinct_sockets(self) -> "CommentEventSettings":
+        if self.reader_socket == self.receiver_socket:
+            raise ValueError("Comment event reader_socket and receiver_socket must be distinct")
+        return self
 
     @field_validator("signing_secret", "read_secret")
     @classmethod
@@ -155,11 +164,14 @@ class Settings(BaseSettings):
     def validate_comment_events(self) -> "Settings":
         if self.comment_events is None:
             return self
-        if self.environment != "development":
-            raise ValueError("Comment event staging requires development")
+        if self.environment == "production" and self.comment_events.reader_socket is None:
+            raise ValueError("Production comment events require a private reader_socket")
         signing, reader = self.comment_events.signing_secret, self.comment_events.read_secret
         app_secrets = [
-            self.jwt_secret, *(profile.api_key for profile in self.hermes_profiles.values())
+            self.jwt_secret,
+            self.auth_authentik_client_secret,
+            self.openai_api_key,
+            *(profile.api_key for profile in self.hermes_profiles.values()),
         ]
         if signing == reader or any(value in (signing, reader) for value in app_secrets):
             raise ValueError("Use dedicated and distinct comment event signing and read secrets")

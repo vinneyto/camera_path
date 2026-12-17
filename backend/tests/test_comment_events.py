@@ -1,12 +1,25 @@
 import asyncio
 import base64
+import hashlib
 import hmac
 import json
+import os
+import socket
+import stat
+import time
+from contextlib import asynccontextmanager, contextmanager
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
+import jwt
 import pytest
+import uvicorn
+from cryptography.hazmat.primitives.asymmetric import rsa
 from PIL import Image
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -15,6 +28,8 @@ from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.models import Project
 from camera_path.repositories import ProjectRepository
+from camera_path.services import authentik_editor
+from camera_path.services.comment_events import POLL_SECONDS
 
 OWNER = "owner@example.invalid"
 OTHER = "other@example.invalid"
@@ -410,11 +425,12 @@ async def test_silent_relay_has_a_deadline(rig, tmp_path, monkeypatch):
     assert row["attempts"] == 1 and row["delivered_at_ms"] is None
 
 
-def test_configuration_only_opted_in_on_private_development(tmp_path, monkeypatch):
+def test_configuration_requires_private_reader_in_production(tmp_path, monkeypatch):
     project = uuid4()
     fresh = Settings(_env_file=None)
     assert fresh.comment_events is None
     stage = settings_for(tmp_path, project).comment_events
+    assert stage is not None
     assert stage.project_id == project
     assert stage.editor_username == OWNER
     monkeypatch.setenv(
@@ -428,15 +444,291 @@ def test_configuration_only_opted_in_on_private_development(tmp_path, monkeypatc
         ),
     )
     assert Settings(_env_file=None).comment_events == stage
-    with pytest.raises(ValidationError, match="requires development"):
+    with pytest.raises(ValidationError, match="reader_socket"):
         Settings(_env_file=None, environment="production", auth_email_delivery="ses")
+    monkeypatch.delenv("CAMERA_PATH_COMMENT_EVENTS")
+    raw = {
+        **stage.model_dump(),
+        "reader_socket": Path("/run/test-comment-events/read.sock"),
+    }
+    production = Settings(
+        _env_file=None, environment="production", auth_email_delivery="ses", comment_events=raw
+    )
+    assert production.comment_events is not None
+    assert production.comment_events.reader_socket == raw["reader_socket"]
+    with pytest.raises(ValidationError, match="Production requires Authentik"):
+        Settings(
+            _env_file=None, environment="production", auth_second_factor="off", comment_events=raw
+        )
     for key, invalid in (
         ("editor_username", OWNER.upper()),
         ("receiver_socket", "https://example.invalid/relay"),
         ("receiver_socket", "/run/../relay.sock"),
+        ("reader_socket", "relative.sock"),
+        ("reader_socket", stage.receiver_socket),
+        ("reader_socket", "/run/" + "x" * 108),
         ("signing_secret", "short"),
         ("read_secret", SIGNING),
     ):
         raw = {**stage.model_dump(), key: invalid}
         with pytest.raises(ValidationError):
             Settings(_env_file=None, comment_events=raw)
+
+
+@pytest.fixture
+def sockets():
+    # Keep both the base path and generated name below the kernel pathname limit.
+    with TemporaryDirectory(prefix="cp-ce-") as directory:
+        yield Path(directory) / "read.sock", Path(directory) / "relay.sock"
+
+
+@asynccontextmanager
+async def public_http(app):
+    class TestServer(uvicorn.Server):
+        @contextmanager
+        def capture_signals(self):
+            yield
+
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = TestServer(uvicorn.Config(app, proxy_headers=False, log_config=None))
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            async with asyncio.timeout(10):
+                while not server.started:
+                    assert not task.done(), "Public Uvicorn did not start"
+                    await asyncio.sleep(0.01)
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", trust_env=False) as c:
+                yield c
+        finally:
+            server.should_exit = True
+            await asyncio.wait_for(task, 10)
+
+
+def private_http(path):
+    return httpx.AsyncClient(
+        transport=httpx.AsyncHTTPTransport(uds=str(path)),
+        base_url="http://camera-path-private",
+        trust_env=False,
+    )
+
+
+async def oidc_session(client, monkeypatch):
+    auth = "/api/v1/auth"
+    assert (await client.get(f"{auth}/method")).json() == {"method": "authentik"}
+    start = await client.post(f"{auth}/authentik/start", json={"return_path": "/"})
+    assert start.is_success, start.text
+    payload = start.json()
+    query = parse_qs(urlsplit(payload["authorize_url"]).query)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    calls = []
+
+    def fake_provider(request):
+        # Replace only the IdP transport; the app still exchanges and verifies
+        # RS256, nonce, issuer, audience and subject before issuing its editor JWT.
+        assert request.url.host == "idp.example.invalid"
+        calls.append(request.url.path)
+        if request.method == "POST":
+            form = parse_qs(request.content.decode())
+            challenge = base64.urlsafe_b64encode(
+                hashlib.sha256(form["code_verifier"][0].encode()).digest()
+            ).rstrip(b"=")
+            assert [challenge.decode()] == query["code_challenge"]
+            assert form["code"] == ["test-code"]
+            assert form["redirect_uri"] == query["redirect_uri"]
+            assert request.headers["authorization"].startswith("Basic ")
+            now = int(time.time())
+            claims = {
+                "iss": "https://idp.example.invalid/application/o/camera-path/",
+                "aud": "test-client",
+                "sub": "test-subject",
+                "iat": now,
+                "exp": now + 60,
+                "nonce": query["nonce"][0],
+            }
+            token = jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test-key"})
+            return httpx.Response(200, json={"id_token": token})
+        jwk = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+        return httpx.Response(200, json={"keys": [jwk | {"kid": "test-key"}]})
+
+    def idp_client(**kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(fake_provider), **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(authentik_editor, "httpx", SimpleNamespace(AsyncClient=idp_client))
+        callback = await client.get(
+            f"{auth}/authentik/callback",
+            params={"state": query["state"][0], "code": "test-code"},
+            headers={"Cookie": f"{authentik_editor.BINDING_COOKIE}={payload['browser_binding']}"},
+        )
+    assert callback.is_success, callback.text
+    assert calls == ["/application/o/token/", "/application/o/camera-path/jwks/"]
+    editor = bearer(callback.json()["access_token"])
+    assert (await client.get(f"{auth}/session", headers=editor)).json() == {"username": OWNER}
+    return editor
+
+
+async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, sockets, monkeypatch):
+    read_path, relay_path = sockets
+    packets = asyncio.Queue()
+    scoped = Project(name="Opted-in project")
+    outside = Project(name="Other project")
+    raw = dict(
+        project_id=str(scoped.id),
+        editor_username=OWNER,
+        receiver_socket=str(relay_path),
+        reader_socket=str(read_path),
+        signing_secret=SIGNING,
+        read_secret=READER,
+    )
+    reader = bearer(READER)
+
+    async def receive(line, headers, body):
+        event = json.loads(body)
+        async with private_http(read_path) as c:
+            # The reader must be online before the producer sends the first attempt.
+            result = await c.get(f"/internal/comment-events/{event['event_id']}", headers=reader)
+        await packets.put((event, result))
+        return b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+
+    def production(event_config=None):
+        if event_config is None:
+            monkeypatch.delenv("CAMERA_PATH_COMMENT_EVENTS", raising=False)
+        else:
+            monkeypatch.setenv("CAMERA_PATH_COMMENT_EVENTS", json.dumps(event_config))
+        return create_app(Settings(
+            _env_file=None,
+            environment="production",
+            database_url=f"sqlite+aiosqlite:///{tmp_path / 'production.sqlite3'}",
+            library_directory=tmp_path / "library",
+            image_generation_provider="none",
+            jwt_secret=JWT,
+            auth_second_factor="authentik",
+            auth_authentik_issuer="https://idp.example.invalid/application/o/camera-path/",
+            auth_authentik_redirect_uri="https://scene.example.invalid/api/v1/auth/authentik/callback",
+            auth_authentik_client_id="test-client",
+            auth_authentik_client_secret="test-client-secret",
+            auth_authentik_subject="test-subject",
+            auth_authentik_editor=OWNER,
+        ))
+
+    async with await start_relay(relay_path, receive):
+        disabled = production()
+        repo = disabled.state.project_repository
+        async with public_http(disabled) as public:
+            assert (await public.get("/health")).status_code == 200
+            await repo.create(scoped)
+            await repo.create(outside)
+            await disabled.state.auth_service.create_editor(OWNER, PASSWORD)
+            editor = await oidc_session(public, monkeypatch)
+            openapi = (await public.get("/api/v1/openapi.json")).json()
+            assert not hasattr(disabled.state, "comment_events") and not read_path.exists()
+            with pytest.raises(httpx.ConnectError):
+                async with private_http(read_path) as private:
+                    await private.get("/")
+            assert (await submit(
+                public, pins_path(scoped) + "/thread", editor, message(first=True)
+            )).status_code == 201
+            assert await outbox(repo) == [] and packets.empty()
+
+        app = production(raw)
+        async with public_http(app) as public, private_http(read_path) as private:
+            mode = read_path.lstat()
+            assert stat.S_ISSOCK(mode.st_mode) and stat.S_IMODE(mode.st_mode) == 0o600
+            assert mode.st_uid == os.geteuid()
+            assert (await public.get("/api/v1/openapi.json")).json() == openapi
+            assert (await submit(
+                public, pins_path(outside) + "/thread", editor, message(first=True)
+            )).status_code == 201
+            png, data = annotation()
+            saved = await submit(
+                public, pins_path(scoped) + "/thread", editor, message(first=True, annotation=data)
+            )
+            assert saved.status_code == 201, saved.text
+            event, result = await asyncio.wait_for(packets.get(), 4)
+            assert event["project_id"] == scoped.id
+            assert result.json() == {"event": event, "message": saved.json()["message"]}
+            path = f"/internal/comment-events/{event['event_id']}"
+            for suffix in ("", "/annotation"):
+                for credentials in ({}, reader, editor):
+                    assert (await public.get(path + suffix, headers=credentials)).status_code == 404
+                for credentials in ({}, bearer(SIGNING), editor):
+                    denied = await private.get(path + suffix, headers=credentials)
+                    assert denied.status_code == 401
+            duplicate = [("authorization", reader["Authorization"])] * 2
+            assert (await private.get(path, headers=duplicate)).status_code == 401
+            assert (await private.get(path, headers=reader)).status_code == 200
+            image = await private.get(path + "/annotation", headers=reader)
+            assert image.status_code == 200 and image.content == png
+            assert image.headers["cache-control"] == "private, no-store"
+            for unrelated in ("/openapi.json", "/health", pins_path(scoped) + "/thread"):
+                assert (await private.get(unrelated, headers=reader)).status_code == 404
+            assert (await private.post(path, headers=reader)).status_code == 405
+            thread = f"{pins_path(scoped)}/{event['pin_id']}/thread"
+            assert (await public.get(thread, headers=reader)).status_code == 401
+            active_repo = app.state.project_repository
+            async with asyncio.timeout(3):
+                while not (await outbox(active_repo))[0]["delivered_at_ms"]:
+                    await asyncio.sleep(0.01)
+            assert len(await outbox(active_repo)) == 1
+
+        assert not read_path.exists()
+        async with public_http(production(raw)), private_http(read_path) as private:
+            assert (await private.get(path, headers=reader)).json()["event"] == event
+            assert (await private.get(path + "/annotation", headers=reader)).content == png
+        assert not read_path.exists() and packets.empty()
+        rescoped = production(raw | {"project_id": str(outside.id)})
+        async with public_http(rescoped), private_http(read_path) as private:
+            for suffix in ("", "/annotation"):
+                assert (await private.get(path + suffix, headers=reader)).status_code == 404
+        assert not read_path.exists() and packets.empty()
+
+        # A disabled runtime neither enqueues nor claims even an existing due row.
+        # Re-arm only this test row directly, without sending to a live receiver.
+        disabled = production()
+        repo = disabled.state.project_repository
+        async with public_http(disabled) as public:
+            async with repo.session_factory.begin() as session:
+                await session.execute(text(
+                    "UPDATE comment_event_outbox SET delivered_at_ms=NULL, next_attempt_ms=0"
+                ))
+            before = await outbox(repo)
+            assert (await submit(
+                public, pins_path(scoped) + "/thread", editor, message(first=True)
+            )).status_code == 201
+            await asyncio.sleep(POLL_SECONDS * 2)
+            assert (await public.get(path, headers=reader)).status_code == 404
+            assert await outbox(repo) == before
+            assert not read_path.exists() and packets.empty()
+
+
+@pytest.mark.parametrize("unsafe_path", ["public_directory", "symlink_directory", "file", "socket"])
+async def test_reader_refuses_unsafe_or_occupied_paths(rig, sockets, unsafe_path):
+    from camera_path.comment_event_server import serve_comment_reader
+
+    _, _, app, _, _ = rig
+    path, _ = sockets
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as existing:
+        if unsafe_path == "public_directory":
+            path.parent.chmod(0o755)
+        elif unsafe_path == "symlink_directory":
+            alias = path.parent / "alias"
+            alias.symlink_to(path.parent, target_is_directory=True)
+            path = alias / path.name
+        elif unsafe_path == "file":
+            path.write_text("unrelated data")
+        else:
+            existing.bind(str(path))
+            existing.listen()
+        before = path.lstat() if path.exists() else None
+        error = ValueError if unsafe_path.endswith("directory") else OSError
+        with pytest.raises(error):
+            async with serve_comment_reader(
+                path, app.state.comment_events, app.state.comment_threads.annotations
+            ):
+                pytest.fail("Unsafe path was accepted")
+        if before is not None:
+            assert path.lstat().st_ino == before.st_ino
+        else:
+            assert not path.exists()

@@ -150,16 +150,33 @@ By default a desktop pin message does not trigger a model call, notification, or
 Generic agent and worker keys cannot read or post thread replies. Use the existing authenticated
 editor UI to read or reply manually.
 
-#### Private comment events (isolated staging only)
+#### Opt-in private comment events
 
-Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and private read routes.
+Leave `CAMERA_PATH_COMMENT_EVENTS` unset to keep both the producer and private reader off:
+no enqueue, retry worker, or private listener. Deploying the code does not activate the hook.
 The single JSON object has `project_id` (UUID), `editor_username` (canonical editor email),
-`receiver_socket` (absolute Unix socket path), `signing_secret` and `read_secret`. Generate
-each secret independently from at least 32 random bytes (for example `secrets.token_urlsafe(32)`)
-and keep them out of source, logs and other app credentials. The signing key is the ASCII
-value as configured, not the decoded bytes. Production settings reject the opt-in. Use only a
-private development/staging API and database, with a restricted socket directory, until ingress
-is reviewed. Do not route `/internal/comment-events` through public ingress or the browser proxy.
+`receiver_socket` (relay-owned event input socket), `reader_socket` (API-owned private read
+socket, required in production), `signing_secret` and `read_secret`. Use distinct absolute
+socket paths. Generate both secrets independently from at least 32 random bytes (for example
+`secrets.token_urlsafe(32)`) and keep them separate from existing app credentials and out of
+source and logs. The signing key is the configured ASCII value, not decoded bytes.
+
+With `reader_socket` set, the API serves the two private GET routes **only** on that Unix
+socket, never on its ordinary HTTP listener. Keep production authentication unchanged. Run
+one API worker with lifespan enabled; provision a real `0700` directory owned by the API
+runtime UID, shared only with the relay running under the same effective filesystem UID. In
+containers, mount only that private directory for both services (the two sides can use
+different absolute paths for the same socket); do not mount it into an ingress or frontend
+container. The backend binds `reader_socket` with `0600` permissions and removes it on
+graceful exit. It refuses to overwrite an existing path; after an unclean exit, verify there
+is no live listener before removing a stale socket. A missing/insecure parent or unavailable
+reader path fails backend startup before the producer starts. A temporarily absent relay
+does not block backend startup; delivery still uses the bounded outbox retry policy.
+
+Only `development` retains the legacy private staging option: omitting `reader_socket`
+mounts the reads on the development API's existing HTTP listener. Use that option only on
+a trusted loopback staging server. Never forward `/internal/comment-events` via public ingress
+or the browser proxy, even as a fallback.
 
 Only a new ordinary message committed by the configured editor in the configured project via one
 of the two thread POSTs produces an event. No events are created by replays, failed writes, legacy
