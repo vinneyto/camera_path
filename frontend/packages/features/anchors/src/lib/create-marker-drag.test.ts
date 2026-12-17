@@ -70,7 +70,24 @@ describe("projected marker conversion", () => {
     expect(drag.sample({ x: 2000, y: 2000 })?.commit).toBeFalsy();
     const atBase = screen(base);
     expect(drag.sample({ x: atBase.x + 120, y: atBase.y })?.commit).toBeFalsy();
-    expect(drag.sample({ x: atBase.x, y: atBase.y + 120 })?.commit).toBeFalsy();
+    // Below the snap zone, release still cancels but the clamped preview
+    // stays circular until the pointer reverses above the base.
+    expect(drag.sample({ x: atBase.x, y: atBase.y + 120 })).toMatchObject({
+      icon: "comment",
+      position: base,
+      lift: 0,
+      commit: false,
+    });
+    expect(drag.sample(screen(base))).toMatchObject({
+      icon: "comment",
+      lift: 0,
+      commit: true,
+    });
+    expect(drag.sample(screen([base[0], base[1] + 1, base[2]]))).toMatchObject({
+      icon: "anchor",
+      lift: expect.any(Number),
+      commit: false,
+    });
     const offCenter = createMarkerDrag(
       camera,
       canvas,
