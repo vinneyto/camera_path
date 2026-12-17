@@ -34,3 +34,17 @@ it("morphs the same SVG body and aligns it to the destination marker", () => {
   rerender(<MarkerGlyph kind="comment" />);
   expect(path.getAttribute("d")).toBe(initial);
 });
+
+it("uses the same contrasting inner circle in every anchor form", () => {
+  const { container, rerender } = render(<MarkerGlyph kind="anchor" />);
+  const circle = container.querySelector("circle")!;
+  expect(circle.getAttribute("stroke")).toBe("var(--app-accent-contrast)");
+  expect(circle.getAttribute("opacity")).toBe("1");
+  rerender(<MarkerGlyph kind="anchor" highlighted />);
+  expect(circle.getAttribute("stroke")).toBe("var(--app-accent-contrast)");
+  rerender(<MarkerGlyph kind="comment" />);
+  expect(circle.getAttribute("opacity")).toBe("0");
+  rerender(<MarkerGlyph kind="anchor" />);
+  expect(container.querySelector("circle")).toBe(circle);
+  expect(circle.getAttribute("opacity")).toBe("1");
+});

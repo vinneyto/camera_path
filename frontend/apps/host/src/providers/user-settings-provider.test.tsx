@@ -187,6 +187,13 @@ it("applies the app accent immediately, remembers it across project changes and 
     document.documentElement.style.getPropertyValue("--app-accent");
   expect(color().value).toBe("#c57642");
   expect(rootColor()).toBe("#c57642");
+  const contrast = () =>
+    document.documentElement.style.getPropertyValue("--app-accent-contrast");
+  expect(contrast()).toBe("#000000");
+  fireEvent.change(color(), { target: { value: "#6522ef" } });
+  expect(contrast()).toBe("#ffffff");
+  fireEvent.change(color(), { target: { value: "#ffffbb" } });
+  expect(contrast()).toBe("#000000");
   fireEvent.change(color(), { target: { value: "#2266ee" } });
   expect(rootColor()).toBe("#2266ee");
   view.rerender(tree("two"));
@@ -195,8 +202,10 @@ it("applies the app accent immediately, remembers it across project changes and 
   render(tree("two"));
   expect(color().value).toBe("#2266ee");
   expect(rootColor()).toBe("#2266ee");
+  expect(contrast()).toBe("#ffffff");
   fireEvent.click(screen.getByRole("button", { name: "Reset color" }));
   expect(rootColor()).toBe("#c57642");
+  expect(contrast()).toBe("#000000");
   await act(async () => {});
   expect(updateUserSettings).not.toHaveBeenCalled();
 });
