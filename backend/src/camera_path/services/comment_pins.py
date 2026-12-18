@@ -1,5 +1,5 @@
 import time
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 from sqlalchemy import select
@@ -18,8 +18,9 @@ from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.revisions import advance_project_revision
 
+MAX_COMMENT_LENGTH = 2000
 CommentText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_COMMENT_LENGTH)
 ]
 CommentSceneObjectId = Annotated[
     str | None,
@@ -56,6 +57,18 @@ def to_pin(row: CommentPinRecord) -> CommentPin:
 
 def comment_time() -> int:
     return time.time_ns() // 1_000_000
+
+
+def append_reply(
+    session: AsyncSession, pin_id: str, text: str, *,
+    author_kind: Literal["local_agent"] | None, message_id: str | None = None,
+) -> CommentMessageRecord:
+    message = CommentMessageRecord(
+        id=message_id or new_id(), pin_id=pin_id, text=text,
+        created_at=comment_time(), author_kind=author_kind,
+    )
+    session.add(message)
+    return message
 
 
 async def insert_pin(

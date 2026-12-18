@@ -32,6 +32,7 @@ from camera_path.services.comment_pins import (
     CommentPinCreate,
     CommentSceneObjectId,
     CommentText,
+    append_reply,
     comment_time,
     insert_pin,
     scoped_pin,
@@ -306,18 +307,13 @@ class CommentThreads:
                 pin = await scoped_pin(session, project_id, pin_id)
                 if pin.status == CommentThreadStatus.DONE:
                     pin.status = CommentThreadStatus.NOT_IN_PROGRESS
-                message = Message(
-                    id=new_id(),
-                    pin_id=pin.id,
-                    text=data.text,
-                    created_at=comment_time(),
+                message = append_reply(
+                    session, pin.id, data.text,
+                    author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
                 )
-                session.add(message)
             owner = None
             if data.scene_view is not None:
                 message.scene_view = data.scene_view.model_dump(mode="json")
-            if isinstance(actor, ApprovedLocalAgent):
-                message.author_kind = "local_agent"
             if staged is not None:
                 owner = await self.annotations.publish(
                     session, staged, project_id, pin.id, message.id

@@ -1,4 +1,3 @@
-import os
 import re
 from pathlib import Path
 from typing import Literal
@@ -58,8 +57,6 @@ class CommentEventSettings(BaseModel):
     editor_username: str
     hermes_origin: str
     hermes_api_key: SecretStr
-    read_secret: SecretStr
-    reader_socket: Path | None = None
 
     @field_validator("editor_username")
     @classmethod
@@ -83,26 +80,6 @@ class CommentEventSettings(BaseModel):
     @classmethod
     def bearer_key(cls, key: SecretStr) -> SecretStr:
         return _hermes_bearer_key(key)
-
-    @field_validator("reader_socket")
-    @classmethod
-    def local_socket(cls, value: Path | None) -> Path | None:
-        if value is None:
-            return value
-        path = os.fsencode(value)
-        if (
-            value.anchor != "/" or not value.name or ".." in value.parts
-            or b"\x00" in path or len(path) > 107
-        ):
-            raise ValueError("Set a fixed absolute local Unix socket path")
-        return value
-
-    @field_validator("read_secret")
-    @classmethod
-    def urlsafe_secret(cls, value: SecretStr) -> SecretStr:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()):
-            raise ValueError("Use a dedicated URL-safe secret with at least 32 random bytes")
-        return value
 
 
 class Settings(BaseSettings):
@@ -174,9 +151,7 @@ class Settings(BaseSettings):
     def validate_comment_events(self) -> "Settings":
         if self.comment_events is None:
             return self
-        if self.environment == "production" and self.comment_events.reader_socket is None:
-            raise ValueError("Production comment events require a private reader_socket")
-        hermes_key, reader = self.comment_events.hermes_api_key, self.comment_events.read_secret
+        hermes_key = self.comment_events.hermes_api_key
         app_secrets = [
             self.jwt_secret,
             self.auth_authentik_client_secret,
@@ -184,12 +159,8 @@ class Settings(BaseSettings):
             self.auth_telegram_webhook_secret,
             self.openai_api_key,
         ]
-        if (
-            hermes_key == reader
-            or any(value in (hermes_key, reader) for value in app_secrets)
-            or any(reader == profile.api_key for profile in self.hermes_profiles.values())
-        ):
-            raise ValueError("Use distinct Hermes API and dedicated comment read credentials")
+        if hermes_key in app_secrets:
+            raise ValueError("Do not reuse another application secret as the Hermes API key")
         return self
 
     @model_validator(mode="after")
