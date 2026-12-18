@@ -19,7 +19,6 @@ from camera_path.agent.hermes_agent import HermesChatAgent
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
-from camera_path.comment_event_server import serve_comment_reader
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
 from camera_path.repositories import (
@@ -37,7 +36,6 @@ from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
-from camera_path.routers.comment_events import router as comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
@@ -198,7 +196,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
     event_settings = configured.comment_events
     comment_events = CommentEvents(project_repository, event_settings) if event_settings else None
-    reader_socket = event_settings.reader_socket if event_settings else None
     comment_threads = CommentThreads(
         project_repository, CommentAnnotations(library_service.import_journal), comment_events
     )
@@ -233,12 +230,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if initialize is not None:
                 await initialize()
             await inference.activate()
-            if comment_events is not None and reader_socket is not None:
-                # Fail startup rather than start publishing without the private reader.
-                # Stop the producer before draining reads and closing the shared repository.
-                await cleanup.enter_async_context(
-                    serve_comment_reader(reader_socket, comment_events, comment_threads.annotations)
-                )
             tasks = [
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
@@ -300,9 +291,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.comment_threads = comment_threads
     if comment_events is not None:
         application.state.comment_events = comment_events
-        if configured.environment == "development" and reader_socket is None:
-            application.state.comment_event_annotations = comment_threads.annotations
-            application.include_router(comment_event_router)
     application.state.marker_conversions = MarkerConversions(project_repository)
     application.state.image_jobs = image_jobs
 

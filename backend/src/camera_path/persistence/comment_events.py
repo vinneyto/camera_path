@@ -35,3 +35,5 @@ class CommentEventRecord(Base):
     publisher_username: Mapped[str | None] = mapped_column(Text)
     hermes_destination: Mapped[str | None] = mapped_column(Text)
     hermes_run_id: Mapped[str | None] = mapped_column(Text)
+    hermes_input: Mapped[str | None] = mapped_column(Text)
+    hermes_observation: Mapped[str | None] = mapped_column(Text)

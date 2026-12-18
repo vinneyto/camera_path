@@ -118,7 +118,6 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
             # durable outbox without starting an agent or contacting another service.
             "hermes_origin": b.url,
             "hermes_api_key": secrets.token_hex(32),
-            "read_secret": secrets.token_hex(32),
         }
     )
     b.start()
