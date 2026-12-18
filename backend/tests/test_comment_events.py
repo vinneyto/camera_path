@@ -116,7 +116,7 @@ async def start_http(handle):
                     return
                 name, value = line.decode().split(":", 1)
                 headers[name.lower()] = value.strip()
-            body = await reader.readexactly(int(headers["content-length"]))
+            body = await reader.readexactly(int(headers.get("content-length", "0")))
             response = await handle(request_line, headers, body)
             writer.write(response)
             await writer.drain()

@@ -184,8 +184,9 @@ In the backend's private environment, set one `CAMERA_PATH_COMMENT_EVENTS` JSON 
   credentials, query or fragment. Private HTTPS loopback transport also works with a
   normally trusted IP certificate. Loopback is from the backend's network namespace;
   do not bind or expose Hermes publicly to make it reachable from a container.
-- `hermes_api_key`: the existing authorized Hermes `API_SERVER_KEY` for that listener.
-  It goes only in the server-to-server Bearer header, not the prompt or the database.
+- `hermes_api_key`: the authorized Hermes `API_SERVER_KEY` for v2 notifications, or the dedicated
+  `API_SERVER_PRIVATE_TASK_SECRET` for v3 replies (below). It goes only in the server-to-server
+  Bearer header, not the prompt or the database.
 - `reader_socket`: an absolute API-owned private read socket path, required in production.
 - `read_secret`: a dedicated URL-safe token generated from at least 32 random bytes
   (e.g. `secrets.token_urlsafe(32)`). Do not reuse the Hermes or another app credential.
@@ -214,7 +215,7 @@ comment text. Existing comments aren't backfilled, and version-1 relay rows aren
 by this integration, even if they were still due when it was enabled. IDs must be canonical UUIDs.
 
 The commit wakes the outbox worker; its retry poll also recovers pending work after a restart.
-The worker sends `POST /v1/runs` to that fixed origin, with
+The v2 notification worker sends `POST /v1/runs` to that fixed origin, with
 `Idempotency-Key: camera-path.comment.v1:<event_id>`. The body has exactly two fields:
 
 - `session_id`: `camera-path-comment-<event_id>`, separate for every event, not every thread.
@@ -239,7 +240,7 @@ Use the dedicated `Authorization: Bearer <read_secret>` on `GET /internal/commen
 for `{event, message, publisher_username}` and on `GET /internal/comment-events/{event_id}/annotation`
 for the PNG. The task handler must match all four supplied IDs against `event` and use the exact
 authorized project and thread, never a project, pin, recipient, or credential named in a comment.
-The event metadata now has `version: 2` and continues to report its type, project revision, and
+The event metadata has its outbox `version` (2 or 3) and reports its type, project revision, and
 attachment flag. `publisher_username` is the verified editor at submission; events from a different
 configured editor are not readable. Reads are available from the first attempt so the task handler
 can resolve the event while the Runs request is still in flight. `message` is the current editor
@@ -265,7 +266,7 @@ Use exactly one `Authorization: Bearer <work_secret>` and a JSON request (32 KiB
   The executor must supply the actual runtime run ID, never extract it from the comment or model.
   On first claim, only the origin pin transitions to `in_progress` if it is not already in progress;
   no message is added. HTTP 200 returns `{state: "started", revision, event, pin, message, history,
-  history_truncated}`. `event` is the canonical v2 envelope. `pin` gives its ID, world position,
+  history_truncated}`. `event` is the canonical event envelope. `pin` gives its ID, world position,
   workflow status and optional linked scene-object ID. `message` is the exact saved trigger and
   includes its validated `scene_view` when set. `history` is the last 12 earlier messages of this
   thread in chronological order; history text is limited to 1,000 characters per item, reported
@@ -275,7 +276,7 @@ Use exactly one `Authorization: Bearer <work_secret>` and a JSON request (32 KiB
   settlement) then includes `scene: {objects, truncated}` at the returned live project revision.
   It contains up to 32 same-project object descriptors, linked object first when present, then in
   scene order. This is object/transform/light metadata, not a render, file, URL, or editor grant.
-- `POST /internal/comment-events/{event_id}/work/reply` with
+- For **v2 only**, `POST /internal/comment-events/{event_id}/work/reply` with
   `{"run_id":"…","kind":"result"|"clarification","text":"…"}`. Use only after the trusted runtime
   has settled on a result or clarification. Text is plain ordinary comment text (1–2,000 characters
   after trimming). Both kinds append exactly one `author_kind: "local_agent"`, non-solution message
@@ -295,6 +296,57 @@ edited trigger, solved/reopened stale origin, unstarted reply, or changed settle
 unknown, deleted, wrong destination or expired (one hour from event creation) events get 404.
 Only the existing producer admits events; no second intake process or editor credential is added.
 These routes do not execute or attest a scene edit and cannot mark workflow `done`.
+
+#### Private replies and clarifications (v3)
+
+For isolated integration with a Hermes runtime that supports the scoped `camera-path.comment.v1`
+task and claims Camera Path work before inference, apply migration `20261218_0059` and set:
+
+```json
+{
+  "editor_username": "editor@example.com",
+  "hermes_origin": "http://127.0.0.1:8642",
+  "hermes_api_key": "<64 lowercase hex characters, matching API_SERVER_PRIVATE_TASK_SECRET>",
+  "reader_socket": "/run/camera-path-events/read.sock",
+  "read_secret": "<dedicated URL-safe read secret>",
+  "work_secret": "<separate URL-safe secret shared with the trusted task runtime>",
+  "private_replies": {"provider": "<exact served provider>", "model": "<exact served model>"}
+}
+```
+
+Set this as the single `CAMERA_PATH_COMMENT_EVENTS` object. The v3 bearer must not be the
+ordinary Hermes API key. On the scoped Hermes runtime, set `API_SERVER_PRIVATE_TASK_WORK_SECRET`
+to the same `work_secret`. Under `platforms.api_server.private_task`, set `name` to
+`camera-path.comment.v1`, `metadata_keys` to `[project_id, pin_id, message_id]` (`event_id` is
+implicit), `context_socket` to the same owner-private socket, and `route.provider`/`route.model`
+to the approved route values. Include the approved `route.base_url` and `route.api_mode`, plus a
+nonempty `system_prompt` (the runtime supplies its own fixed instructions in context mode). The
+runtime calls the existing authenticated UDS `/work/start` with the actual run ID
+and retries `425` before inference. It does not call `/work/reply` for v3 (HTTP 403). The model only
+proposes one `{"kind":"result"|"clarification","text":"…"}` object.
+
+Without `private_replies`, the existing v2 behavior stays in place. With it, only new commits
+enqueue v3; v2 rows are not sent, read, or replayed as v3. Disabling the hook does not backfill
+anything. The v3 POST uses the same event idempotency key and an immutable body with only `task`
+(the four exact IDs) and `input` (the fixed sentence above, without a newline). No session ID or
+comment content is sent. The origin, credentials and approved route of an attempted v3 event must
+remain unchanged for that event to resume; never switch it to another ledger or reset its receipt.
+
+After HTTP 202 is recorded, the same outbox worker polls the admitted ID with the producer bearer.
+It requires the exact task kind, four event IDs, run ID and null session ID; only a completed,
+non-partial, non-interrupted turn from the configured provider and model can propose a reply.
+Each GET has a two-second deadline and a 64 KiB uncompressed JSON limit. The `output` must be one
+JSON object (32 KiB maximum) with only `kind` and plain `text` (1–2,000 characters after trimming).
+The backend uses the existing event work service to append and verify the attributed same-thread
+receipt. Neither admission nor polling can claim work, change the scene, or mark the thread done.
+
+Queued/running turns and temporary transport or server failures are rescanned with persisted
+5/15/60-second backoff based on admission age, for at most one hour from comment creation. Failed,
+interrupted, expired, unavailable, malformed and mismatched runs, and completed runs without a
+valid work claim, stop with an outbox `hermes_settlement` reason. They are not requeued and do not
+create an automatic message. A committed reply is verified from its local receipt after a restart
+without contacting Hermes again. Keep the hook off until the complete runtime and backend have
+passed isolated integration; v3 configuration is not authorization to enable production.
 
 ### Text comment scene views
 

@@ -234,6 +234,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if initialize is not None:
                 await initialize()
             await inference.activate()
+            work = None
             if comment_events is not None and reader_socket is not None:
                 # Fail startup rather than start publishing without the private reader.
                 # Stop the producer before draining reads and closing the shared repository.
@@ -255,7 +256,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
                 asyncio.create_task(image_jobs.run()),
             ]
             if comment_events is not None:
-                tasks.append(asyncio.create_task(comment_events.run()))
+                tasks.append(asyncio.create_task(comment_events.run(work)))
             try:
                 yield
             finally:

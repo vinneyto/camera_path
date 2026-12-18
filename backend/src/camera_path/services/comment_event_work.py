@@ -20,6 +20,7 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_events import (
     MESSAGE_MATCH,
     PIN_MATCH,
+    PRIVATE_VERSION,
     CommentEvents,
     canonical_id,
     now_ms,
@@ -71,7 +72,9 @@ class CommentEventWork:
         scheme, _, secret = credentials[0].partition(" ")
         return scheme.lower() == "bearer" and hmac.compare_digest(self._key, secret.encode("utf-8"))
 
-    async def perform(self, event_id: str, data: WorkStart | WorkReply) -> dict:
+    async def perform(
+        self, event_id: str, data: WorkStart | WorkReply, *, from_runs: bool = False
+    ) -> dict:
         if not canonical_id(event_id):
             raise WorkError(404, "event_not_found")
         try:
@@ -101,9 +104,10 @@ class CommentEventWork:
                     raise WorkError(425, "admission_pending")
                 if event.hermes_run_id != data.run_id:
                     raise WorkError(409, "run_mismatch")
-                client_id = str(
-                    uuid5(NAMESPACE_URL, f"camera-path:comment-work:{event_id}:{data.run_id}")
-                )
+                # The v3 runtime can claim work, not bypass the backend's terminal checks.
+                if isinstance(data, WorkReply) and (event.version == PRIVATE_VERSION) != from_runs:
+                    raise WorkError(403, "reply_requires_runs_settlement")
+                client_id = self._client_id(event_id, data.run_id)
                 if event.work_reply_kind is not None:
                     return await self._settled(session, event, client_id, data)
                 await self._require_active(session, pin, trigger)
@@ -111,7 +115,8 @@ class CommentEventWork:
                     if event.work_started_at_ms is None:
                         raise WorkError(409, "work_not_started")
                     message, revision = await self.threads.submit_event_reply(
-                        session, pin, revision, client_id, data.text, self._digest(data)
+                        session, pin, revision, client_id, data.text,
+                        self._digest(data.kind, data.text),
                     )
                     event.work_reply_kind = data.kind
                     await session.flush()
@@ -127,6 +132,26 @@ class CommentEventWork:
                 return context
         except ReferenceConflictError as error:
             raise WorkError(409, "work_conflict") from error
+
+    async def read_reply(self, event_id: str, data: WorkRequest) -> dict:
+        """Re-read a committed, attributed same-thread receipt; cannot start or write work."""
+        async with self.threads.sessions() as session:
+            event = await session.scalar(
+                select(Event).join(Pin, PIN_MATCH).join(Message, MESSAGE_MATCH).where(
+                    *self.events.work_origin(event_id, fresh=False),
+                    Event.hermes_run_id == data.run_id,
+                    Event.delivered_at_ms.is_not(None),
+                    Event.work_started_at_ms.is_not(None),
+                    Event.work_reply_kind.is_not(None),
+                )
+            )
+            if event is None:
+                raise WorkError(404, "reply_not_found")
+            return await self._settled(session, event, self._client_id(event_id, data.run_id), data)
+
+    @staticmethod
+    def _client_id(event_id: str, run_id: str) -> str:
+        return str(uuid5(NAMESPACE_URL, f"camera-path:comment-work:{event_id}:{run_id}"))
 
     @staticmethod
     async def _require_active(session: AsyncSession, pin: Pin, trigger: Message) -> None:
@@ -185,9 +210,9 @@ class CommentEventWork:
         }
 
     @staticmethod
-    def _digest(data: WorkReply) -> str:
+    def _digest(kind: str, text: str) -> str:
         # Domain-separated from ordinary editor and local-agent-key receipts.
-        payload = json.dumps(["comment-event-work", data.kind, data.text], separators=(",", ":"))
+        payload = json.dumps(["comment-event-work", kind, text], separators=(",", ":"))
         return hashlib.sha256(payload.encode()).hexdigest()
 
     async def _settled(
@@ -211,14 +236,19 @@ class CommentEventWork:
                 )
             )
         ).one_or_none()
-        if row is None:
+        kind = event.work_reply_kind
+        if row is None or kind is None:
             raise WorkError(404, "reply_not_found")
         receipt, message = row
         if isinstance(data, WorkReply) and (
-            event.work_reply_kind != data.kind or receipt.payload_hash != self._digest(data)
+            kind != data.kind or receipt.payload_hash != self._digest(data.kind, data.text)
         ):
             raise WorkError(409, "reply_conflict")
-        return self._reply(event.work_reply_kind, message, receipt.expected_revision + 1)
+        if event.version == PRIVATE_VERSION and (
+            receipt.payload_hash != self._digest(kind, message.text)
+        ):
+            raise WorkError(409, "reply_conflict")
+        return self._reply(kind, message, receipt.expected_revision + 1)
 
     @staticmethod
     def _reply(kind: str, message: Message, revision: int) -> dict:
