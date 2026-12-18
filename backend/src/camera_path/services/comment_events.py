@@ -409,13 +409,14 @@ class CommentEvents:
                 .returning(Event)
             )
 
-    async def _reserve_confirmation(self, row: Event, run_id: str) -> Event | None:
-        # Share the original admission's attempt budget; polling itself costs no attempts.
+    async def _reserve_confirmation(self, row: Event, run_id: str) -> bool:
+        # Spend one admission attempt per reserved parked poll. Leave the next poll due
+        # on its normal cadence so a lost confirmation response cannot delay settlement.
         if row.work_started_at_ms is not None or not 0 < row.attempts < MAX_ATTEMPTS:
-            return None
+            return False
         async with self.sessions.begin() as session:
             now = now_ms()
-            return await session.scalar(
+            reserved = await session.scalar(
                 update(Event)
                 .where(
                     *self.work_origin(row.event_id, fresh=False),
@@ -430,12 +431,10 @@ class CommentEvents:
                     Event.work_reply_kind.is_(None),
                     ACTIVE_CHAIN,
                 )
-                .values(
-                    attempts=row.attempts + 1,
-                    next_attempt_ms=max(row.next_attempt_ms, now + BACKOFF_MS[row.attempts]),
-                )
-                .returning(Event)
+                .values(attempts=row.attempts + 1)
+                .returning(Event.event_id)
             )
+        return reserved is not None
 
     async def _confirm_run(self, hermes: httpx.AsyncClient, row: Event, run_id: str) -> str | None:
         if row.created_at_ms <= now_ms() - MAX_EVENT_AGE_MS:
@@ -544,9 +543,7 @@ class CommentEvents:
                 outcome, proposal = await self._poll_run(hermes, row, run_id)
                 if outcome == "parked":
                     outcome = None
-                    reserved = await self._reserve_confirmation(row, run_id)
-                    if reserved is not None:
-                        row = reserved  # Use the new retry timestamp for settlement's CAS.
+                    if await self._reserve_confirmation(row, run_id):
                         outcome = await self._confirm_run(hermes, row, run_id)
                 elif proposal is not None:
                     data = WorkReply(run_id=run_id, **proposal)

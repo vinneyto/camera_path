@@ -462,9 +462,9 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
 
 
 @pytest.mark.parametrize("case", [
-    "resume", "wrong-run", "not-replayed", "non-boolean-replay", "rejected",
-    "ordinary-queue", "non-boolean-pending", "running", "wrong-task", "work-started",
-    "attempt-limit", "event-age",
+    "resume", "lost-final-confirmation", "wrong-run", "not-replayed", "non-boolean-replay",
+    "rejected", "ordinary-queue", "non-boolean-pending", "running", "wrong-task",
+    "work-started", "attempt-limit", "event-age",
 ])
 async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypatch, case):
     repo, project, _, _, editor = rig
@@ -473,9 +473,12 @@ async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypa
     run = "run_" + uuid4().hex
     posts, polls, reservations = [], [], []
     proposal = {"kind": "result", "text": "The original run completed."}
+    complete_after = {"resume": 2, "lost-final-confirmation": comment_events.MAX_ATTEMPTS}.get(case)
+    completed = None
     transient = [runs_response(429, b'{}'), b"", runs_response(503, b'{}')]
     settlement = {
         "resume": "settled",
+        "lost-final-confirmation": "settled",
         "wrong-run": "invalid_confirmation",
         "not-replayed": "invalid_confirmation",
         "non-boolean-replay": "invalid_confirmation",
@@ -491,7 +494,7 @@ async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypa
         assert result.status_code == 200 and result.json()["state"] == "started"
 
     async def observe(line, headers, body):
-        nonlocal clock
+        nonlocal clock, completed
         assert headers["authorization"] == f"Bearer {PRODUCER}"
         if line == "POST /v1/runs HTTP/1.1":
             posts.append((headers["idempotency-key"], body))
@@ -503,21 +506,25 @@ async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypa
             assert reserved["hermes_destination"] == admitted["hermes_destination"]
             assert reserved["attempts"] == len(posts) and reserved["next_attempt_ms"] > clock
             reservations.append(reserved["attempts"])
-            if case == "resume":
+            if len(posts) == complete_after:
                 await start_work()
+                completed = terminal(ids, run, proposal)
+                if case == "lost-final-confirmation":
+                    # The authoritative result is ready, but the POST connection drops.
+                    return b""
             if case == "wrong-run":
                 return accepted("run_" + uuid4().hex, replayed=True)
             if case == "non-boolean-replay":
                 return accepted(run, replayed=1)
             if case == "rejected":
                 return runs_response(409, b'{}')
-            if case in ("attempt-limit", "event-age"):
+            if case in ("attempt-limit", "event-age", "lost-final-confirmation"):
                 return transient[(len(posts) - 2) % len(transient)]
             return accepted(run, replayed=case != "not-replayed")
         assert line == f"GET /v1/runs/{run} HTTP/1.1" and not body
         polls.append(line)
-        if case == "resume" and len(posts) == 2:
-            return status_response(terminal(ids, run, proposal))
+        if completed is not None:
+            return status_response(completed)
         if case == "work-started":
             # Race the status read: the reservation must recheck the DB, not the snapshot.
             await start_work()
@@ -554,21 +561,35 @@ async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypa
             assert json.loads(posts[0][1]) == {"task": ids, "input": TASK.rstrip("\n")}
 
             # Recreate the producer between each settlement check, retaining only its store.
-            checks = {"resume": 2, "attempt-limit": comment_events.MAX_ATTEMPTS + 1,
+            checks = {"resume": 2, "lost-final-confirmation": comment_events.MAX_ATTEMPTS,
+                      "attempt-limit": comment_events.MAX_ATTEMPTS + 1,
                       "event-age": 3}.get(case, 1)
+            expiry = admitted["created_at_ms"] + comment_events.MAX_EVENT_AGE_MS
             for check in range(checks):
                 events, _, work = event_services(create_app(cfg, repo))
                 before, = await outbox(repo)
-                clock = max(clock, before["next_attempt_ms"])
                 if case == "event-age" and check == 1:
-                    clock = admitted["created_at_ms"] + comment_events.MAX_EVENT_AGE_MS - 1
+                    clock = expiry - 1
+                elif case == "lost-final-confirmation" and check == checks - 2:
+                    assert before["attempts"] == comment_events.MAX_ATTEMPTS - 1
+                    clock = expiry - 100_000
+                elif case == "lost-final-confirmation" and check == checks - 1:
+                    # Use the normal settlement cadence, not the timestamp under test.
+                    clock += 60_000
+                else:
+                    clock = max(clock, before["next_attempt_ms"])
                 assert await events.settle_once(hermes, work)
+                assert not await events.dispatch_once(hermes)
+                assert not await events.settle_once(hermes, work)
+            if case == "lost-final-confirmation":
+                clock = expiry
                 assert not await events.dispatch_once(hermes)
                 assert not await events.settle_once(hermes, work)
             (result,) = await outbox(repo)
             expected_posts = {
                 "resume": 2, "wrong-run": 2, "not-replayed": 2, "non-boolean-replay": 2,
                 "rejected": 2, "attempt-limit": comment_events.MAX_ATTEMPTS, "event-age": 2,
+                "lost-final-confirmation": comment_events.MAX_ATTEMPTS,
             }.get(case, 1)
             assert posts == [posts[0]] * expected_posts
             assert reservations == list(range(2, expected_posts + 1))
@@ -578,11 +599,11 @@ async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypa
             assert result["hermes_run_id"] == run
             assert result["delivered_at_ms"] == admitted["delivered_at_ms"]
             work_started = result["work_started_at_ms"] is not None
-            assert work_started == (case in ("resume", "work-started"))
+            assert work_started == (complete_after is not None or case == "work-started")
             thread = f"{pins_path(project)}/{ids['pin_id']}/thread"
             messages = (await public.get(thread, headers=editor)).json()["messages"]
             assert messages[0] == saved.json()["message"]
-            if case == "resume":
+            if complete_after is not None:
                 assert len(messages) == 2 and messages[1]["author_kind"] == "local_agent"
                 assert messages[1]["text"] == REPLY_NOTICE + proposal["text"]
             else:
