@@ -158,6 +158,9 @@ def test_committed_comments_reach_opted_in_relay(editor, request, tmp_path):
             second = by_message[annotated["message"]["id"]]
             assert {row["session_id"] for row in accepted} == {"fixture-hermes-webui-session"}
             assert {row["generation"] for row in accepted} == {enabled["generation"]}
+            assert {row["message"]["_verified_publisher"] for row in accepted} == {editor.email}
+            assert all(editor.email not in json.dumps(row["event"]) for row in accepted)
+            assert editor.email not in json.dumps(submitted)
             assert first["message"]["text"] == text and first["annotation_png_base64"] is None
             assert (
                 second["message"]["text"] == reply

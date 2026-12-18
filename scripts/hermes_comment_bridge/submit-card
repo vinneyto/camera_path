@@ -9,6 +9,53 @@ import sys
 from pathlib import Path
 
 MAX = 11 * 1024 * 1024
+# Reserved by the private relay subprocess protocol (BridgeResult).
+PRECLAIM_RETRY = 75
+GATEWAY_ADMITTED = 76
+GATEWAY_DISCARDED = 77
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Ambiguous Gateway response")
+    return result
+
+
+def result_code(raw):
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        return 1
+    # Keep the original card exit contract; only Gateway replies may carry a phase.
+    if (
+        "phase" not in result
+        and result.get("ok") is True
+        and result.get("status") in ("queued", "duplicate", "discarded")
+    ):
+        return 0
+    if raw.endswith(b"\n"):
+        result = json.loads(raw, object_pairs_hook=unique_fields)
+        if result.get("ok") is False and (
+            # Bridge._deliver returns this before calling an adapter. Legacy card
+            # refusals have a 'certain' field and never match either exact shape.
+            result == {"ok": False, "error": "gateway_unavailable"}
+            or result
+            == {
+                "ok": False,
+                "phase": "gateway_preclaim",
+                "error": "camera_path_gateway_unavailable_or_full",
+            }
+        ):
+            return PRECLAIM_RETRY
+        if result.get("ok") is True and set(result) == {"ok", "phase", "status"}:
+            if result["phase"] == "gateway_claimed" and result["status"] in (
+                "queued",
+                "duplicate",
+            ):
+                return GATEWAY_ADMITTED
+            if result["phase"] == "gateway_preclaim" and result["status"] == "discarded":
+                return GATEWAY_DISCARDED
+    return 1
 
 
 def main():
@@ -35,13 +82,7 @@ def main():
             channel.sendall(data)
             channel.shutdown(socket.SHUT_WR)
             with channel.makefile("rb") as reply:
-                result = json.loads(reply.readline(4096))
-        return (
-            0
-            if result.get("ok") is True
-            and result.get("status") in {"queued", "duplicate", "discarded"}
-            else 1
-        )
+                return result_code(reply.readline(4096))
     except (OSError, KeyError, ValueError, UnicodeError, AttributeError):
         return 1
 

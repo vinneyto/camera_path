@@ -51,7 +51,11 @@ Annotations = Annotated[CommentAnnotations, Depends(get_annotations)]
 async def get_comment_event(record: ResolvedEvent, response: Response):
     event, message, annotation = record
     response.headers.update(PRIVATE_HEADERS)
-    return {"event": wire_event(event), "message": to_message(message, annotation)}
+    return {
+        "event": wire_event(event),
+        "message": to_message(message, annotation),
+        "publisher_username": event.publisher_username,
+    }
 
 
 @router.get("/{event_id}/annotation")

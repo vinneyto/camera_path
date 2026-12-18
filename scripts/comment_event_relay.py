@@ -27,10 +27,9 @@ MAX_SKEW_MS = 300_000
 MAX_EVENT_AGE_MS = 86_400_000
 MAX_PENDING = 1000
 MAX_READ_ATTEMPTS = 8
-Identifier = Annotated[
-    str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-]
-Revision = Annotated[int, Field(strict=True, ge=0)]
+Identifier = Annotated[str, Field(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
+# Backend commit revisions are stored as SQLite signed integers.
+Revision = Annotated[int, Field(strict=True, ge=0, le=2**63 - 1)]
 Token = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
 Session = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
 DELIVERY_STATES = (
@@ -41,6 +40,19 @@ DELIVERY_STATES = (
     "discarded",
     "failed",
 )
+# A backing-off head blocks later revisions of its pin, not other pins. Reuse the
+# predicate at selection and after the private read, when claiming atomically.
+THREAD_HEAD = """
+    NOT EXISTS (
+        SELECT 1 FROM delivery AS other
+        WHERE other.generation=candidate.generation AND other.event_id!=candidate.event_id
+          AND json_extract(other.payload,'$.pin_id')=json_extract(candidate.payload,'$.pin_id')
+          AND (other.state='claimed' OR (other.state='pending' AND
+              (json_extract(other.payload,'$.project_revision'), other.event_id) <
+              (json_extract(candidate.payload,'$.project_revision'), candidate.event_id)))
+    )
+"""
+POSSIBLE_HANDOFF_STATES = "('completed','admitted','uncertain')"
 
 
 def current_ms() -> int:
@@ -48,9 +60,7 @@ def current_ms() -> int:
 
 
 class Event(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid", strict=True, hide_input_in_errors=True, frozen=True
-    )
+    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True, frozen=True)
 
     type: Literal["comment.message.created"]
     version: Literal[1]
@@ -86,9 +96,7 @@ class Control(BaseModel):
             fields |= {"expected", "generation"}
         if self.op == "enable":
             fields.add("session_id")
-        if self.model_fields_set != fields or any(
-            getattr(self, f) is None for f in fields
-        ):
+        if self.model_fields_set != fields or any(getattr(self, f) is None for f in fields):
             raise ValueError("Invalid control fields")
         return self
 
@@ -126,23 +134,21 @@ class Inbox:
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS due_delivery ON delivery(generation, state, due_ms)
             """)
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS thread_delivery ON delivery(
+                    json_extract(payload,'$.pin_id'), json_extract(payload,'$.project_revision'),
+                    generation, state)
+            """)
             connection.execute(
                 "INSERT OR IGNORE INTO binding(slot, project) VALUES(1, ?)",
                 (project_id,),
             )
             if self.binding(connection)[0] != project_id:
                 raise ValueError("Inbox database belongs to another project")
-            columns = {
-                record[1] for record in connection.execute("PRAGMA table_info(binding)")
-            }
+            columns = {record[1] for record in connection.execute("PRAGMA table_info(binding)")}
             if "control_revision" not in columns:
-                connection.execute(
-                    "ALTER TABLE binding ADD COLUMN control_revision TEXT"
-                )
-            if (
-                connection.execute("SELECT control_revision FROM binding").fetchone()[0]
-                is None
-            ):
+                connection.execute("ALTER TABLE binding ADD COLUMN control_revision TEXT")
+            if connection.execute("SELECT control_revision FROM binding").fetchone()[0] is None:
                 # Legacy split-gate bindings lack a coordinated generation. Keep receipts, but
                 # do not deliver any of their queued work after upgrading to chat control.
                 self._disable(connection, uuid4().hex)
@@ -167,12 +173,11 @@ class Inbox:
     @staticmethod
     def _disable(connection, revision):
         connection.execute(
-            "UPDATE binding SET generation=NULL, session_id=NULL, since_ms=NULL, control_revision=?",
+            "UPDATE binding SET generation=NULL, session_id=NULL, since_ms=NULL, "
+            "control_revision=?",
             (revision,),
         )
-        connection.execute(
-            "UPDATE delivery SET state='discarded' WHERE state='pending'"
-        )
+        connection.execute("UPDATE delivery SET state='discarded' WHERE state='pending'")
 
     def control(self, request: Control) -> dict:
         if request.project_id != self.project_id:
@@ -203,21 +208,33 @@ class Inbox:
     def recover_claimed(self):
         """Only the exclusive server at startup may mark a dead worker's claims uncertain."""
         with self.transaction() as connection:
-            connection.execute(
-                "UPDATE delivery SET state='uncertain' WHERE state='claimed'"
-            )
+            connection.execute("UPDATE delivery SET state='uncertain' WHERE state='claimed'")
+            # Include rows from before the ordering fence was introduced.
+            connection.execute(f"""
+                UPDATE delivery AS pending SET state='discarded'
+                WHERE state='pending' AND EXISTS (
+                    SELECT 1 FROM delivery AS later WHERE later.state IN {POSSIBLE_HANDOFF_STATES}
+                      AND json_extract(later.payload,'$.pin_id')
+                          = json_extract(pending.payload,'$.pin_id')
+                      AND json_extract(later.payload,'$.project_revision') >=
+                          json_extract(pending.payload,'$.project_revision')
+                )
+            """)
 
-    def status(self) -> dict:
+    def status(self, *, phases: bool = True) -> dict:
         with self.transaction(write=False) as connection:
-            return self._status(connection)
+            return self._status(connection, phases=phases)
 
-    def _status(self, connection) -> dict:
+    def _status(self, connection, *, phases: bool = False) -> dict:
         project, generation, session_id, since_ms = self.binding(connection)
         if project != self.project_id:
             raise ValueError("Inbox database belongs to another project")
-        counts = dict(
-            connection.execute("SELECT state, COUNT(*) FROM delivery GROUP BY state")
-        )
+        counts = dict(connection.execute("SELECT state, COUNT(*) FROM delivery GROUP BY state"))
+        gateway_admitted = counts.get("admitted", 0)
+        legacy_completed = counts.get("completed", 0)
+        # Existing callers interpret completed as the successful transport total.
+        # Keep that field and the control RPC schema, but expose the phases separately.
+        counts["completed"] = legacy_completed + gateway_admitted
         return {
             "project_id": project,
             "generation": generation,
@@ -227,33 +244,45 @@ class Inbox:
                 "SELECT control_revision FROM binding"
             ).fetchone()[0],
             **{name: counts.get(name, 0) for name in DELIVERY_STATES},
+            **(
+                {"gateway_admitted": gateway_admitted, "legacy_completed": legacy_completed}
+                if phases
+                else {}
+            ),
         }
 
     def enqueue(self, event: Event, created_ms: int, now_ms: int) -> bool:
         with self.transaction() as connection:
             project, generation, _, since_ms = self.binding(connection)
-            if (
-                generation is None
-                or project != event.project_id
-                or created_ms <= since_ms
-            ):
-                return True  # Off, not this project, or predates this binding; acknowledge the discard.
+            if generation is None or project != event.project_id or created_ms <= since_ms:
+                # Off, wrong project, or older than the binding: acknowledge the discard.
+                return True
             if connection.execute(
                 "SELECT 1 FROM delivery WHERE event_id=?", (event.event_id,)
             ).fetchone():
                 return True
-            (count,) = connection.execute(
-                "SELECT COUNT(*) FROM delivery WHERE state='pending'"
+            # The producer may deliver an older commit late after its own retry.
+            # Once a newer handoff may have taken effect, never offer the old one.
+            superseded = connection.execute(
+                f"SELECT 1 FROM delivery WHERE state IN {POSSIBLE_HANDOFF_STATES} "
+                "AND json_extract(payload,'$.pin_id')=? "
+                "AND json_extract(payload,'$.project_revision')>=? LIMIT 1",
+                (event.pin_id, event.project_revision),
             ).fetchone()
-            if count >= MAX_PENDING:
-                return False
+            if not superseded:
+                (count,) = connection.execute(
+                    "SELECT COUNT(*) FROM delivery WHERE state='pending'"
+                ).fetchone()
+                if count >= MAX_PENDING:
+                    return False
             connection.execute(
                 "INSERT INTO delivery(event_id,payload,generation,state,due_ms,created_ms) "
-                "VALUES (?,?,?,'pending',?,?)",
+                "VALUES (?,?,?,?,?,?)",
                 (
                     event.event_id,
                     event.model_dump_json(),
                     generation,
+                    "discarded" if superseded else "pending",
                     now_ms,
                     created_ms,
                 ),
@@ -263,15 +292,12 @@ class Inbox:
     def next_pending(self, now_ms: int) -> Pending | None:
         with self.transaction(write=False) as connection:
             row = connection.execute(
-                "SELECT payload,generation,attempts,created_ms FROM delivery WHERE generation=(SELECT generation FROM binding) "
-                "AND state='pending' AND due_ms<=? ORDER BY due_ms,created_ms,event_id LIMIT 1",
+                "SELECT payload,generation,attempts,created_ms FROM delivery AS candidate "
+                "WHERE generation=(SELECT generation FROM binding) AND state='pending' "
+                f"AND due_ms<=? AND {THREAD_HEAD} ORDER BY due_ms,created_ms,event_id LIMIT 1",
                 (now_ms,),
             ).fetchone()
-        return (
-            Pending(Event.model_validate_json(row[0]), row[1], row[2], row[3])
-            if row
-            else None
-        )
+        return Pending(Event.model_validate_json(row[0]), row[1], row[2], row[3]) if row else None
 
     def claim(self, row: Pending) -> str | None:
         with self.transaction() as connection:
@@ -279,44 +305,60 @@ class Inbox:
             if row.generation != generation:
                 return None
             changed = connection.execute(
-                "UPDATE delivery SET state='claimed' WHERE event_id=? AND generation=? AND state='pending'",
-                (row.event.event_id, generation),
+                "UPDATE delivery AS candidate SET state='claimed' "
+                "WHERE event_id=? AND generation=? AND state='pending' AND attempts=? "
+                f"AND {THREAD_HEAD}",
+                (row.event.event_id, generation, row.attempts),
             )
             return session_id if changed.rowcount == 1 else None
 
-    def retry(self, row: Pending, now_ms: int):
+    def retry(self, row: Pending, now_ms: int, *, preclaim_refused: bool = False):
         with self.transaction() as connection:
             attempts = row.attempts + 1
             state = "failed" if attempts >= MAX_READ_ATTEMPTS else "pending"
+            if preclaim_refused and self.binding(connection)[1] != row.generation:
+                # Disable closes pending work; do not resurrect an in-flight offer whose
+                # explicitly unclaimed response came back after the owner's fence.
+                state = "discarded"
             due = now_ms + min(60, 2**attempts) * 1000
             connection.execute(
-                "UPDATE delivery SET attempts=?,state=?,due_ms=? WHERE event_id=? AND generation=? AND state='pending' "
-                "AND attempts=?",
+                "UPDATE delivery SET attempts=?,state=?,due_ms=? WHERE event_id=? AND generation=? "
+                "AND state=? AND attempts=?",
                 (
                     attempts,
                     state,
                     due,
                     row.event.event_id,
                     row.generation,
+                    "claimed" if preclaim_refused else "pending",
                     row.attempts,
                 ),
             )
 
-    def retire(self, row: Pending):
-        self.transition(row, "pending", "discarded")
+    def retire(self, row: Pending, *, offered: bool = False):
+        self.transition(row, "claimed" if offered else "pending", "discarded")
 
-    def complete(self, row: Pending):
-        self.transition(row, "claimed", "completed")
+    def complete(self, row: Pending, *, gateway: bool = False):
+        self.transition(row, "claimed", "admitted" if gateway else "completed")
 
     def uncertain(self, row: Pending):
         self.transition(row, "claimed", "uncertain")
 
     def transition(self, row: Pending, old: str, new: str):
         with self.transaction() as connection:
-            connection.execute(
+            changed = connection.execute(
                 "UPDATE delivery SET state=? WHERE event_id=? AND generation=? AND state=?",
                 (new, row.event.event_id, row.generation, old),
             )
+            if changed.rowcount and new in {"completed", "admitted", "uncertain"}:
+                # An older row can arrive while a newer offer is in flight. Drop it only
+                # once that handoff succeeds or is ambiguous, not on proven refusal.
+                connection.execute(
+                    "UPDATE delivery SET state='discarded' WHERE state='pending' "
+                    "AND json_extract(payload,'$.pin_id')=? "
+                    "AND json_extract(payload,'$.project_revision')<=?",
+                    (row.event.pin_id, row.event.project_revision),
+                )
 
 
 def receive(
