@@ -11,18 +11,29 @@ from conftest import ROOT
 from test_library import gaussian_ply, upload
 
 
-@pytest.mark.skipif(os.environ.get("CP_TEST_AGENT_VIEWER") != "1", reason="requires Chromium")
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_AGENT_VIEWER") != "1", reason="requires Chromium"
+)
 def test_agent_viewer_browser(editor):
     project = editor.project()
     project.mutate(
-        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube","color":"#ff0000"}'}
+        "POST",
+        "/scene-objects",
+        201,
+        json={"primitive": '{"type":"cube","color":"#ff0000"}'},
     )
     asset = upload(editor, gaussian_ply((-1.4, 0, 0)))
-    project.mutate("POST", "/scene-objects", 201, json={"library_asset_id": asset["id"]})
+    project.mutate(
+        "POST", "/scene-objects", 201, json={"library_asset_id": asset["id"]}
+    )
     before = project.get().json()["revision"]
     failed_project = editor.project()
-    failed_project.mutate("POST", "/scene-objects", 201, json={"library_asset_id": asset["id"]})
-    asset_path = urlsplit(failed_project.get("/scene-objects").json()[0]["download_url"]).path
+    failed_project.mutate(
+        "POST", "/scene-objects", 201, json={"library_asset_id": asset["id"]}
+    )
+    asset_path = urlsplit(
+        failed_project.get("/scene-objects").json()[0]["download_url"]
+    ).path
     library = editor.request("GET", "/api/v1/library").json()
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))

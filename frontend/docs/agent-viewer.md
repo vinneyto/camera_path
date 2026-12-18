@@ -75,7 +75,8 @@ archive or a guarantee of matching the original theme/LOD pixel-for-pixel.
 ## Browser verification
 
 The frontend workflow installs Chromium and runs
-`integration/tests/test_agent_viewer.py` with `CP_TEST_AGENT_VIEWER=1`.
+`frontend/scripts/test_agent_viewer.py` with `CP_TEST_AGENT_VIEWER=1` using the
+shared real HTTP fixture from `integration/tests`.
 It opens the real backend and Next.js frontend and measures a known landmark
 in PNGs with off-axis WebGL and saved WebGPU projections, verifies revision and
 Library invariance, checks errors and checks that the normal editor has no API.
