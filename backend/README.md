@@ -216,6 +216,19 @@ Removing a message, deleting or archiving its pin, or deleting/resetting its pro
 the corresponding outbox rows and revokes their private reads. Restoring an archived pin does
 not restore event receipts. Downgrading `20261217_0053` drops only the event outbox.
 
+### Text comment scene views
+
+Ordinary thread-message POSTs accept an optional version-1 `scene_view` with
+column-major `view` and `projection` matrices, `ndc_depth`, and the CSS and actual
+drawing-buffer dimensions from the last rendered frame. The matrices include any
+active viewport offset. The metadata is stored on the individual message and
+returned through the existing authenticated thread and private event-message
+reads, not public pins. It does not create a library asset or imply that scene
+geometry is archived. Text clients may omit it (including on historical retries);
+annotation capture remains separate. CSS dimensions are bounded to 8192, raster
+dimensions to 4096 per side and 12 million pixels. The editor omits metadata when
+no usable frame is available rather than reading or resampling pixels.
+
 ### Local 3DGS library
 
 The library stores file metadata in the database and PLY, SOG or original image files in

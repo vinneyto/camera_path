@@ -296,7 +296,7 @@ def test_replay_preserves_old_receipts_with_omitted_or_null_scene_object(editor)
             "POST",
             project.path + CREATE,
             201,
-            json={**first, "scene_object_id": None},
+            json={**first, "scene_object_id": None, "scene_view": None},
             headers={"If-Match": original},
         ).json()
         == saved

@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CommentAnnotationCreate } from './commentAnnotationCreate';
+import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadCreate {
   annotation?: CommentAnnotationCreate | null;
@@ -17,6 +18,7 @@ export interface CommentThreadCreate {
   position: [number, number, number];
   /** Hit scene object instance in this project, or null if not associated. */
   scene_object_id?: string | null;
+  scene_view?: CommentSceneView | null;
   /**
      * @minLength 1
      * @maxLength 2000

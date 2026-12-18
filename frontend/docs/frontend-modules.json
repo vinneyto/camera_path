@@ -2531,7 +2531,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 80,
+              "line": 82,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -2717,7 +2717,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 37,
+              "line": 38,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -7977,8 +7977,10 @@
         "packages/scene-runtime/src/viewport/capture-scene-marker-overlays.ts",
         "packages/scene-runtime/src/viewport/copy-scene-frame.ts",
         "packages/scene-runtime/src/viewport/encode-scene-annotation.ts",
+        "packages/scene-runtime/src/viewport/is-usable-scene-view.ts",
         "packages/scene-runtime/src/viewport/paint-annotation-strokes.ts",
         "packages/scene-runtime/src/viewport/panorama-background.tsx",
+        "packages/scene-runtime/src/viewport/read-scene-frame-metadata.ts",
         "packages/scene-runtime/src/viewport/scene-events.ts",
         "packages/scene-runtime/src/viewport/scene-frame-capture.tsx",
         "packages/scene-runtime/src/viewport/scene-services-provider.tsx",
