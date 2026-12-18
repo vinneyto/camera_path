@@ -172,7 +172,8 @@ Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and projection
 - `gateway_socket` and `gateway_peer_key`: the absolute path and dedicated application key for
   the Camera Path owner-host peer. They are **not** a Hermes socket, token, or browser credential.
 - Optional `hermes_origin` and `hermes_api_key`, always paired: the previous loopback Runs
-  transport and original key, **only** for settling already-attempted v3 work.
+  transport and original key, **only** for settling already-attempted v3 work. This may be the
+  same stock `/v1` listener and API key as project chat; the Gateway peer still needs its own key.
 
 Each project/pin binds to one stock Hermes local conversation. Only a new ordinary message
 committed by the configured editor through the thread POSTs can enqueue a turn. Save and enqueue
@@ -180,11 +181,15 @@ commit together. Retries reuse one immutable payload and one Gateway submission 
 API replays, edits, workflow actions, and projected messages do not submit turns. Resolving a lost
 v3 acknowledgement uses the original frozen input and `camera-path.comment.v3:<event_id>`,
 against the same destination only. Unattempted v3 events and older versions are not replayed.
+A v4 predecessor in backoff still holds its place. Expired and attempt-exhausted predecessors
+no longer block later notes, but a stock-confirmed late admission can still be reconciled in place.
 
 The owner can continue that same conversation in the stock Hermes Webapp. The worker projects
 confirmed user and final assistant display text into the bound thread, without reflecting tool
 traces or resubmitting Webapp turns. Camera Path keeps attachment and workflow ownership;
 attachment bytes, tool approval UI, and project grouping are not part of this text integration.
+Mirrored display text is independent of the 2,000-character limit on authored comments and legacy
+replies. See the peer guide for display and transport limits.
 The worker sets `in_progress` only when it observes real execution or completion; it never marks
 `done` or reopens a solved thread. Ordinary project chat remains separate.
 

@@ -24,7 +24,7 @@ from plugins.dashboard_auth.basic import hash_password
 from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
-from tests.gateway.fixtures.shared_authority_peer import ModelPeer
+from tests.gateway.fixtures.shared_authority_peer import ModelPeer as StockTestModelPeer
 from tests.gateway.fixtures.webapp_gated_sign_out_peer import PASSWORD, USER
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
@@ -32,12 +32,69 @@ from websockets.exceptions import InvalidStatus
 HOME = Path(os.environ["HERMES_HOME"])
 LOG = HOME / "process.log"
 REPO = Path(__file__).resolve().parents[2]
-TEXTS = ["BLOCK_FIFO CP_FIRST WS_SHARED", "WEBUI_SECOND WS_SHARED", "CP_THIRD WS_SHARED"]
+LONG_PROMPT = "WEBUI_LONG WS_SHARED "
+LONG_PROMPT += "現" * (2_125 - len(LONG_PROMPT))
+LONG_REPLY = "LONG_FINAL_WS_SHARED "
+LONG_REPLY += "é" * (2_050 - len(LONG_REPLY))
+ACK = "LOCAL_ACK_WS_SHARED"
+TEXTS = ["BLOCK_FIFO CP_FIRST WS_SHARED", LONG_PROMPT, "CP_THIRD WS_SHARED"]
 p = REPO / "integration/tests/conftest.py"
 sys.path.insert(0, str(p.parent))
 loader = importlib.util.spec_from_file_location("cp348_fixture", p)
 harness = importlib.util.module_from_spec(loader)
 loader.loader.exec_module(harness)
+
+
+class ModelPeer(StockTestModelPeer):
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        last = next(
+            (
+                m.get("content", "")
+                for m in reversed(request.get("messages", []))
+                if m.get("role") == "user"
+            ),
+            "",
+        )
+        marker = json.dumps(last)
+        if "BLOCK_FIFO" in marker:
+            self.server.blocked.set()
+            assert self.server.release.wait(15), "fixture model gate timed out"
+        reply = ACK
+        if "WEBUI_LONG" in marker:
+            reply = LONG_REPLY
+        elif "WEB_OVERSIZED" in marker:
+            reply = "OVERSIZED_FINAL " + "語" * 12_000
+        (self.server.requests if "messages" in request else self.server.metadata_requests).append(
+            request
+        )
+        base = {"id": "chatcmpl-local", "model": "local-wire-stub", "created": 1}
+        stream = request.get("stream")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
+        self.end_headers()
+        message = {"role": "assistant", "content": reply}
+        if stream:
+            for delta, finish in [(message, None), ({}, "stop")]:
+                chunk = {
+                    **base,
+                    "object": "chat.completion.chunk",
+                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+                }
+                self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+        else:
+            self.wfile.write(
+                json.dumps(
+                    {
+                        **base,
+                        "object": "chat.completion",
+                        "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+                    }
+                ).encode()
+            )
 
 
 def write_config(model_port, web_port):
@@ -391,9 +448,7 @@ async def run(model, model_url, port):
                     await asyncio.to_thread(fresh, project, TEXTS[2], pin)
                     mixed = await until(lambda: observed(project, pin, 6), "third reply")
                     assert [r["text"] for r in mixed["messages"][::2]] == TEXTS
-                    assert [r["text"] for r in mixed["messages"][1::2]] == [
-                        "LOCAL_ACK_WS_SHARED"
-                    ] * 3
+                    assert [r["text"] for r in mixed["messages"][1::2]] == [ACK, LONG_REPLY, ACK]
                     assert [r.get("author_kind") for r in mixed["messages"]] == [
                         None,
                         "local_agent",
@@ -401,6 +456,11 @@ async def run(model, model_url, port):
                     assert mixed["pin"]["status"] == "in_progress"
                     assert len({r["id"] for r in mixed["messages"]}) == 6
                     assert len(db_rows(directory, "SELECT event_id FROM comment_event_outbox")) == 2
+                    print(
+                        "PASS: browser 2125-char prompt and 2050-char final mirrored in full, "
+                        "once, with following rows after CP reconnect",
+                        flush=True,
+                    )
                 sibling, foreign = await asyncio.gather(
                     asyncio.to_thread(fresh, project, "SIBLING_PIN WS_SHARED"),
                     asyncio.to_thread(fresh, another, "OTHER_PROJECT WS_SHARED"),
@@ -515,8 +575,8 @@ async def run(model, model_url, port):
                     await web.rpc(
                         "prompt.submit",
                         session_id=sid,
-                        text="WEB_AFTER_RESTART WS_SHARED",
-                        submission_id="web-after-restart",
+                        text="WEB_OVERSIZED WS_SHARED",
+                        submission_id="web-oversized-after-restart",
                         surface="desktop",
                     )
                     after = await until(
@@ -524,12 +584,31 @@ async def run(model, model_url, port):
                     )
                     assert after["messages"][:12] == mixed["messages"]
                     assert [msg["text"] for msg in after["messages"][12:]] == [
-                        "WEB_AFTER_RESTART WS_SHARED",
-                        "LOCAL_ACK_WS_SHARED",
+                        "WEB_OVERSIZED WS_SHARED",
+                        "[Message exceeds the Camera Path display limit. Open it in Hermes.]",
                     ]
                     assert after["pin"]["status"] == "in_progress"
+                    await web.rpc(
+                        "prompt.submit",
+                        session_id=sid,
+                        text="WEB_FOLLOWING WS_SHARED",
+                        submission_id="web-following-after-restart",
+                        surface="desktop",
+                    )
+                    following = await until(lambda: observed(project, pin, 16), "after oversize")
+                    assert following["messages"][:14] == after["messages"]
+                    assert [msg["text"] for msg in following["messages"][14:]] == [
+                        "WEB_FOLLOWING WS_SHARED",
+                        ACK,
+                    ]
+                    assert len({msg["id"] for msg in following["messages"]}) == 16
+                    print(
+                        "PASS: oversized final retained one placeholder and later rows appeared "
+                        "once after Gateway restart; hidden control output excluded",
+                        flush=True,
+                    )
 
-        assert len(model.requests) == 10
+        assert len(model.requests) == 11
         print(
             "PASS: CP → stock Chromium Webapp → CP; ordered once; sibling pins isolated; "
             "no echoes or automatic Done",

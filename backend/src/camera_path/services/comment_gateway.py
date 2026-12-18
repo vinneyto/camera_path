@@ -2,11 +2,12 @@
 
 import asyncio
 import hmac
+import json
 from typing import Annotated, Literal
 from uuid import uuid4
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -28,7 +29,6 @@ from camera_path.services.comment_events import (
     now_ms,
     read_json,
 )
-from camera_path.services.comment_pins import MAX_COMMENT_LENGTH
 from camera_path.services.revisions import advance_project_revision
 
 VERSION = 4
@@ -36,6 +36,8 @@ SUBMISSION_PREFIX = "camera-path.comment.v4:"
 PEER_TIMEOUT = 15
 POLL_MS = 1_000
 PEER_REPLY_BYTES = 192 * 1024
+# Private projection wire budget, not the editor's authored-comment limit. See peer.py.
+PROJECTED_TEXT_BYTES = 24 * 1024
 _ACTIVE_PIN = select(Pin.id).where(Pin.id == Binding.pin_id, Pin.project_id == Binding.project_id)
 
 
@@ -44,10 +46,21 @@ class ProjectedMessage(BaseModel):
     role: Literal["user", "assistant"]
     row_id: Annotated[int, Field(gt=0, lt=2**63)]
     origin: Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9:_-]+$")]
-    text: Annotated[str, Field(min_length=1, max_length=MAX_COMMENT_LENGTH)]
+    text: Annotated[str, Field(min_length=1, max_length=PROJECTED_TEXT_BYTES)]
     time_ms: Annotated[int, Field(gt=0, lt=2**63)]
     submissions: Annotated[list[Annotated[str, Field(max_length=128)]], Field(max_length=64)]
     executed: bool
+
+    @field_validator("text")
+    @classmethod
+    def bounded_display_text(cls, value: str) -> str:
+        if (
+            not value.strip()
+            or "\0" in value
+            or len(json.dumps(value, ensure_ascii=False).encode()) > PROJECTED_TEXT_BYTES
+        ):
+            raise ValueError("Invalid Gateway display text")
+        return value
 
 
 class Projection(BaseModel):
@@ -144,24 +157,32 @@ class CommentGateway:
             _ACTIVE_PIN.exists(),
         )
 
+    def _unreconciled(self, event):
+        return (
+            event.version == VERSION,
+            event.publisher_username == self.owner,
+            event.hermes_destination == self.destination,
+            event.hermes_input.is_not(None),
+            event.delivered_at_ms.is_(None),
+        )
+
     def _sendable(self, now: int):
         preceding = aliased(Event)
         return (
-            Event.version == VERSION,
-            Event.publisher_username == self.owner,
-            Event.hermes_destination == self.destination,
-            Event.hermes_input.is_not(None),
-            Event.delivered_at_ms.is_(None),
+            *self._unreconciled(Event),
             Event.attempts < MAX_ATTEMPTS,
             Event.created_at_ms > now - MAX_EVENT_AGE_MS,
             Event.next_attempt_ms <= now,
             ACTIVE,
             ~select(preceding.event_id)
             .where(
-                preceding.version == VERSION,
+                *self._unreconciled(preceding),
                 preceding.pin_id == Event.pin_id,
+                preceding.project_id == Event.project_id,
                 preceding.project_revision < Event.project_revision,
-                preceding.delivered_at_ms.is_(None),
+                # Backoff alone never lets a later note overtake a retryable one.
+                preceding.attempts < MAX_ATTEMPTS,
+                preceding.created_at_ms > now - MAX_EVENT_AGE_MS,
             )
             .correlate(Event)
             .exists(),
@@ -245,6 +266,7 @@ class CommentGateway:
                     Event.event_id == event_id,
                     Event.delivered_at_ms.is_(None),
                     Event.attempts == row.attempts,
+                    Event.created_at_ms > now_ms() - MAX_EVENT_AGE_MS,
                     Binding.handle == handle,
                     ACTIVE,
                     *self._active(),
@@ -328,12 +350,6 @@ class CommentGateway:
         ).one()
         changed = newly_started = False
         for row in page.messages:
-            if not row.text.strip() or "\0" in row.text:
-                continue
-            try:
-                row.text.encode("utf-8")
-            except UnicodeEncodeError:
-                continue
             cp_ids = [
                 s.removeprefix(SUBMISSION_PREFIX)
                 for s in row.submissions
@@ -350,6 +366,7 @@ class CommentGateway:
                             Event.pin_id == pin.id,
                             Event.project_id == binding.project_id,
                             Event.version == VERSION,
+                            Event.publisher_username == binding.publisher_username,
                             Event.hermes_destination == self.destination,
                             ACTIVE,
                         )
@@ -359,6 +376,22 @@ class CommentGateway:
                     continue
             if row.role == "user" and cp_ids:
                 # CP originals already exist; map by their committed outbox identity, not text.
+                if originals:
+                    # Exhausted or expired sends can still have a proven stock admission.
+                    # Record it without replenishing the abandoned transport budget.
+                    now = now_ms()
+                    await session.execute(
+                        update(Event)
+                        .where(
+                            Event.event_id.in_([event_id for event_id, _ in originals]),
+                            *self._unreconciled(Event),
+                            Event.attempts > 0,
+                            (Event.attempts >= MAX_ATTEMPTS)
+                            | (Event.created_at_ms <= now - MAX_EVENT_AGE_MS),
+                            ACTIVE,
+                        )
+                        .values(delivered_at_ms=now)
+                    )
                 for event_id, result in originals:
                     if result.gateway_origin is None:
                         result.gateway_origin = SUBMISSION_PREFIX + event_id

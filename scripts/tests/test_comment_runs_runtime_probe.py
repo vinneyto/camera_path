@@ -152,6 +152,12 @@ def test_cutover_settles_already_attempted_stock_runs_without_sending_new_commen
         backend.setup()
         backend.login()
         project = backend.project("Legacy v3 fixture")
+        backend.stop()
+        backend.env["CAMERA_PATH_HERMES_CHAT_ENABLED"] = "true"
+        backend.env["CAMERA_PATH_HERMES_PROFILES"] = json.dumps(
+            {project.id: {"url": gateway.base + "/v1", "api_key": gateway.key}}
+        )
+        backend.start()
         saved = project.mutate(
             "POST",
             "/comment-pins/thread",

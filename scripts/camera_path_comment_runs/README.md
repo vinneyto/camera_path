@@ -8,7 +8,8 @@ sends an unattempted old event or converts it into a new Gateway turn.
 This isolated probe admits a real v3 request through the pinned stock API Server, simulates a lost
 local admission receipt, then shows the new backend reusing the original frozen body and
 idempotency key and observing the original run. It asserts a single inference and a single
-attributed reply in the originating thread. A successful new comment with only the old settings
+attributed reply in the originating thread, with project chat and Runs sharing the same stock
+listener and API key. A successful new comment with only the old comment transport settings
 must not enqueue an event. No external provider, production service, or Hermes patch is needed.
 
 ## Reproduce locally

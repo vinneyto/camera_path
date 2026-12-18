@@ -2,6 +2,8 @@ import asyncio
 import json
 from uuid import uuid4
 
+import httpx
+import pytest
 from sqlalchemy import text
 from test_comment_events import OWNER, client_for, message, outbox, pins_path, settings_for, submit
 from test_comment_events import rig as rig
@@ -178,8 +180,6 @@ async def test_gateway_only_enqueues_once_for_an_authorized_commit(rig, tmp_path
 async def test_projection_is_idempotent_and_does_not_override_workflow_after_reconnect(
     rig, tmp_path
 ):
-    import httpx
-
     from camera_path.services.comment_gateway import SUBMISSION_PREFIX
 
     repo, project, _, _, owner = rig
@@ -216,11 +216,13 @@ async def test_projection_is_idempotent_and_does_not_override_workflow_after_rec
                 executed=executed,
             )
 
+        web_text = "Web marker " + "現" * 2_114
+        web_answer = "Final marker " + "é" * 2_037
         canonical_rows = [
             row("user", 1, "user:cp", "same", submission_id, executed=True),
             row("assistant", 2, "assistant:2", "same response", submission_id),
-            row("user", 3, "user:web", "same", "browser-input", executed=True),
-            row("assistant", 4, "assistant:4", "same response", "browser-input"),
+            row("user", 3, "user:web", web_text, "browser-input", executed=True),
+            row("assistant", 4, "assistant:4", web_answer, "browser-input"),
         ]
         requests = []
 
@@ -251,8 +253,8 @@ async def test_projection_is_idempotent_and_does_not_override_workflow_after_rec
             assert [(r["text"], r.get("author_kind")) for r in got["messages"]] == [
                 ("same", None),
                 ("same response", "local_agent"),
-                ("same", None),
-                ("same response", "local_agent"),
+                (web_text, None),
+                (web_answer, "local_agent"),
             ]
             etag = (await client.get(pin_path)).headers["etag"]
             reset = await client.put(
@@ -269,3 +271,135 @@ async def test_projection_is_idempotent_and_does_not_override_workflow_after_rec
         assert after.json()["messages"] == got["messages"]
         assert after.headers["etag"] == reset.headers["etag"]
         assert await outbox(repo) == [event]
+
+
+@pytest.mark.parametrize("predecessor", ["expired", "exhausted", "retryable"])
+async def test_same_pin_predecessor_only_blocks_while_retryable(rig, tmp_path, predecessor):
+    from camera_path.services.comment_events import MAX_ATTEMPTS, MAX_EVENT_AGE_MS, now_ms
+    from camera_path.services.comment_gateway import SUBMISSION_PREFIX
+
+    repo, project, _, _, owner = rig
+    settings = Settings(
+        _env_file=None,
+        **settings_for(tmp_path).model_dump(exclude={"comment_events"}),
+        comment_events={
+            "editor_username": OWNER,
+            "gateway_socket": tmp_path / "unused.sock",
+            "gateway_peer_key": "fixture-only-independent-private-peer-key",
+        },
+    )
+    app = create_app(settings, repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        thread = f"{base}/{pin}/thread"
+        assert (await submit(client, thread, owner, message(text="Second"))).status_code == 201
+        old, new = await outbox(repo)
+        assert (
+            await submit(client, base + "/thread", owner, message(first=True))
+        ).status_code == 201
+        _, _, unrelated = await outbox(repo)
+        now = now_ms()
+        async with repo.session_factory.begin() as db:
+            await db.execute(
+                text(
+                    "UPDATE comment_event_outbox SET attempts=:attempts, "
+                    "created_at_ms=:created_at, next_attempt_ms=:due WHERE event_id=:id"
+                ),
+                {
+                    "attempts": MAX_ATTEMPTS if predecessor == "exhausted" else 1,
+                    "created_at": now - MAX_EVENT_AGE_MS if predecessor == "expired" else now,
+                    "due": now + 60_000,
+                    "id": old["event_id"],
+                },
+            )
+            await db.execute(
+                text(
+                    "UPDATE comment_gateway_threads SET handle='fixture-binding' WHERE pin_id=:pin"
+                ),
+                {"pin": pin},
+            )
+        sends = []
+
+        def fake(request):
+            body = json.loads(request.content)
+            if request.url.path == "/bind":
+                return httpx.Response(200, json={"handle": "sibling-binding"})
+            if request.url.path == "/observe":
+                rows = [
+                    dict(
+                        role="user",
+                        row_id=1,
+                        origin="user:first",
+                        text="First",
+                        time_ms=now,
+                        submissions=[SUBMISSION_PREFIX + old["event_id"]],
+                        executed=True,
+                    ),
+                    dict(
+                        role="assistant",
+                        row_id=2,
+                        origin="assistant:2",
+                        text="Late answer",
+                        time_ms=now,
+                        submissions=[SUBMISSION_PREFIX + old["event_id"]],
+                        executed=False,
+                    ),
+                ]
+                return httpx.Response(
+                    200, json={"handle": body["handle"], "cursor": "saved", "messages": rows}
+                )
+            assert request.url.path == "/submit"
+            sends.append(body["event_id"])
+            return httpx.Response(200, json={"event_id": body["event_id"]})
+
+        worker = create_app(settings, repo).state.comment_events.gateway
+        async with httpx.AsyncClient(
+            base_url="http://private.invalid", transport=httpx.MockTransport(fake)
+        ) as peer:
+            while await worker.dispatch_once(peer):
+                pass
+            assert unrelated["event_id"] in sends
+            assert old["event_id"] not in sends
+            if predecessor == "retryable":
+                assert sends == [unrelated["event_id"]]
+                async with repo.session_factory.begin() as db:
+                    await db.execute(
+                        text(
+                            "UPDATE comment_event_outbox SET next_attempt_ms=0 WHERE event_id=:id"
+                        ),
+                        {"id": old["event_id"]},
+                    )
+                while await worker.dispatch_once(peer):
+                    pass
+                assert sends[1:] == [old["event_id"], new["event_id"]]
+                return
+            assert new["event_id"] in sends
+            before, *_ = await outbox(repo)
+            assert before["delivered_at_ms"] is None
+            assert before["attempts"] == (MAX_ATTEMPTS if predecessor == "exhausted" else 1)
+            assert before["next_attempt_ms"] == now + 60_000
+            # Observation from another binding cannot adopt the original or expose its answer.
+            async with repo.session_factory.begin() as db:
+                await db.execute(
+                    text(
+                        "UPDATE comment_gateway_threads SET next_poll_ms="
+                        "CASE WHEN pin_id=:pin THEN 1 ELSE 0 END"
+                    ),
+                    {"pin": pin},
+                )
+            assert await worker.poll_once(peer)
+            assert (await outbox(repo))[0] == before
+            sibling_path = f"{base}/{unrelated['pin_id']}/thread"
+            sibling = await client.get(sibling_path, headers=owner)
+            assert len(sibling.json()["messages"]) == 1
+            # A late canonical observation is reconciliation, not another send.
+            assert await worker.poll_once(peer)
+            assert not await worker.dispatch_once(peer)
+            after, *_ = await outbox(repo)
+            assert after["delivered_at_ms"] is not None and after["attempts"] == before["attempts"]
+            assert after["next_attempt_ms"] == before["next_attempt_ms"]
+        visible = (await client.get(thread, headers=owner)).json()["messages"]
+        assert [row["text"] for row in visible].count("First") == 1
+        assert [row["text"] for row in visible].count("Late answer") == 1

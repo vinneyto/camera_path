@@ -176,11 +176,29 @@ class Settings(BaseSettings):
             self.auth_telegram_bot_token,
             self.auth_telegram_webhook_secret,
             self.openai_api_key,
-            *(profile.api_key for profile in self.hermes_profiles.values()),
+            self.aws_secret_access_key,
+            self.aws_session_token,
         ]
         for key in (self.comment_events.hermes_api_key, self.comment_events.gateway_peer_key):
             if key is not None and key in app_secrets:
                 raise ValueError("Do not reuse another application secret for comment events")
+        legacy = self.comment_events.hermes_api_key
+        origin = self.comment_events.hermes_origin
+        for profile in self.hermes_profiles.values():
+            if self.comment_events.gateway_peer_key == profile.api_key:
+                raise ValueError("Do not reuse another application secret for the Gateway peer")
+            if legacy == profile.api_key and origin is not None:
+                # The stock API listener uses one key for Chat and Runs. Compare its
+                # exact loopback origin without changing the saved Runs destination.
+                expected = AnyHttpUrl(origin)
+                url = profile.url
+                if (url.scheme, url.host, url.port, (url.path or "").rstrip("/")) != (
+                    expected.scheme,
+                    expected.host,
+                    expected.port,
+                    "/v1",
+                ):
+                    raise ValueError("Do not reuse the Runs key at a different Hermes listener")
         return self
 
     @model_validator(mode="after")

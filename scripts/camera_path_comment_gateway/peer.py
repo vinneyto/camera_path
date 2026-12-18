@@ -29,8 +29,16 @@ from websockets.exceptions import WebSocketException
 
 SUBMISSION_PREFIX = "camera-path.comment.v4:"
 CLIENT = {"name": "camera-path", "version": "1"}
-MAX_TEXT = 2_000
-PAGE_SIZE = 8
+MAX_AUTHORED_TEXT = 2_000
+# The private display wire is separate from Camera Path authored-comment validation.
+# Two transcript rows can produce at most four display rows (a user+final pair each).
+PAGE_SIZE = 2
+PROJECTED_TEXT_BYTES = 24 * 1024
+SUBMISSION_LIST_BYTES = 16 * 1024
+PEER_REPLY_BYTES = 192 * 1024
+NATIVE_MESSAGE_BYTES = 512 * 1024
+OVERSIZED_DISPLAY = "[Message exceeds the Camera Path display limit. Open it in Hermes.]"
+UNRENDERABLE_DISPLAY = "[Message cannot be rendered in Camera Path. Open it in Hermes.]"
 SESSION_ID = re.compile(r"local-[0-9a-f]{64}")
 ADMISSION_ID = re.compile(r"[0-9a-f]{32}")
 HANDLE = re.compile(r"local-[0-9a-f]{64}\.[0-9a-f]{64}")
@@ -41,14 +49,18 @@ def require(value: bool) -> None:
         raise HTTPException(502, "Unexpected Gateway session response")
 
 
-def text_ok(value):
-    if not isinstance(value, str) or not 1 <= len(value) <= MAX_TEXT or "\0" in value:
+def authored_text_ok(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= MAX_AUTHORED_TEXT or "\0" in value:
         return False
     try:
         value.encode("utf-8")
     except UnicodeEncodeError:
         return False
     return bool(value.strip())
+
+
+def json_bytes(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def valid_uuid(value):
@@ -161,20 +173,23 @@ class OwnerGateway:
 
     async def read_message(self, http, endpoint, sid, row_id):
         ticket = await asyncio.to_thread(mint_ticket, self.home, endpoint, purpose="native-http")
-        # The stock show-one-message endpoint, only used for receipt identity and final text.
+        # Stock Show All endpoint, for receipt identity and any non-preview display text.
         async with http.stream(
             "GET",
             f"/api/sessions/{sid}/messages/{row_id}",
             params={"inline_images": "false"},
-            headers={"X-Hermes-Gateway-Ticket": ticket},
+            headers={"X-Hermes-Gateway-Ticket": ticket, "Accept-Encoding": "identity"},
         ) as reply:
             if reply.status_code == 404:
                 return None
             reply.raise_for_status()
+            require(reply.headers.get("content-encoding", "identity").lower() == "identity")
             data_raw = bytearray()
             async for chunk in reply.aiter_bytes():
-                if len(data_raw) + len(chunk) > 512 * 1024:
-                    return None
+                if len(data_raw) + len(chunk) > NATIVE_MESSAGE_BYTES:
+                    # The stock reply is not independently framed by field. We cannot prove
+                    # visibility or receipt identity from a partial response. Hold the cursor.
+                    raise HTTPException(502, "Hermes message exceeds the private read limit")
                 data_raw.extend(chunk)
         data = json.loads(data_raw)
         require(data.get("session_id") == sid and data.get("message", {}).get("id") == row_id)
@@ -182,8 +197,16 @@ class OwnerGateway:
 
     @staticmethod
     def _message(role, row_id, origin, text, timestamp, submissions, *, executed=False):
-        if not text_ok(text) or type(timestamp) not in (int, float) or not 0 < timestamp < 9e15:
+        require(type(timestamp) in (int, float) and 0 < timestamp < 9e15)
+        if not isinstance(text, str) or not text.strip():
             return None
+        try:
+            if "\0" in text:
+                text = UNRENDERABLE_DISPLAY
+            elif len(text) > PROJECTED_TEXT_BYTES or len(json_bytes(text)) > PROJECTED_TEXT_BYTES:
+                text = OVERSIZED_DISPLAY
+        except UnicodeEncodeError:
+            text = UNRENDERABLE_DISPLAY
         return {
             "role": role,
             "row_id": row_id,
@@ -214,25 +237,21 @@ class OwnerGateway:
                 inline_images=False,
                 **({"cursor": cursor} if cursor else {}),
             )
-            require(page.get("session_id") == sid and isinstance(page.get("next_cursor"), str))
+            require(
+                page.get("session_id") == sid
+                and isinstance(page.get("next_cursor"), str)
+                and 0 < len(page["next_cursor"]) <= 4096
+            )
             for row in page["rows"]:
                 if (
                     row.get("row_kind") != "message"
                     or row.get("role") != "user"
-                    or row.get("truncated")
                     or row.get("display_kind") not in (None, "steer")
                 ):
                     continue
-                meta = row.get("display_metadata") or {}
-                submission = meta.get("submission_id")
-                if not isinstance(submission, str) or not 0 < len(submission) <= 128:
+                preview_metadata = row.get("display_metadata") or {}
+                if not row.get("truncated") and not preview_metadata.get("submission_id"):
                     continue
-                submissions = meta.get("submission_ids") or [submission]
-                require(
-                    isinstance(submissions, list)
-                    and 0 < len(submissions) <= 64
-                    and all(isinstance(s, str) and 0 < len(s) <= 128 for s in submissions)
-                )
                 row_id = row.get("row_id")
                 require(type(row_id) is int and row_id > 0)
                 user = await self.read_message(http, endpoint, sid, row_id)
@@ -241,11 +260,27 @@ class OwnerGateway:
                 if user is None:
                     active = True
                     break
+                require(user.get("role") == "user")
+                if user.get("display_kind") not in (None, "steer"):
+                    continue
+                # Stock truncated transcript rows omit metadata. Read it by the same row ID.
+                meta = user.get("display_metadata") or {}
+                submission = meta.get("submission_id")
+                if not submission and row.get("truncated"):
+                    continue  # Not an admitted user prompt (for example a scaffold row).
+                if not isinstance(submission, str) or not 0 < len(submission) <= 128:
+                    raise HTTPException(502, "Unexpected Gateway session response")
+                require(row.get("truncated") or preview_metadata.get("submission_id") == submission)
+                submissions = meta.get("submission_ids") or [submission]
+                require(
+                    isinstance(submissions, list)
+                    and 0 < len(submissions) <= 64
+                    and all(isinstance(s, str) and 0 < len(s) <= 128 for s in submissions)
+                    and len(json_bytes(submissions)) <= SUBMISSION_LIST_BYTES
+                )
                 admission_id = user.get("platform_message_id")
                 require(
-                    user.get("role") == "user"
-                    and (user.get("display_metadata") or {}).get("submission_id") == submission
-                    and isinstance(admission_id, str)
+                    isinstance(admission_id, str)
                     and ADMISSION_ID.fullmatch(admission_id) is not None
                 )
                 receipt = await client.rpc(
@@ -260,13 +295,16 @@ class OwnerGateway:
                     status == "terminal" and receipt.get("outcome") == "completed"
                 )
                 active |= status in ("started", "queued")
+                prompt_text = row.get("text")
+                if all(s.startswith(SUBMISSION_PREFIX) for s in submissions):
+                    prompt_text = "Camera Path comment"
+                elif row.get("truncated"):
+                    prompt_text = user.get("display_content", user.get("content"))
                 prompt = self._message(
                     "user",
                     row_id,
                     "user:" + admission_id,
-                    "Camera Path comment"
-                    if all(s.startswith(SUBMISSION_PREFIX) for s in submissions)
-                    else row.get("text"),
+                    prompt_text,
                     row.get("timestamp"),
                     submissions,
                     executed=executed,
@@ -282,10 +320,11 @@ class OwnerGateway:
                 if type(final_id) is not int or final_id <= 0:
                     continue
                 final = await self.read_message(http, endpoint, sid, final_id)
-                if (
-                    final
-                    and final.get("role") == "assistant"
-                    and not (final.get("display_kind") or final.get("tool_calls"))
+                if final is None:
+                    active = True
+                    break
+                if final.get("role") == "assistant" and not (
+                    final.get("display_kind") or final.get("tool_calls")
                 ):
                     answer = self._message(
                         "assistant",
@@ -297,11 +336,14 @@ class OwnerGateway:
                     )
                     if answer:
                         messages.append(answer)
-        return {
+        result = {
             "handle": handle,
             "cursor": cursor if active else page["next_cursor"],
             "messages": messages,
         }
+        # Never hand back a cursor for a response the backend cannot read in full.
+        require(len(messages) <= 2 * PAGE_SIZE and len(json_bytes(result)) <= PEER_REPLY_BYTES)
+        return result
 
 
 def make_app(gateway: OwnerGateway, peer_key: bytes) -> FastAPI:
@@ -344,7 +386,10 @@ def make_app(gateway: OwnerGateway, peer_key: bytes) -> FastAPI:
                 "handle" in data
                 and not (isinstance(data["handle"], str) and HANDLE.fullmatch(data["handle"]))
             )
-            or ("event_id" in data and not (valid_uuid(data["event_id"]) and text_ok(data["text"])))
+            or (
+                "event_id" in data
+                and not (valid_uuid(data["event_id"]) and authored_text_ok(data["text"]))
+            )
             or (
                 data.get("cursor") is not None
                 and not (isinstance(data["cursor"], str) and 1 <= len(data["cursor"]) <= 4096)

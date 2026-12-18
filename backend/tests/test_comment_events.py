@@ -195,7 +195,16 @@ async def test_already_attempted_runs_retry_byte_stable_and_settle_once(rig, tmp
         wrong_destination = create_app(settings_for(tmp_path), repo).state.comment_events.legacy
         async with wrong_destination.client() as hermes:
             assert not await wrong_destination.dispatch_once(hermes)
-        restarted = create_app(settings, repo).state.comment_events.legacy
+        shared_listener = Settings.model_validate(
+            {
+                **settings.model_dump(by_alias=True),
+                "hermes_chat_enabled": True,
+                "hermes_profiles": {
+                    project.id: {"url": origin(server) + "/v1", "api_key": HERMES_KEY}
+                },
+            }
+        )
+        restarted = create_app(shared_listener, repo).state.comment_events.legacy
         async with restarted.client() as hermes:
             assert sorted(
                 await asyncio.gather(
@@ -344,3 +353,33 @@ def test_opt_in_configuration(tmp_path, monkeypatch):
         raw = {**stage.model_dump(), key: invalid}
         with pytest.raises(ValidationError):
             Settings(_env_file=None, comment_events=raw)
+
+
+def test_legacy_and_project_chat_may_share_the_same_stock_listener_but_not_the_peer_key(tmp_path):
+    stage = settings_for(tmp_path, "http://127.0.0.1:8898").comment_events
+    assert stage is not None
+    comment = stage.model_dump()
+    profiles = {"fixture": {"url": "http://127.0.0.1:8898/v1", "api_key": HERMES_KEY}}
+    settings = Settings(
+        _env_file=None, hermes_chat_enabled=True, hermes_profiles=profiles, comment_events=comment
+    )
+    assert settings.comment_events is not None
+    assert settings.comment_events.hermes_api_key == settings.hermes_profiles["fixture"].api_key
+    with pytest.raises(
+        ValidationError, match="another application secret|different Hermes listener"
+    ):
+        Settings(
+            _env_file=None,
+            hermes_profiles=profiles,
+            comment_events={**comment, "hermes_origin": "http://127.0.0.1:8899"},
+        )
+    with pytest.raises(ValidationError, match="another application secret"):
+        Settings(
+            _env_file=None,
+            hermes_profiles=profiles,
+            comment_events={
+                "editor_username": OWNER,
+                "gateway_socket": tmp_path / "gateway.sock",
+                "gateway_peer_key": HERMES_KEY,
+            },
+        )

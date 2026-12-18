@@ -38,11 +38,20 @@ For settled Webapp turns missed by a disconnected backend, the display transcrip
 user row ID and submission identity but not the admission ID. The peer reads that **one** visible
 row through the stock `native-http` ticket gate to obtain its `platform_message_id`, then calls the
 stock same-session `prompt.receipt` for the final persisted assistant row ID. It projects only
-visible user text and verified final assistant text within the comment length limit. A hidden
+visible user text and verified final assistant text. A hidden
 Webapp control can leave an assistant row with no visible user, so merely filtering transcript
 roles or using timestamp/text equality is unsafe. The peer never returns raw RPC results, tool or
 reasoning data, partial/cancelled answers, or stock credentials. Turning off `CAMERA_PATH_COMMENT_EVENTS`
 stops both dispatch and projection; it does not stop Hermes or its Webapp.
+
+The 2,000-character authored-comment/legacy limit does not apply to mirrored text. Each
+proved display row is mirrored whole up to 24 KiB of UTF-8 JSON text (including escapes).
+Longer text gets one explicit placeholder with the same row identity; the original stays
+in Hermes. The peer requests two transcript rows at a time and never emits a page over 192 KiB.
+If the stock transcript supplies only a preview, the peer uses the stock Show All read. If a
+stock single-message response exceeds the 512 KiB read cap, the peer returns an explicit error
+and Camera Path keeps the previous cursor for that pin; it cannot safely prove a visible row
+and admission from a partial response. Other pins are unaffected.
 
 ## Reproduce with disposable state
 
@@ -78,4 +87,9 @@ The probe launches one disposable stock Gateway at a time (`--sessions-only`), t
 and peer, and actual Chromium. It does not touch the installed Gateway or activate a hook. It
 exercises the same-session path, post-commit lost acknowledgements, cold reconnect, concurrent
 writes, per-pin isolation, private authorization, disabled triggering and the ordinary project
-chat. Backend unit tests separately exercise the v3 settlement and migration rollback contracts.
+chat. The stock renderer writes a 2,125-character prompt and the live Gateway persists the
+2,050-character reply; both and later rows must appear exactly once after reconnect. The probe
+also checks that a final reply over the display budget gets one placeholder without losing the
+next turn. For smaller peer-only bound tests, use the same interpreter with the pinned
+source on `PYTHONPATH` and run `-m unittest discover -s scripts/camera_path_comment_gateway -p test_peer.py`
+from the Camera Path repo root. Backend unit tests cover v3 settlement and migration rollback.
