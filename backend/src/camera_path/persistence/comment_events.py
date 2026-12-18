@@ -13,6 +13,10 @@ class CommentEventRecord(Base):
             "ix_comment_event_due", "project_id", "delivered_at_ms", "next_attempt_ms", "event_id"
         ),
         Index("ix_comment_event_pin", "pin_id"),
+        Index(
+            "ix_comment_event_runs_due", "version", "publisher_username", "delivered_at_ms",
+            "next_attempt_ms", "event_id",
+        ),
     )
 
     event_id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -29,3 +33,5 @@ class CommentEventRecord(Base):
     next_attempt_ms: Mapped[int] = mapped_column(BigInteger)
     delivered_at_ms: Mapped[int | None] = mapped_column(BigInteger)
     publisher_username: Mapped[str | None] = mapped_column(Text)
+    hermes_destination: Mapped[str | None] = mapped_column(Text)
+    hermes_run_id: Mapped[str | None] = mapped_column(Text)

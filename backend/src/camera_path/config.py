@@ -2,7 +2,6 @@ import os
 import re
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
 
 from pydantic import (
     AliasChoices,
@@ -18,6 +17,12 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = f"sqlite+aiosqlite:///{Path.home() / '.camera-path' / 'camera_path.sqlite3'}"
+
+
+def _hermes_bearer_key(key: SecretStr) -> SecretStr:
+    if not re.fullmatch(r"[!-~]+", key.get_secret_value()):
+        raise ValueError("Invalid Hermes API key")
+    return key
 
 
 class HermesProfile(BaseModel):
@@ -44,18 +49,15 @@ class HermesProfile(BaseModel):
     @field_validator("api_key")
     @classmethod
     def bearer_key(cls, key: SecretStr) -> SecretStr:
-        if not re.fullmatch(r"[!-~]+", key.get_secret_value()):
-            raise ValueError("Invalid Hermes API key")
-        return key
+        return _hermes_bearer_key(key)
 
 
 class CommentEventSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
-    project_id: UUID
     editor_username: str
-    receiver_socket: Path
-    signing_secret: SecretStr
+    hermes_origin: str
+    hermes_api_key: SecretStr
     read_secret: SecretStr
     reader_socket: Path | None = None
 
@@ -68,7 +70,21 @@ class CommentEventSettings(BaseModel):
             raise ValueError("Set the canonical editor email address")
         return value
 
-    @field_validator("receiver_socket", "reader_socket")
+    @field_validator("hermes_origin")
+    @classmethod
+    def private_runs_origin(cls, value: str) -> str:
+        # An origin, not a configurable endpoint: no DNS, path, userinfo, proxy or redirect.
+        match = re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})", value)
+        if match is None or int(match[1]) > 65535:
+            raise ValueError("Set a literal loopback Hermes origin with an explicit port")
+        return value
+
+    @field_validator("hermes_api_key")
+    @classmethod
+    def bearer_key(cls, key: SecretStr) -> SecretStr:
+        return _hermes_bearer_key(key)
+
+    @field_validator("reader_socket")
     @classmethod
     def local_socket(cls, value: Path | None) -> Path | None:
         if value is None:
@@ -81,13 +97,7 @@ class CommentEventSettings(BaseModel):
             raise ValueError("Set a fixed absolute local Unix socket path")
         return value
 
-    @model_validator(mode="after")
-    def distinct_sockets(self) -> "CommentEventSettings":
-        if self.reader_socket == self.receiver_socket:
-            raise ValueError("Comment event reader_socket and receiver_socket must be distinct")
-        return self
-
-    @field_validator("signing_secret", "read_secret")
+    @field_validator("read_secret")
     @classmethod
     def urlsafe_secret(cls, value: SecretStr) -> SecretStr:
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()):
@@ -166,15 +176,20 @@ class Settings(BaseSettings):
             return self
         if self.environment == "production" and self.comment_events.reader_socket is None:
             raise ValueError("Production comment events require a private reader_socket")
-        signing, reader = self.comment_events.signing_secret, self.comment_events.read_secret
+        hermes_key, reader = self.comment_events.hermes_api_key, self.comment_events.read_secret
         app_secrets = [
             self.jwt_secret,
             self.auth_authentik_client_secret,
+            self.auth_telegram_bot_token,
+            self.auth_telegram_webhook_secret,
             self.openai_api_key,
-            *(profile.api_key for profile in self.hermes_profiles.values()),
         ]
-        if signing == reader or any(value in (signing, reader) for value in app_secrets):
-            raise ValueError("Use dedicated and distinct comment event signing and read secrets")
+        if (
+            hermes_key == reader
+            or any(value in (hermes_key, reader) for value in app_secrets)
+            or any(reader == profile.api_key for profile in self.hermes_profiles.values())
+        ):
+            raise ValueError("Use distinct Hermes API and dedicated comment read credentials")
         return self
 
     @model_validator(mode="after")
