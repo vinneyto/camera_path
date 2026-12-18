@@ -12,14 +12,23 @@ import { useViewportServices } from "./viewport-provider";
 
 const MESSAGE_ID = "scene.skybox";
 
-export function PanoramaBackground({ url }: { url: string | null }) {
+export function PanoramaBackground({
+  url,
+  onReady,
+  onError,
+}: {
+  url: string | null;
+  onReady?: () => void;
+  onError?: (error: Error) => void;
+}) {
   const scene = useThree((state) => state.scene);
   const registerBackground = useOptionalRenderPipeline()?.registerBackground;
   const { setMessage } = useViewportServices();
   useEffect(() => {
     let active = true;
     function reportFailure() {
-      if (active)
+      if (active && onError) onError(new Error("Skybox image unavailable."));
+      else if (active)
         setMessage(MESSAGE_ID, {
           text: "Skybox image unavailable. Showing the default background.",
           error: true,
@@ -55,6 +64,7 @@ export function PanoramaBackground({ url }: { url: string | null }) {
             if (scene.background === loaded) scene.background = previous;
           };
         }
+        onReady?.();
       },
       undefined,
       reportFailure,
@@ -65,6 +75,6 @@ export function PanoramaBackground({ url }: { url: string | null }) {
       texture.dispose();
       setMessage(MESSAGE_ID, null);
     };
-  }, [registerBackground, scene, setMessage, url]);
+  }, [registerBackground, scene, setMessage, url, onReady, onError]);
   return null;
 }

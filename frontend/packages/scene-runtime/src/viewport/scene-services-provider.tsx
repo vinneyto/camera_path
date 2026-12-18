@@ -1,9 +1,17 @@
 "use client";
+import type { SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
 export interface SceneServices {
   backend: GaussianRenderingBackend;
+  viewer?: {
+    objects: SceneObject[];
+    expectAssets: (ids: string[]) => void;
+    assetReady: (id: string, bounds?: SceneSurfaceReady["bounds"]) => void;
+    assetLoading: (id: string) => void;
+    assetError: (id: string, error: Error) => void;
+  };
   interactive: boolean;
   canEdit: boolean;
   dark: boolean;

@@ -6093,6 +6093,7 @@
         "packages/features/scene-models/src/scene/resolve-scene-object-transforms.ts",
         "packages/features/scene-models/src/scene/scene-clouds.tsx",
         "packages/features/scene-models/src/scene/scene-directional-light.tsx",
+        "packages/features/scene-models/src/scene/scene-lights-content.tsx",
         "packages/features/scene-models/src/scene/scene-lights.tsx",
         "packages/features/scene-models/src/scene/scene-point-light.tsx",
         "packages/features/scene-models/src/scene/scene-primitive.ts",
@@ -6101,6 +6102,7 @@
         "packages/features/scene-models/src/scene/transform-scene-object-bounds.ts",
         "packages/features/scene-models/src/scene/use-cloud-placement-interaction.ts",
         "packages/features/scene-models/src/scene/use-cloud-placement-raycast.ts",
+        "packages/features/scene-models/src/scene/viewer-scene.tsx",
         "packages/features/scene-models/src/ui/add-scene-light-form.tsx",
         "packages/features/scene-models/src/ui/hint.tsx",
         "packages/features/scene-models/src/ui/scene-light-fields.tsx",
@@ -6136,6 +6138,14 @@
             {
               "name": "SceneLights",
               "file": "packages/features/scene-models/src/scene/scene-lights.tsx",
+              "line": 5,
+              "column": 1
+            }
+          ],
+          "viewerScene": [
+            {
+              "name": "ViewerScene",
+              "file": "packages/features/scene-models/src/scene/viewer-scene.tsx",
               "line": 9,
               "column": 1
             }
@@ -6505,7 +6515,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene-lights.tsx",
-              "line": 10,
+              "line": 6,
               "column": 17,
               "expression": "useSceneModels()"
             },
@@ -7066,6 +7076,15 @@
         "apps/host/src/server/proxy-authentik-request.ts",
         "apps/host/src/server/session-cookie.ts",
         "apps/host/src/testing/editor-host.tsx",
+        "apps/host/src/ui/agent-viewer/agent-viewer-api.ts",
+        "apps/host/src/ui/agent-viewer/agent-viewer.tsx",
+        "apps/host/src/ui/agent-viewer/apply-viewer-camera.ts",
+        "apps/host/src/ui/agent-viewer/validate-viewer-camera.ts",
+        "apps/host/src/ui/agent-viewer/validate-viewer-viewport.ts",
+        "apps/host/src/ui/agent-viewer/viewer-contents.tsx",
+        "apps/host/src/ui/agent-viewer/viewer-error-boundary.tsx",
+        "apps/host/src/ui/agent-viewer/viewer-renderer.tsx",
+        "apps/host/src/ui/agent-viewer/viewer-session.ts",
         "apps/host/src/ui/app-shell/app-shell.tsx",
         "apps/host/src/ui/app-shell/app-sidebar.tsx",
         "apps/host/src/ui/app-shell/inference-worker-indicator.tsx",
@@ -7113,6 +7132,7 @@
         "src/app/library/[assetId]/page.tsx",
         "src/app/library/page.tsx",
         "src/app/page.tsx",
+        "src/app/projects/[projectId]/agent-viewer/page.tsx",
         "src/app/projects/[projectId]/page.tsx",
         "src/app/projects/[projectId]/settings/page.tsx",
         "src/app/projects/[projectId]/viewer/page.tsx",

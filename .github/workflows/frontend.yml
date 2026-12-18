@@ -44,6 +44,14 @@ jobs:
           uv sync --frozen --project integration
           integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_telegram_auth.py::test_temporary_login_and_password_change_through_next_proxy
 
+      - name: Install Chromium for agent viewer browser contract
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Agent viewer renders an authorized project in Chromium
+        env:
+          CP_TEST_AGENT_VIEWER: "1"
+        run: integration/.venv/bin/python -m pytest -c integration/pyproject.toml integration/tests/test_agent_viewer.py
+
   module-map-viewer:
     runs-on: ubuntu-latest
     defaults:
