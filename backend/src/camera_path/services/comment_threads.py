@@ -37,6 +37,7 @@ from camera_path.services.comment_pins import (
     scoped_pin,
     to_pin,
 )
+from camera_path.services.comment_scene_view import CommentSceneView
 from camera_path.services.io import blocking_io
 from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.revisions import advance_project_revision, require_project_revision
@@ -48,6 +49,7 @@ class CommentThreadMessageCreate(BaseModel):
     client_message_id: UUID
     text: CommentText
     annotation: CommentAnnotationCreate | None = None
+    scene_view: CommentSceneView | None = None
 
 
 class CommentThreadCreate(CommentThreadMessageCreate):
@@ -64,6 +66,11 @@ class CommentThreadMessage(BaseModel):
     edited_at: int | None
     is_solution: bool
     annotation: CommentAnnotation | None = None
+    scene_view: CommentSceneView | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Rendered viewpoint, independent of the optional frozen annotation.",
+    )
     author_kind: Literal["local_agent"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -189,8 +196,9 @@ class CommentThreads:
     ) -> tuple[CommentThreadSubmission, int]:
         fields = data.model_dump(mode="json", exclude={"annotation"})
         # Omitted and explicit null both use the digest from before these optional fields.
-        if fields.get("scene_object_id") is None:
-            fields.pop("scene_object_id", None)
+        for optional in ("scene_object_id", "scene_view"):
+            if fields.get(optional) is None:
+                fields.pop(optional, None)
         annotation = data.annotation
         if annotation is not None:
             raw, image_digest = await blocking_io(lambda: decode_png(annotation.png_base64))
@@ -306,6 +314,8 @@ class CommentThreads:
                 )
                 session.add(message)
             owner = None
+            if data.scene_view is not None:
+                message.scene_view = data.scene_view.model_dump(mode="json")
             if isinstance(actor, ApprovedLocalAgent):
                 message.author_kind = "local_agent"
             if staged is not None:

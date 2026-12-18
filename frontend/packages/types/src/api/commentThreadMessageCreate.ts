@@ -6,10 +6,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CommentAnnotationCreate } from './commentAnnotationCreate';
+import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessageCreate {
   annotation?: CommentAnnotationCreate | null;
   client_message_id: string;
+  scene_view?: CommentSceneView | null;
   /**
      * @minLength 1
      * @maxLength 2000

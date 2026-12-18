@@ -1,4 +1,7 @@
-import type { CommentAnnotationCreate } from "@camera-path/types/api";
+import type {
+  CommentAnnotationCreate,
+  CommentSceneView,
+} from "@camera-path/types/api";
 
 export interface CapturedMarkerOverlay {
   /** Normalized center in the original captured viewport, not the live camera. */
@@ -21,14 +24,26 @@ type Capture = () => CapturedSceneFrame;
 export class ViewportFrameCapture {
   private pending?: (capture?: Capture) => void;
   private invalidate?: () => void;
+  private renderedView?: CommentSceneView;
 
   connect(invalidate: () => void) {
     this.invalidate = invalidate;
+    this.renderedView = undefined;
     return () => {
       if (this.invalidate !== invalidate) return;
       this.invalidate = undefined;
+      this.renderedView = undefined;
       this.pending?.();
     };
+  }
+
+  recordView(view: CommentSceneView | undefined) {
+    if (this.invalidate) this.renderedView = view;
+  }
+
+  /** The frame already presented at Send, not a future camera pose. */
+  readView(): CommentSceneView | undefined {
+    return this.renderedView;
   }
 
   request(signal: AbortSignal): Promise<CapturedSceneFrame> {

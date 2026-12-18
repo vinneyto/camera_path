@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import type { CommentSceneView } from "@camera-path/types/api";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   ViewportProvider,
@@ -27,6 +28,7 @@ const state = vi.hoisted(() => ({
   readThread: vi.fn(),
   object: vi.fn(),
   reset: vi.fn(),
+  view: undefined as CommentSceneView | undefined,
 }));
 
 vi.mock(
@@ -104,24 +106,24 @@ const pin: MobilePointSelection = {
 
 function FrameSource() {
   const { frameCapture } = useViewportServices();
-  useLayoutEffect(
-    () =>
-      frameCapture.connect(() =>
-        frameCapture.accept(() => ({
-          pixels: document.createElement("canvas"),
-          css_width: 390,
-          css_height: 720,
-          view_matrix: [],
-          projection_matrix: [],
-          ndc_depth: "minus_one_to_one",
-        })),
-      ),
-    [frameCapture],
-  );
+  useLayoutEffect(() => {
+    const disconnect = frameCapture.connect(() =>
+      frameCapture.accept(() => ({
+        pixels: document.createElement("canvas"),
+        css_width: 390,
+        css_height: 720,
+        view_matrix: [],
+        projection_matrix: [],
+        ndc_depth: "minus_one_to_one",
+      })),
+    );
+    frameCapture.recordView(state.view);
+    return disconnect;
+  }, [frameCapture]);
   return null;
 }
 
-function TestSheet(
+function TestSheetBody(
   props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
 ) {
   const submission = useCommentSubmission<MobilePointSelection>(
@@ -129,9 +131,19 @@ function TestSheet(
     () => props.onClose(),
   );
   return (
-    <ViewportProvider>
+    <>
       <FrameSource />
       <MobilePointSheet {...props} submission={submission} />
+    </>
+  );
+}
+
+function TestSheet(
+  props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
+) {
+  return (
+    <ViewportProvider>
+      <TestSheetBody {...props} />
     </ViewportProvider>
   );
 }
@@ -145,6 +157,7 @@ function open(selection = surface) {
 beforeEach(() => {
   vi.clearAllMocks();
   state.canEdit = true;
+  state.view = undefined;
   state.text = "<b>Note</b>";
   state.submit.mockReset().mockResolvedValue({ pin: { id: "pin" } });
   state.encode.mockReset().mockReturnValue({ png_base64: "saved-png" });
@@ -473,3 +486,32 @@ it("keeps the drawing and text after a lost response and retries the exact same 
   expect(state.comment).not.toHaveBeenCalled();
   expect(field.value).toBe("New unsent text");
 });
+
+it.each([surface, pin])(
+  "sends a metadata-only live mobile view (kind=$kind)",
+  async (selection) => {
+    const identity = Array.from({ length: 16 }, (_, i) => Number(i % 5 === 0));
+    state.view = {
+      version: 1,
+      css_width: 390,
+      css_height: 720,
+      raster_width: 780,
+      raster_height: 1440,
+      ndc_depth: "minus_one_to_one",
+      view_matrix: identity,
+      projection_matrix: identity,
+    };
+    open(selection);
+    fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+      target: { value: "Mobile viewpoint" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+    await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+    expect(state.submit.mock.calls[0][0].body).toMatchObject({
+      text: "Mobile viewpoint",
+      scene_view: state.view,
+    });
+    expect(state.submit.mock.calls[0][0].body).not.toHaveProperty("annotation");
+    expect(state.encode).not.toHaveBeenCalled();
+  },
+);

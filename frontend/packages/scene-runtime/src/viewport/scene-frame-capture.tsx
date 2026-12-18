@@ -4,6 +4,8 @@ import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
+import { isUsableSceneView } from "./is-usable-scene-view";
+import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
 
 export function SceneFrameCapture() {
@@ -18,10 +20,24 @@ export function SceneFrameCapture() {
   });
   useLayoutEffect(() => {
     const disconnect = frameCapture.connect(() => get().invalidate());
+    const canvas = get().gl.domElement;
+    const clearView = () => frameCapture.recordView(undefined);
+    canvas.addEventListener("webglcontextlost", clearView);
     function capture() {
+      const { gl, camera } = get();
+      const lost = !registerAfterRender && gl.getContext().isContextLost();
+      try {
+        const view = lost
+          ? undefined
+          : readSceneFrameMetadata(gl.domElement, camera);
+        frameCapture.recordView(
+          view && isUsableSceneView(view) ? view : undefined,
+        );
+      } catch {
+        frameCapture.recordView(undefined);
+      }
       frameCapture.accept(() => {
-        const { gl, camera } = get();
-        if (!registerAfterRender && gl.getContext().isContextLost()) {
+        if (lost) {
           throw new Error("The scene graphics context was lost.");
         }
         return copySceneFrame(gl.domElement, camera);
@@ -35,6 +51,7 @@ export function SceneFrameCapture() {
           capture();
         });
     return () => {
+      canvas.removeEventListener("webglcontextlost", clearView);
       unregister();
       disconnect();
     };

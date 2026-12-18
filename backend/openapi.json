@@ -1635,6 +1635,80 @@
         "title": "CommentPinUpdate",
         "type": "object"
       },
+      "CommentSceneView": {
+        "additionalProperties": false,
+        "properties": {
+          "css_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Height",
+            "type": "number"
+          },
+          "css_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Width",
+            "type": "number"
+          },
+          "ndc_depth": {
+            "enum": [
+              "minus_one_to_one",
+              "zero_to_one"
+            ],
+            "title": "Ndc Depth",
+            "type": "string"
+          },
+          "projection_matrix": {
+            "description": "Column-major view-to-clip matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Projection Matrix",
+            "type": "array"
+          },
+          "raster_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Height",
+            "type": "integer"
+          },
+          "raster_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Width",
+            "type": "integer"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "view_matrix": {
+            "description": "Column-major world-to-view matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "View Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "css_width",
+          "css_height",
+          "raster_width",
+          "raster_height",
+          "view_matrix",
+          "projection_matrix",
+          "ndc_depth"
+        ],
+        "title": "CommentSceneView",
+        "type": "object"
+      },
       "CommentStroke": {
         "additionalProperties": false,
         "properties": {
@@ -1748,6 +1822,16 @@
             "description": "Hit scene object instance in this project, or null if not associated.",
             "title": "Scene Object Id"
           },
+          "scene_view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSceneView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text": {
             "maxLength": 2000,
             "minLength": 1,
@@ -1818,6 +1902,17 @@
             "title": "Is Solution",
             "type": "boolean"
           },
+          "scene_view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSceneView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Rendered viewpoint, independent of the optional frozen annotation."
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -1850,6 +1945,16 @@
             "format": "uuid",
             "title": "Client Message Id",
             "type": "string"
+          },
+          "scene_view": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSceneView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "text": {
             "maxLength": 2000,
