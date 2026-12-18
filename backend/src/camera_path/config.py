@@ -55,8 +55,11 @@ class CommentEventSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
     editor_username: str
-    hermes_origin: str
-    hermes_api_key: SecretStr
+    # Runs settings are only for settling already-attempted v3 events.
+    hermes_origin: str | None = None
+    hermes_api_key: SecretStr | None = None
+    gateway_socket: Path | None = None
+    gateway_peer_key: SecretStr | None = None
 
     @field_validator("editor_username")
     @classmethod
@@ -69,17 +72,33 @@ class CommentEventSettings(BaseModel):
 
     @field_validator("hermes_origin")
     @classmethod
-    def private_runs_origin(cls, value: str) -> str:
+    def private_runs_origin(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
         # An origin, not a configurable endpoint: no DNS, path, userinfo, proxy or redirect.
         match = re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})", value)
         if match is None or int(match[1]) > 65535:
             raise ValueError("Set a literal loopback Hermes origin with an explicit port")
         return value
 
-    @field_validator("hermes_api_key")
+    @field_validator("hermes_api_key", "gateway_peer_key")
     @classmethod
-    def bearer_key(cls, key: SecretStr) -> SecretStr:
-        return _hermes_bearer_key(key)
+    def bearer_key(cls, key: SecretStr | None) -> SecretStr | None:
+        return _hermes_bearer_key(key) if key is not None else None
+
+    @model_validator(mode="after")
+    def configured_transports(self) -> "CommentEventSettings":
+        if (self.hermes_origin is None) != (self.hermes_api_key is None):
+            raise ValueError("Set both legacy Runs connection fields, or neither")
+        if (self.gateway_socket is None) != (self.gateway_peer_key is None):
+            raise ValueError("Set both the Gateway peer socket and key, or neither")
+        if self.gateway_socket is not None and not self.gateway_socket.is_absolute():
+            raise ValueError("Set an absolute Gateway peer socket path")
+        if self.gateway_peer_key is not None and self.gateway_peer_key == self.hermes_api_key:
+            raise ValueError("Use a dedicated Gateway peer key")
+        if self.hermes_origin is None and self.gateway_socket is None:
+            raise ValueError("No comment event transport configured")
+        return self
 
 
 class Settings(BaseSettings):
@@ -151,16 +170,17 @@ class Settings(BaseSettings):
     def validate_comment_events(self) -> "Settings":
         if self.comment_events is None:
             return self
-        hermes_key = self.comment_events.hermes_api_key
         app_secrets = [
             self.jwt_secret,
             self.auth_authentik_client_secret,
             self.auth_telegram_bot_token,
             self.auth_telegram_webhook_secret,
             self.openai_api_key,
+            *(profile.api_key for profile in self.hermes_profiles.values()),
         ]
-        if hermes_key in app_secrets:
-            raise ValueError("Do not reuse another application secret as the Hermes API key")
+        for key in (self.comment_events.hermes_api_key, self.comment_events.gateway_peer_key):
+            if key is not None and key in app_secrets:
+                raise ValueError("Do not reuse another application secret for comment events")
         return self
 
     @model_validator(mode="after")

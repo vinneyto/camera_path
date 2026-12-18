@@ -1,0 +1,400 @@
+"""Durable outbox and display projection for the private comment Gateway peer."""
+
+import asyncio
+import hmac
+from typing import Annotated, Literal
+from uuid import uuid4
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from camera_path.config import CommentEventSettings
+from camera_path.persistence.comment_events import CommentEventRecord as Event
+from camera_path.persistence.comment_events import CommentGatewayThreadRecord as Binding
+from camera_path.persistence.comment_threads import CommentMessageRecord as Message
+from camera_path.persistence.enums import CommentThreadStatus
+from camera_path.persistence.records import CommentPinRecord as Pin
+from camera_path.persistence.records import ProjectRecord as Project
+from camera_path.repositories import ProjectRepository
+from camera_path.services.comment_events import (
+    ACTIVE,
+    BACKOFF_MS,
+    MAX_ATTEMPTS,
+    MAX_EVENT_AGE_MS,
+    canonical_id,
+    now_ms,
+    read_json,
+)
+from camera_path.services.comment_pins import MAX_COMMENT_LENGTH
+from camera_path.services.revisions import advance_project_revision
+
+VERSION = 4
+SUBMISSION_PREFIX = "camera-path.comment.v4:"
+PEER_TIMEOUT = 15
+POLL_MS = 1_000
+PEER_REPLY_BYTES = 192 * 1024
+_ACTIVE_PIN = select(Pin.id).where(Pin.id == Binding.pin_id, Pin.project_id == Binding.project_id)
+
+
+class ProjectedMessage(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    role: Literal["user", "assistant"]
+    row_id: Annotated[int, Field(gt=0, lt=2**63)]
+    origin: Annotated[str, Field(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9:_-]+$")]
+    text: Annotated[str, Field(min_length=1, max_length=MAX_COMMENT_LENGTH)]
+    time_ms: Annotated[int, Field(gt=0, lt=2**63)]
+    submissions: Annotated[list[Annotated[str, Field(max_length=128)]], Field(max_length=64)]
+    executed: bool
+
+
+class Projection(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    handle: str
+    cursor: Annotated[str, Field(min_length=1, max_length=4096)] | None
+    messages: Annotated[list[ProjectedMessage], Field(max_length=32)]
+
+
+class CommentGateway:
+    def __init__(self, repository: ProjectRepository, config: CommentEventSettings):
+        assert config.gateway_socket is not None and config.gateway_peer_key is not None
+        self.sessions = repository.session_factory
+        self.owner = config.editor_username
+        self.socket = str(config.gateway_socket)
+        key = config.gateway_peer_key.get_secret_value()
+        self.headers = {"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"}
+        self.destination = hmac.digest(
+            key.encode("ascii"), f"camera-path.gateway\0{self.socket}".encode(), "sha256"
+        ).hex()
+
+    def client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url="http://comment-gateway.invalid",
+            headers=self.headers,
+            transport=httpx.AsyncHTTPTransport(uds=self.socket, trust_env=False, retries=0),
+            follow_redirects=False,
+            trust_env=False,
+            timeout=PEER_TIMEOUT,
+        )
+
+    async def enqueue(
+        self,
+        session: AsyncSession,
+        *,
+        editor: str,
+        project_id: str,
+        pin_id: str,
+        message: Message,
+        revision: int,
+        has_annotation: bool,
+    ) -> bool:
+        if (
+            editor != self.owner
+            or message.is_solution
+            or message.author_kind is not None
+            or message.pin_id != pin_id
+            or not all(canonical_id(value) for value in (project_id, pin_id, message.id))
+        ):
+            return False
+        assert message.created_at is not None
+        await session.flush()
+        binding = await session.get(Binding, pin_id)
+        if binding is None:
+            session.add(
+                Binding(
+                    pin_id=pin_id,
+                    project_id=project_id,
+                    publisher_username=editor,
+                    destination=self.destination,
+                    next_poll_ms=0,
+                )
+            )
+        elif (binding.project_id, binding.publisher_username, binding.destination) != (
+            project_id,
+            editor,
+            self.destination,
+        ):
+            # Never redirect an existing discussion on a credential/profile change.
+            return False
+        session.add(
+            Event(
+                event_id=str(uuid4()),
+                pin_id=pin_id,
+                project_id=project_id,
+                publisher_username=editor,
+                message_id=message.id,
+                version=VERSION,
+                project_revision=revision,
+                has_annotation=has_annotation,
+                created_at_ms=message.created_at,
+                next_attempt_ms=message.created_at,
+                attempts=0,
+                hermes_destination=self.destination,
+                hermes_input=message.text,
+            )
+        )
+        return True
+
+    def _active(self):
+        return (
+            Binding.publisher_username == self.owner,
+            Binding.destination == self.destination,
+            _ACTIVE_PIN.exists(),
+        )
+
+    def _sendable(self, now: int):
+        preceding = aliased(Event)
+        return (
+            Event.version == VERSION,
+            Event.publisher_username == self.owner,
+            Event.hermes_destination == self.destination,
+            Event.hermes_input.is_not(None),
+            Event.delivered_at_ms.is_(None),
+            Event.attempts < MAX_ATTEMPTS,
+            Event.created_at_ms > now - MAX_EVENT_AGE_MS,
+            Event.next_attempt_ms <= now,
+            ACTIVE,
+            ~select(preceding.event_id)
+            .where(
+                preceding.version == VERSION,
+                preceding.pin_id == Event.pin_id,
+                preceding.project_revision < Event.project_revision,
+                preceding.delivered_at_ms.is_(None),
+            )
+            .correlate(Event)
+            .exists(),
+        )
+
+    @staticmethod
+    async def _request(peer, path: str, **body) -> dict | None:
+        try:
+            async with asyncio.timeout(PEER_TIMEOUT), peer.stream("POST", path, json=body) as reply:
+                if reply.status_code == 200:
+                    return await read_json(reply, PEER_REPLY_BYTES)
+        except (httpx.HTTPError, TimeoutError):
+            pass
+        return None
+
+    async def dispatch_once(self, peer: httpx.AsyncClient) -> bool:
+        now = now_ms()
+        async with self.sessions() as session:
+            candidate = (
+                await session.execute(
+                    select(Event.event_id, Event.attempts)
+                    .where(*self._sendable(now))
+                    .order_by(Event.next_attempt_ms, Event.event_id)
+                    .limit(1)
+                )
+            ).one_or_none()
+        if candidate is None:
+            return False
+        event_id, attempts = candidate
+        async with self.sessions.begin() as session:
+            row = await session.scalar(
+                update(Event)
+                .where(
+                    Event.event_id == event_id,
+                    Event.attempts == attempts,
+                    *self._sendable(now_ms()),
+                )
+                .values(attempts=attempts + 1, next_attempt_ms=now_ms() + BACKOFF_MS[attempts])
+                .returning(Event)
+            )
+            if row is None:
+                return False
+            binding = await session.scalar(
+                select(Binding).where(
+                    Binding.pin_id == row.pin_id,
+                    Binding.project_id == row.project_id,
+                    *self._active(),
+                )
+            )
+        if binding is None or not all(
+            canonical_id(x) for x in (event_id, row.project_id, row.pin_id)
+        ):
+            return True
+        origin = {"project_id": row.project_id, "pin_id": row.pin_id}
+        handle = binding.handle
+        if handle is None:
+            reply = await self._request(peer, "/bind", **origin)
+            handle = reply.get("handle") if reply else None
+            if not isinstance(handle, str) or not 1 <= len(handle) <= 512:
+                return True
+            async with self.sessions.begin() as session:
+                await session.execute(
+                    update(Binding)
+                    .where(
+                        Binding.pin_id == row.pin_id,
+                        Binding.project_id == row.project_id,
+                        Binding.handle.is_(None),
+                        *self._active(),
+                    )
+                    .values(handle=handle)
+                )
+        # Recheck the origin and reserved handle after the separate binding RPC.
+        async with self.sessions() as session:
+            allowed = await session.scalar(
+                select(Event.event_id)
+                .join(
+                    Binding,
+                    (Binding.pin_id == Event.pin_id) & (Binding.project_id == Event.project_id),
+                )
+                .where(
+                    Event.event_id == event_id,
+                    Event.delivered_at_ms.is_(None),
+                    Event.attempts == row.attempts,
+                    Binding.handle == handle,
+                    ACTIVE,
+                    *self._active(),
+                )
+            )
+        if allowed is None:
+            return True
+        reply = await self._request(
+            peer, "/submit", **origin, handle=handle, event_id=event_id, text=row.hermes_input
+        )
+        if reply is not None and reply.get("event_id") == event_id:
+            async with self.sessions.begin() as session:
+                await session.execute(
+                    update(Event)
+                    .where(
+                        Event.event_id == event_id,
+                        Event.attempts == row.attempts,
+                        Event.delivered_at_ms.is_(None),
+                        ACTIVE,
+                    )
+                    .values(delivered_at_ms=now_ms())
+                )
+        return True
+
+    async def poll_once(self, peer: httpx.AsyncClient) -> bool:
+        async with self.sessions() as session:
+            binding = await session.scalar(
+                select(Binding)
+                .where(
+                    *self._active(),
+                    Binding.handle.is_not(None),
+                    Binding.next_poll_ms <= now_ms(),
+                )
+                .order_by(Binding.next_poll_ms, Binding.pin_id)
+                .limit(1)
+            )
+        if binding is None:
+            return False
+        payload = await self._request(
+            peer,
+            "/observe",
+            project_id=binding.project_id,
+            pin_id=binding.pin_id,
+            handle=binding.handle,
+            cursor=binding.cursor,
+        )
+        try:
+            projection = Projection.model_validate(payload) if payload else None
+        except ValidationError:
+            projection = None
+        if projection is not None and projection.handle != binding.handle:
+            projection = None
+        async with self.sessions.begin() as session:
+            claimed = await session.scalar(
+                update(Binding)
+                .where(
+                    Binding.pin_id == binding.pin_id,
+                    Binding.project_id == binding.project_id,
+                    Binding.handle == binding.handle,
+                    Binding.next_poll_ms == binding.next_poll_ms,
+                    Binding.cursor == binding.cursor,
+                    *self._active(),
+                )
+                .values(
+                    next_poll_ms=now_ms() + POLL_MS,
+                    cursor=projection.cursor if projection else binding.cursor,
+                )
+                .returning(Binding.pin_id)
+            )
+            if claimed is not None and projection is not None:
+                await self._project(session, binding, projection)
+        return True
+
+    async def _project(self, session: AsyncSession, binding: Binding, page: Projection) -> None:
+        pin, revision = (
+            await session.execute(
+                select(Pin, Project.revision)
+                .join(Project, Project.id == Pin.project_id)
+                .where(Pin.id == binding.pin_id, Pin.project_id == binding.project_id)
+            )
+        ).one()
+        changed = newly_started = False
+        for row in page.messages:
+            if not row.text.strip() or "\0" in row.text:
+                continue
+            try:
+                row.text.encode("utf-8")
+            except UnicodeEncodeError:
+                continue
+            cp_ids = [
+                s.removeprefix(SUBMISSION_PREFIX)
+                for s in row.submissions
+                if s.startswith(SUBMISSION_PREFIX)
+            ]
+            if cp_ids:
+                # Bind only still-active CP originals, even if Hermes already accepted the turn.
+                originals = (
+                    await session.execute(
+                        select(Event.event_id, Message)
+                        .join(Event, Event.message_id == Message.id)
+                        .where(
+                            Event.event_id.in_(cp_ids),
+                            Event.pin_id == pin.id,
+                            Event.project_id == binding.project_id,
+                            Event.version == VERSION,
+                            Event.hermes_destination == self.destination,
+                            ACTIVE,
+                        )
+                    )
+                ).all()
+                if row.role == "assistant" and len(originals) != len(set(cp_ids)):
+                    continue
+            if row.role == "user" and cp_ids:
+                # CP originals already exist; map by their committed outbox identity, not text.
+                for event_id, result in originals:
+                    if result.gateway_origin is None:
+                        result.gateway_origin = SUBMISSION_PREFIX + event_id
+                        result.gateway_order = row.row_id
+                        changed = True
+                    if row.executed and not result.gateway_started:
+                        result.gateway_started = True
+                        newly_started = True
+                continue
+            existing = await session.scalar(
+                select(Message).where(
+                    Message.pin_id == pin.id,
+                    Message.gateway_origin == row.origin,
+                )
+            )
+            if existing is None:
+                session.add(
+                    Message(
+                        id=str(uuid4()),
+                        pin_id=pin.id,
+                        text=row.text,
+                        created_at=row.time_ms,
+                        is_solution=False,
+                        author_kind="local_agent" if row.role == "assistant" else None,
+                        gateway_origin=row.origin,
+                        gateway_order=row.row_id,
+                        gateway_started=row.executed,
+                    )
+                )
+                changed = True
+                newly_started |= row.executed
+            elif row.executed and not existing.gateway_started:
+                existing.gateway_started = True
+                newly_started = True
+        if newly_started and pin.status == CommentThreadStatus.NOT_IN_PROGRESS:
+            pin.status = CommentThreadStatus.IN_PROGRESS
+            changed = True
+        if changed:
+            await advance_project_revision(session, binding.project_id, revision)

@@ -163,53 +163,35 @@ and editor-only account/key management do not change. The grant does not configu
 execution or enable the comment hook. Migration 0054 refuses downgrade while active or archived
 local-agent attribution would be lost.
 
-#### Opt-in owner comments via stock Hermes Runs
+#### Opt-in owner comments on one stock Hermes conversation
 
-Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable delivery and replies. Apply migration
-`20261218_0058` before enabling. The opt-in is a private backend JSON object with:
+Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and projection. Migration
+`20261218_0059` adds the binding and display identities. The opt-in is a private backend JSON object:
 
 - `editor_username`: the canonical Camera Path editor email authorized to send these messages.
-- `hermes_origin`: the existing private Hermes API origin. Use literal `127.0.0.1` or `[::1]`
-  with an explicit port and no path, userinfo, query or fragment. Loopback is from the backend's
-  network namespace; do not make Hermes public to make it reachable from a container.
-- `hermes_api_key`: the existing authorized API Server key for that origin. The credential
-  goes only in the Bearer authorization header; the database stores a destination tag.
+- `gateway_socket` and `gateway_peer_key`: the absolute path and dedicated application key for
+  the Camera Path owner-host peer. They are **not** a Hermes socket, token, or browser credential.
+- Optional `hermes_origin` and `hermes_api_key`, always paired: the previous loopback Runs
+  transport and original key, **only** for settling already-attempted v3 work.
 
-Only new, ordinary messages committed by that authenticated editor via the two thread POSTs
-trigger delivery. Other editors, replays, edits, failed writes, legacy pin operations, explicit
-workflow changes and local-agent replies do not enqueue work. Old comments and outbox versions
-1 and 2 are ignored. The private event reader and its `reader_socket` and `read_secret` settings
-have been removed.
+Each project/pin binds to one stock Hermes local conversation. Only a new ordinary message
+committed by the configured editor through the thread POSTs can enqueue a turn. Save and enqueue
+commit together. Retries reuse one immutable payload and one Gateway submission id; old notes,
+API replays, edits, workflow actions, and projected messages do not submit turns. Resolving a lost
+v3 acknowledgement uses the original frozen input and `camera-path.comment.v3:<event_id>`,
+against the same destination only. Unattempted v3 events and older versions are not replayed.
 
-The existing Camera Path outbox worker sends `POST /v1/runs` containing only `{"input": "…"}`.
-The text begins with the saved project name and project, thread/pin and trigger message IDs.
-It includes earlier messages from that one thread in posting order and clearly labels the
-trigger as the latest human message. Inputs over 256 KiB are not sent, rather than silently
-dropping thread history. Neither attachments nor scene/view data are sent. There
-is no caller-supplied Hermes session, model selection or tool policy. This is equivalent to
-sending the owner’s thread context as one ordinary direct API turn, with the Hermes profile’s
-normal behavior. Camera Path does not enable any tools, grant project credentials to Hermes,
-or implement scene edits in this workflow.
+The owner can continue that same conversation in the stock Hermes Webapp. The worker projects
+confirmed user and final assistant display text into the bound thread, without reflecting tool
+traces or resubmitting Webapp turns. Camera Path keeps attachment and workflow ownership;
+attachment bytes, tool approval UI, and project grouping are not part of this text integration.
+The worker sets `in_progress` only when it observes real execution or completion; it never marks
+`done` or reopens a solved thread. Ordinary project chat remains separate.
 
-The first reservation freezes the input. All retries use that input and the same
-`Idempotency-Key: camera-path.comment.v3:<event_id>`, even after edits or a worker restart.
-There are at most six POST attempts, and sending/polling is limited to one hour from comment
-creation, within the pinned stock ledger’s retention. Keep the same Hermes ledger behind the
-configured origin during that window; don't reset it to recover uncertain delivery. An admitted
-run is never sent again to recover a missing result. The worker ignores environment proxies
-and never follows redirects.
-
-`202` only records admission. The same worker reads `GET /v1/runs/{run_id}`; only matching
-stock `running` or `completed` observations mark that pin `in_progress` (without reopening an
-already solved thread). Hermes does not guarantee a callback before it begins inference. A
-matching successful completion with valid, nonempty comment-length `output` posts one regular
-`local_agent` reply in the same committed thread. There is no separate start message, no
-automatic `done`, and no reply to failed or mismatched receipts. If the triggering message or
-pin is no longer active, the worker cannot apply the result. The revision-guarded reply and the
-local observation commit together; the reply ID is stable across recovery.
-
-This targets the stock API in Hermes revision `364f6582025d4c9c85690e1030924699f175b02d`.
-See [the loopback probe](../scripts/camera_path_comment_runs/README.md) for reproduction.
+The [private peer setup and disposable verification](../scripts/camera_path_comment_gateway/README.md)
+describe the supported Gateway interfaces and the credential boundary. Do not mount the Hermes
+home/control socket into the Camera Path API container, expose the peer over TCP, or copy Webapp
+cookies. This feature does not activate the production trigger.
 
 ### Text comment scene views
 

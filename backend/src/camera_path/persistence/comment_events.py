@@ -37,3 +37,18 @@ class CommentEventRecord(Base):
     hermes_run_id: Mapped[str | None] = mapped_column(Text)
     hermes_input: Mapped[str | None] = mapped_column(Text)
     hermes_observation: Mapped[str | None] = mapped_column(Text)
+
+
+class CommentGatewayThreadRecord(Base):
+    __tablename__ = "comment_gateway_threads"
+    __table_args__ = (Index("ix_comment_gateway_threads_due", "next_poll_ms", "pin_id"),)
+
+    pin_id: Mapped[str] = mapped_column(
+        ForeignKey("comment_pins.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    publisher_username: Mapped[str] = mapped_column(Text)
+    destination: Mapped[str] = mapped_column(Text)
+    handle: Mapped[str | None] = mapped_column(Text)
+    cursor: Mapped[str | None] = mapped_column(Text)
+    next_poll_ms: Mapped[int] = mapped_column(BigInteger)

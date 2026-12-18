@@ -1,4 +1,4 @@
-"""Send committed owner comments as ordinary stock Hermes Runs, and apply text replies."""
+"""Comment outbox worker and compatibility for already-attempted v3 Runs."""
 
 import asyncio
 import hmac
@@ -7,7 +7,7 @@ import logging
 import re
 import time
 from contextlib import suppress
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 from sqlalchemy import select, update
@@ -31,7 +31,6 @@ MAX_ATTEMPTS = len(BACKOFF_MS)
 # Bound replay and polling even after downtime, inside stock's 24-hour ledger retention.
 MAX_EVENT_AGE_MS = 60 * 60 * 1_000
 SEND_TIMEOUT_SECONDS = 2.0
-MAX_INPUT_BYTES = 256 * 1024
 MAX_RECEIPT_BYTES = 2_048
 MAX_STATUS_BYTES = 65_536
 RUN_ID = re.compile(r"run_[0-9a-f]{32}")
@@ -64,51 +63,6 @@ def run_key(row: Event) -> str:
     return "camera-path.comment.v3:" + row.event_id
 
 
-async def freeze_input(session: AsyncSession, row: Event) -> str | None:
-    name, sequence, trigger = (
-        await session.execute(
-            select(Project.name, Message.sequence, Message.text)
-            .join(Event, Event.project_id == Project.id)
-            .join(Pin, PIN_MATCH)
-            .join(Message, MESSAGE_MATCH)
-            .where(Event.event_id == row.event_id)
-        )
-    ).one()
-    lines = [
-        "Camera Path comment",
-        f"Project: {json.dumps(name, ensure_ascii=False)}",
-        f"Project ID: {row.project_id}",
-        f"Thread/pin ID: {row.pin_id}",
-        f"Trigger message ID: {row.message_id}",
-        "",
-        "Reply to the latest comment in its language, or ask a focused clarification. "
-        f"Return only the text to post in this thread (up to {MAX_COMMENT_LENGTH} characters).",
-        "",
-        "Earlier messages in this thread (oldest first):",
-    ]
-    latest = ["", "Latest human comment (trigger):", json.dumps(trigger, ensure_ascii=False)]
-    size = len("\n".join(lines + latest).encode("utf-8"))
-    if size > MAX_INPUT_BYTES:
-        return None
-    history = await session.stream(
-        select(Message.author_kind, Message.text)
-        .where(Message.pin_id == row.pin_id, Message.sequence < sequence)
-        .order_by(Message.sequence)
-    )
-    try:
-        async for author, text in history:
-            label = "Local agent" if author == "local_agent" else "Human"
-            line = f"{label}: {json.dumps(text, ensure_ascii=False)}"
-            size += 1 + len(line.encode("utf-8"))
-            if size > MAX_INPUT_BYTES:
-                # Do not silently drop part of the thread to squeeze in a request.
-                return None
-            lines.append(line)
-    finally:
-        await history.close()
-    return "\n".join(lines + latest)
-
-
 async def read_json(response: httpx.Response, limit: int) -> dict | None:
     if (
         response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
@@ -128,60 +82,20 @@ async def read_json(response: httpx.Response, limit: int) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-class CommentEvents:
+class LegacyCommentRuns:
     def __init__(self, repository: ProjectRepository, config: CommentEventSettings):
         self.sessions = repository.session_factory
         self.owner_username = config.editor_username
+        assert config.hermes_origin is not None and config.hermes_api_key is not None
         self._hermes_origin = config.hermes_origin
         key = config.hermes_api_key.get_secret_value()
         self._headers = {"Authorization": f"Bearer {key}", "Accept-Encoding": "identity"}
-        self._commit_wakeup = asyncio.Event()
         # Never replay an ambiguous POST (or read its result) against a different
         # configured origin/credential. Persist a tag, not the credential itself.
         self._destination = hmac.digest(
             key.encode("ascii"), f"camera-path.runs\0{self._hermes_origin}".encode("ascii"),
             "sha256",
         ).hex()
-
-    async def enqueue(
-        self,
-        session: AsyncSession,
-        *,
-        editor: str,
-        project_id: str,
-        pin_id: str,
-        message: Message,
-        revision: int,
-        has_annotation: bool,
-    ) -> bool:
-        if editor != self.owner_username or message.is_solution or message.author_kind is not None:
-            return False
-        if message.pin_id != pin_id or not all(
-            canonical_id(value) for value in (project_id, pin_id, message.id)
-        ):
-            return False
-        assert message.created_at is not None
-        # The authenticated actor and the exact message are bound in the same commit.
-        await session.flush()
-        session.add(
-            Event(
-                event_id=str(uuid4()),
-                project_id=project_id,
-                pin_id=pin_id,
-                message_id=message.id,
-                version=VERSION,
-                project_revision=revision,
-                has_annotation=has_annotation,
-                created_at_ms=message.created_at,
-                attempts=0,
-                next_attempt_ms=message.created_at,
-                publisher_username=editor,
-            )
-        )
-        return True
-
-    def signal_commit(self) -> None:
-        self._commit_wakeup.set()
 
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -204,9 +118,10 @@ class CommentEvents:
         return (
             *self._due(now),
             Event.delivered_at_ms.is_(None),
+            Event.attempts > 0,
             Event.attempts < MAX_ATTEMPTS,
-            ((Event.hermes_destination == self._destination) & Event.hermes_input.is_not(None))
-            | (Event.hermes_destination.is_(None) & (Event.attempts == 0)),
+            Event.hermes_destination == self._destination,
+            Event.hermes_input.is_not(None),
         )
 
     def _pollable(self, now: int):
@@ -232,11 +147,10 @@ class CommentEvents:
         if candidate is None:
             return None
         event_id, attempts = candidate
-        # Acquire the writer lock and reserve backoff before any network I/O. Freeze
-        # project name, trigger and preceding thread text in this same transaction.
+        # Never construct a new body for an event that never attempted Runs.
         async with self.sessions.begin() as session:
             now = now_ms()
-            row = await session.scalar(
+            return await session.scalar(
                 update(Event)
                 .where(Event.event_id == event_id, Event.attempts == attempts, *self._sendable(now))
                 .values(
@@ -246,12 +160,6 @@ class CommentEvents:
                 )
                 .returning(Event)
             )
-            if row is not None and row.hermes_input is None:
-                row.hermes_input = await freeze_input(session, row)
-                if row.hermes_input is None:
-                    row.hermes_observation = "settled"
-            return row
-
     async def dispatch_once(self, hermes: httpx.AsyncClient) -> bool:
         row = await self._claim()
         if row is None:
@@ -398,19 +306,45 @@ class CommentEvents:
             if start or reply is not None:
                 await advance_project_revision(session, row.project_id, revision)
 
+
+class CommentEvents:
+    def __init__(self, repository: ProjectRepository, config: CommentEventSettings):
+        from camera_path.services.comment_gateway import CommentGateway
+
+        self.gateway = CommentGateway(repository, config) if config.gateway_socket else None
+        self.legacy = LegacyCommentRuns(repository, config) if config.hermes_origin else None
+        self._wakeup = asyncio.Event()
+
+    async def enqueue(
+        self, session: AsyncSession, *, editor: str, project_id: str, pin_id: str,
+        message: Message, revision: int, has_annotation: bool,
+    ) -> bool:
+        return self.gateway is not None and await self.gateway.enqueue(
+            session, editor=editor, project_id=project_id, pin_id=pin_id, message=message,
+            revision=revision, has_annotation=has_annotation,
+        )
+
+    def signal_commit(self) -> None:
+        self._wakeup.set()
+
     async def run(self) -> None:
-        async with self.client() as hermes:
+        async with asyncio.TaskGroup() as group:
+            if self.gateway is not None:
+                group.create_task(self._run_worker(self.gateway, self._wakeup))
+            if self.legacy is not None:
+                group.create_task(self._run_worker(self.legacy, asyncio.Event()))
+
+    @staticmethod
+    async def _run_worker(worker, wakeup: asyncio.Event) -> None:
+        async with worker.client() as client:
             while True:
-                # Clear before querying so a commit racing the scan cannot lose its wakeup.
-                self._commit_wakeup.clear()
+                wakeup.clear()
                 try:
-                    # Service both phases in the same worker. A send backlog must not
-                    # hide replies, and a parked run must not block new submissions.
-                    polled = await self.poll_once(hermes)
-                    sent = await self.dispatch_once(hermes)
+                    polled = await worker.poll_once(client)
+                    sent = await worker.dispatch_once(client)
                     if polled or sent:
                         continue
                 except SQLAlchemyError:
                     logger.warning("Comment event outbox unavailable")
                 with suppress(TimeoutError):
-                    await asyncio.wait_for(self._commit_wakeup.wait(), POLL_SECONDS)
+                    await asyncio.wait_for(wakeup.wait(), POLL_SECONDS)

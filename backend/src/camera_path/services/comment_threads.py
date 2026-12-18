@@ -156,9 +156,17 @@ class CommentThreads:
         revision, pin, _, _ = rows[0]
         if pin is None:
             raise KeyError(pin_id)
+        # Async projection can arrive after a later CP commit. Sort mapped messages by
+        # Hermes order without moving legacy notes, manual solutions, or pending rows.
+        pairs = [(m, attachment) for _, _, m, attachment in rows if m is not None]
+        canonical = iter(sorted(
+            (pair for pair in pairs if pair[0].gateway_order is not None),
+            key=lambda pair: (pair[0].gateway_order, pair[0].sequence),
+        ))
+        ordered = [next(canonical) if pair[0].gateway_order is not None else pair for pair in pairs]
         return CommentThread(
             pin=to_pin(pin),
-            messages=[to_message(m, owner) for _, _, m, owner in rows if m is not None],
+            messages=[to_message(m, attachment) for m, attachment in ordered],
         ), revision
 
     async def set_workflow(

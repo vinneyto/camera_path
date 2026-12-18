@@ -1,34 +1,15 @@
-# Camera Path comment-to-chat (#337): stock runtime probe
+# Legacy stock Hermes Runs compatibility
 
-The Camera Path worker uses `POST /v1/runs` with one `input` string and reads
-`GET /v1/runs/{run_id}`. It sends a normal owner chat-equivalent turn, not a
-privileged task protocol. It does not configure Hermes. The probe starts the
-exact stock source on loopback with disposable state and a loopback provider.
-Camera Path also runs its real HTTP API with disposable SQLite, Library, and
-editor credentials. No external provider, production service, custom plugin,
-or Hermes patch is needed.
+New #348 comments use the [private Gateway conversation peer](../camera_path_comment_gateway/README.md),
+not `POST /v1/runs`. Camera Path only uses the legacy transport to settle v3 events the previous
+release already attempted, if the original loopback origin and key are still configured. It never
+sends an unattempted old event or converts it into a new Gateway turn.
 
-## Stock contract at `364f6582025d4c9c85690e1030924699f175b02d`
-
-- `gateway/platforms/api_server_runs.py::_handle_runs` accepts string `input`
-  and defaults `session_id` to the new `run_id` with no session selector.
-  `_replay_or_conflict` returns the original run on identical replay. `202` is
-  admission only.
-- `_handle_get_run` loads the status of the owned run. The ordinary execution
-  path and `api_server_authority_runs.py::run_projection` expose `run_id`,
-  `session_id`, `status`, and final text `output`. `running` is observable but
-  not a pre-inference callback. `completed` may be the first observed state.
-- Stock API Runs use the existing profile and its normal tools and context.
-  They do not form a new security boundary or insert a message into a selected
-  owner chat. Camera Path supplies no session selector; its own committed pin
-  decides where any reply is stored, not values returned by the model.
-
-The probe holds the first model response to verify `in_progress` before a
-reply, restarts Camera Path during that run, and checks inputs and attributed
-replies for two interleaved projects and a same-thread follow-up. It then edits
-the trigger and simulates loss of the local admission record. Stock replay
-must recover the same run and frozen input without another model request or
-reply. No automated reply may enqueue work.
+This isolated probe admits a real v3 request through the pinned stock API Server, simulates a lost
+local admission receipt, then shows the new backend reusing the original frozen body and
+idempotency key and observing the original run. It asserts a single inference and a single
+attributed reply in the originating thread. A successful new comment with only the old settings
+must not enqueue an event. No external provider, production service, or Hermes patch is needed.
 
 ## Reproduce locally
 

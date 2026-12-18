@@ -1,5 +1,6 @@
-"""Opt-in stock Hermes Runs checks with disposable loopback services."""
+"""Opt-in stock Hermes Runs check for already-attempted v3 compatibility."""
 
+import hmac
 import importlib.util
 import json
 import os
@@ -97,89 +98,48 @@ def wait_for(predicate, description):
     pytest.fail(description)
 
 
-def user_input(request):
-    for message in reversed(request["body"].get("messages", [])):
-        text = message.get("content")
-        if (
-            message.get("role") == "user"
-            and isinstance(text, str)
-            and text.startswith("Camera Path comment\n")
-        ):
-            return text
-    return None
-
-
-def test_committed_camera_path_comments_round_trip_via_stock_runs(probe, tmp_path, monkeypatch):
+def test_cutover_settles_already_attempted_stock_runs_without_sending_new_comments(
+    probe,
+    tmp_path,
+    monkeypatch,
+):
     from tests.fakes.fake_llm_provider import Text
 
     root = Path(__file__).resolve().parents[2]
-    assert (root / "backend/.venv/bin/python").exists(), "sync the Camera Path backend environment"
+    assert (root / "backend/.venv/bin/python").exists(), "sync the backend environment"
     harness_path = root / "integration/tests"
     monkeypatch.syspath_prepend(str(harness_path))
     spec = importlib.util.spec_from_file_location(
-        "cp337_http_fixture", harness_path / "conftest.py"
+        "cp348_v3_http_fixture", harness_path / "conftest.py"
     )
     assert spec is not None and spec.loader is not None
     harness = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(harness)
 
-    first_text = "ALPHA-ASK: What should the label say?"
-    second_text = "BETA-ASK: Suggest one label."
-    follow_text = "ALPHA-FOLLOW-UP: Use the short label."
-    first_answer = "Which label would you prefer?"
-    second_answer = "Use Panorama."
-    follow_answer = "Use Vista."
-    first_entered, release_first = Event(), Event()
+    frozen = 'Camera Path comment\nPreviously attempted frozen v3 fixture: "Use the short label."'
+    answer = "Use Vista."
+    entered, release = Event(), Event()
 
     def respond(request):
-        content = user_input(request)
-        if content is None:
+        content = [
+            m.get("content") for m in request["body"].get("messages", []) if m.get("role") == "user"
+        ]
+        if frozen not in content:
             return Text("Auxiliary fixture response")
-        if content.endswith(json.dumps(first_text)):
-            first_entered.set()
-            assert release_first.wait(120), "test did not release first model request"
-            return Text(first_answer)
-        if content.endswith(json.dumps(second_text)):
-            return Text(second_answer)
-        assert content.endswith(json.dumps(follow_text)), content
-        return Text(follow_answer)
+        entered.set()
+        assert release.wait(90), "The test did not release its synthetic provider"
+        return Text(answer)
 
     gateway, profile, guard = probe(respond)
     assert profile.srv is not None
-    directory = tmp_path / "camera-path"
+    directory = tmp_path / "cp"
     directory.mkdir()
     backend = harness.Backend(directory)
-
-    def submit(project, text, suffix="/comment-pins/thread", **extra):
-        return project.mutate(
-            "POST", suffix, 201, json={"text": text, "client_message_id": str(uuid4()), **extra}
-        ).json()
-
-    def suffix(saved):
-        return f"/comment-pins/{saved['pin']['id']}/thread"
-
-    def read_reply(project, saved, previous, answer):
-        def read():
-            thread = project.get(suffix(saved)).json()
-            return thread if len(thread["messages"]) >= len(previous) + 1 else None
-
-        thread = wait_for(read, f"No persisted Camera Path reply for {saved['message']['id']}")
-        assert thread["pin"]["status"] == "in_progress"
-        assert thread["messages"][:-1] == previous
-        reply = thread["messages"][-1]
-        assert reply["author_kind"] == "local_agent" and reply["text"] == answer
-        assert reply["is_solution"] is False
-        return reply
-
-    def receipt(saved):
-        with closing(sqlite3.connect(directory / "db.sqlite3")) as conn:
-            conn.row_factory = sqlite3.Row
-            return conn.execute(
-                "SELECT event_id, hermes_run_id, hermes_input, hermes_observation, attempts "
-                "FROM comment_event_outbox WHERE message_id = ?",
-                (saved["message"]["id"],),
-            ).fetchone()
-
+    database = directory / "db.sqlite3"
+    event_id = str(uuid4())
+    owner_tag = hmac.digest(
+        gateway.key.encode("ascii"), f"camera-path.runs\0{gateway.base}".encode("ascii"), "sha256"
+    ).hex()
     try:
         backend.env["PYTHONPATH"] = str(guard)
         backend.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
@@ -191,96 +151,75 @@ def test_committed_camera_path_comments_round_trip_via_stock_runs(probe, tmp_pat
         )
         backend.setup()
         backend.login()
-        alpha_name, beta_name = "Disposable Alpha", "Disposable Beta"
-        alpha, beta = backend.project(alpha_name), backend.project(beta_name)
-        sibling_text = "SIBLING-CANARY: Must not leave this pin."
-        alpha.mutate(
-            "POST", "/comment-pins", 201, json={"position": [0, 0, 0], "text": sibling_text},
-        )
-        first = submit(alpha, first_text, position=[0, 0, 0])
-        assert first_entered.wait(60), gateway.log_tail()
-        wait_for(
-            lambda: alpha.get(suffix(first)).json()["pin"]["status"] == "in_progress",
-            "Camera Path did not observe the stock running state",
-        )
-        assert receipt(first)["hermes_observation"] == "running"
-        assert alpha.get(suffix(first)).json()["messages"] == [first["message"]]
-        # Restart the Camera Path worker while the stock run is still in-flight.
-        backend.stop()
-        backend.start()
-        second = submit(beta, second_text, position=[1, 0, 0])
-        read_reply(beta, second, [second["message"]], second_answer)
-        release_first.set()
-        first_reply = read_reply(alpha, first, [first["message"]], first_answer)
-        follow = submit(alpha, follow_text, suffix(first))
-        read_reply(alpha, follow, [first["message"], first_reply, follow["message"]], follow_answer)
-
-        requests = [text for row in profile.srv.requests if (text := user_input(row)) is not None]
-        assert len(requests) == 3
-        for index, (project, name, saved) in enumerate([
-            (alpha, alpha_name, first), (beta, beta_name, second), (alpha, alpha_name, follow),
-        ]):
-            content = requests[index]
-            assert content == receipt(saved)["hermes_input"]
-            assert f"Project: {json.dumps(name)}\n" in content
-            assert f"Project ID: {project.id}\n" in content
-            assert f"Thread/pin ID: {saved['pin']['id']}\n" in content
-            assert f"Trigger message ID: {saved['message']['id']}\n" in content
-            assert content.endswith(json.dumps(saved["message"]["text"]))
-            other, other_name = (beta, beta_name) if project == alpha else (alpha, alpha_name)
-            assert all(value not in content for value in (
-                other.id, other_name, sibling_text, gateway.key,
-            ))
-        assert second_text not in requests[0] and second_text not in requests[2]
-        assert first_text not in requests[1] and first_answer not in requests[1]
-        assert follow_text not in requests[0] and first_answer not in requests[0]
-        assert requests[2].index(first_text) < requests[2].index(first_answer)
-        assert requests[2].index(first_answer) < requests[2].index(follow_text)
-
-        original = receipt(first)
-        edited_text = "ALPHA-EDIT: This edit must not change the already reserved chat input."
-        alpha.mutate(
-            "PATCH", f"/comment-pins/{first['pin']['id']}", 200, json={"text": edited_text},
-        )
-        # Lose only the local admission record after a real stock run; retain Hermes's ledger.
-        backend.stop()
-        with closing(sqlite3.connect(directory / "db.sqlite3")) as conn, conn:
+        project = backend.project("Legacy v3 fixture")
+        saved = project.mutate(
+            "POST",
+            "/comment-pins/thread",
+            201,
+            json={
+                "client_message_id": str(uuid4()),
+                "text": "Saved owner comment",
+                "position": [0, 0, 0],
+            },
+        ).json()
+        pin = saved["pin"]["id"]
+        path = f"/comment-pins/{pin}/thread"
+        with closing(sqlite3.connect(database)) as conn:
+            assert not conn.execute("SELECT 1 FROM comment_event_outbox").fetchall()
+        # Simulate the outgoing release admitting a real Runs request before cutover, with its
+        # local response lost. The new worker sees only this pre-attempted, byte-frozen row.
+        with httpx.Client(base_url=gateway.base, trust_env=False, timeout=15) as stock:
+            admitted = stock.post(
+                "/v1/runs",
+                json={"input": frozen},
+                headers={
+                    "Authorization": f"Bearer {gateway.key}",
+                    "Idempotency-Key": "camera-path.comment.v3:" + event_id,
+                },
+            )
+            assert admitted.status_code == 202
+            run_id = admitted.json()["run_id"]
+        assert entered.wait(45), gateway.log_tail()
+        with closing(sqlite3.connect(database)) as conn, conn:
             conn.execute(
-                "UPDATE comment_event_outbox SET delivered_at_ms = NULL, hermes_run_id = NULL, "
-                "hermes_observation = NULL, next_attempt_ms = 0 WHERE event_id = ?",
-                (original["event_id"],),
+                "INSERT INTO comment_event_outbox VALUES "
+                "(?,?,?,?,3,1,0,?,1,0,NULL,?,?,NULL,?,NULL)",
+                (
+                    event_id,
+                    project.id,
+                    pin,
+                    saved["message"]["id"],
+                    time.time_ns() // 1_000_000,
+                    backend.email,
+                    owner_tag,
+                    frozen,
+                ),
             )
-        backend.start()
-
-        def replayed():
-            row = receipt(first)
-            return row if row["hermes_observation"] == "settled" else None
-
-        replay = wait_for(replayed, "Camera Path did not recover the stock result after restart")
-        assert replay["hermes_run_id"] == original["hermes_run_id"]
-        assert replay["hermes_input"] == original["hermes_input"]
-        assert replay["attempts"] == original["attempts"] + 1
-        with httpx.Client(base_url=gateway.base, trust_env=False, timeout=10) as hermes:
-            result = hermes.get(
-                f"/v1/runs/{replay['hermes_run_id']}",
-                headers={"Authorization": f"Bearer {gateway.key}"},
-            )
-        assert result.status_code == 200 and result.json()["output"] == first_answer
-        assert result.json()["run_id"] == result.json()["session_id"] == original["hermes_run_id"]
-        assert [text for row in profile.srv.requests if (text := user_input(row))] == requests
-        alpha_thread = alpha.get(suffix(first)).json()
-        assert len(alpha_thread["messages"]) == 4
-        assert [m["text"] for m in alpha_thread["messages"]] == [
-            edited_text, first_answer, follow_text, follow_answer,
+        wait_for(
+            lambda: project.get(path).json()["pin"]["status"] == "in_progress",
+            "The compatibility worker did not observe the original stock run",
+        )
+        release.set()
+        thread = wait_for(
+            lambda: t if len((t := project.get(path).json())["messages"]) == 2 else None,
+            "The original stock run did not settle into its original thread",
+        )
+        assert thread["messages"][0] == saved["message"]
+        assert [(r["id"], r["text"], r.get("author_kind")) for r in thread["messages"][1:]] == [
+            (event_id, answer, "local_agent"),
         ]
-        assert len(beta.get(suffix(second)).json()["messages"]) == 2
-        with closing(sqlite3.connect(directory / "db.sqlite3")) as conn:
-            outbox_message_ids = {
-                row[0] for row in conn.execute("SELECT message_id FROM comment_event_outbox")
-            }
-        assert outbox_message_ids == {item["message"]["id"] for item in (first, second, follow)}
-        print("stock probe: running before reply; 2 projects, 3 exact inputs, 3 attributed replies")
-        print("stock probe: same run ID and input after edit/restart; no extra inference or reply")
+        with closing(sqlite3.connect(database)) as conn:
+            assert conn.execute(
+                "SELECT hermes_run_id,hermes_input,attempts,hermes_observation "
+                "FROM comment_event_outbox"
+            ).fetchall() == [(run_id, frozen, 2, "settled")]
+        inferred = [
+            r
+            for r in profile.srv.requests
+            if frozen
+            in [m.get("content") for m in r["body"].get("messages", []) if m.get("role") == "user"]
+        ]
+        assert len(inferred) == 1
     finally:
-        release_first.set()
+        release.set()
         backend.close()
