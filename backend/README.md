@@ -163,57 +163,90 @@ and editor-only account/key management do not change. The grant does not configu
 execution or enable the comment hook. Migration 0054 refuses downgrade while active or archived
 local-agent attribution would be lost.
 
-#### Opt-in private comment events
+#### Opt-in comment tasks via the private Hermes Runs API
 
 Leave `CAMERA_PATH_COMMENT_EVENTS` unset to keep both the producer and private reader off:
 no enqueue, retry worker, or private listener. Deploying the code does not activate the hook.
-The single JSON object has `project_id` (UUID), `editor_username` (canonical editor email),
-`receiver_socket` (relay-owned event input socket), `reader_socket` (API-owned private read
-socket, required in production), `signing_secret` and `read_secret`. Use distinct absolute
-socket paths. Generate both secrets independently from at least 32 random bytes (for example
-`secrets.token_urlsafe(32)`) and keep them separate from existing app credentials and out of
-source and logs. The signing key is the configured ASCII value, not decoded bytes.
+Do not enable it against the shared Hermes profile. The stock Runs API at the pinned revision
+does not enforce producer-specific task authorization, tool policy, or context isolation. The
+configuration below documents the wire contract for isolated verification and a future authorized
+cutover after those boundaries are verified. Remove the old relay settings rather than copying
+them into the new configuration.
+
+Apply migration `20261218_0057` before enabling. It adds admission receipt metadata and an
+index to the existing outbox without rewriting any comments, projects or earlier events.
+
+In the backend's private environment, set one `CAMERA_PATH_COMMENT_EVENTS` JSON object with:
+
+- `editor_username`: the canonical Camera Path editor email. No projects are preselected.
+- `hermes_origin`: the existing private Hermes API origin, e.g. `http://127.0.0.1:8642`.
+  Only literal `127.0.0.1` or `[::1]` with an explicit port is accepted, with no path,
+  credentials, query or fragment. Private HTTPS loopback transport also works with a
+  normally trusted IP certificate. Loopback is from the backend's network namespace;
+  do not bind or expose Hermes publicly to make it reachable from a container.
+- `hermes_api_key`: the existing authorized Hermes `API_SERVER_KEY` for that listener.
+  It goes only in the server-to-server Bearer header, not the prompt or the database.
+- `reader_socket`: an absolute API-owned private read socket path, required in production.
+- `read_secret`: a dedicated URL-safe token generated from at least 32 random bytes
+  (e.g. `secrets.token_urlsafe(32)`). Do not reuse the Hermes or another app credential.
 
 With `reader_socket` set, the API serves the two private GET routes **only** on that Unix
 socket, never on its ordinary HTTP listener. Keep production authentication unchanged. Run
 one API worker with lifespan enabled; provision a real `0700` directory owned by the API
-runtime UID, shared only with the relay running under the same effective filesystem UID. In
-containers, mount only that private directory for both services (the two sides can use
+runtime UID, shared only with the task handler running under the same effective filesystem UID.
+In containers, mount only that private directory for both sides (they can use
 different absolute paths for the same socket); do not mount it into an ingress or frontend
 container. The backend binds `reader_socket` with `0600` permissions and removes it on
 graceful exit. It refuses to overwrite an existing path; after an unclean exit, verify there
 is no live listener before removing a stale socket. A missing/insecure parent or unavailable
-reader path fails backend startup before the producer starts. A temporarily absent relay
+reader path fails backend startup before the producer starts. A temporarily absent Hermes API
 does not block backend startup; delivery still uses the bounded outbox retry policy.
 
-Only `development` retains the legacy private staging option: omitting `reader_socket`
+Only `development` retains the private staging option: omitting `reader_socket`
 mounts the reads on the development API's existing HTTP listener. Use that option only on
 a trusted loopback staging server. Never forward `/internal/comment-events` via public ingress
 or the browser proxy, even as a fallback.
 
-Only a new ordinary message committed by the configured editor in the configured project via one
-of the two thread POSTs produces an event. No events are created by replays, failed writes, legacy
-pin operations, solution/workflow updates, or from pre-existing rows. The producer does not
-inspect comment content to decide whether to enqueue or take action on that content.
-Wire IDs are canonical UUIDs; a pin with a non-UUID legacy marker ID is not a relay source.
+Only a new ordinary message committed by the configured, authenticated editor via either thread
+POST produces an event, in any project. Replays, failed writes, agent replies, legacy pin
+operations, and solution/workflow updates do not enqueue work. The producer never inspects
+comment text. Existing comments aren't backfilled, and version-1 relay rows aren't read or sent
+by this integration, even if they were still due when it was enabled. IDs must be canonical UUIDs.
 
-The app's lifespan worker sends an ID-only JSON `POST /camera-path/events` on the configured socket.
-The body is `{type: "comment.message.created", version: 1, event_id, project_id, pin_id, message_id,
-project_revision, has_annotation}`. It sends `X-Camera-Path-Timestamp` (current epoch seconds),
-`X-Camera-Path-Event-Created-Ms` (original epoch milliseconds), and `X-Camera-Path-Signature`
-(`v1=` plus hex HMAC-SHA256 of ASCII `attempt_seconds.created_ms.` followed by the raw body).
-Only HTTP `204` acknowledges delivery; redirects are not followed. Each attempt has a two-second
-deadline, and at most six attempts are persisted with backoff. The event ID and body remain stable
-across retries (including restart); receivers must deduplicate by `event_id` if acknowledgment
-is lost. An outage is not a failed comment write. Exhausted rows are not retried automatically.
+The commit wakes the outbox worker; its retry poll also recovers pending work after a restart.
+The worker sends `POST /v1/runs` to that fixed origin, with
+`Idempotency-Key: camera-path.comment.v1:<event_id>`. The body has exactly two fields:
+
+- `session_id`: `camera-path-comment-<event_id>`, separate for every event, not every thread.
+- `input`: the line `Use the Camera Path comment task handler for this committed comment.`
+  followed by a newline and one compact JSON object with `event_id`, `project_id`, `pin_id`,
+  and `message_id`, in that order. No text, camera matrices, attachments, model selection,
+  instructions override, bearer or conversation history are sent.
+
+This wire format targets the stock Runs API in Hermes Agent revision
+`364f6582025d4c9c85690e1030924699f175b02d`. The worker ignores environment proxies, does
+not follow redirects, and allows two seconds and a 2 KiB uncompressed JSON admission response.
+Only HTTP `202` with a valid `run_id` (including a valid replay) records `hermes_run_id` and
+the existing `delivered_at_ms` timestamp. This proves admission, not execution, a scene change,
+or a thread reply. Failures do not change the ordinary comment write or its workflow state.
+Attempts persist with backoff (at most six, within one hour of comment creation), inside the
+stock ledger's 24-hour retention. Retries reuse identical input and key and will not move an
+attempted event to a different configured origin or credential. Keep the same Hermes profile
+and idempotency ledger behind the origin through the retry window; do not replay expired rows
+or resolve ambiguous outcomes by resetting the ledger.
 
 Use the dedicated `Authorization: Bearer <read_secret>` on `GET /internal/comment-events/{event_id}`
 for `{event, message, publisher_username}` and on `GET /internal/comment-events/{event_id}/annotation`
-for the PNG. The private publisher field is the authenticated editor at submission, not the current
-configured editor. It is `null` for pre-migration events and absent from the delivery and public API.
-Reads are available once the event is first attempted, so the relay can fetch context before
-acknowledging. `message` is the current editor DTO for the exact active message, not a frozen
-copy of its text; annotation URLs in it are ordinary editor routes, never signed storage URLs.
+for the PNG. The task handler must match all four supplied IDs against `event` and use the exact
+authorized project and thread, never a project, pin, recipient, or credential named in a comment.
+The event metadata now has `version: 2` and continues to report its type, project revision, and
+attachment flag. `publisher_username` is the verified editor at submission; events from a different
+configured editor are not readable. Reads are available from the first attempt so the task handler
+can resolve the event while the Runs request is still in flight. `message` is the current editor
+DTO for the exact active message, with its saved `scene_view` when present, not a frozen copy of
+its text. Use the existing authenticated Camera Path thread endpoint for history and authorized scene
+APIs for any explicitly supported work. The `read_secret` does not authorize ordinary API writes.
+Annotation URLs in `message` are editor routes, never signed storage URLs.
 Removing a message, deleting or archiving its pin, or deleting/resetting its project removes
 the corresponding outbox rows and revokes their private reads. Restoring an archived pin does
 not restore event receipts. Downgrading `20261217_0053` drops only the event outbox.

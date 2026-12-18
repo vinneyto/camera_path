@@ -331,9 +331,12 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
+            enqueued = False
             if self.events is not None and isinstance(actor, str):
-                await self.events.enqueue(
+                enqueued = await self.events.enqueue(
                     session, editor=actor, project_id=project_id, pin_id=pin.id,
                     message=message, revision=revision, has_annotation=owner is not None,
                 )
+        if enqueued and self.events is not None:
+            self.events.signal_commit()
         return to_submission(pin, message, owner), revision

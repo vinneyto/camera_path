@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import hashlib
-import hmac
 import json
 import os
 import socket
@@ -34,9 +33,10 @@ from camera_path.services.comment_events import POLL_SECONDS
 OWNER = "owner@example.invalid"
 OTHER = "other@example.invalid"
 PASSWORD = "a disposable editor password"
-SIGNING = "TnC4jLb8fQ_A2zR5YeP0hs3nVyEcZlWkUiBdGxj6a9F"
 READER = "b7XnVzc4A0Kq_258MNLpOvaThY1sE3IWZSTPdFGxJYo"
 JWT = "local test JWT signing material only"
+HERMES_KEY = "fixture-only-hermes-api-key-for-loopback-runs"
+TASK = "Use the Camera Path comment task handler for this committed comment.\n"
 PRIVATE_TEXT = "sentinel private #321 task text"
 
 
@@ -44,17 +44,16 @@ def bearer(secret):
     return {"Authorization": f"Bearer {secret}"}
 
 
-def settings_for(tmp_path, project_id, *, owner_username=OWNER):
+def settings_for(tmp_path, hermes_origin="http://127.0.0.1:1", *, owner_username=OWNER):
     return Settings(
         _env_file=None,
         auth_second_factor="off",
         library_directory=tmp_path / "library",
         jwt_secret=JWT,
         comment_events={
-            "project_id": project_id,
             "editor_username": owner_username,
-            "receiver_socket": tmp_path / "r.sock",
-            "signing_secret": SIGNING,
+            "hermes_origin": hermes_origin,
+            "hermes_api_key": HERMES_KEY,
             "read_secret": READER,
         },
     )
@@ -69,7 +68,7 @@ async def rig(tmp_path):
     repo = ProjectRepository(f"sqlite+aiosqlite:///{tmp_path / 'events.sqlite3'}")
     await repo.initialize()
     project = await repo.create(Project(name="Staging test"))
-    app = create_app(settings_for(tmp_path, project.id), repo)
+    app = create_app(settings_for(tmp_path), repo)
     auth = app.state.auth_service
     await auth.create_editor(OWNER, PASSWORD)
     async with client_for(app) as client:
@@ -107,7 +106,7 @@ async def outbox(repo):
         return [dict(row) for row in rows.mappings()]
 
 
-async def start_relay(path, handle):
+async def start_http(handle):
     async def accept(reader, writer):
         try:
             request_line = (await reader.readline()).decode().strip()
@@ -125,67 +124,273 @@ async def start_relay(path, handle):
             writer.close()
             await writer.wait_closed()
 
-    return await asyncio.start_unix_server(accept, path)
+    return await asyncio.start_server(accept, "127.0.0.1", 0)
 
 
-async def test_committed_thread_message_is_signed_over_unix_socket(rig, tmp_path):
-    repo, project, app, client, owner = rig
-    seen = asyncio.Queue()
+def origin(server):
+    return f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+
+def accepted(run_id, *, replayed=False, status="started"):
+    body = json.dumps({"run_id": run_id, "status": status, "replayed": replayed}).encode()
+    return runs_response(202, body)
+
+
+def runs_response(status, body):
+    return (
+        f"HTTP/1.1 {status} Fixture\r\nConnection: close\r\n"
+        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+        + body
+    )
+
+
+async def test_real_comments_admitted_by_stock_contract_over_loopback(rig, tmp_path, monkeypatch):
+    repo, first_project, _, _, owner = rig
+    second_project = await repo.create(Project(name="No preselection"))
+    seen = []
+    admitted = {}
+    from camera_path.services import comment_events
+
+    clock = comment_events.now_ms() + 10_000
+    monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
 
     async def handle(line, headers, body):
-        event = json.loads(body)
-        private = f"/internal/comment-events/{event['event_id']}"
-        read = await client.get(private, headers=bearer(READER))
-        await seen.put((line, headers, body, read))
-        return b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+        key = headers["idempotency-key"]
+        seen.append((line, headers, body))
+        if key in admitted:
+            run, first_body = admitted[key]
+            assert body == first_body
+            return accepted(run, replayed=True, status="running")
+        run = "run_" + uuid4().hex
+        admitted[key] = (run, body)
+        # Commit the admission and close without a receipt for the first event.
+        return b"" if len(admitted) == 1 else accepted(run)
 
-    async with await start_relay(tmp_path / "r.sock", handle), app.router.lifespan_context(app):
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    async with await start_http(handle) as server:
+        settings = settings_for(tmp_path, origin(server))
+        app = create_app(settings, repo)
+        records = {}
+        async with client_for(app) as client:
+            for project in (first_project, second_project):
+                path = pins_path(project) + "/thread"
+                saved = await submit(client, path, owner, message(first=True))
+                assert saved.status_code == 201
+                records[saved.json()["message"]["id"]] = (project.id, saved.json()["pin"]["id"])
+                if project.id == first_project.id:
+                    pin = saved.json()["pin"]["id"]
+                    thread = f"{pins_path(project)}/{pin}/thread"
+                    follow_up = await submit(client, thread, owner, message())
+                    assert follow_up.status_code == 201
+                    records[follow_up.json()["message"]["id"]] = (project.id, pin)
+        queued = {row["event_id"]: row for row in await outbox(repo)}
+        assert len(queued) == len(records) == 3
+        sender = app.state.comment_events
+        async with sender.client() as client:
+            for _ in queued:
+                assert await sender.dispatch_once(client)
+        retry = next(row for row in await outbox(repo) if row["delivered_at_ms"] is None)
+        clock = retry["next_attempt_ms"]
+        restarted = create_app(settings, repo).state.comment_events
+        async with restarted.client() as client:
+            assert await restarted.dispatch_once(client)
+            assert not await restarted.dispatch_once(client)
+
+    assert len(seen) == 4 and len(admitted) == 3
+    assert seen[0][1]["idempotency-key"] == seen[-1][1]["idempotency-key"]
+    assert seen[0][2] == seen[-1][2]
+    for line, headers, body in seen:
+        assert line == "POST /v1/runs HTTP/1.1"
+        assert headers["authorization"] == f"Bearer {HERMES_KEY}"
+        assert headers["content-type"] == "application/json"
+        event_id = headers["idempotency-key"].removeprefix("camera-path.comment.v1:")
+        row = queued[event_id]
+        project_id, pin_id = records[row["message_id"]]
+        ids = {
+            "event_id": event_id, "project_id": project_id,
+            "pin_id": pin_id, "message_id": row["message_id"],
+        }
+        assert json.loads(body) == {
+            "input": TASK + json.dumps(ids, separators=(",", ":")),
+            "session_id": "camera-path-comment-" + event_id,
+        }
+        assert all(str(UUID(value)) == value for value in ids.values())
+        for secret in (PRIVATE_TEXT, OWNER, HERMES_KEY, READER):
+            assert secret.encode() not in body
+    assert all(row["delivered_at_ms"] is not None for row in await outbox(repo))
+    assert {
+        row["event_id"]: row["hermes_run_id"] for row in await outbox(repo)
+    } == {key.split(":")[1]: receipt[0] for key, receipt in admitted.items()}
+
+
+async def test_commit_wakes_dispatch_before_retry_poll(rig, tmp_path, monkeypatch):
+    from camera_path.services import comment_events
+
+    repo, project, _, _, owner = rig
+    observed = asyncio.Event()
+    idle = asyncio.Event()
+    monkeypatch.setattr(comment_events, "POLL_SECONDS", 60)
+
+    async def ack(*_):
+        observed.set()
+        return accepted("run_" + uuid4().hex)
+
+    async with await start_http(ack) as server:
+        app = create_app(settings_for(tmp_path, origin(server)), repo)
+        events = app.state.comment_events
+        claim = events._claim
+
+        async def watch_scan():
+            row = await claim()
+            if row is None:
+                idle.set()
+            return row
+
+        monkeypatch.setattr(events, "_claim", watch_scan)
+        async with app.router.lifespan_context(app), client_for(app) as client:
+            await asyncio.wait_for(idle.wait(), 5)
+            path = pins_path(project) + "/thread"
+            saved = await submit(client, path, owner, message(first=True))
+            assert saved.status_code == 201
+            await asyncio.wait_for(observed.wait(), 5)
+            async with asyncio.timeout(5):
+                while (await outbox(repo))[0]["hermes_run_id"] is None:
+                    await asyncio.sleep(0.01)
+
+
+async def test_ambiguous_retry_does_not_change_hermes_destination(rig, tmp_path, monkeypatch):
+    from camera_path.services import comment_events
+
+    repo, project, _, client, owner = rig
+    clock = comment_events.now_ms() + 10_000
+    monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
+    observed = []
+
+    async def lost(_, headers, __):
+        observed.append(headers["authorization"])
+        return b""
+
+    async with await start_http(lost) as server:
+        settings = settings_for(tmp_path, origin(server))
+        events = create_app(settings, repo).state.comment_events
+        assert (await submit(
+            client, pins_path(project) + "/thread", owner, message(first=True)
+        )).status_code == 201
+        async with events.client() as hermes:
+            assert await events.dispatch_once(hermes)
+        (ambiguous,) = await outbox(repo)
+        clock = ambiguous["next_attempt_ms"]
+        rotated = create_app(Settings(
+            _env_file=None, auth_second_factor="off", jwt_secret=JWT,
+            library_directory=tmp_path / "library",
+            comment_events={
+                "editor_username": OWNER, "hermes_origin": origin(server),
+                "hermes_api_key": "another-test-hermes-key", "read_secret": READER,
+            },
+        ), repo).state.comment_events
+        async with rotated.client() as hermes:
+            assert not await rotated.dispatch_once(hermes)
+        async with events.client() as hermes:
+            assert await events.dispatch_once(hermes)
+
+    assert observed == [f"Bearer {HERMES_KEY}"] * 2
+    (still_ambiguous,) = await outbox(repo)
+    assert still_ambiguous["hermes_run_id"] is None
+    assert HERMES_KEY not in str(still_ambiguous)
+    clock = still_ambiguous["created_at_ms"] + comment_events.MAX_EVENT_AGE_MS
+    async with events.client() as hermes:
+        assert not await events.dispatch_once(hermes)
+    assert await outbox(repo) == [still_ambiguous]
+
+
+async def test_cutover_excludes_legacy_and_expired_outbox_rows(rig, tmp_path):
+    repo, project, _, client, owner = rig
+    path = pins_path(project) + "/thread"
+    for _ in range(3):
+        assert (await submit(client, path, owner, message(first=True))).status_code == 201
+    legacy, expired, wrong_editor = await outbox(repo)
+    async with repo.session_factory.begin() as session:
+        await session.execute(text(
+            "UPDATE comment_event_outbox SET version=1, attempts=1 WHERE event_id=:event"
+        ), {"event": legacy["event_id"]})
+        await session.execute(text(
+            "UPDATE comment_event_outbox SET created_at_ms=created_at_ms-7200000 "
+            "WHERE event_id=:event"
+        ), {"event": expired["event_id"]})
+        await session.execute(text(
+            "UPDATE comment_event_outbox SET publisher_username=:editor WHERE event_id=:event"
+        ), {"editor": OTHER, "event": wrong_editor["event_id"]})
+    excluded = await outbox(repo)
+    observed = []
+
+    async def ack(_, headers, __):
+        observed.append(headers["idempotency-key"])
+        return accepted("run_" + uuid4().hex)
+
+    async with await start_http(ack) as server:
+        app = create_app(settings_for(tmp_path, origin(server)), repo)
+        events = app.state.comment_events
+        async with events.client() as hermes, client_for(app) as enabled:
+            assert not await events.dispatch_once(hermes)
+            assert observed == [] and await outbox(repo) == excluded
+            old_read = await enabled.get(
+                f"/internal/comment-events/{legacy['event_id']}", headers=bearer(READER)
+            )
+            assert old_read.status_code == 404
+            assert (await submit(enabled, path, owner, message(first=True))).status_code == 201
+            assert await events.dispatch_once(hermes)
+            assert not await events.dispatch_once(hermes)
+    rows = await outbox(repo)
+    assert rows[:-1] == excluded
+    assert observed == [f"camera-path.comment.v1:{rows[-1]['event_id']}"]
+
+
+async def test_only_bounded_valid_stock_receipt_marks_admission(rig, tmp_path, monkeypatch):
+    from camera_path.services import comment_events
+
+    repo, project, _, client, owner = rig
+    clock = comment_events.now_ms() + 10_000
+    monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
+    run_id = "run_" + uuid4().hex
+    body = json.dumps({"run_id": run_id}).encode()
+    responses = iter([
+        runs_response(200, body),
+        runs_response(202, b"invalid json"),
+        runs_response(202, b'{"run_id":"not-a-stock-run-id"}'),
+        runs_response(202, b'{"status":"started"}'),
+        runs_response(202, body + b" " * 2048),
+        accepted(run_id, replayed=True, status="failed"),
+    ])
+
+    async def handle(*_):
+        return next(responses)
+
+    async with await start_http(handle) as server:
+        events = create_app(settings_for(tmp_path, origin(server)), repo).state.comment_events
         path = pins_path(project) + "/thread"
         saved = await submit(client, path, owner, message(first=True))
         assert saved.status_code == 201
-        try:
-            line, headers, body, read = await asyncio.wait_for(seen.get(), 3)
-        except TimeoutError:
-            pytest.fail("A committed, opted-in owner thread message did not reach the Unix relay")
-        event = json.loads(body)
-        submitted = saved.json()
-        assert line == "POST /camera-path/events HTTP/1.1"
-        for key in ("event_id", "project_id", "pin_id", "message_id"):
-            assert str(UUID(event[key])) == event[key]
-        assert event == {
-            "type": "comment.message.created",
-            "version": 1,
-            "event_id": event["event_id"],
-            "project_id": project.id,
-            "pin_id": submitted["pin"]["id"],
-            "message_id": submitted["message"]["id"],
-            "project_revision": int(saved.headers["etag"].strip('"')),
-            "has_annotation": False,
-        }
-        assert PRIVATE_TEXT.encode() not in body
-        assert OWNER.encode() not in body and OWNER not in saved.text
-        assert headers["content-type"] == "application/json"
-        assert "authorization" not in headers
-        attempt = headers["x-camera-path-timestamp"]
-        created = headers["x-camera-path-event-created-ms"]
-        assert attempt.isdigit() and int(attempt) >= int(created) // 1000
-        assert int(created) == submitted["message"]["created_at"]
-        signature = hmac.digest(SIGNING.encode(), f"{attempt}.{created}.".encode() + body, "sha256")
-        assert headers["x-camera-path-signature"] == f"v1={signature.hex()}"
-        assert read.status_code == 200
-        assert read.json() == {
-            "event": event,
-            "message": submitted["message"],
-            "publisher_username": OWNER,
-        }
-        assert read.headers["cache-control"] == "private, no-store"
-        async with asyncio.timeout(3):
-            while not (await outbox(repo))[0]["delivered_at_ms"]:
-                await asyncio.sleep(0.01)
+        async with events.client() as hermes:
+            for attempt in range(1, 6):
+                assert await events.dispatch_once(hermes)
+                (row,) = await outbox(repo)
+                assert row["attempts"] == attempt and row["delivered_at_ms"] is None
+                clock = row["next_attempt_ms"]
+            assert await events.dispatch_once(hermes)
+            assert not await events.dispatch_once(hermes)
+    (admitted,) = await outbox(repo)
+    assert admitted["delivered_at_ms"] == clock
+    assert admitted["hermes_run_id"] == run_id
+    # Even a terminal-status replay is only a receipt here; never change workflow or text.
+    thread = f"{pins_path(project)}/{saved.json()['pin']['id']}/thread"
+    current = await client.get(thread, headers=owner)
+    assert current.headers["etag"] == saved.headers["etag"]
+    assert current.json()["messages"] == [saved.json()["message"]]
 
 
 async def test_outbox_excludes_replays_stale_failed_other_editor_and_legacy(rig, tmp_path, caplog):
-    repo, project, _, client, owner = rig
+    repo, project, app, client, owner = rig
     pins = pins_path(project)
     old_tag = (await client.get(pins)).headers["etag"]
     data = message(first=True)
@@ -196,7 +401,7 @@ async def test_outbox_excludes_replays_stale_failed_other_editor_and_legacy(rig,
     assert (await submit(client, pins + "/thread", owner, data, old_tag)).json() == first.json()
     thread = f"{pins}/{first.json()['pin']['id']}/thread"
     assert (await submit(client, thread, owner, message(), old_tag)).status_code == 409
-    mismatch = create_app(settings_for(tmp_path, project.id, owner_username=OTHER), repo)
+    mismatch = create_app(settings_for(tmp_path, owner_username=OTHER), repo)
     async with client_for(mismatch) as other:
         assert (await submit(other, thread, owner, message())).status_code == 201
         assert (
@@ -212,10 +417,11 @@ async def test_outbox_excludes_replays_stale_failed_other_editor_and_legacy(rig,
         json={"status": "done", "solution": "explicit workflow solution"},
     )
     assert completed.status_code == 200
-    outside = await repo.create(Project(name="Unconfigured project"))
-    assert (
-        await submit(client, pins_path(outside) + "/thread", owner, message(first=True))
-    ).status_code == 201
+    keys = app.state.api_key_service
+    local = await keys.issue_local_agent(os.geteuid(), allow_destructive=True)
+    agent_reply = await submit(client, thread, bearer(local), message())
+    assert agent_reply.status_code == 201
+    assert agent_reply.json()["message"]["author_kind"] == "local_agent"
     assert await outbox(repo) == [initial_row]
     tag = (await client.get(pins)).headers["etag"]
     unchanged = (await client.get(thread, headers=owner)).json()
@@ -268,7 +474,7 @@ async def test_read_scoped_to_dispatched_active_event_and_annotation(rig, tmp_pa
     first_private = f"/internal/comment-events/{first_event['event_id']}"
     reader = bearer(READER)
     assert (await client.get(private, headers=reader)).status_code == 404
-    for credentials in ({}, owner, bearer(SIGNING), bearer("incorrect-reader")):
+    for credentials in ({}, owner, bearer(HERMES_KEY), bearer("incorrect-reader")):
         assert (await client.get(private, headers=credentials)).status_code == 401
         assert (await client.get(private + "/annotation", headers=credentials)).status_code == 401
     assert (await client.get(f"{pins}/{pin}/thread", headers=reader)).status_code == 401
@@ -280,12 +486,13 @@ async def test_read_scoped_to_dispatched_active_event_and_annotation(rig, tmp_pa
     assert (await client.get("/internal/comment-events/bad-id", headers=reader)).status_code == 404
 
     async def ack(*_):
-        return b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+        return accepted("run_" + uuid4().hex)
 
-    events = app.state.comment_events
-    async with await start_relay(tmp_path / "r.sock", ack), events.client() as relay:
-        assert await events.dispatch_once(relay)
-        assert await events.dispatch_once(relay)
+    async with await start_http(ack) as server:
+        events = create_app(settings_for(tmp_path, origin(server)), repo).state.comment_events
+        async with events.client() as hermes:
+            assert await events.dispatch_once(hermes)
+            assert await events.dispatch_once(hermes)
     result = await client.get(private, headers=reader)
     assert result.status_code == 200
     assert result.json()["event"]["has_annotation"] is True
@@ -297,8 +504,7 @@ async def test_read_scoped_to_dispatched_active_event_and_annotation(rig, tmp_pa
     assert image.headers["cache-control"] == "private, no-store"
     assert (await client.get(first_private + "/annotation", headers=reader)).status_code == 404
 
-    other_project = await repo.create(Project(name="Different scope"))
-    different = create_app(settings_for(tmp_path, other_project.id), repo)
+    different = create_app(settings_for(tmp_path, owner_username=OTHER), repo)
     async with client_for(different) as alt:
         assert (await alt.get(private, headers=reader)).status_code == 404
         assert (await alt.get(private + "/annotation", headers=reader)).status_code == 404
@@ -323,69 +529,67 @@ async def test_read_scoped_to_dispatched_active_event_and_annotation(rig, tmp_pa
 async def test_dispatch_retries_persist_across_app_restart_and_are_bounded(
     rig, tmp_path, monkeypatch
 ):
-    repo, project, app, client, owner = rig
-    clock = 2_000_000_000_000
-
+    repo, project, _, client, owner = rig
     from camera_path.services import comment_events
 
+    clock = comment_events.now_ms() + 10_000
     monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
     saved = await submit(client, pins_path(project) + "/thread", owner, message(first=True))
     assert saved.status_code == 201
     (queued,) = await outbox(repo)
-    events = app.state.comment_events
-    # Missing socket is a transport failure, not a failed comment request.
-    async with events.client() as relay:
-        assert await events.dispatch_once(relay)
-        assert not await events.dispatch_once(relay)
-    (first,) = await outbox(repo)
-    assert first["attempts"] == 1 and first["delivered_at_ms"] is None
-    assert 0 < first["next_attempt_ms"] - clock <= 900_000
-
-    restarted = create_app(settings_for(tmp_path, project.id), repo).state.comment_events
     packets = []
     ack = False
 
     async def handle(line, headers, body):
         packets.append((line, headers, body))
+        if len(packets) == 1:
+            return b""
         if ack:
-            return b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+            return accepted("run_" + uuid4().hex)
         return b"HTTP/1.1 307 Temporary Redirect\r\nLocation: /wrong\r\nContent-Length: 0\r\n\r\n"
 
-    async with await start_relay(tmp_path / "r.sock", handle), restarted.client() as relay:
+    async with await start_http(handle) as server:
+        settings = settings_for(tmp_path, origin(server))
+        initial = create_app(settings, repo).state.comment_events
+        async with initial.client() as hermes:
+            assert await initial.dispatch_once(hermes)
+            assert not await initial.dispatch_once(hermes)
+        (first,) = await outbox(repo)
+        assert first["attempts"] == 1 and first["delivered_at_ms"] is None
+        assert 0 < first["next_attempt_ms"] - clock <= 900_000
+        restarted = create_app(settings, repo).state.comment_events
         clock = first["next_attempt_ms"]
         # Two competing dispatches cannot claim the same event.
-        assert sorted(
-            await asyncio.gather(restarted.dispatch_once(relay), events.dispatch_once(relay))
-        ) == [False, True]
-        (second,) = await outbox(repo)
-        assert second["attempts"] == 2 and second["delivered_at_ms"] is None
-        assert not await restarted.dispatch_once(relay)
-        clock = second["next_attempt_ms"]
-        ack = True
-        assert await restarted.dispatch_once(relay)
-        assert not await restarted.dispatch_once(relay)
-        (recovered,) = await outbox(repo)
-        assert recovered["attempts"] == 3 and recovered["delivered_at_ms"] == clock
-        assert recovered["event_id"] == queued["event_id"]
-        assert len(packets) == 2 and packets[0][2] == packets[1][2]
-        assert packets[0][1]["x-camera-path-timestamp"] != packets[1][1]["x-camera-path-timestamp"]
-        assert (
-            packets[0][1]["x-camera-path-event-created-ms"]
-            == packets[1][1]["x-camera-path-event-created-ms"]
-        )
-        assert packets[0][1]["x-camera-path-signature"] != packets[1][1]["x-camera-path-signature"]
+        async with restarted.client() as hermes:
+            assert sorted(await asyncio.gather(
+                restarted.dispatch_once(hermes), restarted.dispatch_once(hermes),
+            )) == [False, True]
+            (second,) = await outbox(repo)
+            assert second["attempts"] == 2 and second["delivered_at_ms"] is None
+            assert not await restarted.dispatch_once(hermes)
+            clock = second["next_attempt_ms"]
+            ack = True
+            assert await restarted.dispatch_once(hermes)
+            assert not await restarted.dispatch_once(hermes)
+            (recovered,) = await outbox(repo)
+            assert recovered["attempts"] == 3 and recovered["delivered_at_ms"] == clock
+            assert recovered["event_id"] == queued["event_id"]
+            assert len(packets) == 3 and packets[0][2] == packets[1][2] == packets[2][2]
+            assert all(line == "POST /v1/runs HTTP/1.1" for line, _, _ in packets)
 
-        exhausted = await submit(client, pins_path(project) + "/thread", owner, message(first=True))
-        assert exhausted.status_code == 201
-        ack = False
-        for attempt in range(1, comment_events.MAX_ATTEMPTS + 1):
-            assert await restarted.dispatch_once(relay)
-            row = (await outbox(repo))[-1]
-            assert row["attempts"] == attempt and row["delivered_at_ms"] is None
-            assert not await restarted.dispatch_once(relay)
-            clock = row["next_attempt_ms"]
-        assert not await restarted.dispatch_once(relay)
-        assert len(packets) == 2 + comment_events.MAX_ATTEMPTS
+            exhausted = await submit(
+                client, pins_path(project) + "/thread", owner, message(first=True)
+            )
+            assert exhausted.status_code == 201
+            ack = False
+            for attempt in range(1, comment_events.MAX_ATTEMPTS + 1):
+                assert await restarted.dispatch_once(hermes)
+                row = (await outbox(repo))[-1]
+                assert row["attempts"] == attempt and row["delivered_at_ms"] is None
+                assert not await restarted.dispatch_once(hermes)
+                clock = row["next_attempt_ms"]
+            assert not await restarted.dispatch_once(hermes)
+            assert len(packets) == 3 + comment_events.MAX_ATTEMPTS
 
 
 async def test_disabled_has_no_route_or_public_contract_change(rig):
@@ -404,10 +608,10 @@ async def test_disabled_has_no_route_or_public_contract_change(rig):
     assert await outbox(repo) == []
 
 
-async def test_silent_relay_has_a_deadline(rig, tmp_path, monkeypatch):
+async def test_silent_runs_api_has_a_deadline(rig, tmp_path, monkeypatch):
     from camera_path.services import comment_events
 
-    repo, project, app, client, owner = rig
+    repo, project, _, client, owner = rig
     accessed = asyncio.Event()
     release = asyncio.Event()
     monkeypatch.setattr(comment_events, "SEND_TIMEOUT_SECONDS", 0.1)
@@ -419,32 +623,31 @@ async def test_silent_relay_has_a_deadline(rig, tmp_path, monkeypatch):
 
     saved = await submit(client, pins_path(project) + "/thread", owner, message(first=True))
     assert saved.status_code == 201
-    events = app.state.comment_events
-    async with await start_relay(tmp_path / "r.sock", handle), events.client() as relay:
-        try:
-            async with asyncio.timeout(1):
-                assert await events.dispatch_once(relay)
-            assert accessed.is_set()
-        finally:
-            release.set()
+    async with await start_http(handle) as server:
+        events = create_app(settings_for(tmp_path, origin(server)), repo).state.comment_events
+        async with events.client() as hermes:
+            try:
+                async with asyncio.timeout(1):
+                    assert await events.dispatch_once(hermes)
+                assert accessed.is_set()
+            finally:
+                release.set()
     (row,) = await outbox(repo)
     assert row["attempts"] == 1 and row["delivered_at_ms"] is None
 
 
 def test_configuration_requires_private_reader_in_production(tmp_path, monkeypatch):
-    project = uuid4()
     fresh = Settings(_env_file=None)
     assert fresh.comment_events is None
-    stage = settings_for(tmp_path, project).comment_events
+    stage = settings_for(tmp_path).comment_events
     assert stage is not None
-    assert stage.project_id == project
     assert stage.editor_username == OWNER
     monkeypatch.setenv(
         "CAMERA_PATH_COMMENT_EVENTS",
         json.dumps(
             {
                 **stage.model_dump(mode="json"),
-                "signing_secret": SIGNING,
+                "hermes_api_key": HERMES_KEY,
                 "read_secret": READER,
             }
         ),
@@ -468,13 +671,22 @@ def test_configuration_requires_private_reader_in_production(tmp_path, monkeypat
         )
     for key, invalid in (
         ("editor_username", OWNER.upper()),
-        ("receiver_socket", "https://example.invalid/relay"),
-        ("receiver_socket", "/run/../relay.sock"),
+        ("hermes_origin", "http://localhost:8642"),
+        ("hermes_origin", "http://127.0.0.1:8642@outside.invalid"),
+        ("hermes_origin", "http://127.0.0.1:8642/v1"),
+        ("hermes_origin", "http://127.0.0.1:8642?override"),
+        ("hermes_origin", "http://127.0.0.1:8642#fragment"),
+        ("hermes_origin", "http://127.0.0.1:65536"),
+        ("hermes_origin", "http://2130706433:8642"),
+        ("hermes_origin", "https://outside.invalid:8642"),
+        ("hermes_api_key", "with space"),
         ("reader_socket", "relative.sock"),
-        ("reader_socket", stage.receiver_socket),
+        ("reader_socket", "/run/../reader.sock"),
         ("reader_socket", "/run/" + "x" * 108),
-        ("signing_secret", "short"),
-        ("read_secret", SIGNING),
+        ("read_secret", "short"),
+        ("read_secret", HERMES_KEY),
+        ("project_id", str(uuid4())),
+        ("receiver_socket", "/run/obsolete/relay.sock"),
     ):
         raw = {**stage.model_dump(), key: invalid}
         with pytest.raises(ValidationError):
@@ -483,9 +695,9 @@ def test_configuration_requires_private_reader_in_production(tmp_path, monkeypat
 
 @pytest.fixture
 def sockets():
-    # Keep both the base path and generated name below the kernel pathname limit.
+    # Keep the generated path below the kernel Unix socket pathname limit.
     with TemporaryDirectory(prefix="cp-ce-") as directory:
-        yield Path(directory) / "read.sock", Path(directory) / "relay.sock"
+        yield Path(directory) / "read.sock"
 
 
 @asynccontextmanager
@@ -501,7 +713,8 @@ async def public_http(app):
         server = TestServer(uvicorn.Config(app, proxy_headers=False, log_config=None))
         task = asyncio.create_task(server.serve(sockets=[listener]))
         try:
-            async with asyncio.timeout(10):
+            # Startup on a scratch database applies the entire Alembic chain.
+            async with asyncio.timeout(60):
                 while not server.started:
                     assert not task.done(), "Public Uvicorn did not start"
                     await asyncio.sleep(0.01)
@@ -576,27 +789,29 @@ async def oidc_session(client, monkeypatch):
 
 
 async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, sockets, monkeypatch):
-    read_path, relay_path = sockets
+    read_path = sockets
     packets = asyncio.Queue()
-    scoped = Project(name="Opted-in project")
+    scoped = Project(name="First project")
     outside = Project(name="Other project")
     raw = dict(
-        project_id=str(scoped.id),
         editor_username=OWNER,
-        receiver_socket=str(relay_path),
         reader_socket=str(read_path),
-        signing_secret=SIGNING,
+        hermes_api_key=HERMES_KEY,
         read_secret=READER,
     )
     reader = bearer(READER)
 
     async def receive(line, headers, body):
-        event = json.loads(body)
+        assert line == "POST /v1/runs HTTP/1.1"
+        assert headers["authorization"] == f"Bearer {HERMES_KEY}"
+        instructions, ids = json.loads(body)["input"].split("\n", 1)
+        assert instructions + "\n" == TASK
+        event = json.loads(ids)
         async with private_http(read_path) as c:
             # The reader must be online before the producer sends the first attempt.
             result = await c.get(f"/internal/comment-events/{event['event_id']}", headers=reader)
         await packets.put((event, result))
-        return b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
+        return accepted("run_" + uuid4().hex)
 
     def production(event_config=None):
         if event_config is None:
@@ -621,7 +836,8 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             )
         )
 
-    async with await start_relay(relay_path, receive):
+    async with await start_http(receive) as server:
+        raw["hermes_origin"] = origin(server)
         disabled = production()
         repo = disabled.state.project_repository
         async with public_http(disabled) as public:
@@ -646,26 +862,33 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             assert stat.S_ISSOCK(mode.st_mode) and stat.S_IMODE(mode.st_mode) == 0o600
             assert mode.st_uid == os.geteuid()
             assert (await public.get("/api/v1/openapi.json")).json() == openapi
-            assert (
-                await submit(public, pins_path(outside) + "/thread", editor, message(first=True))
-            ).status_code == 201
+            path = pins_path(outside) + "/thread"
+            other = await submit(public, path, editor, message(first=True))
+            assert other.status_code == 201
+            other_ids, other_read = await asyncio.wait_for(packets.get(), 4)
+            assert other_ids["project_id"] == outside.id
+            assert other_read.json()["message"] == other.json()["message"]
             png, data = annotation()
             saved = await submit(
                 public, pins_path(scoped) + "/thread", editor, message(first=True, annotation=data)
             )
             assert saved.status_code == 201, saved.text
-            event, result = await asyncio.wait_for(packets.get(), 4)
-            assert event["project_id"] == scoped.id
+            ids, result = await asyncio.wait_for(packets.get(), 4)
+            assert ids["project_id"] == scoped.id
             assert result.json() == {
-                "event": event,
+                "event": {
+                    **ids, "type": "comment.message.created", "version": 2,
+                    "project_revision": int(saved.headers["etag"].strip('"')),
+                    "has_annotation": True,
+                },
                 "message": saved.json()["message"],
                 "publisher_username": OWNER,
             }
-            path = f"/internal/comment-events/{event['event_id']}"
+            path = f"/internal/comment-events/{ids['event_id']}"
             for suffix in ("", "/annotation"):
                 for credentials in ({}, reader, editor):
                     assert (await public.get(path + suffix, headers=credentials)).status_code == 404
-                for credentials in ({}, bearer(SIGNING), editor):
+                for credentials in ({}, bearer(HERMES_KEY), editor):
                     denied = await private.get(path + suffix, headers=credentials)
                     assert denied.status_code == 401
             duplicate = [("authorization", reader["Authorization"])] * 2
@@ -677,25 +900,18 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             for unrelated in ("/openapi.json", "/health", pins_path(scoped) + "/thread"):
                 assert (await private.get(unrelated, headers=reader)).status_code == 404
             assert (await private.post(path, headers=reader)).status_code == 405
-            thread = f"{pins_path(scoped)}/{event['pin_id']}/thread"
+            thread = f"{pins_path(scoped)}/{ids['pin_id']}/thread"
             assert (await public.get(thread, headers=reader)).status_code == 401
             assert OWNER not in (await public.get(thread, headers=editor)).text
             active_repo = app.state.project_repository
             async with asyncio.timeout(3):
-                while not (await outbox(active_repo))[0]["delivered_at_ms"]:
+                while not all(row["delivered_at_ms"] for row in await outbox(active_repo)):
                     await asyncio.sleep(0.01)
-            assert len(await outbox(active_repo)) == 1
+            assert len(await outbox(active_repo)) == 2
 
         assert not read_path.exists()
         rotated = production(raw | {"editor_username": OTHER})
         async with public_http(rotated), private_http(read_path) as private:
-            historical = await private.get(path, headers=reader)
-            assert historical.json()["event"] == event
-            assert historical.json()["publisher_username"] == OWNER
-            assert (await private.get(path + "/annotation", headers=reader)).content == png
-        assert not read_path.exists() and packets.empty()
-        rescoped = production(raw | {"project_id": str(outside.id)})
-        async with public_http(rescoped), private_http(read_path) as private:
             for suffix in ("", "/annotation"):
                 assert (await private.get(path + suffix, headers=reader)).status_code == 404
         assert not read_path.exists() and packets.empty()
@@ -724,7 +940,7 @@ async def test_reader_refuses_unsafe_or_occupied_paths(rig, sockets, unsafe_path
     from camera_path.comment_event_server import serve_comment_reader
 
     _, _, app, _, _ = rig
-    path, _ = sockets
+    path = sockets
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as existing:
         if unsafe_path == "public_directory":
             path.parent.chmod(0o755)

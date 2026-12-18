@@ -1,4 +1,4 @@
-"""Relay-only reads; never included in the editor API contract."""
+"""Private task-handler reads; never included in the editor API contract."""
 
 from typing import Annotated
 
