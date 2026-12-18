@@ -245,11 +245,56 @@ configured editor are not readable. Reads are available from the first attempt s
 can resolve the event while the Runs request is still in flight. `message` is the current editor
 DTO for the exact active message, with its saved `scene_view` when present, not a frozen copy of
 its text. Use the existing authenticated Camera Path thread endpoint for history and authorized scene
-APIs for any explicitly supported work. The `read_secret` does not authorize ordinary API writes.
+APIs for manual integrations; the event-bound handler below does not need an editor key.
+The `read_secret` does not authorize any event work or ordinary API writes.
 Annotation URLs in `message` are editor routes, never signed storage URLs.
 Removing a message, deleting or archiving its pin, or deleting/resetting its project removes
 the corresponding outbox rows and revokes their private reads. Restoring an archived pin does
 not restore event receipts. Downgrading `20261217_0053` drops only the event outbox.
+
+#### Event-bound thread work
+
+To enable the private work routes, add an independent `work_secret` (e.g. generated with
+`secrets.token_urlsafe(32)`) to `CAMERA_PATH_COMMENT_EVENTS`. It requires `reader_socket` and is
+distinct from the read, Runs, and editor credentials. Keep this secret and the socket in the
+trusted task executor, never in the prompt, model tool arguments, or ordinary API. Both operations
+are available only on the owner-private socket; without `work_secret` they are absent entirely.
+Use exactly one `Authorization: Bearer <work_secret>` and a JSON request (32 KiB maximum).
+
+- `POST /internal/comment-events/{event_id}/work/start` with `{"run_id":"run_<32 lowercase hex>"}`.
+  The executor must supply the actual runtime run ID, never extract it from the comment or model.
+  On first claim, only the origin pin transitions to `in_progress` if it is not already in progress;
+  no message is added. HTTP 200 returns `{state: "started", revision, event, pin, message, history,
+  history_truncated}`. `event` is the canonical v2 envelope. `pin` gives its ID, world position,
+  workflow status and optional linked scene-object ID. `message` is the exact saved trigger and
+  includes its validated `scene_view` when set. `history` is the last 12 earlier messages of this
+  thread in chronological order; history text is limited to 1,000 characters per item, reported
+  by `text_truncated`. No usernames, annotation image data or URLs are returned. The executor
+  checks the returned event IDs against the admitted envelope before handing context to the model.
+  Set `include_scene: true` only when needed: the same start operation (including a retry before
+  settlement) then includes `scene: {objects, truncated}` at the returned live project revision.
+  It contains up to 32 same-project object descriptors, linked object first when present, then in
+  scene order. This is object/transform/light metadata, not a render, file, URL, or editor grant.
+- `POST /internal/comment-events/{event_id}/work/reply` with
+  `{"run_id":"…","kind":"result"|"clarification","text":"…"}`. Use only after the trusted runtime
+  has settled on a result or clarification. Text is plain ordinary comment text (1–2,000 characters
+  after trimming). Both kinds append exactly one `author_kind: "local_agent"`, non-solution message
+  in the original thread and leave its workflow alone. A clarification is **not** workflow completion.
+  A later human follow-up is a separate event and gets the earlier reply in history. Automated
+  replies never enter the outbox. Both an identical reply replay and a start replay after settlement
+  return HTTP 200 `{state: "settled", kind, revision, message}`, with the saved reply and the original
+  write revision. A different outcome/text is a conflict. An unfinished start may be retried by
+  the same run without another state transition; the runtime owns single-run execution and retries.
+
+Never send project, pin, message, author, role or status overrides in either request. A started
+run racing the outbox's own 202 receipt gets HTTP 425 `admission_pending` (`Retry-After: 1`): retry
+with the **same actual run ID** until Camera Path records the accepted run, or stop cleanly on a
+bounded deadline. No context or mutation is allowed before admission. This also covers a lost
+HTTP response while the existing outbox retries the original idempotency key. A mismatched run,
+edited trigger, solved/reopened stale origin, unstarted reply, or changed settled reply gets 409;
+unknown, deleted, wrong destination or expired (one hour from event creation) events get 404.
+Only the existing producer admits events; no second intake process or editor credential is added.
+These routes do not execute or attest a scene edit and cannot mark workflow `done`.
 
 ### Text comment scene views
 

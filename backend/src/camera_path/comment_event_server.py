@@ -1,4 +1,4 @@
-"""Serve the scoped event reader on its own owner-private HTTP socket."""
+"""Serve scoped event reads and opt-in work on an owner-private HTTP socket."""
 
 import asyncio
 import os
@@ -12,14 +12,17 @@ import uvicorn
 from fastapi import FastAPI
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
+from camera_path.routers.comment_event_work import router as work_router
 from camera_path.routers.comment_events import router
 from camera_path.services.comment_annotations import CommentAnnotations
+from camera_path.services.comment_event_work import CommentEventWork
 from camera_path.services.comment_events import CommentEvents
 
 
 @asynccontextmanager
 async def serve_comment_reader(
-    path: Path, events: CommentEvents, annotations: CommentAnnotations
+    path: Path, events: CommentEvents, annotations: CommentAnnotations,
+    work: CommentEventWork | None = None,
 ) -> AsyncIterator[None]:
     parent = path.parent
     info = parent.lstat()
@@ -35,6 +38,9 @@ async def serve_comment_reader(
     app.state.comment_events = events
     app.state.comment_event_annotations = annotations
     app.include_router(router)
+    if work is not None:
+        app.state.comment_event_work = work
+        app.include_router(work_router)
     config = uvicorn.Config(
         app,
         http=H11Protocol,

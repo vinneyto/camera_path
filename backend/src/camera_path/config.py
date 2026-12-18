@@ -60,6 +60,7 @@ class CommentEventSettings(BaseModel):
     hermes_api_key: SecretStr
     read_secret: SecretStr
     reader_socket: Path | None = None
+    work_secret: SecretStr | None = None
 
     @field_validator("editor_username")
     @classmethod
@@ -97,10 +98,12 @@ class CommentEventSettings(BaseModel):
             raise ValueError("Set a fixed absolute local Unix socket path")
         return value
 
-    @field_validator("read_secret")
+    @field_validator("read_secret", "work_secret")
     @classmethod
-    def urlsafe_secret(cls, value: SecretStr) -> SecretStr:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()):
+    def urlsafe_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not re.fullmatch(
+            r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()
+        ):
             raise ValueError("Use a dedicated URL-safe secret with at least 32 random bytes")
         return value
 
@@ -190,6 +193,15 @@ class Settings(BaseSettings):
             or any(reader == profile.api_key for profile in self.hermes_profiles.values())
         ):
             raise ValueError("Use distinct Hermes API and dedicated comment read credentials")
+        worker = self.comment_events.work_secret
+        if worker is not None:
+            if self.comment_events.reader_socket is None:
+                raise ValueError("Comment work requires a private reader_socket")
+            if (
+                worker in (hermes_key, reader, *app_secrets)
+                or any(worker == profile.api_key for profile in self.hermes_profiles.values())
+            ):
+                raise ValueError("Use a separate dedicated comment work credential")
         return self
 
     @model_validator(mode="after")

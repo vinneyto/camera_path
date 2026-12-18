@@ -203,6 +203,17 @@ class CommentEvents:
             ).one_or_none()
         return (row[0], row[1], row[2]) if row is not None else None
 
+    def work_origin(self, event_id: str):
+        """Authorize only the publisher and delivery namespace that reserved this attempt."""
+        return (
+            Event.event_id == event_id,
+            Event.version == VERSION,
+            Event.publisher_username == self.owner_username,
+            Event.hermes_destination == self._destination,
+            Event.attempts > 0,
+            Event.created_at_ms > now_ms() - MAX_EVENT_AGE_MS,
+        )
+
     def client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             trust_env=False,
