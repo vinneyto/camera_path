@@ -71,10 +71,11 @@ server-side consumer for the final proposal:
 1. Journal the admitted `(event_id, run_id, session_id)` in the producer's trusted
    state. Resolve the exact private `/internal/comment-events/{event_id}` record,
    verify publisher and enabled condition, and independently match its message to
-   the live pin/thread and project. Return only bounded relevant thread text,
-   saved camera metadata and (when needed) an allowlisted snapshot of live scene
-   fields. Never expose endpoint selection, credentials, attachments, or arbitrary
-   HTTP. Camera metadata is not evidence that an image was inspected.
+   the live pin/thread and project. Process writes in comment order within a
+   thread; different threads may proceed independently. Return only bounded
+   relevant thread text, saved camera metadata and (when needed) an allowlisted
+   snapshot of live scene fields. Never expose endpoint selection, credentials,
+   attachments, or arbitrary HTTP. Camera metadata does not prove image inspection.
 2. Accept only a bounded typed directive, such as no-op or a plain-text reply. Poll
    by the journaled run ID, require the expected session and successful final
    status, and ignore model-supplied target IDs. Recheck the event and enable fence
@@ -94,14 +95,18 @@ server-side consumer for the final proposal:
 
 Run from the Camera Path repo root on Linux. Use a preinstalled Hermes test
 interpreter with the pinned checkout's dependencies (`pytest`, `httpx`, etc.).
-The test uses the stock gateway HTTP listener and agent loop with a deterministic
-loopback provider, a read-only synthetic witness tool, and scratch state. It
-starts no Camera Path service, uses no production keys, and blocks non-loopback
-connections from the probe's Python gateway process. It is opt-in and skipped
-by the ordinary Camera Path script test sweep.
+The tests use the stock gateway HTTP listener and agent loop with a deterministic
+loopback provider, a read-only synthetic witness tool, and scratch state. The
+admission smoke test additionally starts the real Camera Path HTTP fixture. It
+commits a comment, verifies the stock run receipt, and restarts the sender with
+its receipt missing to check that replay does not run the model again. This
+proves delivery only, not a Camera Path edit or reply. The gateway fixture
+blocks non-loopback connections, and no test uses production keys or project data.
+These tests are opt-in and skipped by the ordinary Camera Path script test sweep.
 
 ```bash
 cp_repo=$(pwd -P)
+(cd "$cp_repo/backend" && uv sync --offline --locked --extra aws)
 hermes_src=/home/deploy/.hermes/hermes-agent
 scratch=/home/deploy/.hermes/cache/scratch
 work=$(mktemp -d "$scratch/cp335.hermes-probe.XXXXXXXX")

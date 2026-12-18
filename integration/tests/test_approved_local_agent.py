@@ -105,7 +105,7 @@ def test_approved_local_key_edits_projects_and_transfers_library_assets(editor, 
     assert b.llm.requests == []
 
 
-def test_local_agent_thread_auth_attribution_and_replays(editor, provision, request, tmp_path):
+def test_local_agent_thread_auth_attribution_and_replays(editor, provision, request):
     b = editor
     raw, attachment = request.getfixturevalue("capture")
     project = b.project("Opted-in disposable scene")
@@ -113,11 +113,11 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     b.stop()
     b.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
         {
-            "project_id": project.id,
             "editor_username": b.email,
-            # No relay or model hook: read the real durable outbox below.
-            "receiver_socket": str(tmp_path / "absent-relay.sock"),
-            "signing_secret": secrets.token_hex(32),
+            # The disposable Camera Path server has no /v1/runs route. Check the
+            # durable outbox without starting an agent or contacting another service.
+            "hermes_origin": b.url,
+            "hermes_api_key": secrets.token_hex(32),
             "read_secret": secrets.token_hex(32),
         }
     )
