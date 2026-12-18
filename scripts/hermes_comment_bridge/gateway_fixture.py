@@ -26,7 +26,26 @@ SEPARATE_REPLY = (
 MEDIA_TOKEN = "MEDIA:/some/dummy/extensionless-path"
 START = [4, 2, 1]
 AFTER_FIRST = [3, 2, 1]
-AFTER_SECOND = [2.75, 2, 1]
+AFTER_SECOND = [3, 2, 1.25]
+FIRST_VIEW = {
+    "version": 1,
+    "css_width": 640,
+    "css_height": 480,
+    "raster_width": 1280,
+    "raster_height": 960,
+    "view_matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -4, -2, -6, 1],
+    "projection_matrix": [1, 0, 0, 0, 0, 2, 0, 0, 0.1, -0.2, -1.02, -1, 0, 0, -0.02, 0],
+    "ndc_depth": "minus_one_to_one",
+}
+SECOND_VIEW = {
+    **FIRST_VIEW,
+    "css_width": 720,
+    "raster_width": 1440,
+    # This camera looks along -X: screen-left is +Z, not world -X.
+    "view_matrix": [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, -2, -8, 1],
+    "projection_matrix": [1, 0, 0, 0, 0, 2, 0, 0, -0.2, 0.15, -1.01, -1, 0, 0, -0.01, 0],
+    "ndc_depth": "zero_to_one",
+}
 
 
 def _content(message):
@@ -106,15 +125,18 @@ def response(body):
         assert not current
         wire = json.dumps(messages, ensure_ascii=False)
         assert FIRST not in wire and SECOND not in wire, "history leaked between pins"
+        context = comment_context(messages[last_user])
+        assert context["annotation_present"] and not context["image_attached"]
+        assert context["camera_and_viewport"]["raster_width"] == 32
+        assert "png_base64" not in wire and "thumbnail_url" not in wire
         return _text(f"{SEPARATE_PROSE}\n{MEDIA_TOKEN}")
     assert DISABLED not in text, "a disabled event reached the provider"
     follow_up = SECOND in text
     assert follow_up or FIRST in text, "unexpected comment (or self-trigger)"
     context = comment_context(messages[last_user])
     assert context["image_mode"] == "metadata-only" and context["image_attached"] is False
-    assert context["annotation_present"] is not follow_up
-    # The second comment has no camera. The latest turn context cannot reuse the previous view.
-    assert (context["camera_and_viewport"] is None) is follow_up
+    assert context["annotation_present"] is False
+    assert context["camera_and_viewport"] == (SECOND_VIEW if follow_up else FIRST_VIEW)
     turn = 2 if follow_up else 1
     target = AFTER_SECOND if follow_up else AFTER_FIRST
     if follow_up:
@@ -139,15 +161,20 @@ def response(body):
         (chair,) = [row for row in result["objects"] if row["name"].startswith("Кресло")]
         if prior_move:
             assert chair["id"] == prior_move["object_id"] and chair["position"] == AFTER_FIRST
+            view = context["camera_and_viewport"]["view_matrix"]
+            position = [
+                value - 0.25 * view[axis * 4] for axis, value in enumerate(chair["position"])
+            ]
         else:
             assert chair["position"] == START
+            position = target
         assert isinstance(result["etag"], str) and result["etag"], "missing scene revision"
         return _call(
             turn,
             MOVE,
             {
                 "object_id": chair["id"],
-                "position": target,
+                "position": position,
                 "etag": result["etag"],
             },
         )

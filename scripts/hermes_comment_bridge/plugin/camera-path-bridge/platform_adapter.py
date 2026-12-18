@@ -61,8 +61,10 @@ PLATFORM_HINT = (
     "List objects before moving; use the current ETag. The bridge writes the edit receipt; "
     "do not report edits in your own text or emit file or attachment directives. "
     "Ask a normal follow-up question if needed. Do not edit for a note or an ambiguous request. "
-    "Only the current message's camera/viewport applies to it. Attachment images are private "
-    "and not sent to Hermes; don't claim to see them."
+    "For a screen-relative move such as 'left', use only the current message's camera. "
+    "The column-major world-to-view matrix's first row gives camera-right; if the intended "
+    "direction cannot be determined, ask rather than treating it as a world axis. "
+    "Attachment images are private and not sent to Hermes; don't claim to see them."
 )
 
 
@@ -105,23 +107,53 @@ def vector(value, length):
     )
 
 
-def snapshot(message):
-    annotation = mapping(message.get("annotation"))
+def camera_metadata(source):
     data = {
         k: val
         for k in ("view_matrix", "projection_matrix")
-        if (val := vector(annotation.get(k), 16)) is not None
+        if (val := vector(source.get(k), 16)) is not None
     }
     data.update(
         {
-            k: annotation[k]
+            k: source[k]
             for k in ("css_width", "css_height", "raster_width", "raster_height")
-            if finite_number(annotation.get(k)) and 0 < annotation[k] <= 8192
+            if finite_number(source.get(k)) and 0 < source[k] <= 8192
         }
     )
-    if annotation.get("ndc_depth") in ("minus_one_to_one", "zero_to_one"):
-        data["ndc_depth"] = annotation["ndc_depth"]
+    if source.get("ndc_depth") in ("minus_one_to_one", "zero_to_one"):
+        data["ndc_depth"] = source["ndc_depth"]
     return data
+
+
+def send_time_view(message):
+    source = mapping(message.get("scene_view"))
+    if type(source.get("version")) is not int or source["version"] != 1:
+        return None
+    data = camera_metadata(source)
+    required = {
+        "view_matrix",
+        "projection_matrix",
+        "ndc_depth",
+        "css_width",
+        "css_height",
+        "raster_width",
+        "raster_height",
+    }
+    if not required <= data.keys():
+        return None
+    width, height = data["raster_width"], data["raster_height"]
+    if (
+        type(width) is not int
+        or type(height) is not int
+        or max(width, height) > 4096
+        or width * height > 12_000_000
+    ):
+        return None
+    return {"version": 1, **data}
+
+
+def annotation_view(message):
+    return camera_metadata(mapping(message.get("annotation"))) or None
 
 
 def current_record(data, thread):
@@ -142,7 +174,8 @@ def current_record(data, thread):
         or record.get("edited_at") != delivered.get("edited_at")
         or record.get("created_at") != delivered.get("created_at")
         or bool(record.get("annotation")) != event["has_annotation"]
-        or snapshot(record) != snapshot(delivered)
+        or annotation_view(record) != annotation_view(delivered)
+        or send_time_view(record) != send_time_view(delivered)
     ):
         return None
     # The public thread schema doesn't expose the publisher; check the private record separately.
@@ -165,7 +198,7 @@ def turn_text(data, thread, *, include_history):
             else None,
         },
         "message": {"id": current["id"], "body": clean_text(current["text"])},
-        "camera_and_viewport": snapshot(current) or None,
+        "camera_and_viewport": send_time_view(current) or annotation_view(current),
         "annotation_present": event["has_annotation"],
         "image_mode": IMAGE_MODE,
         "image_attached": False,
@@ -963,7 +996,8 @@ class CameraPathAdapter(BasePlatformAdapter):
                 "text": delivered["text"],
                 "created_at": delivered.get("created_at"),
                 "edited_at": delivered.get("edited_at"),
-                "annotation": snapshot(delivered) or None,
+                "annotation": annotation_view(delivered),
+                "scene_view": send_time_view(delivered),
                 "_verified_publisher": delivered["_verified_publisher"],
             },
         }

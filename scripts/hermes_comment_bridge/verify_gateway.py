@@ -24,11 +24,13 @@ from gateway_fixture import (
     DISABLED,
     FIRST,
     FIRST_REPLY,
+    FIRST_VIEW,
     MEDIA_TOKEN,
     MODEL,
     MODEL_KEY,
     SECOND,
     SECOND_REPLY,
+    SECOND_VIEW,
     SEPARATE,
     SEPARATE_REPLY,
     START,
@@ -223,10 +225,7 @@ async def first_run(desc, token, cp, project, chair, table, status, home, peer, 
         generation = status()["generation"]
         assert generation and status()["session_id"] == sid
         before = project.get().headers["etag"]
-        from verify_camera_path import attachment
-
-        frozen_view = attachment()
-        body = comments.note(FIRST, position=[1, 2, 3], annotation=frozen_view)
+        body = comments.note(FIRST, position=[1, 2, 3], scene_view=FIRST_VIEW)
         saved = project.mutate("POST", comments.CREATE, 201, json=body).json()
         route = comments.pin_thread(saved["pin"]["id"])
         first_reply = await wait_reply(project, route, 1, VERIFIED_MOVE_REPLY, peer)
@@ -254,8 +253,9 @@ async def first_run(desc, token, cp, project, chair, table, status, home, peer, 
         assert context["pin"]["id"] == saved["pin"]["id"]
         assert context["message"]["id"] == saved["message"]["id"]
         assert context["project_id"] == project.id
-        for field in ("view_matrix", "projection_matrix", "css_width", "css_height", "ndc_depth"):
-            assert context["camera_and_viewport"][field] == frozen_view[field]
+        assert context["camera_and_viewport"] == FIRST_VIEW
+        assert saved["message"]["scene_view"] == FIRST_VIEW
+        assert saved["message"]["annotation"] is None
         chair_sid = await wait_for(
             saved_session(home, VERIFIED_MOVE_REPLY), "first native session", peer
         )
@@ -300,6 +300,8 @@ async def first_run(desc, token, cp, project, chair, table, status, home, peer, 
 async def second_run(
     desc, token, cp, project, chair, table, status, home, peer, bridge, comments, first
 ):
+    from verify_camera_path import attachment
+
     sid, generation, chair_sid, route, saved, first_reply, declined = first
     async with bridge.browser(desc, token) as ws:
         assert (await bridge.answer(ws, "session.resume", session_id=sid))["session_id"] == sid
@@ -308,8 +310,10 @@ async def second_run(
         # Do not call status in the chat, which could hide a failed automatic restore.
         assert status()["generation"] == generation
         before = project.get().headers["etag"]
-        body = comments.note(SECOND)
+        body = comments.note(SECOND, scene_view=SECOND_VIEW)
         follow = project.mutate("POST", route, 201, json=body).json()
+        assert follow["message"]["scene_view"] == SECOND_VIEW
+        assert follow["message"]["annotation"] is None
         second_reply = await wait_reply(project, route, 3, VERIFIED_MOVE_REPLY, peer)
         assert (
             await wait_for(
@@ -335,6 +339,7 @@ async def second_run(
             json=comments.note(
                 SEPARATE,
                 position=[7, 8, 9],
+                annotation=attachment(),
             ),
         ).json()
         separate_route = comments.pin_thread(separate["pin"]["id"])
@@ -559,8 +564,8 @@ def main():
         source = isolate_hermes(checkout, scratch)
         run(source, scratch)
     print(
-        "PASS: real Gateway tools and two attributed Camera Path replies; same chair and session "
-        "across restart; distinct pin session; no replay, backfill, or self-trigger"
+        "PASS: real Gateway tools and replies for two text-only saved viewpoints; same chair "
+        "and session across restart; annotation metadata without image; no replay or self-trigger"
     )
 
 

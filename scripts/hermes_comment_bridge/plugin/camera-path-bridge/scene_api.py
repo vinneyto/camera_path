@@ -167,7 +167,7 @@ def _pin(raw: Any, expected_pin_id: str) -> dict:
     }
 
 
-def _camera(raw: Any) -> dict | None:
+def _camera(raw: Any, *, scene_view: bool = False) -> dict | None:
     if raw is None:
         return None
     data = _record(raw)
@@ -190,6 +190,12 @@ def _camera(raw: Any) -> dict | None:
         if value is None or type(value) not in (int, float) or not 0 < value <= limit:
             raise SceneAPIError("bad_response")
         dimensions[key] = value
+    if scene_view and (
+        type(dimensions["raster_width"]) is not int
+        or type(dimensions["raster_height"]) is not int
+        or dimensions["raster_width"] * dimensions["raster_height"] > 12_000_000
+    ):
+        raise SceneAPIError("bad_response")
     return {
         "version": 1,
         "view_matrix": view,
@@ -213,6 +219,7 @@ def _message(raw: Any) -> dict:
         "is_solution": solution,
         "author_kind": author,
         "annotation": _camera(msg.get("annotation")),
+        "scene_view": _camera(msg.get("scene_view"), scene_view=True),
         **times,
     }
 
@@ -456,6 +463,7 @@ class SceneAPI:
                 or message["text"] != text
                 or message["is_solution"]
                 or message["annotation"] is not None
+                or message["scene_view"] is not None
                 or _revision(written_etag) < _revision(etag)
             ):
                 raise SceneAPIError("bad_response")

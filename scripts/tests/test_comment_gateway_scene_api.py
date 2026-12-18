@@ -201,9 +201,17 @@ def test_read_only_routes_project_thread_and_sanitized_scene(backend):
         "image_url": SECRET_URL,
         "strokes": [[[1, 2]]],
     }
+    fake.messages[0]["scene_view"] = {
+        **fake.messages[0]["annotation"],
+        "css_width": 600,
+        "view_matrix": [3] * 16,
+    }
     thread = api.thread(PROJECT, PIN)
     assert thread["pin"]["id"] == PIN
     assert thread["messages"][0]["annotation"]["projection_matrix"] == [2] * 16
+    assert thread["messages"][0]["scene_view"]["view_matrix"] == [3] * 16
+    assert thread["messages"][0]["scene_view"]["css_width"] == 600
+    assert "strokes" not in thread["messages"][0]["scene_view"]
     scene = api.list_objects(PROJECT)
     assert scene["etag"] == '"8"'
     assert [obj["id"] for obj in scene["objects"]] == [CHAIR, TABLE]

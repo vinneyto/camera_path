@@ -139,6 +139,40 @@ def test_context_uses_matching_server_record_and_no_other_camera(bridge_module):
     assert m.turn_text(plain, thread, include_history=False) is None
 
 
+def test_send_time_view_is_independent_of_annotation_and_checked_against_private_record(
+    bridge_module,
+):
+    m = adapter_module(bridge_module)
+    identity = [int(i % 5 == 0) for i in range(16)]
+    view = {
+        "version": 1,
+        "css_width": 500,
+        "css_height": 400,
+        "raster_width": 1000,
+        "raster_height": 800,
+        "view_matrix": identity,
+        "projection_matrix": identity,
+        "ndc_depth": "minus_one_to_one",
+    }
+    annotation = {**view, "css_width": 700, "image_url": "private"}
+    data = envelope(annotation=annotation)
+    data["message"]["scene_view"] = view
+    thread = {
+        "pin": {"id": PIN},
+        "messages": [{**data["message"], "scene_view": {**view, "ignored_field": "private"}}],
+    }
+    payload = json.loads(m.turn_text(data, thread, include_history=False).split("\n", 1)[1])
+    assert payload["camera_and_viewport"] == view
+    assert payload["annotation_present"] and not payload["image_attached"]
+    thread["messages"][0]["scene_view"] = {**view, "css_width": 501}
+    assert m.turn_text(data, thread, include_history=False) is None
+    thread["messages"][0]["scene_view"] = None
+    assert m.turn_text(data, thread, include_history=False) is None
+
+    for changed in ({"version": True}, {"raster_width": 5000}, {"css_height": None}):
+        assert m.send_time_view({"scene_view": {**view, **changed}}) is None
+
+
 def test_native_route_isolated_and_literal(bridge_module):
     from gateway.platform_registry import PlatformEntry, platform_registry
     from gateway.session import build_session_key
