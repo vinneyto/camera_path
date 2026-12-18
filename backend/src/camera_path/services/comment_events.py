@@ -120,6 +120,7 @@ class CommentEvents:
                 attempts=0,
                 next_attempt_ms=message.created_at,
                 delivered_at_ms=None,
+                publisher_username=editor,
             )
         )
 

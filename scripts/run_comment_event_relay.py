@@ -16,6 +16,7 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
+from enum import Enum
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -53,10 +54,19 @@ class Settings(BaseModel):
 class Context:
     message: dict
     annotation: bytes | None
+    publisher_username: str | None = None
 
 
 class RemovedEvent(Exception):
     pass
+
+
+class BridgeResult(Enum):
+    # Private exit protocol of the owner-configured submit-card executable.
+    LEGACY_RECEIPT = 0
+    PRECLAIM_RETRY = 75
+    GATEWAY_ADMITTED = 76
+    GATEWAY_DISCARDED = 77
 
 
 def fetch(client: httpx.Client, event: Event) -> Context:
@@ -83,12 +93,11 @@ def fetch(client: httpx.Client, event: Event) -> Context:
         or bool(message.get("annotation")) != event.has_annotation
     ):
         raise ValueError("Event response does not match the delivery")
-    image = (
-        read(route + "/annotation", MAX_IMAGE_BYTES) if event.has_annotation else None
-    )
+    image = read(route + "/annotation", MAX_IMAGE_BYTES) if event.has_annotation else None
     if image is not None and not image.startswith(PNG_MAGIC):
         raise ValueError("Invalid annotation signature")
-    return Context(message, image)
+    publisher = data.get("publisher_username")
+    return Context(message, image, publisher if isinstance(publisher, str) and publisher else None)
 
 
 def process_one(inbox: Inbox, get_context, admit) -> bool:
@@ -105,14 +114,19 @@ def process_one(inbox: Inbox, get_context, admit) -> bool:
         return True
     session = inbox.claim(row)
     if session is None:
-        return True  # Operator disabled/rebound while the private read was in flight.
+        return True  # Owner disabled/rebound, or an earlier same-pin commit arrived.
     try:
-        admit(session, row.event, context, row.created_ms, row.generation)
+        result = admit(session, row.event, context, row.created_ms, row.generation)
     except (OSError, ValueError, subprocess.SubprocessError):
         # Do not retry a call that might already have admitted work to Hermes.
         inbox.uncertain(row)
     else:
-        inbox.complete(row)
+        if result is BridgeResult.PRECLAIM_RETRY:
+            inbox.retry(row, current_ms(), preclaim_refused=True)
+        elif result is BridgeResult.GATEWAY_DISCARDED:
+            inbox.retire(row, offered=True)
+        else:
+            inbox.complete(row, gateway=result is BridgeResult.GATEWAY_ADMITTED)
     return True
 
 
@@ -123,13 +137,17 @@ def send_to_bridge(
     context: Context,
     created_ms: int,
     generation: str,
-):
+) -> BridgeResult:
+    # Forward attribution only from the scoped reader's event metadata, not message content.
+    message = {key: value for key, value in context.message.items() if key != "_verified_publisher"}
+    if context.publisher_username is not None:
+        message["_verified_publisher"] = context.publisher_username
     payload = {
         "session_id": session_id,
         "generation": generation,
         "created_ms": created_ms,
         "event": event.model_dump(),
-        "message": context.message,
+        "message": message,
         "annotation_png_base64": (
             base64.b64encode(context.annotation).decode("ascii")
             if context.annotation is not None
@@ -137,7 +155,7 @@ def send_to_bridge(
         ),
     }
     # The executable is an owner-configured, trusted adapter. Never derive it or argv from an event.
-    subprocess.run(
+    result = subprocess.run(
         [executable],
         env={
             "PATH": "/usr/bin:/bin",
@@ -149,11 +167,15 @@ def send_to_bridge(
         },
         input=json.dumps(payload, ensure_ascii=False),
         text=True,
-        check=True,
+        check=False,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=30,
     )
+    try:
+        return BridgeResult(result.returncode)
+    except ValueError:
+        raise subprocess.CalledProcessError(result.returncode, result.args) from None
 
 
 class SocketServer(socketserver.ThreadingUnixStreamServer):
@@ -203,11 +225,7 @@ def listener(path: Path, handler):
     except FileNotFoundError:
         pass
     else:
-        if (
-            not stat.S_ISSOCK(old.st_mode)
-            or old.st_uid != os.geteuid()
-            or old.st_mode & 0o077
-        ):
+        if not stat.S_ISSOCK(old.st_mode) or old.st_uid != os.geteuid() or old.st_mode & 0o077:
             raise ValueError("Unsafe socket path")
         with socket.socket(socket.AF_UNIX) as probe:
             probe.settimeout(0.25)
@@ -291,11 +309,7 @@ def handler_type(inbox: Inbox, secret: bytes):
 
 def read_settings(location: Path) -> Settings:
     info = location.lstat()
-    if (
-        not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Relay settings must be an owner-private regular file")
     settings = Settings.model_validate_json(location.read_bytes())
     if (settings.camera_path_socket is None) == (settings.camera_path_url is None):
@@ -325,15 +339,9 @@ def read_settings(location: Path) -> Settings:
 
 def reader_directory(address: Path) -> None:
     if not address.is_absolute() or address.parent.resolve() != address.parent:
-        raise ValueError(
-            "Use an absolute private reader path without directory aliases"
-        )
+        raise ValueError("Use an absolute private reader path without directory aliases")
     parent = address.parent.lstat()
-    if (
-        not stat.S_ISDIR(parent.st_mode)
-        or parent.st_uid != os.geteuid()
-        or parent.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
         raise ValueError("Reader socket directory must be owner-private")
 
 
@@ -375,14 +383,8 @@ def private_reader(settings: Settings) -> httpx.Client:
 
 def serve(settings: Settings, state: Path):
     bridge = settings.bridge_executable
-    if (
-        not bridge.is_absolute()
-        or not bridge.is_file()
-        or not os.access(bridge, os.X_OK)
-    ):
-        raise ValueError(
-            "Provide the absolute path to the configured Hermes bridge executable"
-        )
+    if not bridge.is_absolute() or not bridge.is_file() or not os.access(bridge, os.X_OK):
+        raise ValueError("Provide the absolute path to the configured Hermes bridge executable")
     if not hasattr(socket, "SO_PEERCRED"):
         raise ValueError("Private relay control requires Linux peer credentials")
     stop = threading.Event()
@@ -400,9 +402,7 @@ def serve(settings: Settings, state: Path):
         with (
             listener(
                 state / "events.sock",
-                handler_type(
-                    inbox, settings.signing_secret.get_secret_value().encode()
-                ),
+                handler_type(inbox, settings.signing_secret.get_secret_value().encode()),
             ),
             listener(state / "control.sock", control_handler(inbox)),
             private_reader(settings) as client,
@@ -411,10 +411,8 @@ def serve(settings: Settings, state: Path):
                 if not process_one(
                     inbox,
                     lambda event: fetch(client, event),
-                    lambda session, event, context, created_ms, generation: (
-                        send_to_bridge(
-                            bridge, session, event, context, created_ms, generation
-                        )
+                    lambda session, event, context, created_ms, generation: send_to_bridge(
+                        bridge, session, event, context, created_ms, generation
                     ),
                 ):
                     stop.wait(0.25)
@@ -425,8 +423,9 @@ def main():
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--settings", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("status", "serve"):
-        commands.add_parser(name)
+    status = commands.add_parser("status")
+    status.add_argument("--phases", action="store_true", help="Show transport phases separately")
+    commands.add_parser("serve")
     args = parser.parse_args()
     os.umask(0o077)
     state = args.state_dir
@@ -436,11 +435,7 @@ def main():
         if args.command == "serve":
             state.mkdir(mode=0o700, exist_ok=True)
         info = state.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.geteuid()
-            or info.st_mode & 0o077
-        ):
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
             parser.error("The state directory must be owner-private and not a symlink")
         settings = read_settings(args.settings)
         if args.command == "serve":
@@ -448,9 +443,9 @@ def main():
         else:
             print(
                 json.dumps(
-                    Inbox(
-                        state / "inbox.sqlite3", settings.project_id, initialize=False
-                    ).status()
+                    Inbox(state / "inbox.sqlite3", settings.project_id, initialize=False).status(
+                        phases=args.phases
+                    )
                 )
             )
     except (OSError, ValueError, sqlite3.Error) as error:

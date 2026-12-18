@@ -208,7 +208,9 @@ across retries (including restart); receivers must deduplicate by `event_id` if 
 is lost. An outage is not a failed comment write. Exhausted rows are not retried automatically.
 
 Use the dedicated `Authorization: Bearer <read_secret>` on `GET /internal/comment-events/{event_id}`
-for `{event, message}` and on `GET /internal/comment-events/{event_id}/annotation` for the PNG.
+for `{event, message, publisher_username}` and on `GET /internal/comment-events/{event_id}/annotation`
+for the PNG. The private publisher field is the authenticated editor at submission, not the current
+configured editor. It is `null` for pre-migration events and absent from the delivery and public API.
 Reads are available once the event is first attempted, so the relay can fetch context before
 acknowledging. `message` is the current editor DTO for the exact active message, not a frozen
 copy of its text; annotation URLs in it are ordinary editor routes, never signed storage URLs.

@@ -28,3 +28,4 @@ class CommentEventRecord(Base):
     attempts: Mapped[int] = mapped_column(Integer)
     next_attempt_ms: Mapped[int] = mapped_column(BigInteger)
     delivered_at_ms: Mapped[int | None] = mapped_column(BigInteger)
+    publisher_username: Mapped[str | None] = mapped_column(Text)

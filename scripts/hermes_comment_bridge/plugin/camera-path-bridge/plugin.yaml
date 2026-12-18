@@ -1,5 +1,9 @@
 name: camera-path-bridge
-version: 0.1.0
-description: Display-only Camera Path comment acknowledgments in one opted-in Hermes conversation.
+version: 0.2.0
+description: Owner-gated Camera Path comment cards (default) or native Gateway conversations.
+# Mode changes require disable in the originally bound local chat and a fresh enable.
+# Gateway mode requires platforms.camera-path.enabled and the dedicated profile's
+# platform_toolsets.camera-path: [camera-path, no_mcp] and tools.tool_search.enabled: "off".
+# See the bridge README for the full settings and migration procedure.
 capabilities:
   - conversation.cards

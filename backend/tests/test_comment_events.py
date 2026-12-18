@@ -163,6 +163,7 @@ async def test_committed_thread_message_is_signed_over_unix_socket(rig, tmp_path
             "has_annotation": False,
         }
         assert PRIVATE_TEXT.encode() not in body
+        assert OWNER.encode() not in body and OWNER not in saved.text
         assert headers["content-type"] == "application/json"
         assert "authorization" not in headers
         attempt = headers["x-camera-path-timestamp"]
@@ -172,7 +173,11 @@ async def test_committed_thread_message_is_signed_over_unix_socket(rig, tmp_path
         signature = hmac.digest(SIGNING.encode(), f"{attempt}.{created}.".encode() + body, "sha256")
         assert headers["x-camera-path-signature"] == f"v1={signature.hex()}"
         assert read.status_code == 200
-        assert read.json() == {"event": event, "message": submitted["message"]}
+        assert read.json() == {
+            "event": event,
+            "message": submitted["message"],
+            "publisher_username": OWNER,
+        }
         assert read.headers["cache-control"] == "private, no-store"
         async with asyncio.timeout(3):
             while not (await outbox(repo))[0]["delivered_at_ms"]:
@@ -225,6 +230,7 @@ async def test_outbox_excludes_replays_stale_failed_other_editor_and_legacy(rig,
     failed = await submit(client, thread, owner, message(), tag)
     assert failed.status_code == 500
     assert PRIVATE_TEXT not in failed.text and PRIVATE_TEXT not in caplog.text
+    assert OWNER not in failed.text and OWNER not in caplog.text
     assert await outbox(repo) == [initial_row]
     state = await client.get(thread, headers=owner)
     assert state.json() == unchanged and state.headers["etag"] == tag
@@ -597,21 +603,23 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             monkeypatch.delenv("CAMERA_PATH_COMMENT_EVENTS", raising=False)
         else:
             monkeypatch.setenv("CAMERA_PATH_COMMENT_EVENTS", json.dumps(event_config))
-        return create_app(Settings(
-            _env_file=None,
-            environment="production",
-            database_url=f"sqlite+aiosqlite:///{tmp_path / 'production.sqlite3'}",
-            library_directory=tmp_path / "library",
-            image_generation_provider="none",
-            jwt_secret=JWT,
-            auth_second_factor="authentik",
-            auth_authentik_issuer="https://idp.example.invalid/application/o/camera-path/",
-            auth_authentik_redirect_uri="https://scene.example.invalid/api/v1/auth/authentik/callback",
-            auth_authentik_client_id="test-client",
-            auth_authentik_client_secret="test-client-secret",
-            auth_authentik_subject="test-subject",
-            auth_authentik_editor=OWNER,
-        ))
+        return create_app(
+            Settings(
+                _env_file=None,
+                environment="production",
+                database_url=f"sqlite+aiosqlite:///{tmp_path / 'production.sqlite3'}",
+                library_directory=tmp_path / "library",
+                image_generation_provider="none",
+                jwt_secret=JWT,
+                auth_second_factor="authentik",
+                auth_authentik_issuer="https://idp.example.invalid/application/o/camera-path/",
+                auth_authentik_redirect_uri="https://scene.example.invalid/api/v1/auth/authentik/callback",
+                auth_authentik_client_id="test-client",
+                auth_authentik_client_secret="test-client-secret",
+                auth_authentik_subject="test-subject",
+                auth_authentik_editor=OWNER,
+            )
+        )
 
     async with await start_relay(relay_path, receive):
         disabled = production()
@@ -627,9 +635,9 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             with pytest.raises(httpx.ConnectError):
                 async with private_http(read_path) as private:
                     await private.get("/")
-            assert (await submit(
-                public, pins_path(scoped) + "/thread", editor, message(first=True)
-            )).status_code == 201
+            assert (
+                await submit(public, pins_path(scoped) + "/thread", editor, message(first=True))
+            ).status_code == 201
             assert await outbox(repo) == [] and packets.empty()
 
         app = production(raw)
@@ -638,9 +646,9 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             assert stat.S_ISSOCK(mode.st_mode) and stat.S_IMODE(mode.st_mode) == 0o600
             assert mode.st_uid == os.geteuid()
             assert (await public.get("/api/v1/openapi.json")).json() == openapi
-            assert (await submit(
-                public, pins_path(outside) + "/thread", editor, message(first=True)
-            )).status_code == 201
+            assert (
+                await submit(public, pins_path(outside) + "/thread", editor, message(first=True))
+            ).status_code == 201
             png, data = annotation()
             saved = await submit(
                 public, pins_path(scoped) + "/thread", editor, message(first=True, annotation=data)
@@ -648,7 +656,11 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             assert saved.status_code == 201, saved.text
             event, result = await asyncio.wait_for(packets.get(), 4)
             assert event["project_id"] == scoped.id
-            assert result.json() == {"event": event, "message": saved.json()["message"]}
+            assert result.json() == {
+                "event": event,
+                "message": saved.json()["message"],
+                "publisher_username": OWNER,
+            }
             path = f"/internal/comment-events/{event['event_id']}"
             for suffix in ("", "/annotation"):
                 for credentials in ({}, reader, editor):
@@ -667,6 +679,7 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             assert (await private.post(path, headers=reader)).status_code == 405
             thread = f"{pins_path(scoped)}/{event['pin_id']}/thread"
             assert (await public.get(thread, headers=reader)).status_code == 401
+            assert OWNER not in (await public.get(thread, headers=editor)).text
             active_repo = app.state.project_repository
             async with asyncio.timeout(3):
                 while not (await outbox(active_repo))[0]["delivered_at_ms"]:
@@ -674,8 +687,11 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
             assert len(await outbox(active_repo)) == 1
 
         assert not read_path.exists()
-        async with public_http(production(raw)), private_http(read_path) as private:
-            assert (await private.get(path, headers=reader)).json()["event"] == event
+        rotated = production(raw | {"editor_username": OTHER})
+        async with public_http(rotated), private_http(read_path) as private:
+            historical = await private.get(path, headers=reader)
+            assert historical.json()["event"] == event
+            assert historical.json()["publisher_username"] == OWNER
             assert (await private.get(path + "/annotation", headers=reader)).content == png
         assert not read_path.exists() and packets.empty()
         rescoped = production(raw | {"project_id": str(outside.id)})
@@ -690,13 +706,13 @@ async def test_production_public_tcp_and_private_uds_across_restart(tmp_path, so
         repo = disabled.state.project_repository
         async with public_http(disabled) as public:
             async with repo.session_factory.begin() as session:
-                await session.execute(text(
-                    "UPDATE comment_event_outbox SET delivered_at_ms=NULL, next_attempt_ms=0"
-                ))
+                await session.execute(
+                    text("UPDATE comment_event_outbox SET delivered_at_ms=NULL, next_attempt_ms=0")
+                )
             before = await outbox(repo)
-            assert (await submit(
-                public, pins_path(scoped) + "/thread", editor, message(first=True)
-            )).status_code == 201
+            assert (
+                await submit(public, pins_path(scoped) + "/thread", editor, message(first=True))
+            ).status_code == 201
             await asyncio.sleep(POLL_SECONDS * 2)
             assert (await public.get(path, headers=reader)).status_code == 404
             assert await outbox(repo) == before
