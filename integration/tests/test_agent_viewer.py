@@ -43,9 +43,19 @@ def test_agent_viewer_browser(editor):
     frontend = ROOT / "frontend"
     with (editor.directory / "next-viewer.log").open("w+") as log:
         process = subprocess.Popen(
-            ["node", "node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1",
-             "--port", str(port)],
-            cwd=frontend, env=env, stdout=log, stderr=subprocess.STDOUT,
+            [
+                "node",
+                "node_modules/next/dist/bin/next",
+                "dev",
+                "--hostname",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            cwd=frontend,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
         )
         try:
             deadline = time.monotonic() + 90
@@ -60,8 +70,11 @@ def test_agent_viewer_browser(editor):
             else:
                 pytest.fail("Next.js startup timed out")
             subprocess.run(
-                ["node", "scripts/agent-viewer-browser.mjs"], cwd=frontend,
-                env=env, check=True, timeout=360,
+                ["node", "scripts/agent-viewer-browser.mjs"],
+                cwd=frontend,
+                env=env,
+                check=True,
+                timeout=360,
             )
         finally:
             process.terminate()
