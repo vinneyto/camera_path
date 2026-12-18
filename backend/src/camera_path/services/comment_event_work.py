@@ -39,7 +39,10 @@ LIGHT = TypeAdapter(SceneLight)
 # This is Camera Path's scope, not something inferred from the model's wording.
 # Store it in the plain-text reply so every reader, including later context, sees it.
 # This exact text is part of the v3 receipt; keep it stable across retries.
-TEXT_ONLY_NOTICE = "Camera Path: No scene changes were made by this run.\nUnverified model text:\n\n"
+TEXT_ONLY_NOTICE = (
+    "Camera Path: No scene changes were made by this run.\n"
+    "Unverified model text:\n\n"
+)
 
 
 class WorkRequest(BaseModel):

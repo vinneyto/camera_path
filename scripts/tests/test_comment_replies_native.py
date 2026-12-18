@@ -48,6 +48,7 @@ def load_camera_path_http(root, monkeypatch):
 @contextmanager
 def observe_http(server_type, address, forward):
     """Test-only observer; forward() binds an exact upstream and allows only fixture routes."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format, *args):
             pass  # Never log private requests or context.
@@ -119,13 +120,23 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
     origin = httpx.URL(gateway.base)
     assert origin.scheme == "http" and origin.host == "127.0.0.1" and origin.port
     assert origin.raw_path == b"/" and not origin.userinfo and not origin.fragment
-    runs_http = observers.enter_context(httpx.Client(
-        base_url=origin, trust_env=False, follow_redirects=False, timeout=1.5,
-    ))
-    work_http = observers.enter_context(httpx.Client(
-        base_url="http://localhost", transport=httpx.HTTPTransport(uds=str(reader), trust_env=False),
-        trust_env=False, follow_redirects=False, timeout=2,
-    ))
+    runs_http = observers.enter_context(
+        httpx.Client(
+            base_url=origin,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=1.5,
+        )
+    )
+    work_http = observers.enter_context(
+        httpx.Client(
+            base_url="http://localhost",
+            transport=httpx.HTTPTransport(uds=str(reader), trust_env=False),
+            trust_env=False,
+            follow_redirects=False,
+            timeout=2,
+        )
+    )
     admissions, callbacks = {}, {}
     dropped_admission = Event()
 
@@ -137,7 +148,8 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
     def admission_state(event_id):
         (row,) = database_rows(
             "SELECT attempts,hermes_run_id,delivered_at_ms,work_started_at_ms "
-            "FROM comment_event_outbox WHERE event_id=?", (event_id,),
+            "FROM comment_event_outbox WHERE event_id=?",
+            (event_id,),
         )
         return row
 
@@ -173,24 +185,35 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         match = re.fullmatch(r"/internal/comment-events/([0-9a-f-]{36})/work/start", path)
         assert match is not None
         assert headers["Authorization"] == f"Bearer {worker}"
-        response = work_http.post(path, content=body, headers={
-            "Authorization": headers["Authorization"], "Content-Type": headers["Content-Type"],
-        })
+        response = work_http.post(
+            path,
+            content=body,
+            headers={
+                "Authorization": headers["Authorization"],
+                "Content-Type": headers["Content-Type"],
+            },
+        )
         event_id = match[1]
         if response.status_code == 425:
             assert response.headers["Retry-After"] == "1"
             assert response.json() == {"detail": "admission_pending"}
         else:
             assert response.status_code == 200 and response.json()["state"] == "started"
-        callbacks.setdefault(event_id, []).append((
-            json.loads(body)["run_id"], response.status_code, admission_state(event_id),
-        ))
+        callbacks.setdefault(event_id, []).append(
+            (
+                json.loads(body)["run_id"],
+                response.status_code,
+                admission_state(event_id),
+            )
+        )
         return response
 
     _, runs_port = observers.enter_context(
         observe_http(ThreadingHTTPServer, ("127.0.0.1", 0), runs_forward)
     )
-    observers.enter_context(observe_http(ThreadingUnixStreamServer, str(observed_reader), work_forward))
+    observers.enter_context(
+        observe_http(ThreadingUnixStreamServer, str(observed_reader), work_forward)
+    )
     backend = backend_type(directory)
     backend.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
         {
@@ -291,13 +314,17 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         answer = "В этой сцене объект называется East camera fixture."
         question = "Что именно нужно уточнить про West camera fixture?"
         enqueue(a, first, obj_a, obj_b, {"kind": "result", "text": answer})
-        assert dropped_admission.wait(4), "Hermes did not accept the first real POST before response loss"
+        assert dropped_admission.wait(4), (
+            "Hermes did not accept the first real POST before response loss"
+        )
         west = enqueue(b, second, obj_b, obj_a, {"kind": "clarification", "text": question})
         # The real provider fixture already observed the committed In progress status.
         wait_for(
-            lambda: len(inferred) == 2, "two native inferences, including the lost-202 run", timeout=20,
+            lambda: len(inferred) == 2,
+            "two native inferences, including the lost-202 run",
+            timeout=20,
         )
-        (lost_event, _, _, _, original_run, _), = (
+        ((lost_event, _, _, _, original_run, _),) = (
             row for row in run_rows() if row[3] == cases[first]["message_id"]
         )
         initial, retry = admissions[lost_event]

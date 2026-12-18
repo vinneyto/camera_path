@@ -4,10 +4,13 @@
 
 The v3 Camera Path reply path needs the credential-bound Hermes Runs task policy
 and context loader. The stock pin below does not implement that policy. Test in
-an isolated source archive with the combined `private-runs-context.patch`
+an isolated source archive with the standalone `private-runs-context-revised.patch`
 applied to exactly `364f6582025d4c9c85690e1030924699f175b02d`, not in an installed
-checkout. Use the revision of the patch whose bounded work-start retries cover
-the first Camera Path outbox retry (due at five seconds) and receipt commit.
+checkout. The qualification patch has SHA-256
+`2359d4fd98d428738fd1936c1632ab3d13c855bae113b5e707edd07f96ddf26f`.
+Its bounded work-start retries cover the first Camera Path outbox retry (due at
+five seconds) and receipt commit. The Hermes patch is a separate artifact;
+this Camera Path checkout does not install it or activate the handler.
 Keep production credentials and both Hermes state directories out of
 the test. Camera Path and Hermes share a disposable owner-private Unix socket;
 its filesystem pathname must fit the OS limit.
