@@ -23,6 +23,9 @@ pytestmark = pytest.mark.skipif(
 )
 TASK = "Use the Camera Path comment task handler for this committed comment."
 REPLY_NOTICE = "Camera Path: No scene changes were made by this run.\nUnverified model text:\n\n"
+# Qualification boundary, not a configurable delay in either service. Start
+# measuring at the first real 425, after Hermes has started its claim window.
+READINESS_SECONDS = 14
 
 
 def wait_for(check, description, timeout=60):
@@ -102,7 +105,10 @@ if os.getenv("CP337_TEST_PRIVATE_RUNS") == "1":
     from tests.gateway.test_private_task_runs import configure_work, runtime  # noqa: F401
 
 
-def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monkeypatch, observers):
+@pytest.mark.parametrize("past_readiness", [False, True], ids=["early-replay", "late-replay"])
+def test_real_comment_claim_and_reply_with_private_runs(
+    runtime, tmp_path, monkeypatch, observers, past_readiness,
+):
     start, profile, producer = runtime
     root = Path(__file__).resolve().parents[2]
     backend_type = load_camera_path_http(root, monkeypatch)
@@ -138,7 +144,11 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         )
     )
     admissions, callbacks = {}, {}
+    first_pending_at = {}
+    lost_event = None
     dropped_admission = Event()
+    allow_replay = Event()
+    deferred_replays = []
 
     def database_rows(statement, parameters=()):
         path = (directory / "db.sqlite3").as_uri() + "?mode=ro"
@@ -154,6 +164,7 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         return row
 
     def runs_forward(method, path, headers, body):
+        nonlocal lost_event
         assert headers["Authorization"] == f"Bearer {producer}"
         allowed = {"Authorization": headers["Authorization"]}
         if method == "GET":
@@ -167,14 +178,21 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         event_id = ids["event_id"]
         key = headers["Idempotency-Key"]
         assert key == f"camera-path.comment.v1:{event_id}"
+        if past_readiness and event_id == lost_event and not allow_replay.is_set():
+            # Simulate the eligible replay not reaching Hermes while other work
+            # is outstanding. Return immediately within the real send deadline;
+            # neither the Hermes listener nor the work-start socket is gated.
+            assert admission_state(event_id)[1:] == (None, None, None)
+            deferred_replays.append((key, body))
+            return httpx.Response(503)
         allowed.update({"Idempotency-Key": key, "Content-Type": headers["Content-Type"]})
         response = runs_http.post(path, headers=allowed, content=body)
         assert response.status_code == 202
         receipt = response.json()
         assert re.fullmatch(r"run_[0-9a-f]{32}", receipt["run_id"])
-        lose_response = not admissions
         admissions.setdefault(event_id, []).append((key, body, receipt))
-        if lose_response:
+        if lost_event is None:
+            lost_event = event_id
             assert admission_state(event_id) == (1, None, None, None)
             dropped_admission.set()
             return None
@@ -197,6 +215,7 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         if response.status_code == 425:
             assert response.headers["Retry-After"] == "1"
             assert response.json() == {"detail": "admission_pending"}
+            first_pending_at.setdefault(event_id, time.monotonic())
         else:
             assert response.status_code == 200 and response.json()["state"] == "started"
         callbacks.setdefault(event_id, []).append(
@@ -229,6 +248,7 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
     cases = {}
     inferred = []
     release_model = Event()
+    release_queued_model = Event()
 
     def reply_from_model(record):
         request = record["body"]
@@ -250,12 +270,13 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         assert "PRIVATE-UNRELATED-MEMORY" not in json.dumps(request)
         assert producer not in json.dumps(request) and worker not in json.dumps(request)
         inferred.append(text)
-        assert release_model.wait(15)
+        gate = release_queued_model if case["queued"] else release_model
+        assert gate.wait(60)
         return Text(json.dumps(case["proposal"], ensure_ascii=False))
 
     profile.srv.reset(script=reply_from_model, aux=reply_from_model, api_key=profile.provider_key)
 
-    def enqueue(project, text, own, other, proposal, *, pin_id=None, history=()):
+    def enqueue(project, text, own, other, proposal, *, pin_id=None, history=(), queued=False):
         view = scene_view(len(cases) + 2)
         committed = Event()
         case = cases[text] = {
@@ -265,6 +286,7 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
             "other": other,
             "history": list(history),
             "proposal": proposal,
+            "queued": queued,
         }
         path = "/comment-pins/thread" if pin_id is None else f"/comment-pins/{pin_id}/thread"
         body = {"text": text, "client_message_id": str(uuid4()), "scene_view": view}
@@ -317,25 +339,67 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
         assert dropped_admission.wait(4), (
             "Hermes did not accept the first real POST before response loss"
         )
-        west = enqueue(b, second, obj_b, obj_a, {"kind": "clarification", "text": question})
+        assert lost_event is not None
+        original_run = admissions[lost_event][0][2]["run_id"]
+        west = enqueue(
+            b, second, obj_b, obj_a, {"kind": "clarification", "text": question},
+            queued=past_readiness,
+        )
+        if past_readiness:
+            wait_for(
+                lambda: deferred_replays and second in inferred and lost_event in first_pending_at,
+                "an eligible but deferred replay, a real pending claim, and the queued West inference",
+                timeout=25,
+            )
+            wait_for(
+                lambda: time.monotonic() >= first_pending_at[lost_event] + READINESS_SECONDS,
+                "the end of the original Hermes readiness window",
+                timeout=READINESS_SECONDS + 2,
+            )
+            assert admission_state(lost_event)[1:] == (None, None, None)
+            assert len(admissions[lost_event]) == 1 and inferred == [second]
+            waiting = backend.request("GET", cases[first]["thread"]).json()
+            assert waiting["pin"]["status"] == "not_in_progress"
+            assert [m["id"] for m in waiting["messages"]] == [cases[first]["message_id"]]
+            allow_replay.set()
+            release_queued_model.set()
+
+        def inference_or_lost_settlement():
+            if first in inferred and second in inferred:
+                return True
+            ((saved_run, settlement),) = database_rows(
+                "SELECT hermes_run_id,hermes_settlement FROM comment_event_outbox WHERE event_id=?",
+                (lost_event,),
+            )
+            if settlement is not None:
+                # Fail at the actual lost-reply boundary, rather than a generic
+                # waiting timeout on a runtime that only replays the old failed run.
+                observed = admissions[lost_event]
+                pytest.fail(
+                    f"Lost-202 run settled as {settlement!r} before inference; "
+                    f"same run after replay={saved_run == original_run}, "
+                    f"exact upstream replay={len(observed) == 2 and observed[0][:2] == observed[1][:2]}, "
+                    f"producer deferrals={len(deferred_replays)}, "
+                    f"work statuses={[status for _, status, _ in callbacks.get(lost_event, [])]}"
+                )
+
         # The real provider fixture already observed the committed In progress status.
         wait_for(
-            lambda: len(inferred) == 2,
+            inference_or_lost_settlement,
             "two native inferences, including the lost-202 run",
-            timeout=20,
-        )
-        ((lost_event, _, _, _, original_run, _),) = (
-            row for row in run_rows() if row[3] == cases[first]["message_id"]
+            timeout=65 if past_readiness else 20,
         )
         initial, retry = admissions[lost_event]
         assert initial[:2] == retry[:2]
         assert initial[2]["run_id"] == retry[2]["run_id"] == original_run
         assert initial[2]["replayed"] is False and retry[2]["replayed"] is True
+        assert all(request == initial[:2] for request in deferred_replays)
         *pending, started = callbacks[lost_event]
-        assert pending and pending[0] == (original_run, 425, (1, None, None, None))
+        assert pending and pending[0][2][1:] == (None, None, None)
         assert all(run == original_run and status == 425 for run, status, _ in pending)
         run, status, (attempts, saved_run, delivered, work_started) = started
-        assert (run, status, attempts, saved_run) == (original_run, 200, 2, original_run)
+        assert (run, status, saved_run) == (original_run, 200, original_run)
+        assert attempts == 2 + len(deferred_replays)
         assert delivered is not None and work_started is not None and delivered <= work_started
         assert inferred.count(first) == 1
         release_model.set()
@@ -383,22 +447,24 @@ def test_real_comment_claim_and_reply_with_private_runs(runtime, tmp_path, monke
             headers={"Authorization": f"Bearer {producer}"},
         ) as client:
             for event_id, project_id, pin_id, message_id, run_id, _ in receipts:
+                key, body, _ = admissions[event_id][0]
+                ids = {"event_id": event_id, "project_id": project_id,
+                       "pin_id": pin_id, "message_id": message_id}
+                assert json.loads(body)["task"] == ids
                 request = client.post(
                     "/v1/runs",
-                    json={
-                        "input": TASK,
-                        "task": {
-                            "event_id": event_id,
-                            "project_id": project_id,
-                            "pin_id": pin_id,
-                            "message_id": message_id,
-                        },
-                    },
-                    headers={"Idempotency-Key": f"camera-path.comment.v1:{event_id}"},
+                    content=body,
+                    headers={"Idempotency-Key": key, "Content-Type": "application/json"},
                 )
                 assert request.status_code == 202
                 assert request.json()["run_id"] == run_id and request.json()["replayed"] is True
+                response = client.get(f"/v1/runs/{run_id}")
+                assert response.status_code == 200
+                completed = response.json()
+                assert completed["run_id"] == run_id and completed["status"] == "completed"
+                assert completed["completed"] is True
         assert len(profile.srv.requests) == 3 and run_rows() == receipts
     finally:
         release_model.set()
+        release_queued_model.set()
         backend.close()

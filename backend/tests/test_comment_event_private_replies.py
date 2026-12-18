@@ -343,8 +343,9 @@ async def test_private_status_and_proposal_failures_stop_without_writing(
                 )
 
 
+@pytest.mark.parametrize("defer_replay", [False, True], ids=["early-replay", "deferred-replay"])
 async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
-    rig, tmp_path, sockets, monkeypatch,
+    rig, tmp_path, sockets, monkeypatch, defer_replay,
 ):
     repo, project, _, _, editor = rig
     clock = comment_events.now_ms() + 10_000
@@ -358,7 +359,11 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
         assert headers["authorization"] == f"Bearer {PRODUCER}"
         if line.startswith("POST "):
             posts.append((headers["idempotency-key"], body))
-            return b"" if len(posts) == 1 else accepted(run, replayed=True)
+            if len(posts) == 1:
+                return b""
+            if defer_replay and len(posts) == 2:
+                return runs_response(503, b'{}')
+            return accepted(run, replayed=True)
         assert line == f"GET /v1/runs/{run} HTTP/1.1"
         polls.append(line)
         if len(polls) == 1:
@@ -392,8 +397,21 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
             private_http(sockets) as uds,
         ):
             assert await events.dispatch_once(hermes)
+            if defer_replay:
+                (deferred,) = await outbox(repo)
+                assert deferred["attempts"] == 2
+                assert deferred["hermes_run_id"] is None and deferred["delivered_at_ms"] is None
+                assert deferred["hermes_settlement"] is None
+                pending = await uds.post(work_path(lost) + "/start", headers=bearer(WORKER),
+                                         json={"run_id": run})
+                assert pending.status_code == 425
+                assert not await events.dispatch_once(hermes)
+                assert not await events.settle_once(hermes, work)
+                assert not polls
+                clock = deferred["next_attempt_ms"]
+                assert await events.dispatch_once(hermes)
             (admitted,) = await outbox(repo)
-            assert admitted["hermes_run_id"] == run and admitted["attempts"] == 2
+            assert admitted["hermes_run_id"] == run and admitted["attempts"] == 2 + defer_replay
             claim = await uds.post(work_path(lost) + "/start", headers=bearer(WORKER),
                                    json={"run_id": run})
             assert claim.status_code == 200
@@ -433,5 +451,6 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
             assert contents["messages"][-1]["author_kind"] == "local_agent"
         (recovered,) = await outbox(repo)
         assert recovered["hermes_settlement"] == "settled"
-        assert recovered["hermes_run_id"] == run and recovered["attempts"] == 2
-    assert len(posts) == len(polls) == 2 and posts[0] == posts[1]
+        assert recovered["hermes_run_id"] == run and recovered["attempts"] == admitted["attempts"]
+    assert len(polls) == 2 and len(posts) == 2 + defer_replay
+    assert all(post == posts[0] for post in posts)

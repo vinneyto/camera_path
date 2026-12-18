@@ -6,11 +6,16 @@ The v3 Camera Path reply path needs the credential-bound Hermes Runs task policy
 and context loader. The stock pin below does not implement that policy. Test in
 an isolated source archive with the standalone `private-runs-context-revised.patch`
 applied to exactly `364f6582025d4c9c85690e1030924699f175b02d`, not in an installed
-checkout. The qualification patch has SHA-256
+checkout. The baseline patch has SHA-256
 `2359d4fd98d428738fd1936c1632ab3d13c855bae113b5e707edd07f96ddf26f`.
-Its bounded work-start retries cover the first Camera Path outbox retry (due at
-five seconds) and receipt commit. The Hermes patch is a separate artifact;
-this Camera Path checkout does not install it or activate the handler.
+It covers a lost 202 when the first retry arrives on time (`early-replay`). It
+does not pass `late-replay`: the exact replay returns the original run ID, but
+Camera Path settles `run_failed` without an inference or reply for that event.
+To qualify both cases, use the same command with `PATCHED_HERMES` pointing to an
+isolated archive containing the private Runs patch and the same-ID resumption
+fix for expired pre-inference 425 claims. Use `-k late-replay` to run just the
+regression. The Hermes patches are separate artifacts; this Camera Path
+checkout does not install them or activate the handler.
 Keep production credentials and both Hermes state directories out of
 the test. Camera Path and Hermes share a disposable owner-private Unix socket;
 its filesystem pathname must fit the OS limit.
@@ -39,13 +44,29 @@ observers forward only to that loopback Runs listener and that disposable Unix
 socket. The first admission reaches real Hermes, but its HTTP 202 is dropped
 before it reaches Camera Path. The test reads the durable outbox and observes
 real Hermes callbacks: 425 before receipt, then 200 after retransmission with
-identical bytes and key, original run ID and `replayed: true`. It checks one
-inference and one attributed same-thread reply for the recovered run. Coverage
+identical bytes and key, original run ID and `replayed: true`. In `late-replay`,
+the producer-side observer returns a temporary 503 for eligible replays instead
+of holding a request past Camera Path's two-second send deadline. It opens the
+gate only after another queued comment has reached inference and at least 14
+seconds have elapsed since the first real 425, with no first-event receipt or
+inference. The work socket is not gated; this models the effect of backlog on
+replay, not an assertion about outbox ordering. The original run must then
+complete with one inference and one attributed same-thread reply. Coverage
 also includes In progress at inference time, isolation across two projects,
 saved view and history, a follow-up after clarification, and unchanged scenes
 even when the model claims it made an edit. Answers and clarifications must
 include Camera Path's plain-text notice that the run made no scene changes.
 The test does not activate the production trigger or inspect attachments.
+
+For the Camera Path-only layer, run from `backend/`:
+
+```bash
+uv run --offline --locked --extra aws pytest -q tests/test_comment_event_private_replies.py
+```
+
+The deferred-replay case advances the producer clock across persisted retries
+and verifies the 503 leaves no receipt, work stays pending, and the next attempt
+uses the original request bytes and key. It does not simulate Hermes expiry.
 
 ## Stock precondition (#335)
 
