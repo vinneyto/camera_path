@@ -348,7 +348,7 @@ def test_real_comment_claim_and_reply_with_private_runs(
         if past_readiness:
             wait_for(
                 lambda: deferred_replays and second in inferred and lost_event in first_pending_at,
-                "an eligible but deferred replay, a real pending claim, and the queued West inference",
+                "deferred replay, pending claim, and West inference",
                 timeout=25,
             )
             wait_for(
@@ -375,10 +375,11 @@ def test_real_comment_claim_and_reply_with_private_runs(
                 # Fail at the actual lost-reply boundary, rather than a generic
                 # waiting timeout on a runtime that only replays the old failed run.
                 observed = admissions[lost_event]
+                exact_replay = len(observed) == 2 and observed[0][:2] == observed[1][:2]
                 pytest.fail(
                     f"Lost-202 run settled as {settlement!r} before inference; "
                     f"same run after replay={saved_run == original_run}, "
-                    f"exact upstream replay={len(observed) == 2 and observed[0][:2] == observed[1][:2]}, "
+                    f"exact upstream replay={exact_replay}, "
                     f"producer deferrals={len(deferred_replays)}, "
                     f"work statuses={[status for _, status, _ in callbacks.get(lost_event, [])]}"
                 )
