@@ -1,5 +1,5 @@
 import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-load-progress";
-import type { Intersection, Object3D, Ray } from "three";
+import type { Camera, Intersection, Object3D, Ray, Scene } from "three";
 
 import type {
   GaussianCloudSource,
@@ -56,6 +56,8 @@ export interface GaussianCloudInstance {
 }
 
 export interface GaussianRenderingBackend {
+  /** Fully render a static viewer frame, including asynchronous GPU sorting. */
+  renderStillFrame?(scene: Scene, camera: Camera): Promise<void>;
   /** Caller owns an isolated six-face float32 scene-depth capture. */
   createDepthCapture?(
     faceSize: number,

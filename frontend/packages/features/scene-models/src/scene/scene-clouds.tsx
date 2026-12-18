@@ -13,6 +13,7 @@ import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
 
 interface SceneCloudsProps {
+  readOnly?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
   clouds: SceneObject[];
@@ -40,6 +41,7 @@ const ROOT_ROTATION = new Quaternion();
 
 export function SceneClouds({
   clouds,
+  readOnly = false,
   transformInteraction,
   transformEditable = false,
   preview,
@@ -92,41 +94,45 @@ export function SceneClouds({
   }
   // A resource keeps one React/R3F owner throughout preview -> saved cloud.
   // Mounting a second primitive for the same object loses R3F pointer registration.
-  return entries.map(({ cloud, resourceKey, preview }) => {
-    const Component = cloud.primitive
-      ? PrimitiveSceneObject
-      : cloud.format === "glb"
-        ? GlbSceneObject
-        : CloudSceneObject;
-    return (
-      <Component
-        key={resourceKey ?? cloud.id}
-        cloud={cloud}
-        worldMatrix={transforms.get(cloud.id)!.matrix}
-        parentMatrix={
-          cloud.parent_id
-            ? transforms.get(cloud.parent_id)!.matrix
-            : ROOT_MATRIX
-        }
-        parentRotation={
-          cloud.parent_id
-            ? transforms.get(cloud.parent_id)!.rotation
-            : ROOT_ROTATION
-        }
-        transformInteraction={transformInteraction}
-        transformEditable={!preview && transformEditable}
-        effectiveVisible={transforms.get(cloud.id)!.visible}
-        hoverable={!preview}
-        selectable={!preview}
-        resourceKey={resourceKey}
-        raycastable={
-          !preview && transforms.get(cloud.id)!.visible && interactive
-        }
-        onReady={preview ? undefined : (surface) => onReady(cloud.id, surface)}
-        onLoading={preview ? undefined : () => onLoading(cloud.id)}
-        onError={preview ? undefined : (error) => onError(cloud.id, error)}
-        {...(preview ? {} : surfaceEvents)}
-      />
-    );
-  });
+  return entries
+    .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
+    .map(({ cloud, resourceKey, preview }) => {
+      const Component = cloud.primitive
+        ? PrimitiveSceneObject
+        : cloud.format === "glb"
+          ? GlbSceneObject
+          : CloudSceneObject;
+      return (
+        <Component
+          key={resourceKey ?? cloud.id}
+          cloud={cloud}
+          worldMatrix={transforms.get(cloud.id)!.matrix}
+          parentMatrix={
+            cloud.parent_id
+              ? transforms.get(cloud.parent_id)!.matrix
+              : ROOT_MATRIX
+          }
+          parentRotation={
+            cloud.parent_id
+              ? transforms.get(cloud.parent_id)!.rotation
+              : ROOT_ROTATION
+          }
+          transformInteraction={transformInteraction}
+          transformEditable={!preview && transformEditable}
+          effectiveVisible={transforms.get(cloud.id)!.visible}
+          hoverable={!preview && !readOnly}
+          selectable={!preview && !readOnly}
+          resourceKey={resourceKey}
+          raycastable={
+            !preview && transforms.get(cloud.id)!.visible && interactive
+          }
+          onReady={
+            preview ? undefined : (surface) => onReady(cloud.id, surface)
+          }
+          onLoading={preview ? undefined : () => onLoading(cloud.id)}
+          onError={preview ? undefined : (error) => onError(cloud.id, error)}
+          {...(preview ? {} : surfaceEvents)}
+        />
+      );
+    });
 }

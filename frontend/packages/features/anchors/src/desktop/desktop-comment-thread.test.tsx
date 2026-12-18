@@ -24,6 +24,7 @@ import {
 } from "@camera-path/store";
 import type {
   CommentPin,
+  CommentSceneView,
   CommentAnnotationCreate,
   CommentThread,
   CommentThreadMessage,
@@ -41,6 +42,7 @@ import {
 } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { PerspectiveCamera, Vector3 } from "three";
+import { readSceneFrameMetadata } from "@camera-path/scene-runtime/viewport/read-scene-frame-metadata";
 import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
@@ -104,12 +106,16 @@ function Scene({
   captureGate,
   capturedMarkerX,
   alwaysReframe,
+  captureMetadata,
+  poseX,
 }: {
   observePins: boolean;
   capture: boolean;
   captureGate?: Promise<void>;
   capturedMarkerX?: number;
   alwaysReframe: boolean;
+  captureMetadata: boolean;
+  poseX: number;
 }) {
   useProjectUpdates(projectId, true);
   const frame = useDesktopCommentFrame();
@@ -117,7 +123,7 @@ function Scene({
   const pins = useCommentPins(observePins);
   const conversion = useConvertSceneMarker();
   const camera = new PerspectiveCamera(55, 800 / 600, 0.1, 100);
-  camera.position.set(2, 0, 6);
+  camera.position.set(poseX, 0, 6);
   camera.lookAt(2, 0, 0);
   camera.updateMatrixWorld();
   applyCameraViewOffset(
@@ -145,8 +151,9 @@ function Scene({
       1) *
     400;
   useLayoutEffect(() => {
-    if (!capture) return;
+    if (!capture && !captureMetadata) return;
     return frameCapture.connect(() => {
+      if (!capture) return;
       const accept = () =>
         frameCapture.accept(() => ({
           css_width: 500,
@@ -178,7 +185,15 @@ function Scene({
       if (captureGate) void captureGate.then(accept);
       else accept();
     });
-  }, [capture, captureGate, capturedMarkerX, frameCapture]);
+  }, [capture, captureGate, capturedMarkerX, captureMetadata, frameCapture]);
+  useLayoutEffect(() => {
+    if (!captureMetadata) return;
+    const rendered = document.createElement("canvas");
+    rendered.width = 1600;
+    rendered.height = 1200;
+    rendered.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
+    frameCapture.recordView(readSceneFrameMetadata(rendered, camera));
+  });
   return (
     <>
       <button
@@ -221,7 +236,9 @@ function setup({
   captureGate = undefined as Promise<void> | undefined,
   capturedMarkerX = undefined as number | undefined,
   alwaysReframe = false,
+  captureMetadata = false,
 } = {}) {
+  let poseX = 2;
   let revision = 4;
   let nextError:
     "unsent" | "network" | "server" | "stale" | "missing" | undefined;
@@ -260,6 +277,7 @@ function setup({
       scene_object_id?: string | null;
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
+      scene_view?: CommentSceneView;
     };
   }[] = [];
   const reads: string[] = [];
@@ -383,6 +401,7 @@ function setup({
             : json({ code: "not_found", detail: "Comment pin not found" }, 404);
         }
         const saved = message(`msg-${writes.length}`, body.text);
+        if (body.scene_view) saved.scene_view = body.scene_view;
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         const pin: CommentPin = pinId
           ? threads.get(pinId)!.pin
@@ -444,6 +463,8 @@ function setup({
                 captureGate={captureGate}
                 capturedMarkerX={capturedMarkerX}
                 alwaysReframe={alwaysReframe}
+                captureMetadata={captureMetadata}
+                poseX={poseX}
               />
             </ViewportProvider>
           </QueryClientProvider>
@@ -460,6 +481,10 @@ function setup({
     threads,
     writes,
     captureDeferredObjectSelection: actions.captureDeferredObjectSelection,
+    moveCamera(x: number) {
+      poseX = x;
+      mounted.rerender(view());
+    },
     sceneControl: screen.getByRole("button", { name: "Scene control" }),
     otherControl: screen.getByRole("button", { name: "Other control" }),
     cacheThread(id: string) {
@@ -2014,3 +2039,35 @@ it.each([false, true])(
     }
   },
 );
+
+it("records the displayed desktop pose for each plain note and keeps the original view on a lost response", async () => {
+  const test = setup({ captureMetadata: true });
+  test.create();
+  type("View A");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByRole("alert");
+  const original = test.writes[0].body;
+  expect(original.scene_view).toMatchObject({
+    css_width: 800,
+    css_height: 600,
+    raster_width: 1600,
+    raster_height: 1200,
+    ndc_depth: "minus_one_to_one",
+    version: 1,
+  });
+  expect(original).not.toHaveProperty("annotation");
+  test.moveCamera(5);
+  fireEvent.click(send());
+  await screen.findByText("View A");
+  expect(test.writes[1].body).toEqual(original);
+  test.moveCamera(8);
+  type("View B");
+  fireEvent.click(send());
+  await screen.findByText("View B");
+  const reply = test.writes[2].body;
+  expect(reply.scene_view?.view_matrix).not.toEqual(
+    original.scene_view?.view_matrix,
+  );
+  expect(reply).not.toHaveProperty("annotation");
+});

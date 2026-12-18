@@ -68,6 +68,8 @@ export * from './commentAnnotationNdcDepth';
 export * from './commentPin';
 export * from './commentPinCreate';
 export * from './commentPinUpdate';
+export * from './commentSceneView';
+export * from './commentSceneViewNdcDepth';
 export * from './commentStroke';
 export * from './commentThread';
 export * from './commentThreadCreate';

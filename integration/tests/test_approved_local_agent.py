@@ -14,6 +14,7 @@ import pytest
 from test_agent_cli import cli, issuer
 from test_api_keys import KEYS, issue
 from test_comment_annotations import capture  # noqa: F401 - register the PNG fixture
+from test_comment_scene_view import scene_view
 from test_comment_threads import CREATE, PINS, note, pin_thread
 from test_library import PLY
 
@@ -211,11 +212,12 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     b.request("POST", thread, 409, headers={"If-Match": tag}, json=reply)
     as_key(b, approved, "POST", thread, 409, etag=tag, json={**reply, "text": "Different"})
 
-    editor_reply = note("Editor follow-up")
+    editor_reply = note("Editor follow-up", scene_view=scene_view())
     owner_saved = b.request(
         "POST", thread, 201, headers={"If-Match": saved.headers["etag"]}, json=editor_reply
     )
     assert "author_kind" not in owner_saved.json()["message"]
+    assert as_key(b, approved, "GET", thread).json()["messages"][-1]["scene_view"] == scene_view()
     as_key(b, approved, "POST", thread, 409, etag=saved.headers["etag"], json=editor_reply)
     assert b.request("GET", thread).json()["messages"] == [
         seeded["message"],

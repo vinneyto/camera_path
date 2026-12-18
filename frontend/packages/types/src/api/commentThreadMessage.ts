@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CommentAnnotation } from './commentAnnotation';
+import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessage {
   annotation?: CommentAnnotation | null;
@@ -15,5 +16,7 @@ export interface CommentThreadMessage {
   edited_at: number | null;
   id: string;
   is_solution: boolean;
+  /** Rendered viewpoint, independent of the optional frozen annotation. */
+  scene_view?: CommentSceneView | null;
   text: string;
 }

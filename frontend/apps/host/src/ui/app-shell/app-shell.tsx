@@ -1,9 +1,13 @@
 "use client";
+import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AppSidebar } from "./app-sidebar";
 import { MobileNavigation } from "./mobile-navigation";
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (/^\/projects\/[^/]+\/agent-viewer\/?$/.test(pathname))
+    return <>{children}</>;
   return (
     <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-[var(--shell-background)] md:flex-row md:py-2 md:pr-2">
       <a

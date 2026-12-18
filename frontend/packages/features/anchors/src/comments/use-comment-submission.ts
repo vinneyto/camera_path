@@ -14,6 +14,7 @@ import type {
   MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
@@ -35,6 +36,7 @@ export function useCommentSubmission<T extends Target>(
   onCreate: (selection: T, pin: CommentPin, annotated: boolean) => void,
 ) {
   const mutation = useSubmitCommentThreadMessage();
+  const { frameCapture } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
   const [attempt, setAttempt] = useState<CommentAttempt<T>>();
@@ -146,10 +148,14 @@ export function useCommentSubmission<T extends Target>(
     ) {
       return send(stale.selection, stale.submission, false);
     }
+    // A frozen annotation has its own replay pose. Plain text captures only
+    // the most recently rendered camera (no framebuffer read or image upload).
+    const sceneView = annotation ? undefined : frameCapture.readView();
     const body = {
       text,
       client_message_id: crypto.randomUUID(),
       ...(annotation && { annotation }),
+      ...(sceneView && { scene_view: sceneView }),
     };
     const submission: Submission =
       selection.kind === "surface"
