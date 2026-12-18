@@ -2,6 +2,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
@@ -10,7 +11,7 @@ from camera_path.config import settings
 
 
 def test_gateway_migration_keeps_v3_bytes_and_cp_comments_on_rollback(tmp_path, monkeypatch):
-    previous, gateway = "20261218_0058", "20261218_0059"
+    previous, gateway, fence = "20261218_0058", "20261218_0059", "20261219_0060"
     database = tmp_path / "gateway.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{database}")
     cfg = Config()
@@ -49,11 +50,24 @@ def test_gateway_migration_keeps_v3_bytes_and_cp_comments_on_rollback(tmp_path, 
         )
         conn.execute(
             "INSERT INTO comment_event_outbox VALUES "
-            "('new','p','pin','original',4,8,0,12,1,20,13,'owner@example.invalid',"
+            "('new','p','pin','original',4,8,0,12,1,20,NULL,'owner@example.invalid',"
             "'dest',NULL,'CP committed',NULL)"
         )
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
+    command.upgrade(cfg, fence)
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute(
+            "SELECT event_id,gateway_submit_pending FROM comment_event_outbox ORDER BY event_id"
+        ).fetchall() == [("new", 1), ("old", 0)]
+    with pytest.raises(RuntimeError, match="Resolve pending Gateway submissions"):
+        command.downgrade(cfg, gateway)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (fence,)
+        conn.execute(
+            "UPDATE comment_event_outbox SET delivered_at_ms=21,gateway_submit_pending=0 "
+            "WHERE event_id='new'"
+        )  # Simulate a positively reconciled admission.
     command.downgrade(cfg, previous)
     with closing(sqlite3.connect(database)) as conn:
         assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == before

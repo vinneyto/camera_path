@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import suppress
 from uuid import uuid4
 
 import httpx
@@ -403,3 +404,165 @@ async def test_same_pin_predecessor_only_blocks_while_retryable(rig, tmp_path, p
         visible = (await client.get(thread, headers=owner)).json()["messages"]
         assert [row["text"] for row in visible].count("First") == 1
         assert [row["text"] for row in visible].count("Late answer") == 1
+
+
+async def test_last_attempt_in_flight_fences_a_successor_across_dispatcher_cancellation(
+    rig, tmp_path
+):
+    from camera_path.services.comment_events import MAX_ATTEMPTS, now_ms
+    from camera_path.services.comment_gateway import SUBMISSION_PREFIX
+
+    repo, project, _, _, owner = rig
+    settings = Settings(
+        _env_file=None,
+        **settings_for(tmp_path).model_dump(exclude={"comment_events"}),
+        comment_events={
+            "editor_username": OWNER,
+            "gateway_socket": tmp_path / "unused.sock",
+            "gateway_peer_key": "fixture-only-independent-private-peer-key",
+        },
+    )
+    app = create_app(settings, repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        thread = f"{base}/{pin}/thread"
+        async with repo.session_factory.begin() as db:
+            await db.execute(
+                text("UPDATE comment_event_outbox SET attempts=:attempts"),
+                {"attempts": MAX_ATTEMPTS - 1},
+            )
+            await db.execute(text("UPDATE comment_gateway_threads SET handle='fixture-binding'"))
+        (old,) = await outbox(repo)
+        entered, release = asyncio.Event(), asyncio.Event()
+        stock_tasks = []
+        admitted = []
+
+        async def late_accept(event_id):
+            entered.set()
+            await release.wait()
+            admitted.append(event_id)
+
+        async def fake(request):
+            body = json.loads(request.content)
+            if request.url.path == "/bind":
+                return httpx.Response(200, json={"handle": "sibling-binding"})
+            if request.url.path == "/observe":
+                rows = []
+                if body["pin_id"] == pin and old["event_id"] in admitted:
+                    rows = [
+                        dict(
+                            role="user",
+                            row_id=1,
+                            origin="user:first",
+                            text="First",
+                            time_ms=now_ms(),
+                            submissions=[SUBMISSION_PREFIX + old["event_id"]],
+                            executed=True,
+                        )
+                    ]
+                return httpx.Response(
+                    200, json={"handle": body["handle"], "cursor": "saved", "messages": rows}
+                )
+            event = body["event_id"]
+            if event == old["event_id"]:
+                task = asyncio.create_task(late_accept(event))
+                stock_tasks.append(task)
+                await asyncio.shield(task)
+            else:
+                admitted.append(event)
+            return httpx.Response(200, json={"event_id": event})
+
+        async with httpx.AsyncClient(
+            base_url="http://private.invalid", transport=httpx.MockTransport(fake)
+        ) as peer:
+            outgoing = asyncio.create_task(app.state.comment_events.gateway.dispatch_once(peer))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                assert (
+                    await submit(client, thread, owner, message(text="Second"))
+                ).status_code == 201
+                sib = await submit(
+                    client, base + "/thread", owner, message(first=True, text="Sibling")
+                )
+                assert sib.status_code == 201
+                _, second, sibling = await outbox(repo)
+                outgoing.cancel()
+                with suppress(asyncio.CancelledError):
+                    await outgoing
+                restarted = create_app(settings, repo).state.comment_events.gateway
+                while await restarted.dispatch_once(peer):
+                    pass
+                assert admitted == [sibling["event_id"]], (
+                    "A same-pin note overtook the final attempt"
+                )
+                release.set()
+                await asyncio.gather(*stock_tasks)
+                while await restarted.poll_once(peer):
+                    pass
+                assert await restarted.dispatch_once(peer)
+                assert not await restarted.dispatch_once(peer)
+                assert admitted == [sibling["event_id"], old["event_id"], second["event_id"]]
+                after, *_ = await outbox(repo)
+                assert after["attempts"] == MAX_ATTEMPTS and after["delivered_at_ms"] is not None
+            finally:
+                release.set()
+                await asyncio.gather(outgoing, *stock_tasks, return_exceptions=True)
+
+
+@pytest.mark.parametrize("earlier_may_commit", [False, True])
+async def test_missing_peer_only_releases_its_own_unsent_claim(rig, tmp_path, earlier_may_commit):
+    from camera_path.services.comment_events import MAX_ATTEMPTS
+
+    repo, project, _, _, owner = rig
+    absent = tmp_path.parent / f"absent-{uuid4().hex[:6]}"
+    settings = Settings(
+        _env_file=None,
+        **settings_for(tmp_path).model_dump(exclude={"comment_events"}),
+        comment_events={
+            "editor_username": OWNER,
+            "gateway_socket": absent,
+            "gateway_peer_key": "fixture-only-independent-private-peer-key",
+        },
+    )
+    app = create_app(settings, repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        thread = f"{base}/{pin}/thread"
+        assert (await submit(client, thread, owner, message(text="Second"))).status_code == 201
+    old, new = await outbox(repo)
+    async with repo.session_factory.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE comment_event_outbox SET attempts=:attempts, "
+                "gateway_submit_pending=:pending WHERE event_id=:event_id"
+            ),
+            {
+                "attempts": MAX_ATTEMPTS - 1,
+                "pending": earlier_may_commit,
+                "event_id": old["event_id"],
+            },
+        )
+        await db.execute(text("UPDATE comment_gateway_threads SET handle='fixture-binding'"))
+    worker = app.state.comment_events.gateway
+    assert not absent.exists()
+    async with worker.client() as peer:
+        assert await worker.dispatch_once(peer)  # Real Unix socket dial fails before any write.
+    attempted, _ = await outbox(repo)
+    assert attempted["attempts"] == MAX_ATTEMPTS
+    assert bool(attempted["gateway_submit_pending"]) is earlier_may_commit
+    assert attempted["delivered_at_ms"] is None
+
+    def handle(request):
+        body = json.loads(request.content)
+        assert body["event_id"] == new["event_id"]
+        return httpx.Response(200, json={"event_id": body["event_id"]})
+
+    worker = create_app(settings, repo).state.comment_events.gateway
+    async with httpx.AsyncClient(
+        base_url="http://private.invalid", transport=httpx.MockTransport(handle)
+    ) as peer:
+        assert await worker.dispatch_once(peer) is not earlier_may_commit

@@ -188,8 +188,10 @@ def test_cutover_settles_already_attempted_stock_runs_without_sending_new_commen
         assert entered.wait(45), gateway.log_tail()
         with closing(sqlite3.connect(database)) as conn, conn:
             conn.execute(
-                "INSERT INTO comment_event_outbox VALUES "
-                "(?,?,?,?,3,1,0,?,1,0,NULL,?,?,NULL,?,NULL)",
+                "INSERT INTO comment_event_outbox (event_id,project_id,pin_id,message_id,version,"
+                "project_revision,has_annotation,created_at_ms,attempts,next_attempt_ms,delivered_at_ms,"
+                "publisher_username,hermes_destination,hermes_run_id,hermes_input,"
+                "hermes_observation) VALUES (?,?,?,?,3,1,0,?,1,0,NULL,?,?,NULL,?,NULL)",
                 (
                     event_id,
                     project.id,

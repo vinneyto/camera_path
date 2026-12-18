@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 import json
 import os
+import random
 import secrets
 import signal
 import socket
@@ -18,7 +19,7 @@ from uuid import uuid4
 
 import httpx
 import uvicorn
-from hermes_cli.gateway_client import GatewayClient
+from hermes_cli.gateway_client import DEFAULT_MAX_FRAME_BYTES, GatewayClient
 from hermes_cli.gateway_runtime import discover_gateway_endpoint
 from plugins.dashboard_auth.basic import hash_password
 from starlette.applications import Starlette
@@ -29,6 +30,47 @@ from tests.gateway.fixtures.webapp_gated_sign_out_peer import PASSWORD, USER
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 
+
+def varied_reply(prefix, size):
+    # A repeated character or line would correctly trip the stock repetition guard.
+    words = (
+        "abstract",
+        "battery",
+        "captain",
+        "divided",
+        "engineer",
+        "families",
+        "garden",
+        "highway",
+        "island",
+        "journey",
+        "kitchen",
+        "lantern",
+        "midnight",
+        "notebook",
+        "orchestra",
+        "painting",
+        "quarter",
+        "railroad",
+        "sentence",
+        "thousand",
+        "universe",
+        "village",
+        "weather",
+        "yesterday",
+        "zipper",
+        "butterfly",
+        "cylinder",
+        "fountain",
+        "harness",
+        "keyboard",
+        "mountain",
+        "ribbon",
+    )
+    varied = " ".join(random.Random(348).choices(words, k=size // 6))
+    return prefix + varied[: size - len(prefix) - 1] + "!"
+
+
 HOME = Path(os.environ["HERMES_HOME"])
 LOG = HOME / "process.log"
 REPO = Path(__file__).resolve().parents[2]
@@ -38,6 +80,10 @@ LONG_REPLY = "LONG_FINAL_WS_SHARED "
 LONG_REPLY += "é" * (2_050 - len(LONG_REPLY))
 ACK = "LOCAL_ACK_WS_SHARED"
 TEXTS = ["BLOCK_FIFO CP_FIRST WS_SHARED", LONG_PROMPT, "CP_THIRD WS_SHARED"]
+NEAR_LIMIT_REPLY = varied_reply("NEAR_LIMIT_WS_SHARED ", 24 * 1024 - 2)
+FENCE_FIRST = "FENCE_FIRST WS_SHARED"
+FENCE_SECOND = "FENCE_SECOND WS_SHARED"
+FENCE_SIBLING = "FENCE_SIBLING WS_SHARED"
 p = REPO / "integration/tests/conftest.py"
 sys.path.insert(0, str(p.parent))
 loader = importlib.util.spec_from_file_location("cp348_fixture", p)
@@ -63,8 +109,10 @@ class ModelPeer(StockTestModelPeer):
         reply = ACK
         if "WEBUI_LONG" in marker:
             reply = LONG_REPLY
+        elif "CP_THIRD" in marker:
+            reply = NEAR_LIMIT_REPLY
         elif "WEB_OVERSIZED" in marker:
-            reply = "OVERSIZED_FINAL " + "語" * 12_000
+            reply = varied_reply("OVERSIZED_FINAL ", 540_016)
         (self.server.requests if "messages" in request else self.server.metadata_requests).append(
             request
         )
@@ -107,7 +155,7 @@ def write_config(model_port, web_port):
                     "provider": "custom",
                     "default": "local-wire-stub",
                     "base_url": url,
-                    "context_length": 128000,
+                    "context_length": 512000,
                 },
                 "auxiliary": {"title_generation": {"enabled": False}},
                 "memory": {"memory_enabled": False, "user_profile_enabled": False},
@@ -189,6 +237,7 @@ async def webapp(origin, first=True):
             url,
             origin=origin,
             proxy=None,
+            max_size=DEFAULT_MAX_FRAME_BYTES,
             subprotocols=["hermes-gateway-v1", f"hermes-gateway-ticket.{ticket}"],
         ) as ws:
             if first:
@@ -276,8 +325,19 @@ async def private_peer():
             await asyncio.to_thread(proc.wait, 15)
 
 
+class SubmitFenceProbe:
+    def __init__(self):
+        self.pause_poll = False
+        self.poll_entered = asyncio.Event()
+        self.poll_release = asyncio.Event()
+        self.submit_entered = asyncio.Event()
+        self.submit_release = asyncio.Event()
+        self.calls = []
+        self.stock_acks = []
+
+
 @asynccontextmanager
-async def lose_first_responses(sock):
+async def lose_first_responses(sock, fence):
     dropped = {}
     upstream = httpx.AsyncClient(
         base_url="http://owner.invalid",
@@ -289,9 +349,25 @@ async def lose_first_responses(sock):
 
     async def proxy(request):
         path, wire = request.url.path, await request.body()
+        if path == "/observe" and fence.pause_poll and not fence.poll_entered.is_set():
+            fence.poll_entered.set()
+            await asyncio.wait_for(fence.poll_release.wait(), 12)
+        marker = json.loads(wire).get("text") if path == "/submit" else None
+        if marker in (FENCE_FIRST, FENCE_SECOND, FENCE_SIBLING):
+            fence.calls.append(marker)
+        if marker == FENCE_FIRST:
+            fence.submit_entered.set()
+            # Keep the request alive on the Unix relay after its API caller is cancelled.
+            # The real stock RPC only happens when released; the later API can't see its ACK.
+            await asyncio.wait_for(fence.submit_release.wait(), 90)
         result = await upstream.post(
             path, content=wire, headers={"Authorization": request.headers.get("authorization", "")}
         )
+        if marker in (FENCE_FIRST, FENCE_SECOND, FENCE_SIBLING) and result.status_code == 200:
+            fence.stock_acks.append(marker)
+        if marker == FENCE_FIRST:
+            assert result.status_code == 200
+            return Response(status_code=502)
         if result.status_code == 200 and path in ("/bind", "/submit"):
             sent.append((path, wire, result.content))
             if path not in dropped:
@@ -316,6 +392,8 @@ async def lose_first_responses(sock):
         await until(lambda: server.started, "lost-ACK fixture relay ready")
         yield path, dropped, sent
     finally:
+        fence.poll_release.set()
+        fence.submit_release.set()
         server.should_exit = True
         await task
         await upstream.aclose()
@@ -339,13 +417,62 @@ def observed(project, pin, length):
     return body if len(body["messages"]) >= length else None
 
 
+async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
+    fence.pause_poll = True
+    await asyncio.wait_for(fence.poll_entered.wait(), 10)
+    try:
+        await asyncio.to_thread(fresh, project, FENCE_FIRST, pin)
+        with closing(sqlite3.connect(directory / "db.sqlite3")) as db, db:
+            changed = db.execute(
+                "UPDATE comment_event_outbox SET attempts=5 WHERE pin_id=? AND hermes_input=?",
+                (pin, FENCE_FIRST),
+            ).rowcount
+            assert changed == 1
+    finally:
+        fence.poll_release.set()
+    await asyncio.wait_for(fence.submit_entered.wait(), 15)
+    previous_pid = backend.process.pid
+    await asyncio.to_thread(fresh, project, FENCE_SECOND, pin)
+    await asyncio.to_thread(backend.stop)
+    await asyncio.to_thread(backend.start)
+    assert backend.process.pid != previous_pid
+    # This proves the replacement worker ran while the first RPC could still commit.
+    await asyncio.to_thread(fresh, project, FENCE_SIBLING, sibling)
+    await until(lambda: observed(project, sibling, 4), "other pin progresses under the fence")
+    assert fence.stock_acks == [FENCE_SIBLING]
+    assert fence.calls == [FENCE_FIRST, FENCE_SIBLING]
+    fence.submit_release.set()
+    settled = await until(
+        lambda: observed(project, pin, 20), "late fence-owner receipt and successor"
+    )
+    assert [r["text"] for r in settled["messages"][16:]] == [FENCE_FIRST, ACK, FENCE_SECOND, ACK]
+    assert fence.stock_acks == [FENCE_SIBLING, FENCE_FIRST, FENCE_SECOND]
+    assert fence.calls == [FENCE_FIRST, FENCE_SIBLING, FENCE_SECOND]
+    ((attempts, delivered, pending),) = db_rows(
+        directory,
+        "SELECT attempts, delivered_at_ms, gateway_submit_pending FROM comment_event_outbox "
+        "WHERE pin_id=? AND hermes_input=?",
+        (pin, FENCE_FIRST),
+    )
+    assert attempts == 6 and delivered is not None and not pending
+    print(
+        "PASS: replacement API held the last-attempt fence while another pin admitted; "
+        "late real stock receipt released the successor in order without replay",
+        flush=True,
+    )
+
+
 async def run(model, model_url, port):
     origin = f"http://127.0.0.1:{port}"
     directory = HOME / "cp"
     directory.mkdir()
     backend = harness.Backend(directory)
+    fence = SubmitFenceProbe()
     try:
-        async with private_peer() as (sock, key), lose_first_responses(sock) as (proxy, lost, sent):
+        async with (
+            private_peer() as (sock, key),
+            lose_first_responses(sock, fence) as (proxy, lost, sent),
+        ):
             async with daemon(model_url):
                 await asyncio.to_thread(backend.setup)
                 await asyncio.to_thread(backend.login)
@@ -386,13 +513,22 @@ async def run(model, model_url, port):
                     directory, "SELECT handle FROM comment_gateway_threads WHERE pin_id=?", (pin,)
                 )
                 sid = handle.split(".", 1)[0]
-                await until(lambda: len(sent) >= 4, "both retries sent")
+                await until(
+                    lambda: db_rows(
+                        directory,
+                        "SELECT delivered_at_ms FROM comment_event_outbox WHERE pin_id=? "
+                        "AND delivered_at_ms IS NOT NULL",
+                        (pin,),
+                    ),
+                    "stock ACK or canonical observation reconciled the lost reply",
+                )
                 bind = [row for row in sent if row[0] == "/bind"]
                 submits = [row for row in sent if row[0] == "/submit"]
                 assert (
-                    len(bind) == len(submits) == 2
+                    len(bind) == 2
+                    and len(submits) in (1, 2)
                     and bind[0] == bind[1]
-                    and submits[0] == submits[1]
+                    and all(send == submits[0] for send in submits)
                 )
                 print(
                     "PASS: lost create and submit success responses reconciled across CP restarts",
@@ -448,7 +584,11 @@ async def run(model, model_url, port):
                     await asyncio.to_thread(fresh, project, TEXTS[2], pin)
                     mixed = await until(lambda: observed(project, pin, 6), "third reply")
                     assert [r["text"] for r in mixed["messages"][::2]] == TEXTS
-                    assert [r["text"] for r in mixed["messages"][1::2]] == [ACK, LONG_REPLY, ACK]
+                    assert [r["text"] for r in mixed["messages"][1::2]] == [
+                        ACK,
+                        LONG_REPLY,
+                        NEAR_LIMIT_REPLY,
+                    ]
                     assert [r.get("author_kind") for r in mixed["messages"]] == [
                         None,
                         "local_agent",
@@ -572,13 +712,41 @@ async def run(model, model_url, port):
                     assert (await web.rpc("session.resume", session_id=sid))[
                         "stored_session_id"
                     ] == sid
-                    await web.rpc(
+                    huge = await web.rpc(
                         "prompt.submit",
                         session_id=sid,
                         text="WEB_OVERSIZED WS_SHARED",
                         submission_id="web-oversized-after-restart",
                         surface="desktop",
                     )
+                    async with asyncio.timeout(90):
+                        while True:
+                            receipt = await web.rpc(
+                                "prompt.receipt",
+                                session_id=sid,
+                                admission_id=huge["admission_id"],
+                            )
+                            if receipt["status"] == "terminal":
+                                assert receipt["outcome"] == "completed", receipt["outcome"]
+                                break
+                            await asyncio.sleep(0.25)
+                    receipt = await web.rpc(
+                        "prompt.receipt",
+                        session_id=sid,
+                        admission_id=huge["admission_id"],
+                        include_result=True,
+                    )
+                    final_id = receipt["result"]["persisted_turn"]["final_assistant_row_id"]
+                    transcript = await web.rpc(
+                        "session.transcript",
+                        session_id=sid,
+                        order="latest",
+                        limit=2,
+                        inline_images=False,
+                    )
+                    (final,) = [r for r in transcript["rows"] if r["row_id"] == final_id]
+                    assert final["role"] == "assistant" and len(final["text"]) == 540_016
+                    print("PASS: stock committed a 540,016-character visible final", flush=True)
                     after = await until(
                         lambda: observed(project, pin, 14), "projection after Gateway restart"
                     )
@@ -607,8 +775,9 @@ async def run(model, model_url, port):
                         "once after Gateway restart; hidden control output excluded",
                         flush=True,
                     )
+                    await verify_submit_fence(fence, backend, project, pin, sibling, directory)
 
-        assert len(model.requests) == 11
+        assert len(model.requests) == 14
         print(
             "PASS: CP → stock Chromium Webapp → CP; ordered once; sibling pins isolated; "
             "no echoes or automatic Done",

@@ -166,7 +166,8 @@ local-agent attribution would be lost.
 #### Opt-in owner comments on one stock Hermes conversation
 
 Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and projection. Migration
-`20261218_0059` adds the binding and display identities. The opt-in is a private backend JSON object:
+`20261218_0059` adds binding/display identities; `20261219_0060` records in-flight submission fences.
+The opt-in is a private backend JSON object:
 
 - `editor_username`: the canonical Camera Path editor email authorized to send these messages.
 - `gateway_socket` and `gateway_peer_key`: the absolute path and dedicated application key for
@@ -182,7 +183,9 @@ API replays, edits, workflow actions, and projected messages do not submit turns
 v3 acknowledgement uses the original frozen input and `camera-path.comment.v3:<event_id>`,
 against the same destination only. Unattempted v3 events and older versions are not replayed.
 A v4 predecessor in backoff still holds its place. Expired and attempt-exhausted predecessors
-no longer block later notes, but a stock-confirmed late admission can still be reconciled in place.
+without an unresolved submit no longer block later notes. If a submit might still commit, a durable
+fence holds that pin until Camera Path receives its authenticated ACK or proves the same admission
+from stock history. A timeout or API restart alone does not release the fence.
 
 The owner can continue that same conversation in the stock Hermes Webapp. The worker projects
 confirmed user and final assistant display text into the bound thread, without reflecting tool

@@ -47,11 +47,32 @@ stops both dispatch and projection; it does not stop Hermes or its Webapp.
 The 2,000-character authored-comment/legacy limit does not apply to mirrored text. Each
 proved display row is mirrored whole up to 24 KiB of UTF-8 JSON text (including escapes).
 Longer text gets one explicit placeholder with the same row identity; the original stays
-in Hermes. The peer requests two transcript rows at a time and never emits a page over 192 KiB.
-If the stock transcript supplies only a preview, the peer uses the stock Show All read. If a
-stock single-message response exceeds the 512 KiB read cap, the peer returns an explicit error
-and Camera Path keeps the previous cursor for that pin; it cannot safely prove a visible row
-and admission from a partial response. Other pins are unaffected.
+in Hermes. The peer projects two stock transcript rows at a time and never emits a page over
+192 KiB. For a proved final assistant row, it can read up to four additional stock transcript
+pages (stock caps each at 2 MiB). Only the exact row in the same bound session's display feed can
+produce a placeholder, and the lookahead cursor is never committed. The Show All read remains
+limited to 512 KiB and is required for user admission identity or if the bounded display read
+cannot corroborate the final. Unproven oversized rows and read errors retain the old cursor;
+they do not produce placeholders. Other pins are unaffected.
+
+## An ambiguous submit across API restarts
+
+The backend records `gateway_submit_pending` in the same transaction that reserves the attempt,
+before calling the private peer. The event, publisher and existing bound handle are unchanged
+across retry. A proven stock admission (from the submit ACK or its exact transcript/receipt)
+clears the fence. A failed bind or a proven pre-connect failure with no earlier uncertain attempt
+does not strand the pin. After the existing age/attempt limit, the worker never submits that
+event again; it continues bounded read-only observation and blocks only that pin's later submits
+if the original RPC might still commit. There is no timer-based release or manual override route.
+
+An operator can diagnose a blocked pin by reading v4 outbox rows with
+`gateway_submit_pending = true AND delivered_at_ms IS NULL` and checking the corresponding
+bound stock conversation. If the stock surface cannot prove admission, keep the pin stopped;
+absence in a snapshot is not proof the old request cannot still commit. Do not clear the fence,
+retry with another identity, delete the binding to resume, or downgrade past migration `0060`
+with an unresolved fence. Turn off the trigger if needed; this leaves Hermes running and retains
+the evidence for later reconciliation. Upgrade from an earlier v4 build with its worker stopped;
+its already attempted, bound, unacknowledged notes are conservatively fenced.
 
 ## Reproduce with disposable state
 
@@ -89,7 +110,8 @@ exercises the same-session path, post-commit lost acknowledgements, cold reconne
 writes, per-pin isolation, private authorization, disabled triggering and the ordinary project
 chat. The stock renderer writes a 2,125-character prompt and the live Gateway persists the
 2,050-character reply; both and later rows must appear exactly once after reconnect. The probe
-also checks that a final reply over the display budget gets one placeholder without losing the
-next turn. For smaller peer-only bound tests, use the same interpreter with the pinned
+also checks that a real 540,016-character final gets one placeholder without losing the next
+turn, and that a real API restart cannot overtake a held last attempt while another pin progresses.
+For smaller peer-only bound tests, use the same interpreter with the pinned
 source on `PYTHONPATH` and run `-m unittest discover -s scripts/camera_path_comment_gateway -p test_peer.py`
 from the Camera Path repo root. Backend unit tests cover v3 settlement and migration rollback.

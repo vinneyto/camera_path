@@ -33,6 +33,8 @@ MAX_AUTHORED_TEXT = 2_000
 # The private display wire is separate from Camera Path authored-comment validation.
 # Two transcript rows can produce at most four display rows (a user+final pair each).
 PAGE_SIZE = 2
+FINAL_LOOKAHEAD_PAGES = 4
+FINAL_LOOKAHEAD_ROWS = 16
 PROJECTED_TEXT_BYTES = 24 * 1024
 SUBMISSION_LIST_BYTES = 16 * 1024
 PEER_REPLY_BYTES = 192 * 1024
@@ -61,6 +63,10 @@ def authored_text_ok(value):
 
 def json_bytes(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def over_display_budget(text):
+    return len(text) > PROJECTED_TEXT_BYTES or len(json_bytes(text)) > PROJECTED_TEXT_BYTES
 
 
 def valid_uuid(value):
@@ -203,7 +209,7 @@ class OwnerGateway:
         try:
             if "\0" in text:
                 text = UNRENDERABLE_DISPLAY
-            elif len(text) > PROJECTED_TEXT_BYTES or len(json_bytes(text)) > PROJECTED_TEXT_BYTES:
+            elif over_display_budget(text):
                 text = OVERSIZED_DISPLAY
         except UnicodeEncodeError:
             text = UNRENDERABLE_DISPLAY
@@ -216,6 +222,64 @@ class OwnerGateway:
             "submissions": submissions,
             "executed": executed,
         }
+
+    @staticmethod
+    async def transcript_page(client, sid, cursor, *, limit):
+        page = await client.rpc(
+            "session.transcript",
+            session_id=sid,
+            limit=limit,
+            inline_images=False,
+            **({"cursor": cursor} if cursor else {}),
+        )
+        require(
+            page.get("session_id") == sid
+            and isinstance(page.get("next_cursor"), str)
+            and 0 < len(page["next_cursor"]) <= 4096
+        )
+        return page
+
+    async def final_display(self, client, http, endpoint, sid, page, final_id):
+        # The completed receipt proves this exact ID is a settled non-tool final. Corroborate
+        # with the same bound session's stock display projection (2 MiB page bound at the pin).
+        # Lookahead is read-only: only the caller's original page can advance its cursor.
+        search_page = page
+        for index in range(FINAL_LOOKAHEAD_PAGES + 1):
+            for row in search_page["rows"]:
+                if row.get("row_kind") != "message" or row.get("row_id") != final_id:
+                    continue
+                require(row.get("role") == "assistant")
+                if row.get("display_kind") or row.get("tool_calls"):
+                    return {"role": "assistant", "display_kind": "hidden"}
+                text = row.get("text")
+                if isinstance(text, str):
+                    if not row.get("truncated"):
+                        return {
+                            "role": "assistant",
+                            "content": text,
+                            "timestamp": row.get("timestamp"),
+                        }
+                    # The stock truncator retains display kind but can drop tool metadata;
+                    # the receipt is required as well. A big prefix alone proves oversize,
+                    # whereas a small preview may be clipped because of unrelated sidecars.
+                    if over_display_budget(text):
+                        return {
+                            "role": "assistant",
+                            "content": OVERSIZED_DISPLAY,
+                            "timestamp": row.get("timestamp"),
+                        }
+                return await self.read_message(http, endpoint, sid, final_id)
+            if index == FINAL_LOOKAHEAD_PAGES or not search_page["rows"]:
+                break
+            last_cursor = search_page["next_cursor"]
+            search_page = await self.transcript_page(
+                client, sid, last_cursor, limit=FINAL_LOOKAHEAD_ROWS
+            )
+            if search_page.get("reset") is not False or search_page["next_cursor"] == last_cursor:
+                break
+        # No proven display projection in the capped lookahead. Use stock Show All only if
+        # its complete read fits; a wrong identity or failed/overflowed read is not a marker.
+        return await self.read_message(http, endpoint, sid, final_id)
 
     async def observe(self, project_id, pin_id, handle, cursor):
         sid = self.open_binding(project_id, pin_id, handle)
@@ -230,18 +294,7 @@ class OwnerGateway:
                 timeout=4,
             ) as http,
         ):
-            page = await client.rpc(
-                "session.transcript",
-                session_id=sid,
-                limit=PAGE_SIZE,
-                inline_images=False,
-                **({"cursor": cursor} if cursor else {}),
-            )
-            require(
-                page.get("session_id") == sid
-                and isinstance(page.get("next_cursor"), str)
-                and 0 < len(page["next_cursor"]) <= 4096
-            )
+            page = await self.transcript_page(client, sid, cursor, limit=PAGE_SIZE)
             for row in page["rows"]:
                 if (
                     row.get("row_kind") != "message"
@@ -319,7 +372,7 @@ class OwnerGateway:
                 final_id = persisted.get("final_assistant_row_id")
                 if type(final_id) is not int or final_id <= 0:
                     continue
-                final = await self.read_message(http, endpoint, sid, final_id)
+                final = await self.final_display(client, http, endpoint, sid, page, final_id)
                 if final is None:
                     active = True
                     break

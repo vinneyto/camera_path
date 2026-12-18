@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, Text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, Text, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from camera_path.persistence.records import Base
@@ -37,6 +37,7 @@ class CommentEventRecord(Base):
     hermes_run_id: Mapped[str | None] = mapped_column(Text)
     hermes_input: Mapped[str | None] = mapped_column(Text)
     hermes_observation: Mapped[str | None] = mapped_column(Text)
+    gateway_submit_pending: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 class CommentGatewayThreadRecord(Base):

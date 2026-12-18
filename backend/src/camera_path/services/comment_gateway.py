@@ -180,9 +180,12 @@ class CommentGateway:
                 preceding.pin_id == Event.pin_id,
                 preceding.project_id == Event.project_id,
                 preceding.project_revision < Event.project_revision,
-                # Backoff alone never lets a later note overtake a retryable one.
-                preceding.attempts < MAX_ATTEMPTS,
-                preceding.created_at_ms > now - MAX_EVENT_AGE_MS,
+                # Exhaustion and age are not evidence that a fenced RPC cannot still admit.
+                preceding.gateway_submit_pending.is_(True)
+                | (
+                    (preceding.attempts < MAX_ATTEMPTS)
+                    & (preceding.created_at_ms > now - MAX_EVENT_AGE_MS)
+                ),
             )
             .correlate(Event)
             .exists(),
@@ -194,100 +197,127 @@ class CommentGateway:
             async with asyncio.timeout(PEER_TIMEOUT), peer.stream("POST", path, json=body) as reply:
                 if reply.status_code == 200:
                     return await read_json(reply, PEER_REPLY_BYTES)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if path == "/submit":
+                raise  # The private socket was never connected for this attempt.
         except (httpx.HTTPError, TimeoutError):
             pass
         return None
 
     async def dispatch_once(self, peer: httpx.AsyncClient) -> bool:
-        now = now_ms()
         async with self.sessions() as session:
             candidate = (
                 await session.execute(
-                    select(Event.event_id, Event.attempts)
-                    .where(*self._sendable(now))
+                    select(Event, Binding.handle)
+                    .join(
+                        Binding,
+                        (Binding.project_id == Event.project_id) & (Binding.pin_id == Event.pin_id),
+                    )
+                    .where(*self._sendable(now_ms()), *self._active())
                     .order_by(Event.next_attempt_ms, Event.event_id)
                     .limit(1)
                 )
             ).one_or_none()
         if candidate is None:
             return False
-        event_id, attempts = candidate
+        row, handle = candidate
+        event_id, attempts = row.event_id, row.attempts
+        if not all(canonical_id(x) for x in (event_id, row.project_id, row.pin_id)):
+            return False
+        origin = {"project_id": row.project_id, "pin_id": row.pin_id}
+        if handle is None:
+            reply = await self._request(peer, "/bind", **origin)
+            handle = reply.get("handle") if reply else None
+            if isinstance(handle, str) and 1 <= len(handle) <= 512:
+                async with self.sessions.begin() as session:
+                    await session.execute(
+                        update(Binding)
+                        .where(
+                            Binding.pin_id == row.pin_id,
+                            Binding.project_id == row.project_id,
+                            Binding.handle.is_(None),
+                            *self._active(),
+                        )
+                        .values(handle=handle)
+                    )
+            else:
+                handle = None
+        # A bind failure spends the existing retry budget but cannot admit a prompt. A submit
+        # spends that same budget and records the fence in the *same* commit, before any RPC.
+        # Session creation above is itself idempotent and can never accept a comment input.
+        with_handle = (
+            select(Binding.pin_id)
+            .where(
+                Binding.pin_id == row.pin_id,
+                Binding.project_id == row.project_id,
+                Binding.handle == handle,
+                *self._active(),
+            )
+            .exists()
+        )
         async with self.sessions.begin() as session:
-            row = await session.scalar(
+            reserved = await session.scalar(
                 update(Event)
                 .where(
                     Event.event_id == event_id,
                     Event.attempts == attempts,
+                    Event.gateway_submit_pending.is_(row.gateway_submit_pending),
                     *self._sendable(now_ms()),
+                    with_handle,
                 )
-                .values(attempts=attempts + 1, next_attempt_ms=now_ms() + BACKOFF_MS[attempts])
-                .returning(Event)
-            )
-            if row is None:
-                return False
-            binding = await session.scalar(
-                select(Binding).where(
-                    Binding.pin_id == row.pin_id,
-                    Binding.project_id == row.project_id,
-                    *self._active(),
+                .values(
+                    attempts=attempts + 1,
+                    next_attempt_ms=now_ms() + BACKOFF_MS[attempts],
+                    gateway_submit_pending=True
+                    if handle is not None
+                    else Event.gateway_submit_pending,
                 )
+                .returning(Event.event_id)
             )
-        if binding is None or not all(
-            canonical_id(x) for x in (event_id, row.project_id, row.pin_id)
-        ):
-            return True
-        origin = {"project_id": row.project_id, "pin_id": row.pin_id}
-        handle = binding.handle
+        if reserved is None:
+            return False
         if handle is None:
-            reply = await self._request(peer, "/bind", **origin)
-            handle = reply.get("handle") if reply else None
-            if not isinstance(handle, str) or not 1 <= len(handle) <= 512:
-                return True
-            async with self.sessions.begin() as session:
-                await session.execute(
-                    update(Binding)
-                    .where(
-                        Binding.pin_id == row.pin_id,
-                        Binding.project_id == row.project_id,
-                        Binding.handle.is_(None),
-                        *self._active(),
-                    )
-                    .values(handle=handle)
-                )
-        # Recheck the origin and reserved handle after the separate binding RPC.
-        async with self.sessions() as session:
-            allowed = await session.scalar(
-                select(Event.event_id)
-                .join(
-                    Binding,
-                    (Binding.pin_id == Event.pin_id) & (Binding.project_id == Event.project_id),
-                )
-                .where(
-                    Event.event_id == event_id,
-                    Event.delivered_at_ms.is_(None),
-                    Event.attempts == row.attempts,
-                    Event.created_at_ms > now_ms() - MAX_EVENT_AGE_MS,
-                    Binding.handle == handle,
-                    ACTIVE,
-                    *self._active(),
-                )
-            )
-        if allowed is None:
             return True
-        reply = await self._request(
-            peer, "/submit", **origin, handle=handle, event_id=event_id, text=row.hermes_input
-        )
+        unconnected = row.created_at_ms <= now_ms() - MAX_EVENT_AGE_MS
+        reply = None
+        if not unconnected:
+            try:
+                reply = await self._request(
+                    peer,
+                    "/submit",
+                    **origin,
+                    handle=handle,
+                    event_id=event_id,
+                    text=row.hermes_input,
+                )
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                unconnected = True
         if reply is not None and reply.get("event_id") == event_id:
             async with self.sessions.begin() as session:
                 await session.execute(
                     update(Event)
                     .where(
                         Event.event_id == event_id,
-                        Event.attempts == row.attempts,
-                        Event.delivered_at_ms.is_(None),
+                        *self._unreconciled(Event),
+                        with_handle,
                         ACTIVE,
                     )
-                    .values(delivered_at_ms=now_ms())
+                    .values(delivered_at_ms=now_ms(), gateway_submit_pending=False)
+                )
+        elif unconnected and not row.gateway_submit_pending:
+            # Only positive evidence that *this* attempt never reached the private peer can
+            # drop its fence, and never if an earlier attempt still might commit.
+            async with self.sessions.begin() as session:
+                await session.execute(
+                    update(Event)
+                    .where(
+                        Event.event_id == event_id,
+                        Event.attempts == attempts + 1,
+                        *self._unreconciled(Event),
+                        with_handle,
+                        ACTIVE,
+                    )
+                    .values(gateway_submit_pending=False)
                 )
         return True
 
@@ -377,20 +407,17 @@ class CommentGateway:
             if row.role == "user" and cp_ids:
                 # CP originals already exist; map by their committed outbox identity, not text.
                 if originals:
-                    # Exhausted or expired sends can still have a proven stock admission.
-                    # Record it without replenishing the abandoned transport budget.
-                    now = now_ms()
+                    # The stock row/receipt itself is a positive admission ACK. Record it before
+                    # advancing this cursor, even when a transport retry would still be allowed.
                     await session.execute(
                         update(Event)
                         .where(
                             Event.event_id.in_([event_id for event_id, _ in originals]),
                             *self._unreconciled(Event),
                             Event.attempts > 0,
-                            (Event.attempts >= MAX_ATTEMPTS)
-                            | (Event.created_at_ms <= now - MAX_EVENT_AGE_MS),
                             ACTIVE,
                         )
-                        .values(delivered_at_ms=now)
+                        .values(delivered_at_ms=now_ms(), gateway_submit_pending=False)
                     )
                 for event_id, result in originals:
                     if result.gateway_origin is None:

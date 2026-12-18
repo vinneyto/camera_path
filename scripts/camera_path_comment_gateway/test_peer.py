@@ -8,6 +8,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import httpx
+from fastapi import HTTPException
 from peer import (
     NATIVE_MESSAGE_BYTES,
     OVERSIZED_DISPLAY,
@@ -32,7 +33,10 @@ class WireFixture(OwnerGateway):
     async def rpc(self, method, **params):
         assert params["session_id"] == SID
         if method == "session.transcript":
-            assert params["limit"] == 2 and not params["inline_images"]
+            assert not params["inline_images"]
+            if params["cursor"] == "next":  # No later stock rows to corroborate.
+                return {"session_id": SID, "next_cursor": "next", "rows": [], "reset": False}
+            assert params["limit"] == 2
             assert params["cursor"] == "saved"
             return {
                 "session_id": SID,
@@ -142,3 +146,91 @@ class ProjectionBoundsTest(IsolatedAsyncioTestCase):
                     Exception, "502: Hermes message exceeds the private read limit"
                 ):
                     await fixture.read_message(client, None, SID, 1)
+
+    async def test_proven_huge_final_does_not_skip_the_next_stock_page(self):
+        class Fixture(WireFixture):
+            wrong_session = False
+            native_error = False
+            hidden = False
+
+            async def rpc(self, method, **params):
+                if method != "session.transcript":
+                    return await super().rpc(method, **params)
+                assert params["session_id"] == SID and not params["inline_images"]
+                cursor = params.get("cursor")
+                user = dict(
+                    row_kind="message",
+                    role="user",
+                    row_id=1,
+                    timestamp=STAMP,
+                    text="preview",
+                    truncated=True,
+                )
+                if cursor is None:
+                    return dict(session_id=SID, rows=[user], next_cursor="first", reset=True)
+                if cursor == "first":
+                    final = dict(
+                        row_kind="message",
+                        role="assistant",
+                        row_id=2,
+                        timestamp=STAMP,
+                        text="x" * (NATIVE_MESSAGE_BYTES + 16_000),
+                        display_kind="hidden" if self.hidden else None,
+                    )
+                    if self.native_error:
+                        final["row_id"] = 101
+                    return dict(
+                        session_id="wrong" if self.wrong_session else SID,
+                        rows=[final],
+                        next_cursor="second",
+                        reset=False,
+                    )
+                if cursor == "second":
+                    return dict(
+                        session_id=SID,
+                        rows=[
+                            dict(
+                                user,
+                                row_id=3,
+                                text="Next",
+                                truncated=False,
+                                display_metadata={"submission_id": "web-3"},
+                            ),
+                            dict(
+                                row_kind="message",
+                                role="assistant",
+                                row_id=4,
+                                timestamp=STAMP,
+                                text=LONG,
+                                tool_calls=[],
+                            ),
+                        ],
+                        next_cursor="last",
+                        reset=False,
+                    )
+                return dict(session_id=SID, rows=[], next_cursor="last", reset=False)
+
+            async def read_message(self, http, endpoint, sid, row_id):
+                if row_id == 2:
+                    raise HTTPException(502, "Hermes message exceeds the private read limit")
+                return await super().read_message(http, endpoint, sid, row_id)
+
+        fixture = Fixture(Path.cwd(), b"test-only-seal")
+        project, pin = str(uuid4()), str(uuid4())
+        handle = fixture.seal_binding(project, pin, SID)
+        first = await fixture.observe(project, pin, handle, None)
+        self.assertEqual(first["cursor"], "first")  # The lookahead does not own the cursor.
+        self.assertEqual([r["text"] for r in first["messages"]], [LONG, OVERSIZED_DISPLAY])
+        self.assertEqual((await fixture.observe(project, pin, handle, "first"))["messages"], [])
+        following = await fixture.observe(project, pin, handle, "second")
+        self.assertEqual([r["text"] for r in following["messages"]], ["Next", LONG])
+        fixture.hidden = True
+        hidden = await fixture.observe(project, pin, handle, None)
+        self.assertEqual([r["text"] for r in hidden["messages"]], [LONG])
+        fixture.wrong_session = True
+        with self.assertRaises(HTTPException):
+            await fixture.observe(project, pin, handle, None)
+        fixture.wrong_session = False
+        fixture.native_error = True
+        with self.assertRaisesRegex(HTTPException, "exceeds the private read limit"):
+            await fixture.observe(project, pin, handle, None)
