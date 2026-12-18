@@ -320,6 +320,19 @@ class CommentEvents:
                 .returning(Event)
             )
 
+    def _post_run(self, hermes: httpx.AsyncClient, row: Event):
+        return hermes.stream(
+            "POST",
+            self._hermes_origin + "/v1/runs",
+            follow_redirects=False,
+            json=run_request(row),
+            headers={
+                "Authorization": f"Bearer {self._hermes_key}",
+                "Idempotency-Key": TASK_KIND + ":" + row.event_id,
+                "Accept-Encoding": "identity",
+            },
+        )
+
     async def dispatch_once(self, hermes: httpx.AsyncClient) -> bool:
         row = await self._claim()
         if row is None:
@@ -332,17 +345,7 @@ class CommentEvents:
             # Deadline covers the whole attempt, even when headers or the receipt trickle.
             async with (
                 asyncio.timeout(SEND_TIMEOUT_SECONDS),
-                hermes.stream(
-                    "POST",
-                    self._hermes_origin + "/v1/runs",
-                    follow_redirects=False,
-                    json=run_request(row),
-                    headers={
-                        "Authorization": f"Bearer {self._hermes_key}",
-                        "Idempotency-Key": TASK_KIND + ":" + row.event_id,
-                        "Accept-Encoding": "identity",
-                    },
-                ) as response,
+                self._post_run(hermes, row) as response,
             ):
                 run_id = await accepted_run_id(response, strict=private)
                 if run_id is None:
@@ -406,10 +409,60 @@ class CommentEvents:
                 .returning(Event)
             )
 
+    async def _reserve_confirmation(self, row: Event, run_id: str) -> Event | None:
+        # Share the original admission's attempt budget; polling itself costs no attempts.
+        if row.work_started_at_ms is not None or not 0 < row.attempts < MAX_ATTEMPTS:
+            return None
+        async with self.sessions.begin() as session:
+            now = now_ms()
+            return await session.scalar(
+                update(Event)
+                .where(
+                    *self.work_origin(row.event_id, fresh=False),
+                    Event.created_at_ms > now - MAX_EVENT_AGE_MS,
+                    Event.attempts == row.attempts,
+                    Event.next_attempt_ms == row.next_attempt_ms,
+                    Event.next_attempt_ms > now,
+                    Event.hermes_run_id == run_id,
+                    Event.delivered_at_ms == row.delivered_at_ms,
+                    Event.hermes_settlement.is_(None),
+                    Event.work_started_at_ms.is_(None),
+                    Event.work_reply_kind.is_(None),
+                    ACTIVE_CHAIN,
+                )
+                .values(
+                    attempts=row.attempts + 1,
+                    next_attempt_ms=max(row.next_attempt_ms, now + BACKOFF_MS[row.attempts]),
+                )
+                .returning(Event)
+            )
+
+    async def _confirm_run(self, hermes: httpx.AsyncClient, row: Event, run_id: str) -> str | None:
+        if row.created_at_ms <= now_ms() - MAX_EVENT_AGE_MS:
+            return "expired"
+        try:
+            async with (
+                asyncio.timeout(SEND_TIMEOUT_SECONDS),
+                self._post_run(hermes, row) as response,
+            ):
+                if _retryable_http_status(response.status_code):
+                    return None
+                if response.status_code != 202:
+                    return "confirmation_rejected"
+                receipt = await response_object(response, MAX_RECEIPT_BYTES, strict=True)
+                if (receipt is None or receipt.get("run_id") != run_id
+                        or receipt.get("replayed") is not True):
+                    return "invalid_confirmation"
+        except (httpx.HTTPError, TimeoutError):
+            pass
+        # A confirmation is not a new admission or a work receipt. Poll the same run
+        # again, even after an uncertain send or after spending the last attempt.
+        return None
+
     async def _poll_run(
         self, hermes: httpx.AsyncClient, row: Event, run_id: str
     ) -> tuple[str | None, dict | None]:
-        """Return a permanent rejection, ready proposal, or a retry (both None)."""
+        """Return a rejection, a parked marker, a ready proposal, or a poll retry."""
         route = self._reply_route
         assert route is not None
         ids = task_ids(row)
@@ -439,6 +492,8 @@ class CommentEvents:
         ):
             return "identity_mismatch", None
         status = state.get("status")
+        if status == "queued" and state.get("pre_inference_pending") is True:
+            return "parked", None
         if status in ("queued", "running"):
             return None, None
         if status in ("failed", "cancelled", "interrupted"):
@@ -487,7 +542,13 @@ class CommentEvents:
                 outcome = "expired"
             else:
                 outcome, proposal = await self._poll_run(hermes, row, run_id)
-                if proposal is not None:
+                if outcome == "parked":
+                    outcome = None
+                    reserved = await self._reserve_confirmation(row, run_id)
+                    if reserved is not None:
+                        row = reserved  # Use the new retry timestamp for settlement's CAS.
+                        outcome = await self._confirm_run(hermes, row, run_id)
+                elif proposal is not None:
                     data = WorkReply(run_id=run_id, **proposal)
                     written = await work.perform(row.event_id, data, from_runs=True)
                     if await work.read_reply(row.event_id, data) != written:

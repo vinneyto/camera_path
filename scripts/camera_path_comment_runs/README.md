@@ -4,18 +4,14 @@
 
 The v3 Camera Path reply path needs the credential-bound Hermes Runs task policy
 and context loader. The stock pin below does not implement that policy. Test in
-an isolated source archive with the standalone `private-runs-context-revised.patch`
+an isolated source archive with the standalone `private-runs-context-recovery.patch`
 applied to exactly `364f6582025d4c9c85690e1030924699f175b02d`, not in an installed
-checkout. The baseline patch has SHA-256
-`2359d4fd98d428738fd1936c1632ab3d13c855bae113b5e707edd07f96ddf26f`.
-It covers a lost 202 when the first retry arrives on time (`early-replay`). It
-does not pass `late-replay`: the exact replay returns the original run ID, but
-Camera Path settles `run_failed` without an inference or reply for that event.
-To qualify both cases, use the same command with `PATCHED_HERMES` pointing to an
-isolated archive containing the private Runs patch and the same-ID resumption
-fix for expired pre-inference 425 claims. Use `-k late-replay` to run just the
-regression. The Hermes patches are separate artifacts; this Camera Path
-checkout does not install them or activate the handler.
+checkout. Verify its SHA-256:
+`53dd4683d10a58b3d6f6e9b84e7e34879d28b973ae97a82766d36ef6420cb3d8`.
+This separate Hermes artifact supersedes the earlier candidate; do not layer
+the patches. It supports both `early-replay` and `late-replay` of a lost 202.
+Use `-k late-replay` to run just the late first replay regression. This Camera
+Path checkout does not ship or install the Hermes patch or activate the handler.
 Keep production credentials and both Hermes state directories out of
 the test. Camera Path and Hermes share a disposable owner-private Unix socket;
 its filesystem pathname must fit the OS limit.
@@ -67,6 +63,13 @@ uv run --offline --locked --extra aws pytest -q tests/test_comment_event_private
 The deferred-replay case advances the producer clock across persisted retries
 and verifies the 503 leaves no receipt, work stays pending, and the next attempt
 uses the original request bytes and key. It does not simulate Hermes expiry.
+The post-commit confirmation tests separately start from an already saved 202
+and simulate the exact run reporting `queued` with `pre_inference_pending: true`.
+Only then, if local work has not started, can settlement reserve another POST
+within the original event age and shared attempt budget. The POST repeats the
+original request and must return the original run ID with `replayed: true`;
+it never replaces the saved admission. Normal queued/running and terminal runs
+are not resubmitted. These loopback tests also cover mismatches and retry limits.
 
 ## Stock precondition (#335)
 

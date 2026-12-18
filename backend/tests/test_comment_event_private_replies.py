@@ -264,17 +264,19 @@ async def test_private_status_and_proposal_failures_stop_without_writing(
         ("status_rejected", lambda _: runs_response(403, b'{}')),
         ("invalid_status", lambda _: runs_response(200, b'{"status":')),
         ("invalid_status", lambda _: runs_response(200, b" " * 65_537)),
-        ("identity_mismatch", update(run_id="run_" + uuid4().hex)),
-        ("identity_mismatch", update(session_id="unrelated-session")),
+        ("identity_mismatch", update(run_id="run_" + uuid4().hex,
+                                     status="queued", pre_inference_pending=True)),
+        ("identity_mismatch", update(session_id="unrelated-session",
+                                     status="queued", pre_inference_pending=True)),
         ("identity_mismatch", missing_session),
         ("identity_mismatch", wrong_task(kind="another.task")),
         *(("identity_mismatch", wrong_task(**{field: str(uuid4())}))
           for field in ("event_id", "project_id", "pin_id", "message_id")),
         ("runtime_mismatch", update(runtime=ROUTE | {"provider": "fallback"})),
         ("runtime_mismatch", update(runtime=ROUTE | {"model": "another-model"})),
-        ("run_failed", update(status="failed")),
-        ("run_cancelled", update(status="cancelled")),
-        ("run_interrupted", update(status="interrupted")),
+        ("run_failed", update(status="failed", pre_inference_pending=True)),
+        ("run_cancelled", update(status="cancelled", pre_inference_pending=True)),
+        ("run_interrupted", update(status="interrupted", pre_inference_pending=True)),
         ("invalid_status", update(status="unexpected")),
         ("invalid_status", update(completed=1)),
         ("invalid_status", update(partial=True)),
@@ -316,7 +318,10 @@ async def test_private_status_and_proposal_failures_stop_without_writing(
                 row = await await_row(repo, msg, lambda r: r["delivered_at_ms"] is not None)
                 run = row["hermes_run_id"]
                 start = work_path(row) + "/start"
-                should_claim = expected != "work_not_started"
+                should_claim = expected not in {
+                    "work_not_started", "identity_mismatch", "run_failed", "run_cancelled",
+                    "run_interrupted",
+                }
                 if should_claim:
                     result = await uds.post(start, headers=bearer(WORKER), json={"run_id": run})
                     assert result.status_code == 200
@@ -454,3 +459,131 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
         assert recovered["hermes_run_id"] == run and recovered["attempts"] == admitted["attempts"]
     assert len(polls) == 2 and len(posts) == 2 + defer_replay
     assert all(post == posts[0] for post in posts)
+
+
+@pytest.mark.parametrize("case", [
+    "resume", "wrong-run", "not-replayed", "non-boolean-replay", "rejected",
+    "ordinary-queue", "non-boolean-pending", "running", "wrong-task", "work-started",
+    "attempt-limit", "event-age",
+])
+async def test_private_post_commit_confirmation(rig, tmp_path, sockets, monkeypatch, case):
+    repo, project, _, _, editor = rig
+    clock = comment_events.now_ms() + 10_000
+    monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
+    run = "run_" + uuid4().hex
+    posts, polls, reservations = [], [], []
+    proposal = {"kind": "result", "text": "The original run completed."}
+    transient = [runs_response(429, b'{}'), b"", runs_response(503, b'{}')]
+    settlement = {
+        "resume": "settled",
+        "wrong-run": "invalid_confirmation",
+        "not-replayed": "invalid_confirmation",
+        "non-boolean-replay": "invalid_confirmation",
+        "wrong-task": "identity_mismatch",
+        "rejected": "confirmation_rejected",
+        "event-age": "expired",
+    }.get(case)
+
+    async def start_work():
+        async with private_http(sockets) as uds:
+            result = await uds.post(work_path(ids) + "/start", headers=bearer(WORKER),
+                                    json={"run_id": run})
+        assert result.status_code == 200 and result.json()["state"] == "started"
+
+    async def observe(line, headers, body):
+        nonlocal clock
+        assert headers["authorization"] == f"Bearer {PRODUCER}"
+        if line == "POST /v1/runs HTTP/1.1":
+            posts.append((headers["idempotency-key"], body))
+            if len(posts) == 1:
+                return accepted(run)
+            (reserved,) = await outbox(repo)
+            assert reserved["hermes_run_id"] == run and reserved["work_started_at_ms"] is None
+            assert reserved["delivered_at_ms"] == admitted["delivered_at_ms"]
+            assert reserved["hermes_destination"] == admitted["hermes_destination"]
+            assert reserved["attempts"] == len(posts) and reserved["next_attempt_ms"] > clock
+            reservations.append(reserved["attempts"])
+            if case == "resume":
+                await start_work()
+            if case == "wrong-run":
+                return accepted("run_" + uuid4().hex, replayed=True)
+            if case == "non-boolean-replay":
+                return accepted(run, replayed=1)
+            if case == "rejected":
+                return runs_response(409, b'{}')
+            if case in ("attempt-limit", "event-age"):
+                return transient[(len(posts) - 2) % len(transient)]
+            return accepted(run, replayed=case != "not-replayed")
+        assert line == f"GET /v1/runs/{run} HTTP/1.1" and not body
+        polls.append(line)
+        if case == "resume" and len(posts) == 2:
+            return status_response(terminal(ids, run, proposal))
+        if case == "work-started":
+            # Race the status read: the reservation must recheck the DB, not the snapshot.
+            await start_work()
+        state = {
+            "run_id": run, "session_id": None, "task": {"kind": KIND, **ids},
+            "status": "running" if case == "running" else "queued",
+        }
+        if case == "wrong-task":
+            state["task"]["message_id"] = str(uuid4())
+        if case != "ordinary-queue":
+            state["pre_inference_pending"] = 1 if case == "non-boolean-pending" else True
+        if case == "event-age" and len(polls) == 2:
+            # Age out while awaiting the second GET, not before entering settlement.
+            clock = admitted["created_at_ms"] + comment_events.MAX_EVENT_AGE_MS
+        return status_response(state)
+
+    async with await start_http(observe) as server:
+        cfg = settings_for(tmp_path, sockets, origin(server))
+        app = create_app(cfg, repo)
+        events, threads, work = event_services(app)
+        async with (
+            client_for(app) as public,
+            serve_comment_reader(sockets, events, threads.annotations, work),
+            events.client() as hermes,
+        ):
+            saved = await submit(
+                public, pins_path(project) + "/thread", editor, message(first=True)
+            )
+            assert saved.status_code == 201 and await events.dispatch_once(hermes)
+            (admitted,) = await outbox(repo)
+            assert admitted["hermes_run_id"] == run and admitted["delivered_at_ms"] is not None
+            ids = {key: admitted[key] for key in ("event_id", "project_id", "pin_id", "message_id")}
+            assert posts == [(f"{KIND}:{ids['event_id']}", posts[0][1])]
+            assert json.loads(posts[0][1]) == {"task": ids, "input": TASK.rstrip("\n")}
+
+            # Recreate the producer between each settlement check, retaining only its store.
+            checks = {"resume": 2, "attempt-limit": comment_events.MAX_ATTEMPTS + 1,
+                      "event-age": 3}.get(case, 1)
+            for check in range(checks):
+                events, _, work = event_services(create_app(cfg, repo))
+                before, = await outbox(repo)
+                clock = max(clock, before["next_attempt_ms"])
+                if case == "event-age" and check == 1:
+                    clock = admitted["created_at_ms"] + comment_events.MAX_EVENT_AGE_MS - 1
+                assert await events.settle_once(hermes, work)
+                assert not await events.dispatch_once(hermes)
+                assert not await events.settle_once(hermes, work)
+            (result,) = await outbox(repo)
+            expected_posts = {
+                "resume": 2, "wrong-run": 2, "not-replayed": 2, "non-boolean-replay": 2,
+                "rejected": 2, "attempt-limit": comment_events.MAX_ATTEMPTS, "event-age": 2,
+            }.get(case, 1)
+            assert posts == [posts[0]] * expected_posts
+            assert reservations == list(range(2, expected_posts + 1))
+            assert len(polls) == checks - (case == "event-age")
+            assert result["attempts"] == expected_posts
+            assert result["hermes_settlement"] == settlement
+            assert result["hermes_run_id"] == run
+            assert result["delivered_at_ms"] == admitted["delivered_at_ms"]
+            work_started = result["work_started_at_ms"] is not None
+            assert work_started == (case in ("resume", "work-started"))
+            thread = f"{pins_path(project)}/{ids['pin_id']}/thread"
+            messages = (await public.get(thread, headers=editor)).json()["messages"]
+            assert messages[0] == saved.json()["message"]
+            if case == "resume":
+                assert len(messages) == 2 and messages[1]["author_kind"] == "local_agent"
+                assert messages[1]["text"] == REPLY_NOTICE + proposal["text"]
+            else:
+                assert len(messages) == 1
