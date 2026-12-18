@@ -1,5 +1,42 @@
 # Camera Path comment Runs (#335): stock runtime gate
 
+## #337: isolated automated reply acceptance
+
+The v3 Camera Path reply path needs the credential-bound Hermes Runs task policy
+and context loader. The stock pin below does not implement that policy. Test in
+an isolated source archive with the combined `private-runs-context.patch`
+applied to exactly `364f6582025d4c9c85690e1030924699f175b02d`, not in an installed
+checkout. Keep production credentials and both Hermes state directories out of
+the test. Camera Path and Hermes share a disposable owner-private Unix socket;
+its filesystem pathname must fit the OS limit.
+
+After syncing the Camera Path backend environment, set `CP_REPO` to its absolute
+checkout, `PATCHED_HERMES` to the verified isolated source archive, and
+`HERMES_PYTHON` to an interpreter containing that pin's test dependencies:
+
+```bash
+state=$(mktemp -d "${TMPDIR:?}/cp337.XXXXXX")
+mkdir -m 700 "$state/home" "$state/t" "$state/io"
+(
+  cd "$PATCHED_HERMES" || exit
+  env -i HOME="$state/home" PATH=/usr/local/bin:/usr/bin:/bin TMPDIR="$state/t" \
+    PYTHONPATH="$PWD" HERMES_HOME="$state/home/.hermes" \
+    HERMES_MANAGED_DIR="$state/home/managed" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+    CP_TEST_STARTUP_TIMEOUT=65 CP337_TEST_PRIVATE_RUNS=1 CP337_SOCKET_DIR="$state/io" \
+    "$HERMES_PYTHON" -B -m pytest -q -p no:cacheprovider --basetemp "$state/p" \
+    "$CP_REPO/scripts/tests/test_comment_replies_native.py"
+)
+```
+
+This test runs the real Camera Path HTTP service, its private work socket and
+the existing Hermes Runs endpoint, replacing only the external model with a
+loopback fixture. It checks In progress at inference time, replies in two
+different projects, saved-view and history delivery, a contextual follow-up
+after a clarification, and idempotent replay/restart. It does not activate the
+production trigger, inspect attachments, or mutate scene objects on behalf of the model.
+
+## Stock precondition (#335)
+
 **Do not enable task handling on the shared API profile.** The pinned Hermes source
 (`364f6582025d4c9c85690e1030924699f175b02d`) supplies runtime turn identity and an
 idempotent result receipt, but ordinary `POST /v1/runs` does not supply the required
