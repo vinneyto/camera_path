@@ -6,7 +6,9 @@ The v3 Camera Path reply path needs the credential-bound Hermes Runs task policy
 and context loader. The stock pin below does not implement that policy. Test in
 an isolated source archive with the combined `private-runs-context.patch`
 applied to exactly `364f6582025d4c9c85690e1030924699f175b02d`, not in an installed
-checkout. Keep production credentials and both Hermes state directories out of
+checkout. Use the revision of the patch whose bounded work-start retries cover
+the first Camera Path outbox retry (due at five seconds) and receipt commit.
+Keep production credentials and both Hermes state directories out of
 the test. Camera Path and Hermes share a disposable owner-private Unix socket;
 its filesystem pathname must fit the OS limit.
 
@@ -29,11 +31,18 @@ mkdir -m 700 "$state/home" "$state/t" "$state/io"
 ```
 
 This test runs the real Camera Path HTTP service, its private work socket and
-the existing Hermes Runs endpoint, replacing only the external model with a
-loopback fixture. It checks In progress at inference time, replies in two
-different projects, saved-view and history delivery, a contextual follow-up
-after a clarification, and idempotent replay/restart. It does not activate the
-production trigger, inspect attachments, or mutate scene objects on behalf of the model.
+the existing Hermes Runs endpoint with a loopback model fixture. The test-only
+observers forward only to that loopback Runs listener and that disposable Unix
+socket. The first admission reaches real Hermes, but its HTTP 202 is dropped
+before it reaches Camera Path. The test reads the durable outbox and observes
+real Hermes callbacks: 425 before receipt, then 200 after retransmission with
+identical bytes and key, original run ID and `replayed: true`. It checks one
+inference and one attributed same-thread reply for the recovered run. Coverage
+also includes In progress at inference time, isolation across two projects,
+saved view and history, a follow-up after clarification, and unchanged scenes
+even when the model claims it made an edit. Answers and clarifications must
+include Camera Path's plain-text notice that the run made no scene changes.
+The test does not activate the production trigger or inspect attachments.
 
 ## Stock precondition (#335)
 

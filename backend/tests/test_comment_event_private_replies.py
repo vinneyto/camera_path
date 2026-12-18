@@ -33,6 +33,7 @@ from camera_path.services.comment_event_work import CommentEventWork
 PRODUCER = "12345678" * 8
 ROUTE = {"provider": "fixture-provider", "model": "fixture/text-model"}
 KIND = "camera-path.comment.v1"
+REPLY_NOTICE = "Camera Path: No scene changes were made by this run.\nUnverified model text:\n\n"
 
 
 def settings_for(tmp_path, sockets, hermes_origin, **fields):
@@ -178,8 +179,12 @@ async def test_private_replies_real_http_race_interleaved_threads_and_followup(
                 await await_row(repo, msg, lambda r: r["hermes_settlement"] == "settled")
             first = (await public.get(thread(project, pin_a), headers=editor)).json()
             second = (await public.get(thread(other, pin_b), headers=editor)).json()
-            assert [m["text"] for m in first["messages"]] == [PRIVATE_TEXT, question["text"]]
-            assert [m["text"] for m in second["messages"]] == [PRIVATE_TEXT, "Other thread result."]
+            assert [m["text"] for m in first["messages"]] == [
+                PRIVATE_TEXT, REPLY_NOTICE + question["text"],
+            ]
+            assert [m["text"] for m in second["messages"]] == [
+                PRIVATE_TEXT, REPLY_NOTICE + "Other thread result.",
+            ]
             for result in (first, second):
                 reply = result["messages"][-1]
                 assert reply["author_kind"] == "local_agent" and reply["is_solution"] is False
@@ -195,6 +200,7 @@ async def test_private_replies_real_http_race_interleaved_threads_and_followup(
             follow_run = f["hermes_run_id"]
             context = await claim(f, follow_run)
             assert [m["id"] for m in context["history"]] == [msg_a, first["messages"][-1]["id"]]
+            assert context["history"][-1]["text"] == REPLY_NOTICE + question["text"]
             completions[follow_run] = {
                 "kind": "result", "text": "Thanks. I can describe that angle.",
             }
@@ -202,8 +208,8 @@ async def test_private_replies_real_http_race_interleaved_threads_and_followup(
             await await_row(repo, follow_id, lambda r: r["hermes_settlement"] == "settled")
             before = (await public.get(thread(project, pin_a), headers=editor)).json()
             assert [m["text"] for m in before["messages"]] == [
-                PRIVATE_TEXT, question["text"], "The one in my saved view.",
-                completions[follow_run]["text"],
+                PRIVATE_TEXT, REPLY_NOTICE + question["text"], "The one in my saved view.",
+                REPLY_NOTICE + completions[follow_run]["text"],
             ]
             assert before["messages"][-1]["author_kind"] == "local_agent"
 
@@ -345,6 +351,8 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
     monkeypatch.setattr(comment_events, "now_ms", lambda: clock)
     run = "run_" + uuid4().hex
     posts, polls = [], []
+    # Deliberately contradict the scope in untrusted prose, at the proposal size bound.
+    claim_text = "Я удалил камеру.\n<script>Not markup.</script>".ljust(2000, "!")
 
     async def observe(line, headers, body):
         assert headers["authorization"] == f"Bearer {PRODUCER}"
@@ -357,7 +365,7 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
             return runs_response(503, b'{}')
         if len(polls) == 2:
             return status_response(terminal(json.loads(posts[0][1])["task"], run, {
-                "kind": "result", "text": "Verified answer.",
+                "kind": "result", "text": claim_text,
             }))
         raise AssertionError("Already committed work must not depend on the Runs ledger")
 
@@ -419,7 +427,9 @@ async def test_private_replies_resume_ambiguous_admission_and_committed_reply(
             assert not await events.settle_once(hermes, work)
             thread = f"{pins_path(project)}/{lost['pin_id']}/thread"
             contents = (await public.get(thread, headers=editor)).json()
-            assert [m["text"] for m in contents["messages"]] == [PRIVATE_TEXT, "Verified answer."]
+            assert [m["text"] for m in contents["messages"]] == [
+                PRIVATE_TEXT, REPLY_NOTICE + claim_text,
+            ]
             assert contents["messages"][-1]["author_kind"] == "local_agent"
         (recovered,) = await outbox(repo)
         assert recovered["hermes_settlement"] == "settled"

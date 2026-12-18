@@ -36,6 +36,10 @@ HISTORY_TEXT = 1000
 SCENE_COUNT = 32
 Outcome = Literal["result", "clarification"]
 LIGHT = TypeAdapter(SceneLight)
+# This is Camera Path's scope, not something inferred from the model's wording.
+# Store it in the plain-text reply so every reader, including later context, sees it.
+# This exact text is part of the v3 receipt; keep it stable across retries.
+TEXT_ONLY_NOTICE = "Camera Path: No scene changes were made by this run.\nUnverified model text:\n\n"
 
 
 class WorkRequest(BaseModel):
@@ -114,9 +118,9 @@ class CommentEventWork:
                 if isinstance(data, WorkReply):
                     if event.work_started_at_ms is None:
                         raise WorkError(409, "work_not_started")
+                    text = self._reply_text(event.version, data)
                     message, revision = await self.threads.submit_event_reply(
-                        session, pin, revision, client_id, data.text,
-                        self._digest(data.kind, data.text),
+                        session, pin, revision, client_id, text, self._digest(data.kind, text),
                     )
                     event.work_reply_kind = data.kind
                     await session.flush()
@@ -210,6 +214,10 @@ class CommentEventWork:
         }
 
     @staticmethod
+    def _reply_text(version: int, data: WorkReply) -> str:
+        return TEXT_ONLY_NOTICE + data.text if version == PRIVATE_VERSION else data.text
+
+    @staticmethod
     def _digest(kind: str, text: str) -> str:
         # Domain-separated from ordinary editor and local-agent-key receipts.
         payload = json.dumps(["comment-event-work", kind, text], separators=(",", ":"))
@@ -241,11 +249,14 @@ class CommentEventWork:
             raise WorkError(404, "reply_not_found")
         receipt, message = row
         if isinstance(data, WorkReply) and (
-            kind != data.kind or receipt.payload_hash != self._digest(data.kind, data.text)
+            kind != data.kind or receipt.payload_hash != self._digest(
+                data.kind, self._reply_text(event.version, data)
+            )
         ):
             raise WorkError(409, "reply_conflict")
         if event.version == PRIVATE_VERSION and (
-            receipt.payload_hash != self._digest(kind, message.text)
+            not message.text.startswith(TEXT_ONLY_NOTICE)
+            or receipt.payload_hash != self._digest(kind, message.text)
         ):
             raise WorkError(409, "reply_conflict")
         return self._reply(kind, message, receipt.expected_revision + 1)

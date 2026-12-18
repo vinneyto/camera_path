@@ -264,8 +264,16 @@ Use exactly one `Authorization: Bearer <work_secret>` and a JSON request (32 KiB
 
 - `POST /internal/comment-events/{event_id}/work/start` with `{"run_id":"run_<32 lowercase hex>"}`.
   The executor must supply the actual runtime run ID, never extract it from the comment or model.
-  On first claim, only the origin pin transitions to `in_progress` if it is not already in progress;
-  no message is added. HTTP 200 returns `{state: "started", revision, event, pin, message, history,
+  On first claim after the durable admission receipt, the backend intentionally writes the normal
+  **In progress** thread state. For a not-in-progress pin, this sets `in_progress` and advances the
+  project revision once, as does the editor's
+  `PUT /api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow` with
+  `{"status":"in_progress"}`. The private
+  service applies it directly to the bound origin under the project writer lock; Hermes does not
+  send a public workflow mutation request or use the owner's editor credentials. The claim records
+  that work started, changes no other workflow state, and appends no start message or solution.
+  If already in progress, the claim does not advance the revision again; a retry of the same claim
+  makes no second transition. HTTP 200 returns `{state: "started", revision, event, pin, message, history,
   history_truncated}`. `event` is the canonical event envelope. `pin` gives its ID, world position,
   workflow status and optional linked scene-object ID. `message` is the exact saved trigger and
   includes its validated `scene_view` when set. `history` is the last 12 earlier messages of this
@@ -322,12 +330,17 @@ implicit), `context_socket` to the same owner-private socket, and `route.provide
 to the approved route values. Include the approved `route.base_url` and `route.api_mode`, plus a
 nonempty `system_prompt` (the runtime supplies its own fixed instructions in context mode). The
 runtime calls the existing authenticated UDS `/work/start` with the actual run ID
-and retries `425` before inference. It does not call `/work/reply` for v3 (HTTP 403). The model only
-proposes one `{"kind":"result"|"clarification","text":"…"}` object.
+and retries `425` before inference. Its bounded claim window must cover Camera Path's first outbox
+retry (due at five seconds), including the dispatcher scan, HTTP response and receipt commit. It
+does not call `/work/reply` for v3 (HTTP 403). The model only proposes one
+`{"kind":"result"|"clarification","text":"…"}` object.
 
-Without `private_replies`, the existing v2 behavior stays in place. With it, only new commits
-enqueue v3; v2 rows are not sent, read, or replayed as v3. Disabling the hook does not backfill
-anything. The v3 POST uses the same event idempotency key and an immutable body with only `task`
+To disable comment automation entirely, remove the whole `CAMERA_PATH_COMMENT_EVENTS` setting
+from the backend environment and restart the backend. Removing only `private_replies` selects
+v2 delivery; it does not stop outbox automation or the private reader. Use the v2 bearer and
+settings for that mode. With `private_replies`, only new commits enqueue v3; v2 rows are not sent,
+read, or replayed as v3 or vice versa. Enabling either mode does not backfill comments made while
+the hook was off. The v3 POST uses the same event idempotency key and an immutable body with only `task`
 (the four exact IDs) and `input` (the fixed sentence above, without a newline). No session ID or
 comment content is sent. The origin, credentials and approved route of an attempted v3 event must
 remain unchanged for that event to resume; never switch it to another ledger or reset its receipt.
@@ -337,8 +350,13 @@ It requires the exact task kind, four event IDs, run ID and null session ID; onl
 non-partial, non-interrupted turn from the configured provider and model can propose a reply.
 Each GET has a two-second deadline and a 64 KiB uncompressed JSON limit. The `output` must be one
 JSON object (32 KiB maximum) with only `kind` and plain `text` (1–2,000 characters after trimming).
-The backend uses the existing event work service to append and verify the attributed same-thread
-receipt. Neither admission nor polling can claim work, change the scene, or mark the thread done.
+For both answers and clarifications, Camera Path prepends its own notice to the stored plain-text
+reply: `Camera Path: No scene changes were made by this run.` followed by `Unverified model text:`
+and the original proposal text. The notice uses the editor's English UI wording; the answer or
+clarification keeps its own language. The notice does not count against the proposal limit. A
+reply receipt verifies the exact saved text (including this notice), origin thread and agent
+attribution, not the truth of free-form model prose. Neither admission nor polling can claim
+work, change the scene, or mark the thread done.
 
 Queued/running turns and temporary transport or server failures are rescanned with persisted
 5/15/60-second backoff based on admission age, for at most one hour from comment creation. Failed,
