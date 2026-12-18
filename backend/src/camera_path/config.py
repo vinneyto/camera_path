@@ -52,13 +52,6 @@ class HermesProfile(BaseModel):
         return _hermes_bearer_key(key)
 
 
-class CommentReplyRoute(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
-
-    provider: str = Field(pattern=r"^\S{1,256}$")
-    model: str = Field(pattern=r"^\S{1,256}$")
-
-
 class CommentEventSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
@@ -67,8 +60,6 @@ class CommentEventSettings(BaseModel):
     hermes_api_key: SecretStr
     read_secret: SecretStr
     reader_socket: Path | None = None
-    work_secret: SecretStr | None = None
-    private_replies: CommentReplyRoute | None = None
 
     @field_validator("editor_username")
     @classmethod
@@ -106,23 +97,12 @@ class CommentEventSettings(BaseModel):
             raise ValueError("Set a fixed absolute local Unix socket path")
         return value
 
-    @field_validator("read_secret", "work_secret")
+    @field_validator("read_secret")
     @classmethod
-    def urlsafe_secret(cls, value: SecretStr | None) -> SecretStr | None:
-        if value is not None and not re.fullmatch(
-            r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()
-        ):
+    def urlsafe_secret(cls, value: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", value.get_secret_value()):
             raise ValueError("Use a dedicated URL-safe secret with at least 32 random bytes")
         return value
-
-    @model_validator(mode="after")
-    def private_reply_credentials(self) -> "CommentEventSettings":
-        if self.private_replies is not None:
-            if self.reader_socket is None or self.work_secret is None:
-                raise ValueError("Private comment replies require reader_socket and work_secret")
-            if not re.fullmatch(r"[0-9a-f]{64}", self.hermes_api_key.get_secret_value()):
-                raise ValueError("Private comment replies require a dedicated Hermes task bearer")
-        return self
 
 
 class Settings(BaseSettings):
@@ -210,19 +190,6 @@ class Settings(BaseSettings):
             or any(reader == profile.api_key for profile in self.hermes_profiles.values())
         ):
             raise ValueError("Use distinct Hermes API and dedicated comment read credentials")
-        if self.comment_events.private_replies is not None and any(
-            hermes_key == profile.api_key for profile in self.hermes_profiles.values()
-        ):
-            raise ValueError("Private comment replies cannot reuse an ordinary Hermes API key")
-        worker = self.comment_events.work_secret
-        if worker is not None:
-            if self.comment_events.reader_socket is None:
-                raise ValueError("Comment work requires a private reader_socket")
-            if (
-                worker in (hermes_key, reader, *app_secrets)
-                or any(worker == profile.api_key for profile in self.hermes_profiles.values())
-            ):
-                raise ValueError("Use a separate dedicated comment work credential")
         return self
 
     @model_validator(mode="after")

@@ -7,8 +7,6 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.selectable import ScalarSelect
 
 from camera_path.models import new_id
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
@@ -129,42 +127,6 @@ def with_attachment(query):
     )
 
 
-async def lock_comment_project(session: AsyncSession, project_id: str | ScalarSelect) -> int | None:
-    # Acquire the writer lock before inspecting receipts or workflow. Only an
-    # actual change advances the revision. The private worker supplies a scoped subquery.
-    return await session.scalar(
-        update(ProjectRecord)
-        .where(ProjectRecord.id == project_id)
-        .values(revision=ProjectRecord.revision)
-        .returning(ProjectRecord.revision)
-    )
-
-
-def require_active_workflow(pin: Pin) -> None:
-    if pin.status == CommentThreadStatus.DONE:
-        raise ReferenceConflictError("Add a new follow-up before updating a solved thread")
-
-
-def append_thread_message(session: AsyncSession, pin: Pin, text: str) -> Message:
-    if pin.status == CommentThreadStatus.DONE:
-        pin.status = CommentThreadStatus.NOT_IN_PROGRESS
-    message = Message(id=new_id(), pin_id=pin.id, text=text, created_at=comment_time())
-    session.add(message)
-    return message
-
-
-def save_submission_receipt(
-    session: AsyncSession, project_id: str, client_id: str, digest: str,
-    message: Message, expected: int,
-) -> None:
-    session.add(
-        Receipt(
-            project_id=project_id, client_message_id=client_id, payload_hash=digest,
-            message_id=message.id, expected_revision=expected,
-        )
-    )
-
-
 class CommentThreads:
     def __init__(
         self, repository: ProjectRepository, annotations: CommentAnnotations,
@@ -205,7 +167,8 @@ class CommentThreads:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             pin = await scoped_pin(session, project_id, pin_id)
-            require_active_workflow(pin)
+            if pin.status == CommentThreadStatus.DONE:
+                raise ReferenceConflictError("Add a new follow-up before updating a solved thread")
             if isinstance(data, CommentWorkflowComplete):
                 session.add(
                     Message(
@@ -221,29 +184,6 @@ class CommentThreads:
                 )
             pin.status = data.status
         return to_pin(pin), revision
-
-    async def start_event_work(self, session: AsyncSession, pin: Pin, current: int) -> int:
-        """Transition only the origin already authorized under the writer lock."""
-        require_active_workflow(pin)
-        if pin.status == CommentThreadStatus.IN_PROGRESS:
-            return current
-        revision = await advance_project_revision(session, pin.project_id, current)
-        pin.status = CommentThreadStatus.IN_PROGRESS
-        return revision
-
-    async def submit_event_reply(
-        self, session: AsyncSession, pin: Pin, current: int, client_id: str, text: str, digest: str,
-    ) -> tuple[Message, int]:
-        """Append an ordinary attributed reply; its event settlement shares this transaction."""
-        if pin.status != CommentThreadStatus.IN_PROGRESS:
-            raise ReferenceConflictError("Comment work is no longer in progress")
-        if await session.get(Receipt, (pin.project_id, client_id)) is not None:
-            raise ReferenceConflictError("Comment work reply receipt already exists")
-        revision = await advance_project_revision(session, pin.project_id, current)
-        message = append_thread_message(session, pin, text)
-        message.author_kind = "local_agent"
-        save_submission_receipt(session, pin.project_id, client_id, digest, message, current)
-        return message, revision
 
     async def submit(
         self,
@@ -321,7 +261,14 @@ class CommentThreads:
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         async with self.sessions.begin() as session:
-            current = await lock_comment_project(session, project_id)
+            # Acquire the DB writer lock before reading receipts so concurrent retries
+            # cannot both write. Only a new submission advances the revision.
+            current = await session.scalar(
+                update(ProjectRecord)
+                .where(ProjectRecord.id == project_id)
+                .values(revision=ProjectRecord.revision)
+                .returning(ProjectRecord.revision)
+            )
             if current is None:
                 raise ProjectNotFoundError(project_id)
             receipt = await session.get(Receipt, (project_id, client_id))
@@ -357,7 +304,15 @@ class CommentThreads:
             else:
                 assert pin_id is not None
                 pin = await scoped_pin(session, project_id, pin_id)
-                message = append_thread_message(session, pin, data.text)
+                if pin.status == CommentThreadStatus.DONE:
+                    pin.status = CommentThreadStatus.NOT_IN_PROGRESS
+                message = Message(
+                    id=new_id(),
+                    pin_id=pin.id,
+                    text=data.text,
+                    created_at=comment_time(),
+                )
+                session.add(message)
             owner = None
             if data.scene_view is not None:
                 message.scene_view = data.scene_view.model_dump(mode="json")
@@ -367,7 +322,15 @@ class CommentThreads:
                 owner = await self.annotations.publish(
                     session, staged, project_id, pin.id, message.id
                 )
-            save_submission_receipt(session, project_id, client_id, digest, message, expected)
+            session.add(
+                Receipt(
+                    project_id=project_id,
+                    client_message_id=client_id,
+                    payload_hash=digest,
+                    message_id=message.id,
+                    expected_revision=expected,
+                )
+            )
             enqueued = False
             if self.events is not None and isinstance(actor, str):
                 enqueued = await self.events.enqueue(

@@ -63,7 +63,6 @@ from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
-from camera_path.services.comment_event_work import CommentEventWork
 from camera_path.services.comment_events import CommentEvents
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
@@ -234,29 +233,18 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if initialize is not None:
                 await initialize()
             await inference.activate()
-            work = None
             if comment_events is not None and reader_socket is not None:
                 # Fail startup rather than start publishing without the private reader.
                 # Stop the producer before draining reads and closing the shared repository.
-                assert event_settings is not None
-                worker_secret = event_settings.work_secret
-                work = (
-                    CommentEventWork(
-                        comment_events, comment_threads, worker_secret.get_secret_value()
-                    )
-                    if worker_secret is not None else None
-                )
                 await cleanup.enter_async_context(
-                    serve_comment_reader(
-                        reader_socket, comment_events, comment_threads.annotations, work
-                    )
+                    serve_comment_reader(reader_socket, comment_events, comment_threads.annotations)
                 )
             tasks = [
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
             ]
             if comment_events is not None:
-                tasks.append(asyncio.create_task(comment_events.run(work)))
+                tasks.append(asyncio.create_task(comment_events.run()))
             try:
                 yield
             finally:

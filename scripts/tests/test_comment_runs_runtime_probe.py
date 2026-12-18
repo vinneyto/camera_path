@@ -329,5 +329,12 @@ def test_committed_camera_path_comment_starts_one_stock_run(probe, tmp_path, mon
         assert len(task_requests) == 1
         assert comment_text not in json.dumps(task_requests)
         assert not tool_names(task_requests[0])
+
+        # A stock run receipt is delivery evidence, not a workflow claim or reply.
+        thread = backend.request(
+            "GET", project.path + f"/comment-pins/{saved['pin']['id']}/thread"
+        ).json()
+        assert thread["pin"]["status"] == saved["pin"]["status"]
+        assert thread["messages"] == [saved["message"]]
     finally:
         backend.close()
