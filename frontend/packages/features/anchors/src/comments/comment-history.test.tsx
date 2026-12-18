@@ -22,7 +22,13 @@ it("distinguishes only approved agent messages, without changing history order o
     ...extra,
   });
   const thread: CommentThread = {
-    pin: { id: "first", position: [0, 0, 0], text: "first", status: "done" },
+    pin: {
+      id: "first",
+      position: [0, 0, 0],
+      text: "first",
+      status: "done",
+      scene_object_id: null,
+    },
     messages: [
       message("first"),
       message("agent", { author_kind: "local_agent" }),
