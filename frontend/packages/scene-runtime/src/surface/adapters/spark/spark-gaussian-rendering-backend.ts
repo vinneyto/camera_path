@@ -4,7 +4,7 @@ import { SceneDepthLidar } from "../../depth/scene-depth-lidar";
 import { getLidarFaceSize } from "../../depth/get-lidar-face-size";
 import { SparkSceneDepthCapture } from "./spark-scene-depth-capture";
 import { SparkRenderer, SplatFileType, SplatMesh } from "@sparkjsdev/spark";
-import { Color, SRGBColorSpace, WebGLRenderer } from "three";
+import { Camera, Color, Scene, SRGBColorSpace, WebGLRenderer } from "three";
 import { SPARK_RENDER_ORDER } from "./constants";
 
 import { SparkGaussianCloudInstance } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-cloud-instance";
@@ -147,6 +147,19 @@ export class SparkGaussianRenderingBackend implements GaussianRenderingBackend {
     );
     this.lidars.add(sensor);
     return sensor;
+  }
+
+  async renderStillFrame(scene: Scene, camera: Camera): Promise<void> {
+    // Static viewer: full resident splats and explicit sort completion instead
+    // of editor auto-updates. Only this dedicated backend instance is affected.
+    this.container.autoUpdate = false;
+    this.container.enableLod = false;
+    this.container.enableDriveLod = false;
+    this.renderer.render(scene, camera);
+    if (this.clouds.size) await this.container.update({ scene, camera });
+    if (this.renderer.getContext().isContextLost())
+      throw new Error("WebGL context lost.");
+    this.renderer.render(scene, camera);
   }
 
   invalidate(): void {}
