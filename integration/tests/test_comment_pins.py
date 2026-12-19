@@ -13,11 +13,13 @@ def test_legacy_pin_origin_comes_from_authenticated_principal(editor):
     project = editor.project()
     _, agent_key = issue(editor, "agent")
     editor.stop()
-    editor.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps({
-        "editor_username": editor.email,
-        "gateway_socket": str(editor.directory / "absent.sock"),
-        "gateway_peer_key": secrets.token_hex(32),
-    })
+    editor.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
+        {
+            "editor_username": editor.email,
+            "gateway_socket": str(editor.directory / "absent.sock"),
+            "gateway_peer_key": secrets.token_hex(32),
+        }
+    )
     editor.start()
 
     path = project.path + "/comment-pins"
@@ -25,7 +27,11 @@ def test_legacy_pin_origin_comes_from_authenticated_principal(editor):
     body = {"position": [1, 2, 3], "text": original}
     owner_note = project.mutate("POST", "/comment-pins", 201, json=body).json()
     agent_note = editor.request(
-        "POST", path, 201, auth=False, json=body,
+        "POST",
+        path,
+        201,
+        auth=False,
+        json=body,
         headers={**agent_key, "If-Match": project.get().headers["etag"]},
     ).json()
     assert owner_note == {**agent_note, "id": owner_note["id"]}
@@ -52,14 +58,20 @@ def test_legacy_pin_origin_comes_from_authenticated_principal(editor):
 
     thread_body = {**body, "client_message_id": str(uuid4())}
     editor.request(
-        "POST", f"{path}/thread", 401, auth=False, json=thread_body,
+        "POST",
+        f"{path}/thread",
+        401,
+        auth=False,
+        json=thread_body,
         headers={**agent_key, "If-Match": project.get().headers["etag"]},
     )
     first = project.mutate("POST", "/comment-pins/thread", 201, json=thread_body).json()
     pin_id = first["pin"]["id"]
     next_text = "Literal follow-up @ café"
     reply = project.mutate(
-        "POST", f"/comment-pins/{pin_id}/thread", 201,
+        "POST",
+        f"/comment-pins/{pin_id}/thread",
+        201,
         json={"text": next_text, "client_message_id": str(uuid4())},
     ).json()
     with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
@@ -71,9 +83,15 @@ def test_legacy_pin_origin_comes_from_authenticated_principal(editor):
         for row, item, text in zip(events, (first, reply), (original, next_text), strict=True):
             message_id, version, raw_document, frozen = row
             assert message_id == item["message"]["id"] and version == 5
-            assert json.loads(raw_document) == json.loads(frozen) == {
-                "version": 1, "text": text, "metadata": {**scope, "thread_id": pin_id},
-            }
+            assert (
+                json.loads(raw_document)
+                == json.loads(frozen)
+                == {
+                    "version": 1,
+                    "text": text,
+                    "metadata": {**scope, "thread_id": pin_id},
+                }
+            )
 
 
 def test_comment_pin_permissions_persistence_and_deletion(editor):

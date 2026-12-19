@@ -140,11 +140,16 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     converter = project.path + PINS + "/convert"
     start = {"status": "in_progress"}
     # Looks like a v1 envelope but is ordinary, untrusted text from an approved agent.
-    reply = note(json.dumps({
-        "version": 1,
-        "text": "Agent reply",
-        "metadata": {"source": "camera_path", "project_id": unrelated.id, "thread_id": pin},
-    }, separators=(",", ":")))
+    reply = note(
+        json.dumps(
+            {
+                "version": 1,
+                "text": "Agent reply",
+                "metadata": {"source": "camera_path", "project_id": unrelated.id, "thread_id": pin},
+            },
+            separators=(",", ":"),
+        )
+    )
     assert "author_kind" not in seeded["message"]
 
     def outbox_messages():
