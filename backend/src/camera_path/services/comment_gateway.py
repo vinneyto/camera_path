@@ -16,6 +16,7 @@ from camera_path.config import CommentEventSettings
 from camera_path.persistence.comment_events import CommentEventRecord as Event
 from camera_path.persistence.comment_events import CommentGatewayThreadRecord as Binding
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
+from camera_path.persistence.comment_threads import comment_document
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord as Project
@@ -32,11 +33,14 @@ from camera_path.services.comment_events import (
 from camera_path.services.comment_pins import MAX_COMMENT_LENGTH
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 
-VERSION = 4
+VERSION = 5
+SUBMIT_PATH = {4: "/submit", 5: "/submit-v5"}
+# Stable stock namespace for both versions, including bindings and transcript origins.
 SUBMISSION_PREFIX = "camera-path.comment.v4:"
 PEER_TIMEOUT = 15
 POLL_MS = 1_000
 PEER_REPLY_BYTES = 192 * 1024
+MAX_MODEL_INPUT_BYTES = 13 * 1024
 # Private projection wire budget, not the editor's authored-comment limit. See peer.py.
 PROJECTED_TEXT_BYTES = 24 * 1024
 INCOMPATIBLE_INPUT = "incompatible_gateway_input"
@@ -56,6 +60,30 @@ def gateway_input_supported(text: str | None) -> bool:
     except UnicodeEncodeError:
         return False
     return True
+
+
+def freeze_document(document: dict) -> str:
+    # This is the v5 model-sidecar byte contract, frozen at commit. A future format
+    # must be a new event version, not a reconstruction from the current message.
+    return json.dumps(document, ensure_ascii=False, separators=(",", ":")).replace("@", "\\u0040")
+
+
+def document_supported(wire: str | None, project_id: str, pin_id: str) -> bool:
+    if not isinstance(wire, str) or not wire.startswith("{") or "@" in wire:
+        return False
+    try:
+        if len(wire.encode("utf-8")) > MAX_MODEL_INPUT_BYTES:
+            return False
+        document = json.loads(wire)
+    except (ValueError, RecursionError):
+        return False
+    original = document.get("text")
+    return (
+        isinstance(original, str)
+        and gateway_input_supported(original)
+        and type(document.get("version")) is int
+        and document == comment_document(original, owner_scope=(project_id, pin_id))
+    )
 
 
 class ProjectedMessage(BaseModel):
@@ -129,6 +157,9 @@ class CommentGateway:
             or not gateway_input_supported(message.text)
         ):
             return False
+        frozen = freeze_document(message.document)
+        if not document_supported(frozen, project_id, pin_id):
+            return False
         assert message.created_at is not None
         await session.flush()
         binding = await session.get(Binding, pin_id)
@@ -163,7 +194,7 @@ class CommentGateway:
                 next_attempt_ms=message.created_at,
                 attempts=0,
                 hermes_destination=self.destination,
-                hermes_input=message.text,
+                hermes_input=frozen,
             )
         )
         return True
@@ -179,7 +210,7 @@ class CommentGateway:
 
     def _unreconciled(self, event):
         return (
-            event.version == VERSION,
+            event.version.in_(SUBMIT_PATH),
             event.publisher_username == self.owner,
             event.hermes_destination == self.destination,
             event.hermes_input.is_not(None),
@@ -224,7 +255,7 @@ class CommentGateway:
                 if reply.status_code == 200:
                     return await read_json(reply, PEER_REPLY_BYTES)
         except (httpx.ConnectError, httpx.ConnectTimeout):
-            if path == "/submit":
+            if path in SUBMIT_PATH.values():
                 raise  # The private socket was never connected for this attempt.
         except (httpx.HTTPError, TimeoutError):
             pass
@@ -260,7 +291,12 @@ class CommentGateway:
             Binding.pin_id == row.pin_id,
             Binding.project_id == row.project_id,
         )
-        if not gateway_input_supported(row.hermes_input):
+        legacy = row.version == 4
+        supported = (
+            gateway_input_supported(row.hermes_input) if legacy
+            else document_supported(row.hermes_input, row.project_id, row.pin_id)
+        )
+        if not supported:
             # A pre-fix bad row must not start a submit or use up attempts. Preserve any
             # previously recorded uncertainty; this is not a negative stock admission proof.
             async with self.sessions.begin() as session:
@@ -345,11 +381,11 @@ class CommentGateway:
             try:
                 reply = await self._request(
                     peer,
-                    "/submit",
+                    SUBMIT_PATH[row.version],
                     **origin,
                     handle=handle,
                     event_id=event_id,
-                    text=row.hermes_input,
+                    **{("text" if legacy else "document"): row.hermes_input},
                 )
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 unconnected = True
@@ -463,7 +499,7 @@ class CommentGateway:
                             Event.event_id.in_(cp_ids),
                             Event.pin_id == pin.id,
                             Event.project_id == binding.project_id,
-                            Event.version == VERSION,
+                            Event.version.in_(SUBMIT_PATH),
                             Event.publisher_username == binding.publisher_username,
                             Event.hermes_destination == self.destination,
                             ACTIVE,
@@ -507,7 +543,7 @@ class CommentGateway:
                     Message(
                         id=str(uuid4()),
                         pin_id=pin.id,
-                        text=row.text,
+                        document=comment_document(row.text),
                         created_at=row.time_ms,
                         is_solution=False,
                         author_kind="local_agent" if row.role == "assistant" else None,

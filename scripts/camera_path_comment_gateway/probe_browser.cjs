@@ -43,7 +43,7 @@ async function run() {
     const id = frames[0].submission_id ?? frames[0].input_id
     expect(typeof id).toBe('string')
     console.log(JSON.stringify({submitted: id}))
-    await expect(page.getByText(texts[2]).first()).toBeVisible({timeout: 60000})
+    await expect(page.getByText(texts[2].split('\n', 1)[0]).first()).toBeVisible({timeout: 60000})
     expect(frames.length).toBe(1)
     console.log('PASS: pinned stock renderer submitted once into the existing chat and showed the backend follow-up')
   } finally {

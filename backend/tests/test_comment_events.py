@@ -190,7 +190,10 @@ async def test_already_attempted_runs_retry_byte_stable_and_settle_once(rig, tmp
         (ambiguous,) = await outbox(repo)
         assert ambiguous["attempts"] == 2 and ambiguous["hermes_run_id"] is None
         async with repo.session_factory.begin() as session:
-            await session.execute(text("UPDATE comment_messages SET text='edited after dispatch'"))
+            await session.execute(text(
+                "UPDATE comment_messages "
+                "SET document=json_set(document, '$.text', 'edited after dispatch')"
+            ))
         clock = ambiguous["next_attempt_ms"]
         wrong_destination = create_app(settings_for(tmp_path), repo).state.comment_events.legacy
         async with wrong_destination.client() as hermes:

@@ -1,13 +1,23 @@
+import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
 from alembic import command
 from camera_path.config import settings
+from camera_path.persistence.comment_threads import CommentMessageRecord
+from camera_path.persistence.migration_schema import _table_shape
+from camera_path.persistence.records import CommentPinRecord
+from camera_path.repositories import ProjectRepository
+from camera_path.services.comment_pins import CommentPin
+from camera_path.services.marker_conversions import CollapseAnchorMarker, MarkerConversions
 
 
 def test_gateway_migration_keeps_v3_bytes_and_cp_comments_on_rollback(tmp_path, monkeypatch):
@@ -175,4 +185,137 @@ def test_suspension_migration_refuses_lossy_downgrade_and_cascades_true_deletion
         assert conn.execute(
             "SELECT anchor_id,snapshot FROM archived_comment_threads"
         ).fetchall() == [("old-archive", "{}")]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_gateway_protocol_migration_does_not_rewrite_old_attempts_or_allow_v5_downgrade(
+    tmp_path, monkeypatch
+):
+    database = tmp_path / "protocol.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{database}")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    prior, protocol = "20261219_0061", "20261219_0062"
+    command.upgrade(cfg, prior)
+    literal = '{"version":1,"text":"nested @ 雪","metadata":{"project_id":"wrong"}}'
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute("INSERT INTO projects (id,name,revision) VALUES ('p','example',0)")
+        conn.execute(
+            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
+            "VALUES ('pin','p',0,0,0,'Original')"
+        )
+        conn.execute(
+            "INSERT INTO comment_messages (id,pin_id,text,author_kind,gateway_origin) VALUES "
+            "('pin','pin','Original',NULL,NULL), ('v5','pin','Next',NULL,NULL), "
+            "('off','pin',?,NULL,NULL), ('web','pin',?,NULL,'user:stock'), "
+            "('agent','pin',?,'local_agent',NULL)", (literal, literal, literal),
+        )
+        conn.execute(
+            "INSERT INTO comment_submissions VALUES ('p','offline-client','digest','off',0)"
+        )
+        conn.execute(
+            "INSERT INTO comment_event_outbox (event_id,project_id,pin_id,message_id,version,"
+            "project_revision,has_annotation,created_at_ms,attempts,next_attempt_ms,"
+            "publisher_username,hermes_destination,hermes_input,gateway_submit_pending) "
+            "VALUES ('v4','p','pin','pin',4,1,0,10,6,20,'owner','dest',?,1)",
+            ("Old exact text @\\u0040 雪\n",),
+        )
+        conn.execute(
+            "INSERT INTO anchors (id,project_id,label,surface_position_x,surface_position_y,"
+            "surface_position_z,surface_normal_x,surface_normal_y,surface_normal_z,lift,lift_axis) "
+            "VALUES ('archive','p','Old archive',0,0,0,0,1,0,1,'world_up')"
+        )
+        snapshot = {"base": [0, 0, 0], "status": "not_in_progress", "text": literal, "messages": [
+            {"id": "archive", "text": literal, "created_at": 10,
+             "edited_at": None, "is_solution": False},
+            {"id": "archive-agent", "text": literal, "created_at": 11,
+             "edited_at": None, "is_solution": False, "author_kind": "local_agent"},
+        ]}
+        conn.execute("INSERT INTO archived_comment_threads (anchor_id,snapshot) VALUES (?,?)",
+                     ("archive", json.dumps(snapshot)))
+        before = conn.execute("SELECT * FROM comment_event_outbox").fetchall()
+    command.upgrade(cfg, protocol)
+    engine = sa.create_engine(f"sqlite:///{database}")
+    with engine.connect() as conn:
+        for record in (CommentPinRecord, CommentMessageRecord):
+            expected = record.__table__
+            actual = sa.Table(expected.name, sa.MetaData(), autoload_with=conn, resolve_fks=False)
+            assert _table_shape(actual, conn.dialect) == _table_shape(expected, conn.dialect)
+            assert {(i.name, tuple(i.columns.keys()), i.unique) for i in actual.indexes} == {
+                (i.name, tuple(i.columns.keys()), i.unique) for i in expected.indexes
+            }
+    engine.dispose()
+    command.downgrade(cfg, prior)  # No v5 work yet; schema and old attempts survive unchanged.
+    archive_query = "SELECT snapshot FROM archived_comment_threads WHERE anchor_id='archive'"
+    with closing(sqlite3.connect(database)) as conn:
+        assert json.loads(conn.execute(archive_query).fetchone()[0]) == snapshot
+        assert conn.execute("SELECT text FROM comment_pins").fetchall() == [("Original",)]
+    command.upgrade(cfg, protocol)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == before
+        rows = conn.execute("SELECT id,document FROM comment_messages")
+        documents = {id_: json.loads(raw) for id_, raw in rows}
+        scope = {"source": "camera_path", "project_id": "p", "thread_id": "pin"}
+        assert documents["pin"] == {"version": 1, "text": "Original", "metadata": scope}
+        assert documents["off"] == {"version": 1, "text": literal, "metadata": scope}
+        assert documents["web"] == documents["agent"] == {
+            "version": 1, "text": literal, "metadata": {},
+        }
+        archived = json.loads(conn.execute(archive_query).fetchone()[0])
+        assert "text" not in archived and "text" not in archived["messages"][0]
+        assert archived["messages"][0]["document"] == {
+            "version": 1, "text": literal, "metadata": {**scope, "thread_id": "archive"},
+        }
+        assert archived["messages"][1]["document"]["metadata"] == {}
+        conn.execute("UPDATE comment_messages SET document=json_set(document, "
+                     "'$.metadata.future', 'opaque') WHERE id='off'")
+    with pytest.raises(RuntimeError, match="Cannot downgrade without losing comment document"):
+        command.downgrade(cfg, prior)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (protocol,)
+        assert "text" not in [r[1] for r in conn.execute("PRAGMA table_info(comment_messages)")]
+        assert conn.execute("SELECT json_extract(document, '$.metadata.future') "
+                            "FROM comment_messages WHERE id='off'").fetchone() == ("opaque",)
+        conn.execute(
+            "INSERT INTO comment_event_outbox (event_id,project_id,pin_id,message_id,version,"
+            "project_revision,has_annotation,created_at_ms,attempts,next_attempt_ms,"
+            "publisher_username,hermes_destination,hermes_input,delivered_at_ms) "
+            "VALUES ('v5','p','pin','v5',5,2,0,11,1,20,'owner','dest','Next',12)"
+        )
+        after = conn.execute("SELECT * FROM comment_event_outbox").fetchall()
+    # Even ACKed v5 may still be awaiting the model result/projection.
+    with pytest.raises(RuntimeError, match="Cannot downgrade with Gateway v5 events"):
+        command.downgrade(cfg, "20261218_0058")
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (protocol,)
+        assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == after
+        assert conn.execute("SELECT json_extract(document, '$.text') FROM comment_messages "
+                            "WHERE id='off'").fetchone() == (
+            literal,
+        )
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    async def restore_pre_0061_archive():
+        repository = ProjectRepository(f"sqlite+aiosqlite:///{database}")
+        try:
+            marker, _ = await MarkerConversions(repository).convert(
+                "p", 0, CollapseAnchorMarker(
+                    destination="comment", marker_id="archive", client_conversion_id=uuid4(),
+                ), actor="owner",
+            )
+            assert isinstance(marker.marker, CommentPin) and marker.marker.text == literal
+        finally:
+            await repository.close()
+
+    asyncio.run(restore_pre_0061_archive())
+    with closing(sqlite3.connect(database)) as conn:
+        restored = conn.execute(
+            "SELECT document,author_kind FROM comment_messages WHERE pin_id='archive' "
+            "ORDER BY sequence"
+        ).fetchall()
+        assert [(json.loads(doc), author) for doc, author in restored] == [
+            (archived["messages"][0]["document"], None),
+            (archived["messages"][1]["document"], "local_agent"),
+        ]
+        assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == after
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

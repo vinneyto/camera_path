@@ -61,6 +61,10 @@ the original time of a migrated first note is unknown. Replies by an approved lo
 `author_kind: "local_agent"`; its solutions and notes created by collapsing standalone anchors
 carry the same attribution. Other messages keep their existing shape. Agent messages do not
 enqueue owner comment events, and the API does not expose a key ID or host UID on messages.
+Internally every thread message has one versioned JSON document; `text` in the API and the
+pin preview are projections of that document. Camera Path-authored notes have saved
+project/thread metadata even with the Hermes trigger off. Ordinary project chat, author
+attribution and attachment records are unchanged.
 Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
 return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
 the identical normalized payload and the original or current ETag, using the same actor (the
