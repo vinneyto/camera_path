@@ -85,3 +85,74 @@ def test_gateway_migration_keeps_v3_bytes_and_cp_comments_on_rollback(tmp_path, 
             (None,),
         ]
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_suspension_migration_refuses_lossy_downgrade_and_cascades_true_deletion(
+    tmp_path, monkeypatch
+):
+    database = tmp_path / "suspensions.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{database}")
+    cfg = Config()
+    cfg.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    before, suspension = "20261219_0060", "20261219_0061"
+    command.upgrade(cfg, before)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("INSERT INTO projects (id,name,revision) VALUES ('p','example',0)")
+        conn.execute(
+            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
+            "VALUES ('pinned','p',0,0,0,'Keep this')"
+        )
+        conn.execute(
+            "INSERT INTO comment_messages (id,pin_id,text,gateway_origin) "
+            "VALUES ('pinned','pinned','Keep this','user:existing')"
+        )
+        for marker in ("pinned", "old-archive"):
+            conn.execute(
+                "INSERT INTO anchors (id,project_id,label,surface_position_x,surface_position_y,"
+                "surface_position_z,surface_normal_x,surface_normal_y,surface_normal_z,"
+                "lift,lift_axis) VALUES (?,'p','Anchor',0,0,0,0,1,0,1,'world_up')",
+                (marker,),
+            )
+            conn.execute(
+                "INSERT INTO archived_comment_threads (anchor_id,snapshot) VALUES (?, '{}')",
+                (marker,),
+            )
+        conn.execute(
+            "INSERT INTO comment_gateway_threads VALUES "
+            "('pinned','p','owner','dest','handle','cursor',21)"
+        )
+        conn.execute(
+            "INSERT INTO comment_event_outbox (event_id,project_id,pin_id,message_id,version,"
+            "project_revision,has_annotation,created_at_ms,attempts,next_attempt_ms,"
+            "publisher_username,hermes_destination,hermes_input,gateway_submit_pending) "
+            "VALUES ('fenced','p','pinned','pinned',4,1,0,10,6,20,'owner','dest','frozen',1)"
+        )
+    command.upgrade(cfg, suspension)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        assert conn.execute(
+            "SELECT suspended_by_anchor_id,marker_epoch FROM comment_pins"
+        ).fetchall() == [(None, 0)]
+        conn.execute("UPDATE comment_pins SET suspended_by_anchor_id=id, marker_epoch=1")
+    with pytest.raises(RuntimeError, match="Restore suspended comments"):
+        command.downgrade(cfg, before)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=ON")
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == (suspension,)
+        assert conn.execute("SELECT handle,cursor FROM comment_gateway_threads").fetchone() == (
+            "handle",
+            "cursor",
+        )
+        conn.execute("DELETE FROM anchors WHERE id='pinned'")
+        assert conn.execute("SELECT * FROM comment_pins").fetchall() == []
+        assert conn.execute("SELECT * FROM comment_messages").fetchall() == []
+        assert conn.execute("SELECT * FROM comment_gateway_threads").fetchall() == []
+        assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == []
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    command.downgrade(cfg, before)
+    with closing(sqlite3.connect(database)) as conn:
+        assert conn.execute(
+            "SELECT anchor_id,snapshot FROM archived_comment_threads"
+        ).fetchall() == [("old-archive", "{}")]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

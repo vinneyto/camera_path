@@ -1,7 +1,9 @@
 """Private projection bounds tests; run with the pinned Hermes interpreter."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
@@ -234,3 +236,122 @@ class ProjectionBoundsTest(IsolatedAsyncioTestCase):
         fixture.native_error = True
         with self.assertRaisesRegex(HTTPException, "exceeds the private read limit"):
             await fixture.observe(project, pin, handle, None)
+
+    async def test_stock_unknown_settlement_revisits_the_same_persisted_final(self):
+        from gateway import session_finite, session_results, session_settlement_recovery
+        from gateway.session_contract import Submission
+        from gateway.session_controls import AuthorityConnection
+        from gateway.session_stored_reads import _decode_cursor, read_transcript
+        from pytest import MonkeyPatch
+        from tests.fixtures.storage_seed import seed_messages
+        from tests.gateway.test_session_authority_cancel_settlement import ACTOR, REF, _authority
+
+        with TemporaryDirectory() as home, MonkeyPatch.context() as monkeypatch:
+            db, authority = _authority(Path(home), monkeypatch)
+            monkeypatch.setattr(authority, "_schedule", lambda _ref: None)
+            monkeypatch.setattr(session_settlement_recovery, "_SETTLE_RETRY_DELAYS_S", (0.01, 0.01))
+            real_finish = session_results.finish_result
+
+            def unavailable(*_args, **_kwargs):
+                raise OSError("synthetic settlement storage outage")
+
+            async def execute(owner, ref, admission):
+                user, final = seed_messages(
+                    db,
+                    ref.session_id,
+                    {
+                        "role": "user",
+                        "content": "Web question",
+                        "platform_message_id": admission["admission_id"],
+                        "display_metadata": {"submission_id": "web-input"},
+                    },
+                    {"role": "assistant", "content": "Captured answer"},
+                )
+                owner.pending_results[admission["admission_id"]] = {
+                    "usage": {},
+                    "result": {
+                        "final_response": "Captured answer",
+                        "completed": True,
+                        "persisted_turn": {
+                            "row_ids": [user, final],
+                            "user_row_ids": [user],
+                            "final_assistant_row_id": final,
+                            "complete": True,
+                        },
+                    },
+                }
+                return "Captured answer"
+
+            monkeypatch.setattr(session_finite, "execute_finite_admission", execute)
+            monkeypatch.setattr(session_results, "finish_result", unavailable)
+            conn = AuthorityConnection(authority, object(), {"user_id": "human"})
+
+            class ReceiptFixture(WireFixture):
+                def open_binding(self, project_id, pin_id, handle):
+                    return REF.session_id  # Stock harness uses the short seeded session id.
+
+                async def rpc(self, method, **params):
+                    assert params["session_id"] == REF.session_id
+                    if method == "prompt.receipt":
+                        return await conn.receipt(REF, params)
+                    assert method == "session.transcript"
+                    binding = (REF.session_id, None, "oldest")
+                    cursor = params.get("cursor")
+                    page = read_transcript(
+                        db,
+                        REF.session_id,
+                        db.lineage.resume_lineage_ids(REF.session_id),
+                        binding,
+                        _decode_cursor(cursor, binding) if cursor else None,
+                        params["limit"],
+                        profile_home=Path(home),
+                        inline_images=False,
+                    )
+                    return {"session_id": REF.session_id, **page}
+
+                async def read_message(self, http, endpoint, sid, row_id):
+                    return db.messages.read_display_message(sid, row_id).as_wire_row()
+
+            fixture = ReceiptFixture(Path(home), b"test-only-seal")
+            with db:
+                try:
+                    head = await authority.submit(
+                        ACTOR, Submission("web-input", REF, {"text": "Web question"}, "queue")
+                    )
+                    await asyncio.wait_for(authority._drain(REF), 5)
+                    original = await fixture.rpc(
+                        "session.transcript", session_id=REF.session_id, limit=2
+                    )
+                    unknown = await conn.receipt(
+                        REF, {"admission_id": head.admission_id, "include_result": True}
+                    )
+                    assert unknown["status"] == "unknown"
+                    first = await fixture.observe("project", "pin", "handle", None)
+                    assert [row["text"] for row in first["messages"]] == ["Web question"]
+                    assert not first["messages"][0]["executed"]
+                    assert first["cursor"] is None, (
+                        "Unknown receipt advanced past its original user row"
+                    )
+                    monkeypatch.setattr(session_results, "finish_result", real_finish)
+                    await asyncio.wait_for(
+                        authority.resolve_unknown(
+                            ACTOR, REF, head.admission_id, unknown["execution_generation"]
+                        ),
+                        5,
+                    )
+                    settled = await fixture.rpc(
+                        "session.transcript", session_id=REF.session_id, limit=2
+                    )
+                    assert settled["rows"] == original["rows"]  # Only the actual receipt changed.
+                    follow = await fixture.observe("project", "pin", "handle", first["cursor"])
+                    assert [row["text"] for row in follow["messages"]] == [
+                        "Web question",
+                        "Captured answer",
+                    ]
+                    assert follow["messages"][0]["origin"] == first["messages"][0]["origin"]
+                    assert follow["messages"][0]["executed"]
+                    assert follow["cursor"] == original["next_cursor"]
+                    end = await fixture.observe("project", "pin", "handle", follow["cursor"])
+                    assert end["messages"] == []
+                finally:
+                    await conn.close()

@@ -106,7 +106,9 @@ async def insert_pin(
 async def scoped_pin(session: AsyncSession, project_id: str, pin_id: str) -> CommentPinRecord:
     row = await session.scalar(
         select(CommentPinRecord).where(
-            CommentPinRecord.project_id == project_id, CommentPinRecord.id == pin_id
+            CommentPinRecord.project_id == project_id,
+            CommentPinRecord.id == pin_id,
+            CommentPinRecord.suspended_by_anchor_id.is_(None),
         )
     )
     if row is None:
@@ -124,7 +126,11 @@ class CommentPins:
             rows = (
                 await session.execute(
                     select(ProjectRecord.revision, CommentPinRecord)
-                    .outerjoin(CommentPinRecord, CommentPinRecord.project_id == ProjectRecord.id)
+                    .outerjoin(
+                        CommentPinRecord,
+                        (CommentPinRecord.project_id == ProjectRecord.id)
+                        & CommentPinRecord.suspended_by_anchor_id.is_(None),
+                    )
                     .where(ProjectRecord.id == project_id)
                     .order_by(CommentPinRecord.id)
                 )

@@ -344,10 +344,13 @@ class OwnerGateway:
                     and receipt.get("admission_id") == admission_id
                 )
                 status = receipt.get("status")
+                require(status in ("queued", "started", "unknown", "terminal"))
                 executed = status == "started" or (
                     status == "terminal" and receipt.get("outcome") == "completed"
                 )
-                active |= status in ("started", "queued")
+                # The stock owner may settle its captured answer without appending any row.
+                # Keep this pin's checkpoint until this exact receipt is terminal.
+                active |= status in ("started", "queued", "unknown")
                 prompt_text = row.get("text")
                 if all(s.startswith(SUBMISSION_PREFIX) for s in submissions):
                     prompt_text = "Camera Path comment"

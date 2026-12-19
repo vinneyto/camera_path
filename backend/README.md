@@ -167,6 +167,7 @@ local-agent attribution would be lost.
 
 Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and projection. Migration
 `20261218_0059` adds binding/display identities; `20261219_0060` records in-flight submission fences.
+`20261219_0061` suspends the same thread while its marker is raised into an anchor.
 The opt-in is a private backend JSON object:
 
 - `editor_username`: the canonical Camera Path editor email authorized to send these messages.
@@ -186,6 +187,10 @@ A v4 predecessor in backoff still holds its place. Expired and attempt-exhausted
 without an unresolved submit no longer block later notes. If a submit might still commit, a durable
 fence holds that pin until Camera Path receives its authenticated ACK or proves the same admission
 from stock history. A timeout or API restart alone does not release the fence.
+Raising a comment keeps its private binding, cursor, original messages and outbox in place but
+stops that pin's dispatch and projection until it is restored. The conversion never schedules a turn.
+Text unsupported by the private peer (such as embedded NUL on a store that accepts it) is not
+enqueued for Hermes; the ordinary Camera Path comment validation is unchanged.
 
 The owner can continue that same conversation in the stock Hermes Webapp. The worker projects
 confirmed user and final assistant display text into the bound thread, without reflecting tool

@@ -29,7 +29,8 @@ from camera_path.services.comment_events import (
     now_ms,
     read_json,
 )
-from camera_path.services.revisions import advance_project_revision
+from camera_path.services.comment_pins import MAX_COMMENT_LENGTH
+from camera_path.services.revisions import advance_project_revision, lock_project_revision
 
 VERSION = 4
 SUBMISSION_PREFIX = "camera-path.comment.v4:"
@@ -38,7 +39,23 @@ POLL_MS = 1_000
 PEER_REPLY_BYTES = 192 * 1024
 # Private projection wire budget, not the editor's authored-comment limit. See peer.py.
 PROJECTED_TEXT_BYTES = 24 * 1024
-_ACTIVE_PIN = select(Pin.id).where(Pin.id == Binding.pin_id, Pin.project_id == Binding.project_id)
+INCOMPATIBLE_INPUT = "incompatible_gateway_input"
+_ACTIVE_PIN = select(Pin.id).where(
+    Pin.id == Binding.pin_id,
+    Pin.project_id == Binding.project_id,
+    Pin.suspended_by_anchor_id.is_(None),
+)
+
+
+def gateway_input_supported(text: str | None) -> bool:
+    """The owner peer accepts only nonempty authored Unicode text, without embedded NUL."""
+    if text is None or not 1 <= len(text) <= MAX_COMMENT_LENGTH or "\0" in text or not text.strip():
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 class ProjectedMessage(BaseModel):
@@ -109,6 +126,7 @@ class CommentGateway:
             or message.author_kind is not None
             or message.pin_id != pin_id
             or not all(canonical_id(value) for value in (project_id, pin_id, message.id))
+            or not gateway_input_supported(message.text)
         ):
             return False
         assert message.created_at is not None
@@ -150,12 +168,14 @@ class CommentGateway:
         )
         return True
 
-    def _active(self):
+    def _owned(self):
         return (
             Binding.publisher_username == self.owner,
             Binding.destination == self.destination,
-            _ACTIVE_PIN.exists(),
         )
+
+    def _active(self, marker_epoch: int):
+        return (*self._owned(), _ACTIVE_PIN.where(Pin.marker_epoch == marker_epoch).exists())
 
     def _unreconciled(self, event):
         return (
@@ -170,8 +190,7 @@ class CommentGateway:
         preceding = aliased(Event)
         return (
             *self._unreconciled(Event),
-            Event.attempts < MAX_ATTEMPTS,
-            Event.created_at_ms > now - MAX_EVENT_AGE_MS,
+            self._retryable(Event, now),
             Event.next_attempt_ms <= now,
             ACTIVE,
             ~select(preceding.event_id)
@@ -181,14 +200,21 @@ class CommentGateway:
                 preceding.project_id == Event.project_id,
                 preceding.project_revision < Event.project_revision,
                 # Exhaustion and age are not evidence that a fenced RPC cannot still admit.
-                preceding.gateway_submit_pending.is_(True)
-                | (
-                    (preceding.attempts < MAX_ATTEMPTS)
-                    & (preceding.created_at_ms > now - MAX_EVENT_AGE_MS)
-                ),
+                preceding.gateway_submit_pending.is_(True) | self._retryable(preceding, now),
             )
             .correlate(Event)
             .exists(),
+        )
+
+    @staticmethod
+    def _retryable(event, now: int):
+        return (
+            (event.attempts < MAX_ATTEMPTS)
+            & (event.created_at_ms > now - MAX_EVENT_AGE_MS)
+            & (
+                event.hermes_observation.is_(None)
+                | (event.hermes_observation != INCOMPATIBLE_INPUT)
+            )
         )
 
     @staticmethod
@@ -208,35 +234,64 @@ class CommentGateway:
         async with self.sessions() as session:
             candidate = (
                 await session.execute(
-                    select(Event, Binding.handle)
+                    select(Event, Binding.handle, Pin.marker_epoch)
                     .join(
                         Binding,
                         (Binding.project_id == Event.project_id) & (Binding.pin_id == Event.pin_id),
                     )
-                    .where(*self._sendable(now_ms()), *self._active())
+                    .join(Pin, (Pin.project_id == Binding.project_id) & (Pin.id == Binding.pin_id))
+                    .where(
+                        *self._sendable(now_ms()),
+                        *self._owned(),
+                        Pin.suspended_by_anchor_id.is_(None),
+                    )
                     .order_by(Event.next_attempt_ms, Event.event_id)
                     .limit(1)
                 )
             ).one_or_none()
         if candidate is None:
             return False
-        row, handle = candidate
+        row, handle, marker_epoch = candidate
         event_id, attempts = row.event_id, row.attempts
         if not all(canonical_id(x) for x in (event_id, row.project_id, row.pin_id)):
             return False
         origin = {"project_id": row.project_id, "pin_id": row.pin_id}
+        scope = select(Binding.pin_id).where(
+            Binding.pin_id == row.pin_id,
+            Binding.project_id == row.project_id,
+        )
+        if not gateway_input_supported(row.hermes_input):
+            # A pre-fix bad row must not start a submit or use up attempts. Preserve any
+            # previously recorded uncertainty; this is not a negative stock admission proof.
+            async with self.sessions.begin() as session:
+                if await lock_project_revision(session, row.project_id) is None:
+                    return False
+                return (
+                    await session.scalar(
+                        update(Event)
+                        .where(
+                            Event.event_id == event_id,
+                            *self._sendable(now_ms()),
+                            scope.where(*self._active(marker_epoch)).exists(),
+                        )
+                        .values(hermes_observation=INCOMPATIBLE_INPUT)
+                        .returning(Event.event_id)
+                    )
+                ) is not None
         if handle is None:
             reply = await self._request(peer, "/bind", **origin)
             handle = reply.get("handle") if reply else None
             if isinstance(handle, str) and 1 <= len(handle) <= 512:
                 async with self.sessions.begin() as session:
+                    if await lock_project_revision(session, row.project_id) is None:
+                        return False
                     await session.execute(
                         update(Binding)
                         .where(
                             Binding.pin_id == row.pin_id,
                             Binding.project_id == row.project_id,
                             Binding.handle.is_(None),
-                            *self._active(),
+                            *self._active(marker_epoch),
                         )
                         .values(handle=handle)
                     )
@@ -245,17 +300,11 @@ class CommentGateway:
         # A bind failure spends the existing retry budget but cannot admit a prompt. A submit
         # spends that same budget and records the fence in the *same* commit, before any RPC.
         # Session creation above is itself idempotent and can never accept a comment input.
-        with_handle = (
-            select(Binding.pin_id)
-            .where(
-                Binding.pin_id == row.pin_id,
-                Binding.project_id == row.project_id,
-                Binding.handle == handle,
-                *self._active(),
-            )
-            .exists()
-        )
+        bound = scope.where(Binding.handle == handle, *self._owned())
+        with_handle = bound.where(*self._active(marker_epoch)).exists()
         async with self.sessions.begin() as session:
+            if await lock_project_revision(session, row.project_id) is None:
+                return False
             reserved = await session.scalar(
                 update(Event)
                 .where(
@@ -278,7 +327,19 @@ class CommentGateway:
             return False
         if handle is None:
             return True
-        unconnected = row.created_at_ms <= now_ms() - MAX_EVENT_AGE_MS
+        # A conversion may have superseded the reservation before we reached the Unix peer.
+        async with self.sessions() as session:
+            current = await session.scalar(
+                select(Event.event_id).where(
+                    Event.event_id == event_id,
+                    Event.attempts == attempts + 1,
+                    *self._unreconciled(Event),
+                    ACTIVE,
+                    with_handle,
+                    Event.created_at_ms > now_ms() - MAX_EVENT_AGE_MS,
+                )
+            )
+        unconnected = current is None
         reply = None
         if not unconnected:
             try:
@@ -299,8 +360,9 @@ class CommentGateway:
                     .where(
                         Event.event_id == event_id,
                         *self._unreconciled(Event),
-                        with_handle,
-                        ACTIVE,
+                        # A real ACK may arrive while lifted; this updates the durable
+                        # admission, not the public thread or its cursor.
+                        bound.exists(),
                     )
                     .values(delivered_at_ms=now_ms(), gateway_submit_pending=False)
                 )
@@ -314,8 +376,7 @@ class CommentGateway:
                         Event.event_id == event_id,
                         Event.attempts == attempts + 1,
                         *self._unreconciled(Event),
-                        with_handle,
-                        ACTIVE,
+                        bound.exists(),
                     )
                     .values(gateway_submit_pending=False)
                 )
@@ -323,18 +384,23 @@ class CommentGateway:
 
     async def poll_once(self, peer: httpx.AsyncClient) -> bool:
         async with self.sessions() as session:
-            binding = await session.scalar(
-                select(Binding)
-                .where(
-                    *self._active(),
-                    Binding.handle.is_not(None),
-                    Binding.next_poll_ms <= now_ms(),
+            candidate = (
+                await session.execute(
+                    select(Binding, Pin.marker_epoch)
+                    .join(Pin, (Pin.project_id == Binding.project_id) & (Pin.id == Binding.pin_id))
+                    .where(
+                        *self._owned(),
+                        Pin.suspended_by_anchor_id.is_(None),
+                        Binding.handle.is_not(None),
+                        Binding.next_poll_ms <= now_ms(),
+                    )
+                    .order_by(Binding.next_poll_ms, Binding.pin_id)
+                    .limit(1)
                 )
-                .order_by(Binding.next_poll_ms, Binding.pin_id)
-                .limit(1)
-            )
-        if binding is None:
+            ).one_or_none()
+        if candidate is None:
             return False
+        binding, marker_epoch = candidate
         payload = await self._request(
             peer,
             "/observe",
@@ -350,6 +416,8 @@ class CommentGateway:
         if projection is not None and projection.handle != binding.handle:
             projection = None
         async with self.sessions.begin() as session:
+            if await lock_project_revision(session, binding.project_id) is None:
+                return False
             claimed = await session.scalar(
                 update(Binding)
                 .where(
@@ -358,7 +426,7 @@ class CommentGateway:
                     Binding.handle == binding.handle,
                     Binding.next_poll_ms == binding.next_poll_ms,
                     Binding.cursor == binding.cursor,
-                    *self._active(),
+                    *self._active(marker_epoch),
                 )
                 .values(
                     next_poll_ms=now_ms() + POLL_MS,

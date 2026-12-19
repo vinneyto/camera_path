@@ -334,6 +334,7 @@ class SubmitFenceProbe:
         self.submit_release = asyncio.Event()
         self.calls = []
         self.stock_acks = []
+        self.observed_pins = []
 
 
 @asynccontextmanager
@@ -349,6 +350,8 @@ async def lose_first_responses(sock, fence):
 
     async def proxy(request):
         path, wire = request.url.path, await request.body()
+        if path == "/observe":
+            fence.observed_pins.append(json.loads(wire)["pin_id"])
         if path == "/observe" and fence.pause_poll and not fence.poll_entered.is_set():
             fence.poll_entered.set()
             await asyncio.wait_for(fence.poll_release.wait(), 12)
@@ -433,6 +436,28 @@ async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
     await asyncio.wait_for(fence.submit_entered.wait(), 15)
     previous_pid = backend.process.pid
     await asyncio.to_thread(fresh, project, FENCE_SECOND, pin)
+    thread_path = f"/comment-pins/{pin}/thread"
+    before = await asyncio.to_thread(project.get, thread_path)
+    both_events = "SELECT * FROM comment_event_outbox WHERE pin_id=? ORDER BY project_revision"
+    binding_query = "SELECT * FROM comment_gateway_threads WHERE pin_id=?"
+    events, binding = (
+        db_rows(directory, both_events, (pin,)),
+        db_rows(directory, binding_query, (pin,)),
+    )
+    assert len(binding) == 1
+    await asyncio.to_thread(
+        project.mutate,
+        "POST",
+        "/comment-pins/convert",
+        json={
+            "marker_id": pin,
+            "destination": "anchor",
+            "lift": 1,
+            "client_conversion_id": str(uuid4()),
+        },
+    )
+    await asyncio.to_thread(backend.request, "GET", project.path + thread_path, 404)
+    suspended = len(fence.observed_pins)
     await asyncio.to_thread(backend.stop)
     await asyncio.to_thread(backend.start)
     assert backend.process.pid != previous_pid
@@ -441,11 +466,28 @@ async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
     await until(lambda: observed(project, sibling, 4), "other pin progresses under the fence")
     assert fence.stock_acks == [FENCE_SIBLING]
     assert fence.calls == [FENCE_FIRST, FENCE_SIBLING]
+    assert pin not in fence.observed_pins[suspended:]
+    assert db_rows(directory, both_events, (pin,)) == events
+    assert db_rows(directory, binding_query, (pin,)) == binding
+    await asyncio.to_thread(
+        project.mutate,
+        "POST",
+        "/comment-pins/convert",
+        json={
+            "marker_id": pin,
+            "destination": "comment",
+            "client_conversion_id": str(uuid4()),
+        },
+    )
+    assert (await asyncio.to_thread(project.get, thread_path)).json() == before.json()
+    await until(lambda: pin in fence.observed_pins[suspended:], "restored pin resumes observation")
+    assert fence.calls == [FENCE_FIRST, FENCE_SIBLING]  # The same-pin successor still cannot pass.
     fence.submit_release.set()
     settled = await until(
         lambda: observed(project, pin, 20), "late fence-owner receipt and successor"
     )
     assert [r["text"] for r in settled["messages"][16:]] == [FENCE_FIRST, ACK, FENCE_SECOND, ACK]
+    assert settled["messages"][:16] == before.json()["messages"][:16]
     assert fence.stock_acks == [FENCE_SIBLING, FENCE_FIRST, FENCE_SECOND]
     assert fence.calls == [FENCE_FIRST, FENCE_SIBLING, FENCE_SECOND]
     ((attempts, delivered, pending),) = db_rows(
@@ -456,8 +498,8 @@ async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
     )
     assert attempts == 6 and delivered is not None and not pending
     print(
-        "PASS: replacement API held the last-attempt fence while another pin admitted; "
-        "late real stock receipt released the successor in order without replay",
+        "PASS: raise/restart/restore preserved the exact bound thread and held last-attempt fence; "
+        "another pin progressed, and the late stock receipt released the successor without replay",
         flush=True,
     )
 

@@ -144,7 +144,12 @@ class CommentThreads:
                 await session.execute(
                     with_attachment(
                         select(ProjectRecord.revision, Pin, Message, Attachment)
-                        .outerjoin(Pin, (Pin.project_id == ProjectRecord.id) & (Pin.id == pin_id))
+                        .outerjoin(
+                            Pin,
+                            (Pin.project_id == ProjectRecord.id)
+                            & (Pin.id == pin_id)
+                            & Pin.suspended_by_anchor_id.is_(None),
+                        )
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
                     .where(ProjectRecord.id == project_id)
@@ -292,7 +297,11 @@ class CommentThreads:
                     await session.execute(
                         with_attachment(
                             select(Pin, Message, Attachment).join(Message, Message.pin_id == Pin.id)
-                        ).where(Pin.project_id == project_id, Message.id == receipt.message_id)
+                        ).where(
+                            Pin.project_id == project_id,
+                            Message.id == receipt.message_id,
+                            Pin.suspended_by_anchor_id.is_(None),
+                        )
                     )
                 ).one_or_none()
                 if saved is None:

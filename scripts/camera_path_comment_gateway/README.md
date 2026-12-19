@@ -74,6 +74,18 @@ with an unresolved fence. Turn off the trigger if needed; this leaves Hermes run
 the evidence for later reconciliation. Upgrade from an earlier v4 build with its worker stopped;
 its already attempted, bound, unacknowledged notes are conservatively fenced.
 
+A comment raised into an anchor retains its original message identities, binding, cursor and
+outbox, but is no longer an active pin. Camera Path does not dispatch or project for it; the
+private worker may still record a trusted ACK for a submit already in flight. Results from older
+marker epochs cannot update its cursor. Collapsing the anchor reactivates the same pin and never
+re-enqueues a note. Restore suspended comments before rolling back migration `0061`; the older
+schema cannot represent suspension. Previously lost outbox data is not reconstructed or replayed.
+
+An `unknown` stock receipt holds only that pin's projection checkpoint. The same receipt may
+later settle its already-persisted answer without adding any transcript row. Polling remains
+bounded and other pins can continue. If stock cannot resolve the receipt, Camera Path does not
+guess at a final from adjacent rows or mark the thread Done.
+
 ## Reproduce with disposable state
 
 Use a preinstalled Hermes interpreter and an existing renderer whose receipt matches the pin.
@@ -111,7 +123,7 @@ writes, per-pin isolation, private authorization, disabled triggering and the or
 chat. The stock renderer writes a 2,125-character prompt and the live Gateway persists the
 2,050-character reply; both and later rows must appear exactly once after reconnect. The probe
 also checks that a real 540,016-character final gets one placeholder without losing the next
-turn, and that a real API restart cannot overtake a held last attempt while another pin progresses.
+turn, and that raise/restart/restore cannot overtake a held last attempt while another pin progresses.
 For smaller peer-only bound tests, use the same interpreter with the pinned
 source on `PYTHONPATH` and run `-m unittest discover -s scripts/camera_path_comment_gateway -p test_peer.py`
 from the Camera Path repo root. Backend unit tests cover v3 settlement and migration rollback.

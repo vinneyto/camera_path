@@ -22,7 +22,7 @@ from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord as Project
 from camera_path.repositories import ProjectRepository
 from camera_path.services.comment_pins import MAX_COMMENT_LENGTH, append_reply
-from camera_path.services.revisions import advance_project_revision
+from camera_path.services.revisions import advance_project_revision, lock_project_revision
 
 # v1 relay and v2 identifier-only Runs events are never sent or polled by this worker.
 VERSION = 3
@@ -45,7 +45,17 @@ MESSAGE_MATCH = (
     & Message.is_solution.is_(False)
     & Message.author_kind.is_(None)
 )
-ACTIVE = select(1).select_from(Pin).join(Message, MESSAGE_MATCH).where(PIN_MATCH).exists()
+ACTIVE = (
+    select(1)
+    .select_from(Pin)
+    .join(Message, MESSAGE_MATCH)
+    .where(PIN_MATCH, Pin.suspended_by_anchor_id.is_(None))
+    .exists()
+)
+
+
+def at_marker_epoch(marker_epoch: int):
+    return select(Pin.id).where(PIN_MATCH, Pin.marker_epoch == marker_epoch).exists()
 
 
 def now_ms() -> int:
@@ -134,11 +144,12 @@ class LegacyCommentRuns:
             (Event.hermes_observation.is_(None)) | (Event.hermes_observation == "running"),
         )
 
-    async def _claim(self) -> Event | None:
+    async def _claim(self) -> tuple[Event, int] | None:
         async with self.sessions() as session:
             candidate = (
                 await session.execute(
-                    select(Event.event_id, Event.attempts)
+                    select(Event.event_id, Event.attempts, Event.project_id, Pin.marker_epoch)
+                    .join(Pin, PIN_MATCH)
                     .where(*self._sendable(now_ms()))
                     .order_by(Event.next_attempt_ms, Event.event_id)
                     .limit(1)
@@ -146,13 +157,20 @@ class LegacyCommentRuns:
             ).one_or_none()
         if candidate is None:
             return None
-        event_id, attempts = candidate
+        event_id, attempts, project_id, marker_epoch = candidate
         # Never construct a new body for an event that never attempted Runs.
         async with self.sessions.begin() as session:
+            if await lock_project_revision(session, project_id) is None:
+                return None
             now = now_ms()
-            return await session.scalar(
+            row = await session.scalar(
                 update(Event)
-                .where(Event.event_id == event_id, Event.attempts == attempts, *self._sendable(now))
+                .where(
+                    Event.event_id == event_id,
+                    Event.attempts == attempts,
+                    *self._sendable(now),
+                    at_marker_epoch(marker_epoch),
+                )
                 .values(
                     attempts=attempts + 1,
                     next_attempt_ms=now + BACKOFF_MS[attempts],
@@ -160,14 +178,36 @@ class LegacyCommentRuns:
                 )
                 .returning(Event)
             )
+            return (row, marker_epoch) if row is not None else None
+
     async def dispatch_once(self, hermes: httpx.AsyncClient) -> bool:
-        row = await self._claim()
-        if row is None:
+        candidate = await self._claim()
+        if candidate is None:
             return False
-        if row.hermes_input is None or not all(canonical_id(value) for value in (
-            row.event_id, row.project_id, row.pin_id, row.message_id,
-        )):
+        row, marker_epoch = candidate
+        if row.hermes_input is None or not all(
+            canonical_id(value)
+            for value in (
+                row.event_id,
+                row.project_id,
+                row.pin_id,
+                row.message_id,
+            )
+        ):
             return True
+        async with self.sessions() as session:
+            if (
+                await session.scalar(
+                    select(Event.event_id).where(
+                        Event.event_id == row.event_id,
+                        Event.attempts == row.attempts,
+                        ACTIVE,
+                        at_marker_epoch(marker_epoch),
+                    )
+                )
+                is None
+            ):
+                return True
         try:
             async with (
                 asyncio.timeout(SEND_TIMEOUT_SECONDS),
@@ -201,17 +241,21 @@ class LegacyCommentRuns:
 
     async def poll_once(self, hermes: httpx.AsyncClient) -> bool:
         async with self.sessions() as session:
-            row = await session.scalar(
-                select(Event)
-                .where(*self._pollable(now_ms()))
-                .order_by(Event.next_attempt_ms, Event.event_id)
-                .limit(1)
-            )
-        if row is None:
+            candidate = (
+                await session.execute(
+                    select(Event, Pin.marker_epoch)
+                    .join(Pin, PIN_MATCH)
+                    .where(*self._pollable(now_ms()))
+                    .order_by(Event.next_attempt_ms, Event.event_id)
+                    .limit(1)
+                )
+            ).one_or_none()
+        if candidate is None:
             return False
+        row, marker_epoch = candidate
         # A stock POST with no session selector uses its run_id as its session_id.
         status, reply = await self._observe(hermes, row.hermes_run_id or "")
-        await self._record_observation(row, status, reply)
+        await self._record_observation(row, marker_epoch, status, reply)
         return True
 
     async def _observe(self, hermes: httpx.AsyncClient, run_id: str) -> tuple[str, str | None]:
@@ -252,11 +296,18 @@ class LegacyCommentRuns:
             return "completed", None
         return "completed", text
 
-    async def _record_observation(self, row: Event, status: str, reply: str | None) -> None:
+    async def _record_observation(
+        self,
+        row: Event,
+        marker_epoch: int,
+        status: str,
+        reply: str | None,
+    ) -> None:
         async with self.sessions.begin() as session:
+            if await lock_project_revision(session, row.project_id) is None:
+                return
             now = now_ms()
-            # This CAS also acquires the writer lock. A deleted or differently bound
-            # event cannot write, and a crash commits either the entire reply or none.
+            # A stale marker epoch, deleted origin or a different binding cannot write.
             observed = row.hermes_observation
             if status == "running":
                 observed = "running"
@@ -272,6 +323,7 @@ class LegacyCommentRuns:
                     Event.hermes_run_id == row.hermes_run_id,
                     Event.next_attempt_ms == row.next_attempt_ms,
                     *self._pollable(now),
+                    at_marker_epoch(marker_epoch),
                 )
                 .values(hermes_observation=observed, next_attempt_ms=now + int(POLL_SECONDS * 1000))
                 .returning(Event.event_id)

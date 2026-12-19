@@ -566,3 +566,294 @@ async def test_missing_peer_only_releases_its_own_unsent_claim(rig, tmp_path, ea
         base_url="http://private.invalid", transport=httpx.MockTransport(handle)
     ) as peer:
         assert await worker.dispatch_once(peer) is not earlier_may_commit
+
+
+def gateway_settings(tmp_path):
+    return Settings(
+        _env_file=None,
+        **settings_for(tmp_path).model_dump(exclude={"comment_events"}),
+        comment_events={
+            "editor_username": OWNER,
+            "gateway_socket": tmp_path / "unused.sock",
+            "gateway_peer_key": "fixture-only-independent-private-peer-key",
+        },
+    )
+
+
+async def test_marker_round_trip_keeps_a_held_submission_and_mirrored_identities(rig, tmp_path):
+    from camera_path.services.comment_events import MAX_ATTEMPTS, now_ms
+    from camera_path.services.comment_gateway import SUBMISSION_PREFIX
+
+    repo, project, _, _, owner = rig
+    settings = gateway_settings(tmp_path)
+    app = create_app(settings, repo)
+    worker = app.state.comment_events.gateway
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        thread = f"{base}/{pin}/thread"
+        (old,) = await outbox(repo)
+        async with repo.session_factory.begin() as db:
+            await db.execute(
+                text("UPDATE comment_event_outbox SET attempts=:attempts"),
+                {"attempts": MAX_ATTEMPTS - 1},
+            )
+            await db.execute(
+                text(
+                    "UPDATE comment_gateway_threads SET handle='fixture-binding', "
+                    "cursor='saved-stock-cursor'"
+                )
+            )
+        entered, release = asyncio.Event(), asyncio.Event()
+        sent = []
+        observed_after_release = False
+        calls = []
+
+        def display(role, row, origin, content, submission):
+            return {
+                "role": role,
+                "row_id": row,
+                "origin": origin,
+                "text": content,
+                "time_ms": now_ms(),
+                "submissions": [submission],
+                "executed": role == "user",
+            }
+
+        async def fake(request):
+            body = json.loads(request.content)
+            calls.append(request.url.path)
+            assert body["handle"] == "fixture-binding"
+            if request.url.path == "/submit":
+                if body["event_id"] == old["event_id"]:
+                    entered.set()
+                    await release.wait()
+                    sent.append(body["event_id"])
+                    return httpx.Response(502)  # Only the later stock observation proves admission.
+                sent.append(body["event_id"])
+                return httpx.Response(200, json={"event_id": body["event_id"]})
+            assert request.url.path == "/observe"
+            rows = [
+                display("user", 1, "user:web", "From WebUI", "web-input"),
+                display("assistant", 2, "assistant:2", "Web answer", "web-input"),
+            ]
+            if observed_after_release:
+                prompt = SUBMISSION_PREFIX + old["event_id"]
+                rows.extend(
+                    [
+                        display("user", 3, "user:first", "First", prompt),
+                        display("assistant", 4, "assistant:4", "Late answer", prompt),
+                    ]
+                )
+            return httpx.Response(
+                200,
+                json={"handle": body["handle"], "cursor": "saved-stock-cursor", "messages": rows},
+            )
+
+        async def binding():
+            async with repo.session_factory() as db:
+                return (
+                    (await db.execute(text("SELECT * FROM comment_gateway_threads")))
+                    .mappings()
+                    .one()
+                )
+
+        async with httpx.AsyncClient(
+            base_url="http://private.invalid", transport=httpx.MockTransport(fake)
+        ) as peer:
+            assert await worker.poll_once(peer)
+            original_web = (await client.get(thread, headers=owner)).json()["messages"][1:]
+            assert len(original_web) == 2
+            inflight = asyncio.create_task(worker.dispatch_once(peer))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                assert (
+                    await submit(client, thread, owner, message(text="Second"))
+                ).status_code == 201
+                before = await outbox(repo)
+                bound = await binding()
+                marker = {
+                    "marker_id": pin,
+                    "destination": "anchor",
+                    "lift": 1,
+                    "client_conversion_id": str(uuid4()),
+                }
+                raised = await submit(client, base + "/convert", owner, marker)
+                assert raised.status_code == 200 and "fixture-binding" not in raised.text
+                assert (await client.get(thread, headers=owner)).status_code == 404
+                assert await outbox(repo) == before
+                assert await binding() == bound
+                restarted = create_app(settings, repo).state.comment_events.gateway
+                assert not await restarted.poll_once(peer) and not await restarted.dispatch_once(
+                    peer
+                )
+                assert calls == ["/observe", "/submit"]
+                marker = {
+                    "marker_id": pin,
+                    "destination": "comment",
+                    "client_conversion_id": str(uuid4()),
+                }
+                assert (await submit(client, base + "/convert", owner, marker)).status_code == 200
+                assert await outbox(repo) == before and await binding() == bound
+                assert not await restarted.dispatch_once(peer)
+                release.set()
+                assert await inflight
+                observed_after_release = True
+                async with repo.session_factory.begin() as db:
+                    await db.execute(text("UPDATE comment_gateway_threads SET next_poll_ms=0"))
+                assert await restarted.poll_once(
+                    peer
+                )  # Stock repeats exactly the old Web rows, too.
+                assert await restarted.dispatch_once(peer)
+                assert sent == [old["event_id"], before[1]["event_id"]]
+                seen = (await client.get(thread, headers=owner)).json()["messages"]
+                assert [
+                    r for r in seen if r["text"] in {"From WebUI", "Web answer"}
+                ] == original_web
+                assert [r["text"] for r in seen].count("Late answer") == 1
+                result = await client.delete(
+                    f"{base}/{pin}",
+                    headers={**owner, "If-Match": (await client.get(base)).headers["etag"]},
+                )
+                assert result.status_code == 204 and await outbox(repo) == []
+                async with repo.session_factory() as db:
+                    assert (
+                        await db.scalar(text("SELECT count(*) FROM comment_gateway_threads")) == 0
+                    )
+            finally:
+                release.set()
+                await asyncio.gather(inflight, return_exceptions=True)
+
+
+async def test_public_nul_comment_is_saved_without_gateway_work(rig, tmp_path):
+    repo, project, _, _, owner = rig
+    app = create_app(gateway_settings(tmp_path), repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        bad = await submit(client, base + "/thread", owner, message(first=True, text="a\0b"))
+        assert bad.status_code == 201 and bad.json()["message"]["text"] == "a\0b"
+        assert await outbox(repo) == []
+        path = f"{base}/{bad.json()['pin']['id']}/thread"
+        good = await submit(client, path, owner, message(text="Current café 現 😀"))
+        assert good.status_code == 201
+        (event,) = await outbox(repo)
+        assert event["hermes_input"] == "Current café 現 😀"
+        invalid = await client.post(
+            path,
+            content=json.dumps(message(text="\ud800")),
+            headers={
+                **owner,
+                "If-Match": good.headers["etag"],
+                "Content-Type": "application/json",
+            },
+        )
+        assert invalid.status_code == 422 and (await outbox(repo)) == [event]
+
+
+@pytest.mark.parametrize("earlier_uncertain", [False, True])
+async def test_invalid_frozen_input_never_reserves_or_clears_an_earlier_fence(
+    rig,
+    tmp_path,
+    earlier_uncertain,
+):
+    repo, project, _, _, owner = rig
+    app = create_app(gateway_settings(tmp_path), repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        assert (
+            await submit(client, f"{base}/{pin}/thread", owner, message(text="Next"))
+        ).status_code == 201
+    old, following = await outbox(repo)
+    async with repo.session_factory.begin() as db:
+        await db.execute(
+            text(
+                "UPDATE comment_event_outbox SET hermes_input=:body, attempts=1, "
+                "gateway_submit_pending=:pending WHERE event_id=:event"
+            ),
+            {"body": "old\0frozen", "pending": earlier_uncertain, "event": old["event_id"]},
+        )
+        await db.execute(text("UPDATE comment_gateway_threads SET handle='fixture-binding'"))
+
+    def valid_only(request):
+        body = json.loads(request.content)
+        assert body["event_id"] == following["event_id"] and body["text"] == "Next"
+        return httpx.Response(200, json={"event_id": body["event_id"]})
+
+    worker = app.state.comment_events.gateway
+    async with httpx.AsyncClient(
+        base_url="http://private.invalid", transport=httpx.MockTransport(valid_only)
+    ) as peer:
+        assert await worker.dispatch_once(peer)  # Only the incompatible local event is classified.
+        assert await worker.dispatch_once(peer) is not earlier_uncertain
+    old, _ = await outbox(repo)
+    assert old["attempts"] == 1 and bool(old["gateway_submit_pending"]) is earlier_uncertain
+    assert old["hermes_input"] == "old\0frozen" and old["delivered_at_ms"] is None
+
+
+async def test_poll_from_before_marker_round_trip_cannot_commit_its_cursor(rig, tmp_path):
+    repo, project, _, _, owner = rig
+    app = create_app(gateway_settings(tmp_path), repo)
+    base = pins_path(project)
+    async with client_for(app) as client:
+        first = await submit(client, base + "/thread", owner, message(first=True, text="First"))
+        pin = first.json()["pin"]["id"]
+        path = f"{base}/{pin}/thread"
+        async with repo.session_factory.begin() as db:
+            await db.execute(
+                text("UPDATE comment_gateway_threads SET handle='binding', cursor='old'")
+            )
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def hold(request):
+            assert request.url.path == "/observe"
+            entered.set()
+            await release.wait()
+            return httpx.Response(
+                200,
+                json={
+                    "handle": "binding",
+                    "cursor": "stale",
+                    "messages": [
+                        {
+                            "role": "user",
+                            "row_id": 1,
+                            "origin": "user:stale",
+                            "text": "Stale read",
+                            "time_ms": 1,
+                            "submissions": ["web-stale"],
+                            "executed": True,
+                        }
+                    ],
+                },
+            )
+
+        async with httpx.AsyncClient(
+            base_url="http://private.invalid", transport=httpx.MockTransport(hold)
+        ) as peer:
+            observing = asyncio.create_task(app.state.comment_events.gateway.poll_once(peer))
+            try:
+                await asyncio.wait_for(entered.wait(), 2)
+                for destination in ("anchor", "comment"):
+                    payload = {
+                        "marker_id": pin,
+                        "destination": destination,
+                        "client_conversion_id": str(uuid4()),
+                    }
+                    if destination == "anchor":
+                        payload["lift"] = 1
+                    assert (
+                        await submit(client, base + "/convert", owner, payload)
+                    ).status_code == 200
+            finally:
+                release.set()
+                await observing
+        async with repo.session_factory() as db:
+            assert await db.scalar(text("SELECT cursor FROM comment_gateway_threads")) == "old"
+        given = first.json()
+        assert (await client.get(path, headers=owner)).json() == {
+            "pin": given["pin"],
+            "messages": [given["message"]],
+        }
