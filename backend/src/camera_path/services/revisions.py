@@ -5,6 +5,16 @@ from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, RevisionConflictError
 
 
+async def lock_project_revision(session: AsyncSession, project_id: str) -> int | None:
+    """Serialize short local writes without publishing a revision or holding a lock across I/O."""
+    return await session.scalar(
+        update(ProjectRecord)
+        .where(ProjectRecord.id == project_id)
+        .values(revision=ProjectRecord.revision)
+        .returning(ProjectRecord.revision)
+    )
+
+
 def require_project_revision(expected: int | None, current: int) -> None:
     if expected is None:
         raise RevisionConflictError("expected project revision is required")

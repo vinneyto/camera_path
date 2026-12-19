@@ -114,10 +114,10 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     b.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
         {
             "editor_username": b.email,
-            # The disposable Camera Path server has no /v1/runs route. Check the
-            # durable outbox without starting an agent or contacting another service.
-            "hermes_origin": b.url,
-            "hermes_api_key": secrets.token_hex(32),
+            # Leave the private peer socket absent: exercise durable Gateway
+            # admission without starting Hermes or contacting another service.
+            "gateway_socket": str(b.directory / "comment.sock"),
+            "gateway_peer_key": secrets.token_hex(32),
         }
     )
     b.start()
@@ -144,12 +144,11 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
 
     def outbox_messages():
         with closing(sqlite3.connect(b.directory / "db.sqlite3")) as conn:
-            return [
-                row[0]
-                for row in conn.execute(
-                    "SELECT message_id FROM comment_event_outbox ORDER BY project_revision"
-                )
-            ]
+            rows = conn.execute(
+                "SELECT message_id,version FROM comment_event_outbox ORDER BY project_revision"
+            ).fetchall()
+            assert all(version == 4 for _, version in rows)
+            return [message_id for message_id, _ in rows]
 
     assert outbox_messages() == [seeded["message"]["id"]]
     local_standard = provision(approved=False)
@@ -292,6 +291,7 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     b.start()
     messages = as_key(b, approved, "GET", thread).json()["messages"]
     assert messages[1] == saved.json()["message"] and messages[-1] == solved
+    assert outbox_messages() == [seeded["message"]["id"], owner_saved.json()["message"]["id"]]
 
     # Issuer with no grant retires this exact key's elevation, even before revocation.
     with (

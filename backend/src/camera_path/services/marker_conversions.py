@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import Anchor
@@ -19,7 +19,6 @@ from camera_path.persistence.marker_conversions import (
 from camera_path.persistence.records import (
     AnchorRecord,
     CommentPinRecord,
-    ProjectRecord,
     SegmentAnchorRecord,
     Vector3,
 )
@@ -29,7 +28,11 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.api_keys import ApprovedLocalAgent
 from camera_path.services.comment_pins import CommentPin, comment_time, scoped_pin, to_pin
 from camera_path.services.comment_threads import CommentThreadMessage
-from camera_path.services.revisions import advance_project_revision, require_project_revision
+from camera_path.services.revisions import (
+    advance_project_revision,
+    lock_project_revision,
+    require_project_revision,
+)
 
 
 class MarkerConversionRequest(BaseModel):
@@ -81,12 +84,7 @@ class MarkerConversions:
         digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
         async with self.sessions.begin() as session:
             # Hold the writer lock across receipt lookup, reference checks and the swap.
-            current = await session.scalar(
-                update(ProjectRecord)
-                .where(ProjectRecord.id == project_id)
-                .values(revision=ProjectRecord.revision)
-                .returning(ProjectRecord.revision)
-            )
+            current = await lock_project_revision(session, project_id)
             if current is None:
                 raise ProjectNotFoundError(project_id)
             receipt = await session.get(MarkerConversionRecord, (project_id, client_id))
@@ -163,7 +161,6 @@ class MarkerConversions:
             lift_axis=LiftAxis.WORLD_UP,
         )
         association = pin.scene_object_id
-        await session.delete(pin)
         session.add(anchor)
         await session.flush()
         session.add(
@@ -175,6 +172,11 @@ class MarkerConversions:
                 ),
             )
         )
+        # Keep the original rows and their exact foreign-key scoped outbox and binding.
+        # The archive continues to own the inactive thread, including on true deletion.
+        await session.flush()
+        pin.suspended_by_anchor_id = marker_id
+        pin.marker_epoch += 1
 
     async def _collapse_anchor(
         self, session: AsyncSession, project_id: str, marker_id: str,
@@ -194,11 +196,16 @@ class MarkerConversions:
             raise ReferenceConflictError(
                 "This anchor is used by a trajectory. Remove its trajectory references first."
             )
-        if await session.get(CommentPinRecord, marker_id) is not None:
-            raise ReferenceConflictError("A comment already has this marker ID")
         # Never recover a base from the glyph location, including legacy normal lifts.
         base = anchor.surface_position.as_tuple()
         archive = await session.get(ArchivedCommentThreadRecord, marker_id)
+        suspended = await session.get(CommentPinRecord, marker_id)
+        if suspended is not None and (
+            archive is None
+            or suspended.suspended_by_anchor_id != marker_id
+            or suspended.project_id != project_id
+        ):
+            raise ReferenceConflictError("A comment already has this marker ID")
         association = archive.scene_object_id if archive else None
         if archive:
             try:
@@ -235,6 +242,14 @@ class MarkerConversions:
                     )
                 ],
             )
+        if suspended is not None:
+            # Unlink before deleting the archive; this is a restore, not its deletion cascade.
+            suspended.suspended_by_anchor_id = None
+            suspended.marker_epoch += 1
+            await session.flush()
+            await session.delete(anchor)
+            await session.flush()
+            return
         await session.delete(anchor)
         await session.flush()
         session.add(
