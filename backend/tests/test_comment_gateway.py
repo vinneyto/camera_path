@@ -21,7 +21,51 @@ async def test_old_runs_configuration_never_enqueues_new_work(rig):
     assert await outbox(repo) == []
 
 
-async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin(rig, tmp_path):
+async def test_documents_are_canonical_when_trigger_is_off_and_edits_keep_metadata(rig, tmp_path):
+    repo, project, _, _, owner = rig
+    config = settings_for(tmp_path).model_dump(exclude={"comment_events"})
+    settings = Settings(_env_file=None, **config)
+    base = pins_path(project)
+    raw = '{"version":1,"text":"@ with 雪","metadata":{"project_id":"invented"}}'
+    async with client_for(create_app(settings, repo)) as client:
+        saved = await submit(client, base, owner, {"position": [0, 0, 0], "text": raw})
+        assert saved.status_code == 201 and saved.json()["text"] == raw
+        pin = saved.json()["id"]
+        follow = await submit(client, f"{base}/{pin}/thread", owner, message(text=raw))
+        assert follow.status_code == 201 and follow.json()["message"]["text"] == raw
+        assert "document" not in follow.json()["message"]
+    scope = {"source": "camera_path", "project_id": project.id, "thread_id": pin}
+    async with repo.session_factory.begin() as db:
+        query = text("SELECT document FROM comment_messages ORDER BY sequence")
+        rows = (await db.execute(query)).all()
+        assert [json.loads(row[0]) for row in rows] == [
+            {"version": 1, "text": raw, "metadata": scope},
+        ] * 2
+        # A future private metadata field is not interpreted or overwritten by the editor.
+        await db.execute(text("UPDATE comment_messages SET document=json_set(document, "
+                              "'$.metadata.future', 'opaque') WHERE id=:pin"), {"pin": pin})
+    async with client_for(create_app(settings, repo)) as restarted:
+        tag = (await restarted.get(base)).headers["etag"]
+        edited = await restarted.patch(
+            f"{base}/{pin}", json={"text": "Edited verbatim @ café"},
+            headers={**owner, "If-Match": tag},
+        )
+        assert edited.status_code == 200 and edited.json()["text"] == "Edited verbatim @ café"
+        thread = (await restarted.get(f"{base}/{pin}/thread", headers=owner)).json()
+        assert thread["pin"]["text"] == thread["messages"][0]["text"] == edited.json()["text"]
+        assert thread["messages"][1]["text"] == raw
+    async with repo.session_factory() as db:
+        query = text("SELECT document FROM comment_messages WHERE id=:pin")
+        frozen = await db.scalar(query, {"pin": pin})
+        assert json.loads(frozen) == {"version": 1, "text": "Edited verbatim @ café",
+                                     "metadata": {**scope, "future": "opaque"}}
+    assert await outbox(repo) == []
+
+
+@pytest.mark.parametrize("first_version", [4, 5])
+async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin(
+    rig, tmp_path, first_version
+):
     repo, project, _, _, owner = rig
     other = await repo.create(Project(name="Other synthetic project"))
     socket_path = tmp_path / "private.sock"
@@ -47,12 +91,15 @@ async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin
                 bindings.setdefault(key, "fixture-handle-" + str(uuid4()))
                 payload = {"handle": bindings[key]}
             else:
-                assert path == "/submit" and body["handle"] == bindings[key]
+                assert path in {"/submit", "/submit-v5"} and body["handle"] == bindings[key]
                 event = body["event_id"]
                 requests.append((key, event))
-                existing = gateway_admissions.setdefault(event, raw)
-                assert existing == raw
-                if not dropped:
+                existing = gateway_admissions.setdefault(event, (path, raw))
+                assert existing == (path, raw)
+                original = body.get("text")
+                if path == "/submit-v5":
+                    original = json.loads(body["document"])["text"]
+                if original == "Original committed text" and not dropped:
                     dropped = True
                     return
                 payload = {"event_id": event}
@@ -83,6 +130,7 @@ async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin
         )
         assert one.status_code == 201, one.text
         pin = one.json()["pin"]["id"]
+        scoped_messages = {one.json()["message"]["id"]: (project.id, pin)}
         for p, path in [(project, f"/{pin}"), (project, ""), (other, "")]:
             second = await submit(
                 client,
@@ -91,13 +139,25 @@ async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin
                 message(first=not path, text="Follow-up text"),
             )
             assert second.status_code == 201, second.text
+            scoped_messages[second.json()["message"]["id"]] = (p.id, second.json()["pin"]["id"])
         rows = await outbox(repo)
-        assert len(rows) == 4 and {row["version"] for row in rows} == {4}
+        assert len(rows) == 4 and {row["version"] for row in rows} == {5}
+        first_event = next(r for r in rows if r["message_id"] == one.json()["message"]["id"])
         async with repo.session_factory.begin() as db:
-            await db.execute(
-                text("UPDATE comment_messages SET text='Changed after commit' WHERE id=:id"),
-                {"id": one.json()["message"]["id"]},
-            )
+            if first_version == 4:
+                # Fixture for an unchanged row enqueued by the preceding release.
+                await db.execute(
+                    text("UPDATE comment_event_outbox SET version=4, "
+                         "hermes_input='Original committed text' WHERE event_id=:event"),
+                    {"event": first_event["event_id"]},
+                )
+        pin_path = pins_path(project)
+        tag = (await client.get(pin_path)).headers["etag"]
+        edited = await client.patch(
+            f"{pin_path}/{pin}", json={"text": "Changed after commit"},
+            headers={**owner, "If-Match": tag},
+        )
+        assert edited.status_code == 200 and edited.json()["text"] == "Changed after commit"
         worker = app.state.comment_events
         async with worker.gateway.client() as peer:
             for _ in range(3):
@@ -112,10 +172,33 @@ async def test_new_comments_use_one_immutable_submission_and_one_binding_per_pin
         assert len(bindings) == 3
         assert len(gateway_admissions) == 4
         assert len(requests) == 5
-        assert any(
-            json.loads(wire)["text"] == "Original committed text"
-            for wire in gateway_admissions.values()
-        )
+        for row in rows:
+            event = row["event_id"]
+            path, raw = gateway_admissions[event]
+            body = json.loads(raw)
+            legacy = event == first_event["event_id"] and first_version == 4
+            assert path == ("/submit" if legacy else "/submit-v5")
+            field = "text" if legacy else "document"
+            assert set(body) == {"project_id", "pin_id", "handle", "event_id", field}
+            assert (body["project_id"], body["pin_id"]) == scoped_messages[row["message_id"]]
+            expected = "Original committed text" if row == first_event else "Follow-up text"
+            if legacy:
+                assert body[field] == expected
+            else:
+                assert body[field] == row["hermes_input"]
+                assert json.loads(body[field]) == {
+                    "version": 1, "text": expected,
+                    "metadata": {
+                        "source": "camera_path", "project_id": body["project_id"],
+                        "thread_id": body["pin_id"],
+                    },
+                }
+            assert requests.count((scoped_messages[row["message_id"]], event)) == (
+                2 if row == first_event else 1
+            )
+        assert [event for scope, event in requests if scope == (project.id, pin)][:2] == [
+            first_event["event_id"], first_event["event_id"]
+        ]
         assert all(row["delivered_at_ms"] for row in await outbox(repo))
 
 
@@ -275,7 +358,7 @@ async def test_projection_is_idempotent_and_does_not_override_workflow_after_rec
 
 
 @pytest.mark.parametrize("predecessor", ["expired", "exhausted", "retryable"])
-async def test_same_pin_predecessor_only_blocks_while_retryable(rig, tmp_path, predecessor):
+async def test_same_pin_v4_predecessor_only_blocks_v5_while_retryable(rig, tmp_path, predecessor):
     from camera_path.services.comment_events import MAX_ATTEMPTS, MAX_EVENT_AGE_MS, now_ms
     from camera_path.services.comment_gateway import SUBMISSION_PREFIX
 
@@ -306,7 +389,8 @@ async def test_same_pin_predecessor_only_blocks_while_retryable(rig, tmp_path, p
             await db.execute(
                 text(
                     "UPDATE comment_event_outbox SET attempts=:attempts, "
-                    "created_at_ms=:created_at, next_attempt_ms=:due WHERE event_id=:id"
+                    "created_at_ms=:created_at, next_attempt_ms=:due, version=4, "
+                    "hermes_input='First' WHERE event_id=:id"
                 ),
                 {
                     "attempts": MAX_ATTEMPTS if predecessor == "exhausted" else 1,
@@ -351,8 +435,9 @@ async def test_same_pin_predecessor_only_blocks_while_retryable(rig, tmp_path, p
                 return httpx.Response(
                     200, json={"handle": body["handle"], "cursor": "saved", "messages": rows}
                 )
-            assert request.url.path == "/submit"
-            sends.append(body["event_id"])
+            event_id = body["event_id"]
+            assert request.url.path == ("/submit" if event_id == old["event_id"] else "/submit-v5")
+            sends.append(event_id)
             return httpx.Response(200, json={"event_id": body["event_id"]})
 
         worker = create_app(settings, repo).state.comment_events.gateway
@@ -625,7 +710,7 @@ async def test_marker_round_trip_keeps_a_held_submission_and_mirrored_identities
             body = json.loads(request.content)
             calls.append(request.url.path)
             assert body["handle"] == "fixture-binding"
-            if request.url.path == "/submit":
+            if request.url.path == "/submit-v5":
                 if body["event_id"] == old["event_id"]:
                     entered.set()
                     await release.wait()
@@ -688,7 +773,7 @@ async def test_marker_round_trip_keeps_a_held_submission_and_mirrored_identities
                 assert not await restarted.poll_once(peer) and not await restarted.dispatch_once(
                     peer
                 )
-                assert calls == ["/observe", "/submit"]
+                assert calls == ["/observe", "/submit-v5"]
                 marker = {
                     "marker_id": pin,
                     "destination": "comment",
@@ -738,7 +823,7 @@ async def test_public_nul_comment_is_saved_without_gateway_work(rig, tmp_path):
         good = await submit(client, path, owner, message(text="Current café 現 😀"))
         assert good.status_code == 201
         (event,) = await outbox(repo)
-        assert event["hermes_input"] == "Current café 現 😀"
+        assert json.loads(event["hermes_input"])["text"] == "Current café 現 😀"
         invalid = await client.post(
             path,
             content=json.dumps(message(text="\ud800")),
@@ -779,7 +864,9 @@ async def test_invalid_frozen_input_never_reserves_or_clears_an_earlier_fence(
 
     def valid_only(request):
         body = json.loads(request.content)
-        assert body["event_id"] == following["event_id"] and body["text"] == "Next"
+        assert body["event_id"] == following["event_id"]
+        assert body["document"] == following["hermes_input"]
+        assert json.loads(body["document"])["text"] == "Next"
         return httpx.Response(200, json={"event_id": body["event_id"]})
 
     worker = app.state.comment_events.gateway

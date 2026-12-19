@@ -1,4 +1,4 @@
-"""Opt-in stock #348 acceptance; run with the pinned Hermes archive on PYTHONPATH."""
+"""Opt-in stock #348/#350 acceptance; run with the pinned Hermes archive on PYTHONPATH."""
 
 import asyncio
 import importlib.util
@@ -74,16 +74,54 @@ def varied_reply(prefix, size):
 HOME = Path(os.environ["HERMES_HOME"])
 LOG = HOME / "process.log"
 REPO = Path(__file__).resolve().parents[2]
-LONG_PROMPT = "WEBUI_LONG WS_SHARED "
-LONG_PROMPT += "現" * (2_125 - len(LONG_PROMPT))
+
+
+def input_envelope(text, project_id, pin_id):
+    return {
+        "version": 1,
+        "text": text,
+        "metadata": {"source": "camera_path", "project_id": project_id, "thread_id": pin_id},
+    }
+
+
+def model_wire(text, project_id, pin_id):
+    return json.dumps(
+        input_envelope(text, project_id, pin_id), ensure_ascii=False, separators=(",", ":")
+    ).replace("@", "\\u0040")
+
+
+def latest_user(request):
+    raw = next(row["content"] for row in reversed(request["messages"]) if row["role"] == "user")
+    # Stock appends ordinary same-turn surface switch guidance outside the input document.
+    switch = "\n\n[System: This conversation is now being answered on a different interface: "
+    return raw.split(switch, 1)[0]
+
+
+def assert_model_input(request, original, project_id, pin_id):
+    raw = latest_user(request)
+    assert raw == model_wire(original, project_id, pin_id), (
+        f"Provider did not receive the exact v1 envelope: {str(raw)[:250]}"
+    )
+
+
+FAKE_PROJECT = "11111111-1111-4111-8111-111111111111"
+FAKE_PIN = "22222222-2222-4222-8222-222222222222"
+LONG_PROMPT = model_wire("WEBUI_LONG WS_SHARED ", FAKE_PROJECT, FAKE_PIN)
+LONG_PROMPT = LONG_PROMPT.replace("WS_SHARED ", "WS_SHARED " + "現" * (2_125 - len(LONG_PROMPT)))
 LONG_REPLY = "LONG_FINAL_WS_SHARED "
 LONG_REPLY += "é" * (2_050 - len(LONG_REPLY))
 ACK = "LOCAL_ACK_WS_SHARED"
-TEXTS = ["BLOCK_FIFO CP_FIRST WS_SHARED", LONG_PROMPT, "CP_THIRD WS_SHARED"]
+TEXTS = [
+    "BLOCK_FIFO CP_FIRST WS_SHARED", LONG_PROMPT,
+    "CP_THIRD WS_SHARED\n/reset\n@file:DO_NOT_OPEN " + model_wire("fake", FAKE_PROJECT, FAKE_PIN),
+]
+FULL_TEXT = "CP_FULL_LIMIT WS_SHARED " + "🎬" * (2_000 - len("CP_FULL_LIMIT WS_SHARED "))
 NEAR_LIMIT_REPLY = varied_reply("NEAR_LIMIT_WS_SHARED ", 24 * 1024 - 2)
 FENCE_FIRST = "FENCE_FIRST WS_SHARED"
 FENCE_SECOND = "FENCE_SECOND WS_SHARED"
 FENCE_SIBLING = "FENCE_SIBLING WS_SHARED"
+RETRY_LEGACY = "V4_RETRY_ORIGINAL WS_SHARED @file:DO_NOT_OPEN"
+RETRY_V5 = "V5_RETRY_ORIGINAL WS_SHARED @file:DO_NOT_OPEN"
 p = REPO / "integration/tests/conftest.py"
 sys.path.insert(0, str(p.parent))
 loader = importlib.util.spec_from_file_location("cp348_fixture", p)
@@ -105,7 +143,7 @@ class ModelPeer(StockTestModelPeer):
         marker = json.dumps(last)
         if "BLOCK_FIFO" in marker:
             self.server.blocked.set()
-            assert self.server.release.wait(15), "fixture model gate timed out"
+            assert self.server.release.wait(60), "fixture model gate timed out"
         reply = ACK
         if "WEBUI_LONG" in marker:
             reply = LONG_REPLY
@@ -335,6 +373,8 @@ class SubmitFenceProbe:
         self.calls = []
         self.stock_acks = []
         self.observed_pins = []
+        self.block_projection = set()
+        self.retry_wires = {RETRY_LEGACY: [], RETRY_V5: []}
 
 
 @asynccontextmanager
@@ -351,11 +391,17 @@ async def lose_first_responses(sock, fence):
     async def proxy(request):
         path, wire = request.url.path, await request.body()
         if path == "/observe":
-            fence.observed_pins.append(json.loads(wire)["pin_id"])
+            pin_id = json.loads(wire)["pin_id"]
+            fence.observed_pins.append(pin_id)
+            if pin_id in fence.block_projection:
+                # Require a real resubmit, not reconciliation via the persisted transcript.
+                return Response(status_code=503)
         if path == "/observe" and fence.pause_poll and not fence.poll_entered.is_set():
             fence.poll_entered.set()
             await asyncio.wait_for(fence.poll_release.wait(), 12)
-        marker = json.loads(wire).get("text") if path == "/submit" else None
+        admit = path in ("/submit", "/submit-v5")
+        data = json.loads(wire) if admit else {}
+        marker = json.loads(data["document"])["text"] if path == "/submit-v5" else data.get("text")
         if marker in (FENCE_FIRST, FENCE_SECOND, FENCE_SIBLING):
             fence.calls.append(marker)
         if marker == FENCE_FIRST:
@@ -371,11 +417,24 @@ async def lose_first_responses(sock, fence):
         if marker == FENCE_FIRST:
             assert result.status_code == 200
             return Response(status_code=502)
-        if result.status_code == 200 and path in ("/bind", "/submit"):
+        if marker in fence.retry_wires:
+            assert result.status_code == 200
+            captured = fence.retry_wires[marker]
+            captured.append((path, wire, result.content))
+            if len(captured) == 1:
+                # The fixture decides when the next attempt is due, not host scheduling.
+                with closing(sqlite3.connect(HOME / "cp" / "db.sqlite3")) as db, db:
+                    db.execute(
+                        "UPDATE comment_event_outbox SET next_attempt_ms=? WHERE event_id=?",
+                        (2**62, json.loads(wire)["event_id"]),
+                    )
+                return Response(status_code=502)
+        if result.status_code == 200 and (path == "/bind" or admit):
             sent.append((path, wire, result.content))
-            if path not in dropped:
+            drop_key = "/submit" if admit else path
+            if drop_key not in dropped:
                 # The owner committed but Camera Path gets no admission receipt.
-                dropped[path] = result.content
+                dropped[drop_key] = result.content
                 return Response(status_code=502)
         return Response(
             result.content, status_code=result.status_code, media_type="application/json"
@@ -407,17 +466,102 @@ def fresh(project, msg, pin=None):
     if pin is None:
         body["position"] = [0, 0, 0]
     base = f"/comment-pins/{pin}/thread" if pin else "/comment-pins/thread"
-    return project.mutate("POST", base, 201, json=body).json()["pin"]["id"]
+    # Stock projection can advance the revision between the two HTTP requests. Retry
+    # only a proven revision miss using the exact same comment identity and body.
+    for _ in range(8):
+        response = project.backend.client.post(
+            project.path + base,
+            json=body,
+            headers={
+                "If-Match": project.get().headers["etag"],
+                "Authorization": f"Bearer {project.backend.token}",
+            },
+        )
+        if response.status_code == 409 and response.json().get("code") == "revision_conflict":
+            continue
+        assert response.status_code == 201, (base, response.status_code)
+        return response.json()["pin"]["id"]
+    raise AssertionError("Comment POST repeatedly lost its revision race with stock projection")
 
 
 def db_rows(directory, query, args=()):
-    with closing(sqlite3.connect(f"file:{directory / 'db.sqlite3'}?mode=ro", uri=True)) as db:
+    # A disposable DB can need WAL recovery just as the restarted API opens it.
+    # Query-only still rejects any accidental SQL writes from this readback helper.
+    with closing(sqlite3.connect(f"file:{directory / 'db.sqlite3'}?mode=rw", uri=True)) as db:
+        db.execute("PRAGMA query_only=ON")
         return db.execute(query, args).fetchall()
 
 
 def observed(project, pin, length):
     body = project.get(f"/comment-pins/{pin}/thread").json()
     return body if len(body["messages"]) >= length else None
+
+
+async def verify_protocol_retries(fence, backend, project, directory, model):
+    """Exercise both protocols through real receipts after a forced missing-ACK restart."""
+    fence.poll_entered.clear()
+    fence.poll_release.clear()
+    fence.pause_poll = True
+    await asyncio.wait_for(fence.poll_entered.wait(), 15)
+    try:
+        legacy = await asyncio.to_thread(fresh, project, RETRY_LEGACY)
+        new = await asyncio.to_thread(fresh, project, RETRY_V5)
+        fence.block_projection.update((legacy, new))
+        # The stopped dispatcher has not reserved either fixture yet. Seed one row exactly
+        # as the preceding release persisted it, on the same real stock owner and peer.
+        with closing(sqlite3.connect(directory / "db.sqlite3")) as db, db:
+            assert db.execute(
+                "UPDATE comment_event_outbox SET version=4,hermes_input=? "
+                "WHERE pin_id=? AND attempts=0",
+                (RETRY_LEGACY, legacy),
+            ).rowcount == 1
+    finally:
+        fence.pause_poll = False
+        fence.poll_release.set()
+    await until(lambda: all(fence.retry_wires.values()), "both stock submits lost their first ACK")
+    previous_pid = backend.process.pid
+    await asyncio.to_thread(backend.stop)
+    pending = (
+        "SELECT version,event_id,hermes_input,attempts,delivered_at_ms,gateway_submit_pending "
+        "FROM comment_event_outbox WHERE pin_id IN (?,?) ORDER BY version"
+    )
+    original = db_rows(directory, pending, (legacy, new))
+    assert [(r[0], *r[2:]) for r in original] == [
+        (4, RETRY_LEGACY, 1, None, 1), (5, model_wire(RETRY_V5, project.id, new), 1, None, 1),
+    ]
+    with closing(sqlite3.connect(directory / "db.sqlite3")) as db, db:
+        db.execute(
+            "UPDATE comment_event_outbox SET next_attempt_ms=0 WHERE pin_id IN (?,?)", (legacy, new)
+        )
+    await asyncio.to_thread(backend.start)
+    assert backend.process.pid != previous_pid
+    await until(
+        lambda: all(len(sends) == 2 for sends in fence.retry_wires.values()),
+        "stock replayed both original admission identities",
+    )
+    for marker, route in [(RETRY_LEGACY, "/submit"), (RETRY_V5, "/submit-v5")]:
+        first, retry = fence.retry_wires[marker]
+        assert first == retry and first[0] == route
+    fence.block_projection.clear()
+    for pin_id, marker in [(legacy, RETRY_LEGACY), (new, RETRY_V5)]:
+        thread = await until(
+            lambda pin_id=pin_id: observed(project, pin_id, 2), "each original projects once",
+        )
+        assert [msg["text"] for msg in thread["messages"]] == [marker, ACK]
+        (raw,) = [latest_user(r) for r in model.requests if marker.split()[0] in latest_user(r)]
+        if pin_id == legacy:
+            expected = "Camera Path comment (quoted as JSON text):\n"
+            expected += json.dumps(marker, ensure_ascii=False).replace("@", "\\u0040")
+        else:
+            expected = model_wire(marker, project.id, pin_id)
+        assert raw == expected
+    after = db_rows(directory, pending, (legacy, new))
+    for first, last in zip(original, after, strict=True):
+        assert first[:3] == last[:3] and last[3] == 2 and last[4] and not last[5]
+    print(
+        "PASS: forced v4 and v5 retransmits after API restart: identical bytes, one turn each",
+        flush=True,
+    )
 
 
 async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
@@ -428,7 +572,7 @@ async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
         with closing(sqlite3.connect(directory / "db.sqlite3")) as db, db:
             changed = db.execute(
                 "UPDATE comment_event_outbox SET attempts=5 WHERE pin_id=? AND hermes_input=?",
-                (pin, FENCE_FIRST),
+                (pin, model_wire(FENCE_FIRST, project.id, pin)),
             ).rowcount
             assert changed == 1
     finally:
@@ -484,17 +628,17 @@ async def verify_submit_fence(fence, backend, project, pin, sibling, directory):
     assert fence.calls == [FENCE_FIRST, FENCE_SIBLING]  # The same-pin successor still cannot pass.
     fence.submit_release.set()
     settled = await until(
-        lambda: observed(project, pin, 20), "late fence-owner receipt and successor"
+        lambda: observed(project, pin, 22), "late fence-owner receipt and successor"
     )
-    assert [r["text"] for r in settled["messages"][16:]] == [FENCE_FIRST, ACK, FENCE_SECOND, ACK]
-    assert settled["messages"][:16] == before.json()["messages"][:16]
+    assert [r["text"] for r in settled["messages"][18:]] == [FENCE_FIRST, ACK, FENCE_SECOND, ACK]
+    assert settled["messages"][:18] == before.json()["messages"][:18]
     assert fence.stock_acks == [FENCE_SIBLING, FENCE_FIRST, FENCE_SECOND]
     assert fence.calls == [FENCE_FIRST, FENCE_SIBLING, FENCE_SECOND]
     ((attempts, delivered, pending),) = db_rows(
         directory,
         "SELECT attempts, delivered_at_ms, gateway_submit_pending FROM comment_event_outbox "
         "WHERE pin_id=? AND hermes_input=?",
-        (pin, FENCE_FIRST),
+        (pin, model_wire(FENCE_FIRST, project.id, pin)),
     )
     assert attempts == 6 and delivered is not None and not pending
     print(
@@ -522,6 +666,9 @@ async def run(model, model_url, port):
                 another = await asyncio.to_thread(backend.project, "Other project")
                 disabled = await asyncio.to_thread(fresh, project, "NO_TRIGGER WS_SHARED")
                 assert not db_rows(directory, "SELECT event_id FROM comment_event_outbox")
+                disabled_doc = input_envelope("NO_TRIGGER WS_SHARED", project.id, disabled)
+                doc_query = "SELECT document FROM comment_messages WHERE id=?"
+                assert json.loads(db_rows(directory, doc_query, (disabled,))[0][0]) == disabled_doc
                 await asyncio.to_thread(backend.stop)
                 backend.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
                     {
@@ -532,6 +679,8 @@ async def run(model, model_url, port):
                 )
                 await asyncio.to_thread(backend.start)
                 pin = await asyncio.to_thread(fresh, project, TEXTS[0])
+                assert json.loads(db_rows(directory, doc_query, (disabled,))[0][0]) == disabled_doc
+                assert observed(project, disabled, 1)["pin"]["text"] == disabled_doc["text"]
                 await until(lambda: lost.get("/bind"), "lost create ACK")
                 await asyncio.to_thread(backend.stop)
                 await asyncio.to_thread(backend.start)
@@ -565,13 +714,14 @@ async def run(model, model_url, port):
                     "stock ACK or canonical observation reconciled the lost reply",
                 )
                 bind = [row for row in sent if row[0] == "/bind"]
-                submits = [row for row in sent if row[0] == "/submit"]
+                submits = [row for row in sent if row[0] in ("/submit", "/submit-v5")]
                 assert (
                     len(bind) == 2
                     and len(submits) in (1, 2)
                     and bind[0] == bind[1]
                     and all(send == submits[0] for send in submits)
                 )
+                assert_model_input(model.requests[0], TEXTS[0], project.id, pin)
                 print(
                     "PASS: lost create and submit success responses reconciled across CP restarts",
                     flush=True,
@@ -638,6 +788,26 @@ async def run(model, model_url, port):
                     assert mixed["pin"]["status"] == "in_progress"
                     assert len({r["id"] for r in mixed["messages"]}) == 6
                     assert len(db_rows(directory, "SELECT event_id FROM comment_event_outbox")) == 2
+                    assert latest_user(model.requests[1]) == LONG_PROMPT
+                    assert_model_input(model.requests[2], TEXTS[2], project.id, pin)
+                    db_docs = [
+                        (json.loads(doc), wire, provenance)
+                        for doc, wire, provenance in db_rows(
+                            directory,
+                            "SELECT m.document,e.hermes_input,m.gateway_origin "
+                            "FROM comment_messages m LEFT JOIN comment_event_outbox e "
+                            "ON e.message_id=m.id WHERE m.pin_id=? ORDER BY m.gateway_order",
+                            (pin,),
+                        )
+                    ]
+                    for offset, msg in [(0, TEXTS[0]), (4, TEXTS[2])]:
+                        document, wire, provenance = db_docs[offset]
+                        assert document == input_envelope(msg, project.id, pin)
+                        assert wire == model_wire(msg, project.id, pin)
+                        assert provenance.startswith("camera-path.comment.v4:")
+                    web_doc, wire, provenance = db_docs[2]
+                    assert web_doc == {"version": 1, "text": LONG_PROMPT, "metadata": {}}
+                    assert wire is None and provenance.startswith("user:")
                     print(
                         "PASS: browser 2125-char prompt and 2050-char final mirrored in full, "
                         "once, with following rows after CP reconnect",
@@ -654,6 +824,14 @@ async def run(model, model_url, port):
                     == 3
                 )
                 assert not observed(project, disabled, 2)
+                initial = {latest_user(req): req for req in model.requests[3:5]}
+                for msg, p, thread in [
+                    ("SIBLING_PIN WS_SHARED", project, sibling),
+                    ("OTHER_PROJECT WS_SHARED", another, foreign),
+                ]:
+                    wire = model_wire(msg, p.id, thread)
+                    isolated = initial[wire]["messages"]
+                    assert len([m for m in isolated if m["role"] == "user"]) == 1
                 assert observed(project, pin, 6) == mixed
                 old_history = project.get("/chat/messages").json()
                 assert old_history == []
@@ -665,11 +843,11 @@ async def run(model, model_url, port):
                 )
                 assert project.get("/chat/messages").json() == [saved.json()]
                 assert observed(project, pin, 6) == mixed
-                # Hold one browser turn, then admit from both surfaces against the same FIFO.
+                # Hold a browser turn, then queue a WebUI follow-up and two adjacent CP sends.
                 model.blocked.clear()
                 model.release.clear()
                 hold_text = "BLOCK_FIFO WEB_HOLD WS_SHARED"
-                concurrent_web = "WEB_CONCURRENT WS_SHARED"
+                concurrent_web = model_wire("WEB_CONCURRENT WS_SHARED", FAKE_PROJECT, FAKE_PIN)
                 concurrent_cp = "CP_CONCURRENT WS_SHARED"
                 async with webapp(origin) as web:
                     await web.rpc("session.resume", session_id=sid)
@@ -681,37 +859,39 @@ async def run(model, model_url, port):
                         surface="desktop",
                     )
                     assert await asyncio.to_thread(model.blocked.wait, 20)
-                    await asyncio.gather(
-                        asyncio.to_thread(fresh, project, concurrent_cp, pin),
-                        web.rpc(
-                            "prompt.submit",
-                            session_id=sid,
-                            text=concurrent_web,
-                            submission_id="web-concurrent",
-                            surface="desktop",
-                        ),
+                    await web.rpc(
+                        "prompt.submit",
+                        session_id=sid,
+                        text=concurrent_web,
+                        submission_id="web-concurrent",
+                        surface="desktop",
                     )
+                    await asyncio.to_thread(fresh, project, concurrent_cp, pin)
+                    await asyncio.to_thread(fresh, project, FULL_TEXT, pin)
                     for _ in range(90):
                         pending = (await web.rpc("session.resume", session_id=sid))["pending"]
-                        if len([item for item in pending if item["status"] == "queued"]) == 2:
+                        if len([item for item in pending if item["status"] == "queued"]) == 3:
                             break
                         await asyncio.sleep(0.1)
                     else:
                         raise AssertionError(
-                            "Did not observe two queued writes to the same conversation"
+                            "Did not observe three queued writes to the same conversation"
                         )
                     model.release.set()
                     mixed = await until(
-                        lambda: observed(project, pin, 12), "concurrent writers settled"
+                        lambda: observed(project, pin, 14), "concurrent writers settled"
                     )
                     reflected = [r["text"] for r in mixed["messages"][6::2]]
-                    assert reflected[0] == hold_text and set(reflected[1:]) == {
-                        concurrent_web,
-                        concurrent_cp,
+                    assert reflected == [hold_text, concurrent_web, concurrent_cp, FULL_TEXT]
+                    assert len(model.requests) == 9
+                    actual = {latest_user(req) for req in model.requests[5:]}
+                    assert actual == {
+                        hold_text, concurrent_web, model_wire(concurrent_cp, project.id, pin),
+                        model_wire(FULL_TEXT, project.id, pin),
                     }
-                    assert len(model.requests) == 8
                     print(
-                        "PASS: CP and WebUI admitted separate concurrent writes into one FIFO",
+                        "PASS: queued CP envelopes and literal WebUI text got distinct turns, "
+                        "including 2,000 authored characters",
                         flush=True,
                     )
                     # The stock renderer uses this field for model-only widget submissions.
@@ -741,7 +921,7 @@ async def run(model, model_url, port):
                 )
             async with daemon(model_url):
                 await asyncio.to_thread(backend.start)
-                assert observed(project, pin, 12) == mixed
+                assert observed(project, pin, 14) == mixed
                 assert (
                     db_rows(
                         directory,
@@ -790,10 +970,10 @@ async def run(model, model_url, port):
                     assert final["role"] == "assistant" and len(final["text"]) == 540_016
                     print("PASS: stock committed a 540,016-character visible final", flush=True)
                     after = await until(
-                        lambda: observed(project, pin, 14), "projection after Gateway restart"
+                        lambda: observed(project, pin, 16), "projection after Gateway restart"
                     )
-                    assert after["messages"][:12] == mixed["messages"]
-                    assert [msg["text"] for msg in after["messages"][12:]] == [
+                    assert after["messages"][:14] == mixed["messages"]
+                    assert [msg["text"] for msg in after["messages"][14:]] == [
                         "WEB_OVERSIZED WS_SHARED",
                         "[Message exceeds the Camera Path display limit. Open it in Hermes.]",
                     ]
@@ -805,21 +985,22 @@ async def run(model, model_url, port):
                         submission_id="web-following-after-restart",
                         surface="desktop",
                     )
-                    following = await until(lambda: observed(project, pin, 16), "after oversize")
-                    assert following["messages"][:14] == after["messages"]
-                    assert [msg["text"] for msg in following["messages"][14:]] == [
+                    following = await until(lambda: observed(project, pin, 18), "after oversize")
+                    assert following["messages"][:16] == after["messages"]
+                    assert [msg["text"] for msg in following["messages"][16:]] == [
                         "WEB_FOLLOWING WS_SHARED",
                         ACK,
                     ]
-                    assert len({msg["id"] for msg in following["messages"]}) == 16
+                    assert len({msg["id"] for msg in following["messages"]}) == 18
                     print(
                         "PASS: oversized final retained one placeholder and later rows appeared "
                         "once after Gateway restart; hidden control output excluded",
                         flush=True,
                     )
                     await verify_submit_fence(fence, backend, project, pin, sibling, directory)
+                    await verify_protocol_retries(fence, backend, another, directory, model)
 
-        assert len(model.requests) == 14
+        assert len(model.requests) == 17
         print(
             "PASS: CP → stock Chromium Webapp → CP; ordered once; sibling pins isolated; "
             "no echoes or automatic Done",

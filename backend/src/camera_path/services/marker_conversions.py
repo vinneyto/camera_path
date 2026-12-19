@@ -2,15 +2,15 @@
 
 import hashlib
 from math import isfinite
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import Anchor
-from camera_path.persistence.comment_threads import CommentMessageRecord
+from camera_path.persistence.comment_threads import CommentMessageRecord, comment_document
 from camera_path.persistence.enums import CommentThreadStatus, LiftAxis
 from camera_path.persistence.marker_conversions import (
     ArchivedCommentThreadRecord,
@@ -26,7 +26,13 @@ from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.anchor import to_anchor
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.api_keys import ApprovedLocalAgent
-from camera_path.services.comment_pins import CommentPin, comment_time, scoped_pin, to_pin
+from camera_path.services.comment_pins import (
+    CommentPin,
+    comment_time,
+    initial_message,
+    scoped_pin,
+    to_pin,
+)
 from camera_path.services.comment_threads import CommentThreadMessage
 from camera_path.services.revisions import (
     advance_project_revision,
@@ -67,9 +73,8 @@ class MarkerConversionReceipt(BaseModel):
 
 class ArchivedThread(BaseModel):
     base: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
-    text: str
     status: CommentThreadStatus
-    messages: list[CommentThreadMessage] = Field(min_length=1)
+    messages: list[dict[str, Any]] = Field(min_length=1)
 
 
 class MarkerConversions:
@@ -120,7 +125,8 @@ class MarkerConversions:
                     assert anchor is not None and anchor.project_id == project_id
                     marker = to_anchor(anchor)
                 else:
-                    marker = to_pin(await scoped_pin(session, project_id, data.marker_id))
+                    pin = await scoped_pin(session, project_id, data.marker_id)
+                    marker = to_pin(pin, await initial_message(session, pin))
         return MarkerConversionReceipt(
             marker_id=data.marker_id,
             destination=data.destination,
@@ -136,21 +142,14 @@ class MarkerConversions:
             raise ReferenceConflictError("An anchor already has this marker ID")
         if not isfinite(pin.position.y + lift):
             raise ReferenceConflictError("Anchor height is outside the scene's numeric range")
-        messages = list(
-            await session.scalars(
-                select(CommentMessageRecord)
-                .where(CommentMessageRecord.pin_id == marker_id)
-                .order_by(CommentMessageRecord.sequence)
-            )
+        first_id = await session.scalar(
+            select(CommentMessageRecord.id)
+            .where(CommentMessageRecord.pin_id == marker_id)
+            .order_by(CommentMessageRecord.sequence)
+            .limit(1)
         )
-        if not messages or messages[0].id != marker_id or messages[0].text != pin.text:
+        if first_id != marker_id:
             raise ReferenceConflictError("The complete comment history could not be preserved")
-        archived = ArchivedThread(
-            base=pin.position.as_tuple(),
-            text=pin.text,
-            status=pin.status,
-            messages=[CommentThreadMessage.model_validate(message) for message in messages],
-        )
         anchor = AnchorRecord(
             id=marker_id,
             project_id=project_id,
@@ -167,9 +166,8 @@ class MarkerConversions:
             ArchivedCommentThreadRecord(
                 anchor_id=marker_id,
                 scene_object_id=association,
-                snapshot=archived.model_dump(
-                    mode="json", exclude={"messages": {"__all__": {"annotation"}}}
-                ),
+                # Only pre-0061 archives need snapshots. Suspended relational rows are canonical.
+                snapshot={},
             )
         )
         # Keep the original rows and their exact foreign-key scoped outbox and binding.
@@ -206,11 +204,40 @@ class MarkerConversions:
             or suspended.project_id != project_id
         ):
             raise ReferenceConflictError("A comment already has this marker ID")
+        if suspended is not None:
+            if suspended.position.as_tuple() != base:
+                raise ReferenceConflictError(
+                    "The anchor moved from the original comment base. "
+                    "Restore its base before collapsing it."
+                )
+            # Unlink before deleting the archive; this is a restore, not its deletion cascade.
+            suspended.suspended_by_anchor_id = None
+            suspended.marker_epoch += 1
+            await session.flush()
+            await session.delete(anchor)
+            await session.flush()
+            return
         association = archive.scene_object_id if archive else None
+        status = CommentThreadStatus.NOT_IN_PROGRESS
         if archive:
             try:
                 thread = ArchivedThread.model_validate(archive.snapshot)
-            except ValidationError as error:
+                messages = []
+                for row in thread.messages:
+                    document = row["document"]
+                    if not (
+                        type(document["version"]) is int and document["version"] == 1
+                        and isinstance(document["metadata"], dict)
+                    ):
+                        raise ValueError("Invalid archived comment document")
+                    preview = CommentThreadMessage.model_validate({**row, "text": document["text"]})
+                    fields = preview.model_dump(exclude={"annotation", "text"})
+                    messages.append(
+                        CommentMessageRecord(pin_id=marker_id, document=document, **fields)
+                    )
+                if messages[0].id != marker_id:
+                    raise ValueError("Missing archived initial comment")
+            except (TypeError, KeyError, ValueError) as error:
                 raise ReferenceConflictError(
                     "The archived comment history could not be restored"
                 ) from error
@@ -219,37 +246,21 @@ class MarkerConversions:
                     "The anchor moved from the original comment base. "
                     "Restore its base before collapsing it."
                 )
+            status = thread.status
         else:
             text = anchor.label.strip()
             if not text:
                 raise ReferenceConflictError(
                     "Give this anchor a non-empty label before converting it to a comment"
                 )
-            thread = ArchivedThread(
-                base=base,
-                text=text,
-                status=CommentThreadStatus.NOT_IN_PROGRESS,
-                messages=[
-                    CommentThreadMessage(
-                        id=marker_id,
-                        text=text,
-                        created_at=comment_time(),
-                        edited_at=None,
-                        is_solution=False,
-                        author_kind=(
-                            "local_agent" if isinstance(actor, ApprovedLocalAgent) else None
-                        ),
-                    )
-                ],
-            )
-        if suspended is not None:
-            # Unlink before deleting the archive; this is a restore, not its deletion cascade.
-            suspended.suspended_by_anchor_id = None
-            suspended.marker_epoch += 1
-            await session.flush()
-            await session.delete(anchor)
-            await session.flush()
-            return
+            scope = (anchor.project_id, anchor.id) if isinstance(actor, str) else None
+            messages = [CommentMessageRecord(
+                id=marker_id,
+                pin_id=marker_id,
+                document=comment_document(text, owner_scope=scope),
+                created_at=comment_time(),
+                author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
+            )]
         await session.delete(anchor)
         await session.flush()
         session.add(
@@ -257,13 +268,9 @@ class MarkerConversions:
                 id=marker_id,
                 project_id=project_id,
                 position=Vector3(*base),
-                text=thread.text,
-                status=thread.status,
+                status=status,
                 scene_object_id=association,
             )
         )
         await session.flush()
-        for message in thread.messages:
-            session.add(
-                CommentMessageRecord(pin_id=marker_id, **message.model_dump(exclude={"annotation"}))
-            )
+        session.add_all(messages)

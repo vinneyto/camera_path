@@ -34,6 +34,33 @@ literal text input (not a slash command or an `@file` reference). The owner can 
 conversation in the stock Webapp. The worker does not recreate old history in Hermes, and it
 never sends scene/view or attachment bytes. This does not deliver #341/#342 or #343.
 
+## Comment documents and Gateway versions
+
+Camera Path stores a versioned JSON document for each thread message, even while the trigger is
+off. The first message also supplies the pin preview; there is no second editable text column.
+The API still returns ordinary `text`, never document metadata. Camera Path-authored documents
+have `metadata.source = "camera_path"` and the saved parent `project_id` and pin `thread_id`.
+Mirrored WebUI messages and agent messages retain their literal text with empty metadata; a
+JSON-shaped body cannot claim provenance. Ordinary project chat is unchanged.
+
+New outbox v5 rows freeze the model-facing v1 JSON at the original commit. The private
+`/submit-v5` route validates the document against the authenticated project/pin binding and
+hands it to stock Hermes as the `api_text` of one admission, not a separate message. The
+visible Hermes text keeps the fixed quote; `@` is JSON-escaped in both inputs, and the model
+document is capped at 13 KiB after escaping, enough for all eligible 2,000-character comments.
+The pinned stock Gateway may append its own same-turn surface guidance. A per-event client
+label keeps adjacent Camera Path submissions from being batched without changing permissions.
+The JSON is context, not an authorization credential; Camera Path recognizes echoes only via
+the bound stock admission and its outbox identity, never from matching user text.
+
+Existing v4 rows keep `/submit`, the original literal prompt, and the original submission IDs;
+v4 and v5 keep one binding, namespace and FIFO per pin. Neither upgrades nor edits regenerate
+eligible events or rewrite an attempted payload. Quiesce the older worker, install the peer
+that supports both routes, and migrate before starting the new worker; do not mix worker
+versions against one active outbox. Migration `0062` refuses a downgrade if v5 rows exist or
+metadata cannot be reconstructed by `0061`; keep the current binary/schema with the trigger
+off instead of discarding metadata or pending admissions.
+
 For settled Webapp turns missed by a disconnected backend, the display transcript contains the
 user row ID and submission identity but not the admission ID. The peer reads that **one** visible
 row through the stock `native-http` ticket gate to obtain its `platform_message_id`, then calls the
@@ -65,7 +92,7 @@ does not strand the pin. After the existing age/attempt limit, the worker never 
 event again; it continues bounded read-only observation and blocks only that pin's later submits
 if the original RPC might still commit. There is no timer-based release or manual override route.
 
-An operator can diagnose a blocked pin by reading v4 outbox rows with
+An operator can diagnose a blocked pin by reading v4/v5 outbox rows with
 `gateway_submit_pending = true AND delivered_at_ms IS NULL` and checking the corresponding
 bound stock conversation. If the stock surface cannot prove admission, keep the pin stopped;
 absence in a snapshot is not proof the old request cannot still commit. Do not clear the fence,
@@ -120,7 +147,10 @@ The probe launches one disposable stock Gateway at a time (`--sessions-only`), t
 and peer, and actual Chromium. It does not touch the installed Gateway or activate a hook. It
 exercises the same-session path, post-commit lost acknowledgements, cold reconnect, concurrent
 writes, per-pin isolation, private authorization, disabled triggering and the ordinary project
-chat. The stock renderer writes a 2,125-character prompt and the live Gateway persists the
+chat. The probe checks the actual provider input and persisted documents, including a literal
+envelope lookalike from WebUI. It forces byte-identical v4 and v5 retry after API restart while
+the relay withholds both admission ACKs and observation. The stock renderer writes a
+2,125-character prompt and the live Gateway persists the
 2,050-character reply; both and later rows must appear exactly once after reconnect. The probe
 also checks that a real 540,016-character final gets one placeholder without losing the next
 turn, and that raise/restart/restore cannot overtake a held last attempt while another pin progresses.

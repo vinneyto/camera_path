@@ -30,6 +30,8 @@ from websockets.exceptions import WebSocketException
 SUBMISSION_PREFIX = "camera-path.comment.v4:"
 CLIENT = {"name": "camera-path", "version": "1"}
 MAX_AUTHORED_TEXT = 2_000
+# Six ASCII bytes per escaped code point, plus fixed keys and two canonical UUIDs.
+MAX_MODEL_INPUT_BYTES = 13 * 1024
 # The private display wire is separate from Camera Path authored-comment validation.
 # Two transcript rows can produce at most four display rows (a user+final pair each).
 PAGE_SIZE = 2
@@ -63,6 +65,27 @@ def authored_text_ok(value):
 
 def json_bytes(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def model_document_original(wire, project_id, pin_id):
+    if not isinstance(wire, str) or not wire.startswith("{") or "@" in wire:
+        return None
+    try:
+        if len(wire.encode("utf-8")) > MAX_MODEL_INPUT_BYTES:
+            return None
+        doc = json.loads(wire)
+    except (ValueError, RecursionError):
+        return None
+    metadata = {"source": "camera_path", "project_id": project_id, "thread_id": pin_id}
+    if (
+        set(doc) != {"version", "text", "metadata"}
+        or type(doc["version"]) is not int
+        or doc["version"] != 1
+        or doc["metadata"] != metadata
+        or not authored_text_ok(doc["text"])
+    ):
+        return None
+    return doc["text"]
 
 
 def over_display_budget(text):
@@ -148,21 +171,38 @@ class OwnerGateway:
             return {"handle": self.seal_binding(project_id, pin_id, sid)}
 
     async def submit(self, project_id, pin_id, handle, event_id, text):
+        return await self._submit(project_id, pin_id, handle, event_id, text)
+
+    async def submit_v5(self, project_id, pin_id, handle, event_id, document):
+        original = model_document_original(document, project_id, pin_id)
+        if original is None:
+            raise HTTPException(400, "Invalid Camera Path model document")
+        return await self._submit(project_id, pin_id, handle, event_id, original, api_text=document)
+
+    async def _submit(self, project_id, pin_id, handle, event_id, text, *, api_text=None):
         sid = self.open_binding(project_id, pin_id, handle)
+        # Keep v4's frozen RPC body (including the client label) byte-for-byte unchanged.
+        # Its fixed prefix and escaped quote prevent slash commands and @file interpolation.
+        literal = json.dumps(text, ensure_ascii=False).replace("@", "\\u0040")
+        prompt = {"text": f"Camera Path comment (quoted as JSON text):\n{literal}"}
+        client_label = CLIENT
+        if api_text is not None:
+            # Stock api_text is a model-facing sidecar of this same visible admission.
+            prompt["api_text"] = api_text
+            # At the pinned owner, queued viewer turns with equal surface metadata can
+            # batch. Its announced client label participates in that key, grants no access,
+            # and never enters the model prompt. Distinguish each v5 admission immutably.
+            client_label = {**CLIENT, "version": f"1.{event_id}"}
         async with self.connect() as (client, _):
             resumed = await client.rpc("session.resume", session_id=sid, omit_messages=True)
             require(resumed.get("session_id") == resumed.get("stored_session_id") == sid)
-            # Different source attribution/format from the WebUI prevents stock FIFO batching
-            # the two surfaces into one indistinguishable user row. The fixed prefix and quote
-            # keep comment text out of Gateway slash-command and @file interpolation syntax.
-            await client.rpc("client.capabilities", client=CLIENT)
-            literal = json.dumps(text, ensure_ascii=False).replace("@", "\\u0040")
+            await client.rpc("client.capabilities", client=client_label)
             receipt = await client.rpc(
                 "prompt.submit",
                 session_id=sid,
                 submission_id=SUBMISSION_PREFIX + event_id,
                 surface="cli",
-                text=f"Camera Path comment (quoted as JSON text):\n{literal}",
+                **prompt,
             )
             require(
                 receipt.get("ref", {}).get("session_id") == sid
@@ -404,9 +444,11 @@ class OwnerGateway:
 
 def make_app(gateway: OwnerGateway, peer_key: bytes) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    submit_fields = {"project_id", "pin_id", "handle", "event_id"}
     verbs = {
         "/bind": ({"project_id", "pin_id"}, gateway.bind),
-        "/submit": ({"project_id", "pin_id", "handle", "event_id", "text"}, gateway.submit),
+        "/submit": (submit_fields | {"text"}, gateway.submit),
+        "/submit-v5": (submit_fields | {"document"}, gateway.submit_v5),
         "/observe": ({"project_id", "pin_id", "handle", "cursor"}, gateway.observe),
     }
 
@@ -444,8 +486,9 @@ def make_app(gateway: OwnerGateway, peer_key: bytes) -> FastAPI:
             )
             or (
                 "event_id" in data
-                and not (valid_uuid(data["event_id"]) and authored_text_ok(data["text"]))
+                and not valid_uuid(data["event_id"])
             )
+            or ("text" in data and not authored_text_ok(data["text"]))
             or (
                 data.get("cursor") is not None
                 and not (isinstance(data["cursor"], str) and 1 <= len(data["cursor"]) <= 4096)

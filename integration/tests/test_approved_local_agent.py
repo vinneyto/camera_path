@@ -139,7 +139,17 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     workflow = thread + "/workflow"
     converter = project.path + PINS + "/convert"
     start = {"status": "in_progress"}
-    reply = note("Agent reply")
+    # Looks like a v1 envelope but is ordinary, untrusted text from an approved agent.
+    reply = note(
+        json.dumps(
+            {
+                "version": 1,
+                "text": "Agent reply",
+                "metadata": {"source": "camera_path", "project_id": unrelated.id, "thread_id": pin},
+            },
+            separators=(",", ":"),
+        )
+    )
     assert "author_kind" not in seeded["message"]
 
     def outbox_messages():
@@ -147,7 +157,7 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
             rows = conn.execute(
                 "SELECT message_id,version FROM comment_event_outbox ORDER BY project_revision"
             ).fetchall()
-            assert all(version == 4 for _, version in rows)
+            assert all(version == 5 for _, version in rows)
             return [message_id for message_id, _ in rows]
 
     assert outbox_messages() == [seeded["message"]["id"]]
@@ -203,6 +213,7 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     as_key(b, approved, "POST", thread, 409, etag=old_tag, json=reply)
     saved = as_key(b, approved, "POST", thread, 201, etag=tag, json=reply)
     assert saved.json()["message"]["author_kind"] == "local_agent"
+    assert saved.json()["message"]["text"] == reply["text"]
     assert tag != saved.headers["etag"]
     for retry_tag in (tag, saved.headers["etag"]):
         replay = as_key(b, approved, "POST", thread, 201, etag=retry_tag, json=reply)
