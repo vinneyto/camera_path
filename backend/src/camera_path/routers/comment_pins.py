@@ -6,6 +6,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    ClientPrincipal,
     ProjectDataActor,
     authenticated,
     client_authenticated,
@@ -167,10 +168,12 @@ async def create_comment_pin(
     request: Request,
     response: Response,
     service: Service,
+    client: ClientPrincipal,
     _guard: MutationGuard,
 ) -> CommentPin:
     pin, revision = await service.create(
-        project_id, parse_if_match(request.headers["If-Match"]), data
+        project_id, parse_if_match(request.headers["If-Match"]), data,
+        editor_authored=client.editor_username is not None,
     )
     set_revision_etag(response, revision)
     return pin

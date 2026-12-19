@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -35,9 +36,15 @@ async def require_editor(service: AuthServiceDep, credentials: Credentials) -> s
     return username
 
 
-async def require_client(
+@dataclass(frozen=True)
+class AuthenticatedClient:
+    editor_username: str | None
+    allow_destructive: bool
+
+
+async def authenticate_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> bool:
+) -> AuthenticatedClient:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
         allow_destructive = await request.app.state.api_key_service.agent_allows_destructive(
             credentials.credentials
@@ -45,9 +52,16 @@ async def require_client(
         endpoint = request.scope.get("endpoint")
         if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
             require_destructive_permission(allow_destructive)
-        return allow_destructive
-    await require_editor(service, credentials)
-    return True
+        return AuthenticatedClient(editor_username=None, allow_destructive=allow_destructive)
+    editor = await require_editor(service, credentials)
+    return AuthenticatedClient(editor_username=editor, allow_destructive=True)
+
+
+ClientPrincipal = Annotated[AuthenticatedClient, Depends(authenticate_client)]
+
+
+async def require_client(client: ClientPrincipal) -> bool:
+    return client.allow_destructive
 
 
 ClientDestructivePermission = Annotated[bool, Depends(require_client)]

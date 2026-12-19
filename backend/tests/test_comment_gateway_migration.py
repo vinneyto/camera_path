@@ -202,13 +202,18 @@ def test_gateway_protocol_migration_does_not_rewrite_old_attempts_or_allow_v5_do
         conn.execute("INSERT INTO projects (id,name,revision) VALUES ('p','example',0)")
         conn.execute(
             "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z,text) "
-            "VALUES ('pin','p',0,0,0,'Original')"
+            "VALUES ('pin','p',0,0,0,'Original'), ('unknown','p',1,2,3,?)", (literal,),
         )
         conn.execute(
             "INSERT INTO comment_messages (id,pin_id,text,author_kind,gateway_origin) VALUES "
             "('pin','pin','Original',NULL,NULL), ('v5','pin','Next',NULL,NULL), "
             "('off','pin',?,NULL,NULL), ('web','pin',?,NULL,'user:stock'), "
             "('agent','pin',?,'local_agent',NULL)", (literal, literal, literal),
+        )
+        conn.execute(
+            "INSERT INTO comment_messages (id,pin_id,text,is_solution) "
+            "VALUES ('unknown','unknown',?,0), ('unproved-solution','unknown',?,1)",
+            (literal, literal),
         )
         conn.execute(
             "INSERT INTO comment_submissions VALUES ('p','offline-client','digest','off',0)"
@@ -249,7 +254,9 @@ def test_gateway_protocol_migration_does_not_rewrite_old_attempts_or_allow_v5_do
     archive_query = "SELECT snapshot FROM archived_comment_threads WHERE anchor_id='archive'"
     with closing(sqlite3.connect(database)) as conn:
         assert json.loads(conn.execute(archive_query).fetchone()[0]) == snapshot
-        assert conn.execute("SELECT text FROM comment_pins").fetchall() == [("Original",)]
+        assert conn.execute("SELECT text FROM comment_pins ORDER BY id").fetchall() == [
+            ("Original",), (literal,),
+        ]
     command.upgrade(cfg, protocol)
     with closing(sqlite3.connect(database)) as conn, conn:
         assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == before
@@ -258,15 +265,33 @@ def test_gateway_protocol_migration_does_not_rewrite_old_attempts_or_allow_v5_do
         scope = {"source": "camera_path", "project_id": "p", "thread_id": "pin"}
         assert documents["pin"] == {"version": 1, "text": "Original", "metadata": scope}
         assert documents["off"] == {"version": 1, "text": literal, "metadata": scope}
-        assert documents["web"] == documents["agent"] == {
+        assert documents["unknown"] == documents["unproved-solution"] == documents["web"] == {
             "version": 1, "text": literal, "metadata": {},
         }
+        assert documents["agent"] == documents["web"]
+        scoped = conn.execute(
+            "SELECT p.project_id,m.pin_id FROM comment_messages m "
+            "JOIN comment_pins p ON p.id=m.pin_id WHERE m.id='unknown'"
+        ).fetchone()
+        assert scoped == ("p", "unknown")
         archived = json.loads(conn.execute(archive_query).fetchone()[0])
         assert "text" not in archived and "text" not in archived["messages"][0]
-        assert archived["messages"][0]["document"] == {
-            "version": 1, "text": literal, "metadata": {**scope, "thread_id": "archive"},
-        }
+        assert archived["messages"][0]["document"] == documents["unknown"]
         assert archived["messages"][1]["document"]["metadata"] == {}
+        # A newly verified legacy editor pin has no receipt the old schema could retain.
+        verified = {**documents["unknown"], "metadata": {**scope, "thread_id": "unknown"}}
+        conn.execute("UPDATE comment_messages SET document=? WHERE id='unknown'",
+                     (json.dumps(verified),))
+    with pytest.raises(RuntimeError, match="Cannot downgrade without losing comment document"):
+        command.downgrade(cfg, prior)
+    with closing(sqlite3.connect(database)) as conn, conn:
+        preserved = conn.execute(
+            "SELECT document FROM comment_messages WHERE id='unknown'"
+        ).fetchone()[0]
+        assert json.loads(preserved) == verified
+        assert conn.execute("SELECT * FROM comment_event_outbox").fetchall() == before
+        conn.execute("UPDATE comment_messages SET document=? WHERE id='unknown'",
+                     (json.dumps(documents["unknown"]),))
         conn.execute("UPDATE comment_messages SET document=json_set(document, "
                      "'$.metadata.future', 'opaque') WHERE id='off'")
     with pytest.raises(RuntimeError, match="Cannot downgrade without losing comment document"):

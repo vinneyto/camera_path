@@ -40,7 +40,9 @@ def _metadata(message, project, pin, has_receipt=False, has_event=False):
     origin = message.get("gateway_origin")
     if message.get("author_kind") is not None or (origin is not None and not has_event):
         return {}
-    if has_event or has_receipt or message["id"] == pin or message.get("is_solution"):
+    # A scoped owner event or a thread submission receipt with no local-agent attribution
+    # is durable evidence. Legacy pin creation had neither for editors or API-key clients.
+    if has_event or has_receipt:
         return {"source": "camera_path", "project_id": project, "thread_id": pin}
     return {}
 

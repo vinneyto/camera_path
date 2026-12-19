@@ -325,6 +325,7 @@ class CommentThreads:
                     CommentPinCreate(
                         text=data.text, position=data.position, scene_object_id=data.scene_object_id
                     ),
+                    editor_authored=isinstance(actor, str),
                 )
                 initial = message
             else:

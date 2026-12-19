@@ -77,7 +77,7 @@ def append_reply(
 
 
 async def insert_pin(
-    session: AsyncSession, project_id: str, data: CommentPinCreate
+    session: AsyncSession, project_id: str, data: CommentPinCreate, *, editor_authored: bool,
 ) -> tuple[CommentPinRecord, CommentMessageRecord]:
     if data.scene_object_id is not None:
         # Both callers already hold the project writer lock, so the object cannot
@@ -100,9 +100,10 @@ async def insert_pin(
     session.add(pin)
     await session.flush()
     # Pin ID doubles as the stable initial message ID, including migrated pins.
+    scope = (pin.project_id, pin.id) if editor_authored else None
     message = CommentMessageRecord(
         id=pin_id, pin_id=pin_id, created_at=comment_time(),
-        document=comment_document(data.text, owner_scope=(pin.project_id, pin.id)),
+        document=comment_document(data.text, owner_scope=scope),
     )
     session.add(message)
     return pin, message
@@ -156,11 +157,13 @@ class CommentPins:
             return [to_pin(pin, note) for _, pin, note in rows if pin is not None], rows[0][0]
 
     async def create(
-        self, project_id: str, expected: int, data: CommentPinCreate
+        self, project_id: str, expected: int, data: CommentPinCreate, *, editor_authored: bool,
     ) -> tuple[CommentPin, int]:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
-            row, message = await insert_pin(session, project_id, data)
+            row, message = await insert_pin(
+                session, project_id, data, editor_authored=editor_authored,
+            )
         return to_pin(row, message), revision
 
     async def update(
