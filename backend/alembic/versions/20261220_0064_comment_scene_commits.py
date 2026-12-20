@@ -1,4 +1,4 @@
-"""Store ordered reversible scene commits for comment threads."""
+"""Store reversible comment scene commits and reserve stable placement IDs."""
 
 import sqlalchemy as sa
 
@@ -46,10 +46,40 @@ def upgrade() -> None:
             initially="DEFERRED",
         ),
     )
+    identities = op.create_table(
+        "scene_object_identities",
+        sa.Column("id", sa.Text(), primary_key=True),
+        sa.Column(
+            "project_id",
+            sa.Text(),
+            sa.ForeignKey("projects.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+    )
+    op.create_index(
+        "ix_scene_object_identities_project_id", "scene_object_identities", ["project_id"]
+    )
+    # The predecessor has no scene commit history; only existing placements need seeding.
+    placements = sa.table("scene_objects", sa.column("id"), sa.column("project_id"))
+    op.execute(identities.insert().from_select(["id", "project_id"], sa.select(placements)))
 
 
 def downgrade() -> None:
-    if _writer().scalar(sa.text("SELECT 1 FROM comment_scene_commits LIMIT 1")):
+    if op.get_context().as_sql:
+        raise RuntimeError("Comment scene commit downgrade requires an online migration")
+    bind = _writer()
+    if bind.scalar(sa.text("SELECT 1 FROM comment_scene_commits LIMIT 1")):
         raise RuntimeError("Cannot downgrade with retained comment scene commit history")
+    if bind.scalar(
+        sa.text("""
+        SELECT 1 FROM scene_object_identities AS reservation
+        WHERE NOT EXISTS (
+            SELECT 1 FROM scene_objects AS placement
+            WHERE placement.id = reservation.id AND placement.project_id = reservation.project_id
+        ) LIMIT 1
+    """)
+    ):
+        raise RuntimeError("Cannot downgrade with retired scene object identities")
+    op.drop_table("scene_object_identities")
     op.drop_table("comment_scene_commits")
     op.drop_index("uq_comment_messages_pin_id_id", table_name="comment_messages")

@@ -289,8 +289,9 @@ def test_message_write_failure_rolls_back_scene_commit_and_revision(editor):
 
 @pytest.mark.parametrize("delete_with_commit", [False, True])
 def test_deleted_placement_id_cannot_be_repurposed_across_threads(editor, delete_with_commit):
-    p = editor.project()
+    p, foreign = editor.project(), editor.project()
     a, b = thread(p), thread(p)
+    other = thread(foreign)
     original = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
     oid, witness = original["id"], str(uuid4())
     a_base = publish(p, a, primitive(witness)).json()["commit"]
@@ -316,6 +317,12 @@ def test_deleted_placement_id_cannot_be_repurposed_across_threads(editor, delete
     assert list(objects(p)) == [witness] and objects(p)[witness]["name"] == "Keep me"
     assert restore(p, a, a_base, 409).json()["code"] == "reference_conflict"
     assert p.get(a + "/commits").json() == [a_base, a_tail]
+
+    foreign_tag = foreign.get().headers["etag"]
+    conflict = foreign.mutate("POST", other + "/commits", 409, json=payload(primitive(oid))).json()
+    assert conflict["code"] == "reference_conflict" and oid in conflict["detail"]
+    assert foreign.get().headers["etag"] == foreign_tag
+    assert objects(foreign) == {} and foreign.get(other + "/commits").json() == []
 
     if delete_with_commit:
         assert restore(p, b, b_base).json() == {"discarded_commit_ids": [b_tail["id"]]}

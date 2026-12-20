@@ -273,10 +273,10 @@ with the operation index/object ID and (for undo) the failing commit ID. An abse
 pin or selected commit is `404`; invalid bodies are `422`. A lost POST response is reconciled by
 reading the commit list/thread; these mutations do not automatically replay on a fresh revision.
 
-Migration `20261220_0064` adds history without rewriting any existing message. `20261220_0065`
-reserves IDs from live placements and retained deltas; reset and history deletion do not release
-those reservations. Project deletion does. Downgrade refuses to discard retained history or
-reservations for retired placement IDs.
+Migration `20261220_0064` upgrades directly from `20261220_0063`. It adds commit history and
+reserves all existing placement IDs in one transaction, without rewriting placements or messages.
+Reset and history deletion do not release reservations; project deletion does. Downgrade to
+`20261220_0063` refuses to discard retained history or reservations for retired placement IDs.
 
 ### Local 3DGS library
 

@@ -1,4 +1,3 @@
-import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -14,12 +13,18 @@ PREVIOUS = "20261220_0063"
 REVISION = "20261220_0064"
 
 
-def test_upgrade_from_parent_preserves_messages_and_enforces_commit_links(tmp_path, monkeypatch):
+@pytest.fixture
+def parent_db(tmp_path, monkeypatch):
     path = tmp_path / "migration.sqlite3"
     monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
     command.upgrade(config, PREVIOUS)
+    return config, path
+
+
+def test_upgrade_from_parent_preserves_messages_and_enforces_commit_links(parent_db):
+    config, path = parent_db
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','example',7)")
         for pin in ("a", "b"):
@@ -58,6 +63,8 @@ def test_upgrade_from_parent_preserves_messages_and_enforces_commit_links(tmp_pa
             db.execute("DELETE FROM comment_messages WHERE id='a'")
         with pytest.raises(RuntimeError, match="scene commit history"):
             command.downgrade(config, PREVIOUS)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(REVISION,)]
+        assert db.execute("SELECT id FROM comment_scene_commits").fetchall() == [("first",)]
         with db:
             db.execute("DELETE FROM comment_pins WHERE id='a'")
         assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == []
@@ -72,18 +79,18 @@ def test_upgrade_from_parent_preserves_messages_and_enforces_commit_links(tmp_pa
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (REVISION,)
 
 
-def test_identity_migration_backfills_live_and_historical_placements(tmp_path, monkeypatch):
-    path = tmp_path / "identities.sqlite3"
-    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
-    config = Config()
-    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
-    command.upgrade(config, REVISION)
+def test_upgrade_seeds_live_placement_ids_and_guards_downgrade(parent_db):
+    config, path = parent_db
+    objects = "SELECT * FROM scene_objects ORDER BY id"
+    identities = "SELECT id,project_id FROM scene_object_identities ORDER BY id"
+    first = "e601a37b-0bf1-4d38-9ecd-3e4c21495ad2"
+    second = "fb8f9353-1791-4d14-a0f6-78206f31e97b"
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         db.execute(
             "INSERT INTO projects (id,name,revision) VALUES ('p','example',7),('q','other',0)"
         )
-        for project_id, oid in (("p", "live"), ("q", "other-live")):
+        for project_id, oid in (("p", first), ("q", second)):
             db.execute(
                 "INSERT INTO scene_objects (id,project_id,name,primitive,sort_order,visible,"
                 "position_x,position_y,position_z,quaternion_x,quaternion_y,quaternion_z,"
@@ -91,54 +98,37 @@ def test_identity_migration_backfills_live_and_historical_placements(tmp_path, m
                 "0,1,0,0,0,0,0,0,1,1,1,1)",
                 (oid, project_id, oid),
             )
-        db.execute(
-            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z) "
-            "VALUES ('note','p',1,2,3)"
-        )
-        db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('reply','note','Update')")
-        forward = [
-            {"op": "update", "object_id": "live", "changes": {"parent_id": None}},
-            {"op": "delete", "object_id": "deleted"},
-        ]
-        inverse = [
-            {
-                "op": "create",
-                "object_id": "deleted",
-                "data": {"name": "Gone", "primitive": {"type": "cube"}},
-            },
-            {"op": "update", "object_id": "live", "changes": {"parent_id": "old-parent"}},
-        ]
-        db.execute(
-            "INSERT INTO comment_scene_commits "
-            "(id,pin_id,message_id,published_revision,forward,inverse) "
-            "VALUES ('c','note','reply',7,?,?)",
-            (json.dumps(forward), json.dumps(inverse)),
-        )
+        original = db.execute(objects).fetchall()
 
-    command.upgrade(config, "head")
+    command.upgrade(config, REVISION)
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA foreign_keys=ON")
-        identities = "SELECT id,project_id FROM scene_object_identities ORDER BY id"
-        assert db.execute(identities).fetchall() == [
-            ("deleted", "p"),
-            ("live", "p"),
-            ("old-parent", "p"),
-            ("other-live", "q"),
-        ]
-        assert db.execute("SELECT id FROM scene_objects ORDER BY id").fetchall() == [
-            ("live",),
-            ("other-live",),
-        ]
-        assert db.execute("SELECT id,message_id FROM comment_scene_commits").fetchall() == [
-            ("c", "reply")
-        ]
-        with pytest.raises(RuntimeError, match="scene object identities"):
-            command.downgrade(config, REVISION)
+        assert db.execute(identities).fetchall() == [(first, "p"), (second, "q")]
+        assert db.execute(objects).fetchall() == original
+        assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == []
+        with db:
+            db.execute("DELETE FROM scene_objects WHERE id=?", (first,))
+        # With no history at all, dropping a retired reservation would still lose data.
+        with pytest.raises(RuntimeError, match="retired scene object identities"):
+            command.downgrade(config, PREVIOUS)
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(REVISION,)]
+        assert db.execute(identities).fetchall() == [(first, "p"), (second, "q")]
+        assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == []
         with db:
             db.execute("DELETE FROM projects WHERE id='p'")
-        assert db.execute(identities).fetchall() == [("other-live", "q")]
-        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-    command.downgrade(config, REVISION)
-    command.upgrade(config, "head")
+        assert db.execute(identities).fetchall() == [(second, "q")]
+
+    command.downgrade(config, PREVIOUS)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute(identities).fetchall() == [("other-live", "q")]
+        assert db.execute("SELECT version_num FROM alembic_version").fetchall() == [(PREVIOUS,)]
+        new_schema = db.execute(
+            "SELECT name FROM sqlite_master WHERE name IN "
+            "('scene_object_identities', 'comment_scene_commits', 'uq_comment_messages_pin_id_id')"
+        ).fetchall()
+        assert new_schema == []
+        assert db.execute(objects).fetchall() == original[1:]
+    command.upgrade(config, REVISION)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(identities).fetchall() == [(second, "q")]
+        assert db.execute(objects).fetchall() == original[1:]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
