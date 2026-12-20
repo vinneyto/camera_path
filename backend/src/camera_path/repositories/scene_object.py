@@ -112,6 +112,31 @@ class SceneObjectRepository:
             await session.flush()
         return record
 
+    async def insert_exact(
+        self,
+        session: AsyncSession,
+        record: SceneObjectRecord,
+        order: int | None,
+        *,
+        clamp_order: bool,
+    ) -> int:
+        """Insert a fully specified placement without allocating a name or changing its ID."""
+        objects = await self._list(session, record.project_id)
+        self._validate_parent(objects, record.id, record.parent_id)
+        end = len(objects)
+        if order is not None and order > end and not clamp_order:
+            raise ValueError("Scene object sort_order is out of range")
+        index = end if order is None else min(order, end)
+        record.sort_order = end
+        session.add(record)
+        await session.flush()
+        if index != end:
+            objects.insert(index, record)
+            await self._reorder(session, record.project_id, objects)
+        if record.light is None:
+            await refresh_project_bbox(session, record.project_id)
+        return index
+
     async def update(
         self,
         session: AsyncSession,
@@ -120,6 +145,7 @@ class SceneObjectRepository:
         values: dict,
         *,
         replacement: tuple[str, str] | None = None,
+        model_asset: tuple[str, str] | None = None,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
@@ -158,13 +184,15 @@ class SceneObjectRepository:
             if not record.is_skybox:
                 raise ValueError("Only skyboxes can replace their Library asset")
             record.library_asset_id, record.library_asset_file_id = replacement
+        if model_asset is not None:
+            if record.is_skybox or record.library_asset_id is None or replacement is not None:
+                raise ValueError("Only placed models can replace their model reference")
+            record.library_asset_id, record.library_asset_file_id = model_asset
         self._set_transform(record, values)
-        if record.light is None and values.keys() & {
-            "parent_id",
-            "position",
-            "quaternion",
-            "scale",
-        }:
+        if record.light is None and (
+            model_asset is not None
+            or values.keys() & {"parent_id", "position", "quaternion", "scale"}
+        ):
             await refresh_project_bbox(session, project_id)
         return record
 

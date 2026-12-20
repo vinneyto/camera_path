@@ -16,6 +16,18 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          publishCommentSceneCommit: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+          restoreCommentSceneCommit: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
           convertSceneMarker: {
             mutator: {
               path: "packages/api/src/client/orval-fetch.ts",

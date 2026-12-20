@@ -37,6 +37,7 @@ from camera_path.routers.chat_attachments import router as chat_attachment_route
 from camera_path.routers.cli_auth import router as cli_auth_router
 from camera_path.routers.comment_events import comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
+from camera_path.routers.comment_scene_commits import router as comment_scene_commit_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
 from camera_path.routers.jobs import router as jobs_router
@@ -63,6 +64,7 @@ from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
+from camera_path.services.comment_scene_commits import CommentSceneCommits
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
@@ -287,6 +289,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository, comment_event_hub)
     application.state.comment_threads = comment_threads
+    application.state.comment_scene_commits = CommentSceneCommits(
+        scene_object_service.repository, comment_event_hub
+    )
     application.state.comment_event_hub = comment_event_hub
     application.state.marker_conversions = MarkerConversions(project_repository, comment_event_hub)
     application.state.image_jobs = image_jobs
@@ -472,6 +477,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
+    application.include_router(comment_scene_commit_router, prefix=API_PREFIX)
     application.include_router(
         comment_event_router(
             entry.strip()
