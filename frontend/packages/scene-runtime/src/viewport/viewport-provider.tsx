@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { SceneEvents } from "./scene-events";
+import { ViewportAnchorPlacement } from "./viewport-anchor-placement";
 import { ViewportOrbitCamera } from "./orbit-camera-port";
 import { ViewportCanvasSelection } from "./viewport-canvas-selection";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
@@ -28,6 +29,7 @@ interface ViewportServices {
   orbitCamera: ViewportOrbitCamera;
   canvasSelection: ViewportCanvasSelection;
   sceneEdits: ViewportSceneEdits;
+  anchorPlacement: ViewportAnchorPlacement;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -85,6 +87,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     orbitCamera: new ViewportOrbitCamera(),
     canvasSelection: new ViewportCanvasSelection(),
     sceneEdits: new ViewportSceneEdits(),
+    anchorPlacement: new ViewportAnchorPlacement(),
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => setMenu({ items, position }),

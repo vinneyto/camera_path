@@ -1,4 +1,5 @@
 import type { OrbitCameraPose } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
+import type { AnchorPlacementDraft } from "@camera-path/scene-runtime/viewport/viewport-anchor-placement";
 import type {
   CanvasCssPoint,
   CanvasSelectionHit,
@@ -52,6 +53,8 @@ export interface EditorWindowApi {
   openCommentDraft(draft: EditorCommentDraft): void;
   beginPlacement(assetId: string): PlacementDraft;
   beginTransform(placementId: string): TransformDraft;
+  /** Raise a saved spatial comment through the existing marker conversion. */
+  beginAnchorPlacement(commentId: string): AnchorPlacementDraft;
 }
 
 declare global {

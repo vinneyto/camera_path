@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
+import postcss from "postcss";
+import { verifyAnchorPlacement } from "./editor-anchor-placement-browser.mjs";
 
 const {
   CP_EDITOR_BACKEND: backend,
@@ -16,6 +20,22 @@ assert.ok(
   token && project && other && project !== other && landmark && asset && bundle,
 );
 const origin = "http://127.0.0.1:49197"; // Intercepted locally, never bound.
+const anchorTest = process.env.CP_EDITOR_ANCHOR_TEST === "1";
+const stylesheet = anchorTest
+  ? (
+      await postcss([tailwind()]).process(
+        await readFile(
+          new URL("../src/app/globals.css", import.meta.url),
+          "utf8",
+        ),
+        {
+          from: fileURLToPath(
+            new URL("../src/app/globals.css", import.meta.url),
+          ),
+        },
+      )
+    ).css
+  : "";
 const projectPath = `/api/v1/projects/${project}`;
 const enc = (position) =>
   position.map((n) => Math.round(n * 10000) / 10000 || 0);
@@ -39,6 +59,7 @@ const before = await read();
 const otherBefore = await read(other);
 const writes = [];
 const unexpectedErrors = [];
+let holdPatch;
 const browser = await chromium.launch({
   executablePath: process.env.CP_EDITOR_CHROMIUM_PATH || undefined,
   args: [
@@ -74,8 +95,10 @@ async function open(guest) {
     if (url.pathname === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: '<!doctype html><body><script src="/probe.js"></script></body>',
+        body: `<!doctype html>${anchorTest ? '<link rel="stylesheet" href="/probe.css">' : ""}<body><script src="/probe.js"></script></body>`,
       });
+    if (url.pathname === "/probe.css")
+      return route.fulfill({ contentType: "text/css", body: stylesheet });
     if (url.pathname === "/probe.js")
       return route.fulfill({ contentType: "text/javascript", body: data });
     if (url.pathname === "/anchor-target.png")
@@ -106,6 +129,10 @@ async function open(guest) {
         incoming["if-match"],
         response.status,
       ]);
+    if (holdPatch && method === "PATCH" && response.status === 200) {
+      holdPatch.received.resolve();
+      await holdPatch.release.promise;
+    }
     const reply = Object.fromEntries(
       [...response.headers].filter(([key]) =>
         ["etag", "content-type"].includes(key),
@@ -121,7 +148,9 @@ async function open(guest) {
     (response) =>
       new URL(response.url()).pathname === "/api/v1/library" && response.ok(),
   );
-  await page.goto(`${origin}/?project=${project}&other=${other}`);
+  await page.goto(
+    `${origin}/?project=${project}&other=${other}${anchorTest ? "&anchors=1" : ""}`,
+  );
   await library;
   await page.waitForFunction(
     ({ guest, landmark }) => {
@@ -137,7 +166,7 @@ async function open(guest) {
   return page;
 }
 
-try {
+async function verifyModelEdits() {
   const page = await open(false);
   page.setDefaultTimeout(8000);
   await page.waitForFunction(() => window.visibleObjects().length > 0);
@@ -332,6 +361,87 @@ try {
   await frame();
   assert.deepEqual(await position(landmark), expected.position);
 
+  // Restore the real graphics context without touching a moved pre-loss draft.
+  await start();
+  await frame();
+  await move([2, 0, 0]);
+  await frame();
+  await restoreEditorContext(page);
+  await assert.rejects(
+    page.evaluate(() => window.placement.confirm()),
+    /no longer active/,
+  );
+  assert.deepEqual(await read(), afterConflict);
+  assert.equal(writes.length, 3);
+  assert.equal(
+    await page.evaluate(() => window.editor === window.beforeLossEditor),
+    false,
+  );
+  const recovered = await page.evaluate(() => window.editor.capture());
+  assert.equal(recovered.renderer, "webgl");
+  assert.match(recovered.png, /^data:image\/png;base64,/);
+  await start();
+  await frame();
+  await move([2, 0, 0]);
+  await page.evaluate(() => window.placement.cancel());
+
+  await transform();
+  await page.evaluate(() =>
+    window.transform.preview({ position: [-2.5, 0, 0] }),
+  );
+  await frame();
+  await restoreEditorContext(page);
+  await assert.rejects(
+    page.evaluate(() => window.transform.commit()),
+    /no longer active/,
+  );
+  await frame();
+  assert.deepEqual(await position(landmark), expected.position);
+  assert.deepEqual(await read(), afterConflict);
+
+  // The backend has accepted this PATCH, but the browser has not seen its
+  // response. Switching tools must hide only the local preview immediately.
+  await transform();
+  await page.evaluate(() =>
+    window.transform.preview({ position: [-2.5, 0, 0] }),
+  );
+  await frame();
+  holdPatch = {
+    received: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+  };
+  const pending = page.evaluate(() => window.transform.commit());
+  const rejected = assert.rejects(pending, /no longer active/);
+  void rejected.catch(() => {});
+  let afterAccepted;
+  try {
+    await holdPatch.received.promise;
+    afterAccepted = await read();
+    assert.deepEqual(
+      afterAccepted.objects.find(({ id }) => id === landmark).position,
+      [-2.5, 0, 0],
+    );
+    await page.getByRole("button", { name: "Competing tool" }).click();
+    await frame();
+    assert.deepEqual(await position(landmark), expected.position);
+    await assert.rejects(
+      page.evaluate(() => window.transform.preview({ position: [-3, 0, 0] })),
+      /no longer active/,
+    );
+  } finally {
+    holdPatch.release.resolve();
+    holdPatch = undefined;
+  }
+  await rejected;
+  await page.waitForFunction(
+    (id) =>
+      window.visibleObjects().find((o) => o.id === id)?.position[0] === -2.5,
+    landmark,
+  );
+  assert.deepEqual(await read(), afterAccepted);
+  assert.equal(writes.length, 4);
+  await page.getByRole("button", { name: "Idle tool" }).click();
+
   await transform();
   await page.evaluate(() => {
     window.transform.preview({ position: [-4, 0, 0] });
@@ -352,7 +462,7 @@ try {
     page.evaluate((id) => window.oldEditor.beginTransform(id), landmark),
     /no longer active/,
   );
-  assert.deepEqual(await read(), afterConflict);
+  assert.deepEqual(await read(), afterAccepted);
   assert.deepEqual(await read(other), otherBefore);
   await page.close();
   const guest = await open(true);
@@ -364,11 +474,43 @@ try {
     guest.evaluate((id) => window.editor.beginTransform(id), landmark),
     /editor session/,
   );
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   assert.deepEqual(unexpectedErrors, []);
   console.log(
-    "WebGL owner/browser: surface + grid, rendered preview/cancel, 201 placement, 200 move/rotate/scale, 409 stale revision, competing tool, old project and guest denied.",
+    "WebGL model owners: surface + grid, previews and fixed-revision writes; real context restore revokes old drafts and fresh capture works; busy transform hides on tool switch, one accepted PATCH survives.",
   );
+}
+async function restoreEditorContext(page) {
+  await page.evaluate(() => {
+    window.beforeLossEditor = window.editor;
+    const canvas = document.querySelector("canvas");
+    const loss = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+    if (!loss) throw new Error("WEBGL_lose_context unavailable");
+    window.restoreProbeContext = () => loss.restoreContext();
+    loss.loseContext();
+  });
+  await page.waitForFunction(
+    () => window.editor?.getStatus().state === "error",
+  );
+  await page.evaluate(() => window.restoreProbeContext());
+  await page.waitForFunction(
+    () => window.editor?.getStatus().state === "ready",
+  );
+}
+try {
+  if (anchorTest)
+    await verifyAnchorPlacement({
+      open,
+      backend,
+      headers,
+      project,
+      other,
+      landmark,
+      writes,
+      restoreEditorContext,
+    });
+  else await verifyModelEdits();
+  assert.deepEqual(unexpectedErrors, []);
 } finally {
   await browser.close();
 }

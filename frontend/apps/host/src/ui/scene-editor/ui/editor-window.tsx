@@ -26,8 +26,13 @@ export function EditorWindow({
   const projectId = useProjectId();
   const actions = useEditorActions();
   const store = useEditorStoreApi();
-  const { frameCapture, orbitCamera, canvasSelection, sceneEdits } =
-    useViewportServices();
+  const {
+    frameCapture,
+    orbitCamera,
+    canvasSelection,
+    sceneEdits,
+    anchorPlacement,
+  } = useViewportServices();
   const mobile = useMobileScene();
   const { canEdit, userId } = useAuth();
   const { data } = useSceneModels();
@@ -59,6 +64,7 @@ export function EditorWindow({
         canEdit: () => current.current?.authorized === true,
         getEditorUserId: () => current.current?.userId ?? null,
         getSceneEdits: () => sceneEdits.current,
+        getAnchorPlacement: () => anchorPlacement.current,
         getOrbitCamera(forWrite) {
           const { camera, playback, tool } = store.getState();
           if (
@@ -166,6 +172,7 @@ export function EditorWindow({
       }),
     [
       actions,
+      anchorPlacement,
       canvasSelection,
       frameCapture,
       orbitCamera,

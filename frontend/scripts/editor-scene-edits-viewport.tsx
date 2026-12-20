@@ -1,6 +1,7 @@
 // Loopback-only test composition, not a second application route.
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as camera } from "@camera-path/feature-camera-view";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import { slots as models } from "@camera-path/feature-scene-models";
@@ -8,9 +9,10 @@ import {
   useViewportServices,
   ViewportProvider,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { SlotProvider } from "@camera-path/slots";
+import { Slot, SlotProvider } from "@camera-path/slots";
 import {
   createUserSettingsStore,
+  useChatComposerState,
   UserSettingsStoreProvider,
 } from "@camera-path/store";
 import { Canvas, useThree } from "@react-three/fiber";
@@ -36,6 +38,7 @@ const queries = new QueryClient({
 });
 const settings = createUserSettingsStore();
 const params = new URLSearchParams(location.search);
+const anchorTest = params.has("anchors");
 
 function ObserveScene() {
   const { scene, camera, gl } = useThree();
@@ -69,12 +72,14 @@ function ObserveScene() {
 function TestViewport() {
   const { orbitCamera } = useViewportServices();
   const { setActiveTool } = useEditorActions();
+  const { message } = useChatComposerState();
   return (
     <>
       <button onClick={() => setActiveTool("anchor-height")}>
         Competing tool
       </button>
       <button onClick={() => setActiveTool(null)}>Idle tool</button>
+      {anchorTest && <output aria-label="Chat draft">{message}</output>}
       <EditorWindow requestedRenderer="webgl" />
       <div style={{ position: "relative", width: 640, height: 480 }}>
         <Canvas
@@ -88,6 +93,7 @@ function TestViewport() {
           <SceneContents background={[0, 0, 0, 1]} dark={false} />
           <ObserveScene />
         </Canvas>
+        {anchorTest && <Slot name="project.sceneOverlay" />}
       </div>
     </>
   );
@@ -113,7 +119,13 @@ createRoot(document.body).render(
   <QueryClientProvider client={queries}>
     <AuthProvider>
       <UserSettingsStoreProvider store={settings}>
-        <SlotProvider features={[camera, grid, models]}>
+        <SlotProvider
+          features={
+            anchorTest
+              ? [camera, grid, models, anchors]
+              : [camera, grid, models]
+          }
+        >
           <TestApp />
         </SlotProvider>
       </UserSettingsStoreProvider>

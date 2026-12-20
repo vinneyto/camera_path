@@ -12,7 +12,8 @@ from test_library_bounds import glb_triangle
 @pytest.mark.skipif(
     os.environ.get("CP_TEST_EDITOR_SCENE_EDITS") != "1", reason="requires Chromium and esbuild"
 )
-def test_editor_scene_edits(editor):
+@pytest.mark.parametrize("anchor_test", [False, True], ids=["models", "anchors"])
+def test_editor_scene_edits(editor, anchor_test):
     project = editor.project("Scene edit fixture")
     other = editor.project("Must stay unchanged")
     landmark = project.mutate(
@@ -34,6 +35,7 @@ def test_editor_scene_edits(editor):
         "CP_EDITOR_ASSET": asset["id"],
         "CP_EDITOR_BUNDLE": str(bundle),
         "CP_EDITOR_CHROMIUM_PATH": os.environ.get("CP_EDITOR_CHROMIUM_PATH", ""),
+        "CP_EDITOR_ANCHOR_TEST": "1" if anchor_test else "0",
     }
     frontend = ROOT / "frontend"
     subprocess.run(
@@ -48,13 +50,24 @@ def test_editor_scene_edits(editor):
         ["node", "scripts/editor-scene-edits-browser.mjs"],
         cwd=frontend, env=env, check=True, timeout=110,
     )
-    assert project.get().json()["revision"] == before + 3  # Two browser writes, one conflict setup write.
+    # The model case also accepts one PATCH while switching away from its preview.
+    assert project.get().json()["revision"] == before + (3 if anchor_test else 4)
+    if anchor_test:
+        anchors = project.get("/anchors").json()
+        assert len(anchors) == 1
+        assert anchors[0]["surface_position"] == pytest.approx([0, 0, 0.5], abs=0.02)
+        assert anchors[0]["lift_axis"] == "world_up"
+        assert anchors[0]["lift"] == 1.25
+        assert project.get("/comment-pins").json() == []
+        assert other.get().json()["revision"] == other_before
+        assert other.get("/anchors").json() == []
+        return
     objects = project.get("/scene-objects").json()
     assert len(objects) == 2
     changed, = [item for item in objects if item["id"] == landmark["id"]]
     placed, = [item for item in objects if item["library_asset_id"] == asset["id"]]
     assert changed["name"] == "External edit"
-    assert changed["position"] == [-1, 0.25, 0]
+    assert changed["position"] == [-2.5, 0, 0]
     assert changed["scale"] == [1.5, 2, 0.5]
     assert changed["quaternion"] == pytest.approx([0, 0, 2 ** -0.5, 2 ** -0.5])
     assert placed["project_id"] == changed["project_id"] == project.id

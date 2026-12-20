@@ -1,4 +1,5 @@
 import type { CommentSceneView } from "@camera-path/types/api";
+import type { AnchorPlacementPort } from "@camera-path/scene-runtime/viewport/viewport-anchor-placement";
 import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import type { SceneEditsPort } from "@camera-path/scene-runtime/viewport/viewport-scene-edits";
 import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
@@ -28,6 +29,9 @@ function mount(projectId = "one") {
   const canEdit = vi.fn(() => true);
   const getEditorUserId = vi.fn<() => string | null>(() => "editor");
   const getSceneEdits = vi.fn<() => SceneEditsPort | null>(() => null);
+  const getAnchorPlacement = vi.fn<() => AnchorPlacementPort | null>(
+    () => null,
+  );
   const activate = vi.fn();
   const clear = vi.fn();
   const hit = { kind: "clickable", id: "anchor:one" } as const;
@@ -48,6 +52,7 @@ function mount(projectId = "one") {
     canEdit,
     getEditorUserId,
     getSceneEdits,
+    getAnchorPlacement,
     getOrbitCamera: () => ({ get, set }),
     getCanvasSelection,
     takeCameraOwnership,
@@ -70,6 +75,7 @@ function mount(projectId = "one") {
     canEdit,
     getEditorUserId,
     getSceneEdits,
+    getAnchorPlacement,
     activate,
     clear,
     getCanvasSelection,
@@ -79,6 +85,42 @@ function mount(projectId = "one") {
 afterEach(() => {
   delete target.editor;
   vi.useRealTimers();
+});
+
+test("anchor placement requires the presented editor and its current marker owner", () => {
+  const {
+    api,
+    frameCapture,
+    canEdit,
+    getEditorUserId,
+    getAnchorPlacement,
+    detach,
+  } = mount();
+  const draft = { previewHeight: vi.fn(), confirm: vi.fn(), cancel: vi.fn() };
+  const begin = vi.fn<AnchorPlacementPort["begin"]>(() => draft);
+  const owner = { begin };
+  expect(() => api.beginAnchorPlacement("saved-pin")).toThrow(/presented/);
+  frameCapture.recordView(view);
+  expect(() => api.beginAnchorPlacement("saved-pin")).toThrow(/unavailable/);
+  getAnchorPlacement.mockReturnValue(owner);
+  canEdit.mockReturnValue(false);
+  expect(() => api.beginAnchorPlacement("saved-pin")).toThrow(/editor session/);
+  expect(begin).not.toHaveBeenCalled();
+  canEdit.mockReturnValue(true);
+  expect(api.beginAnchorPlacement("saved-pin")).toBe(draft);
+  const [id, lifetime] = begin.mock.calls[0];
+  expect(id).toBe("saved-pin");
+  expect(() => lifetime.assertWritable()).not.toThrow();
+  getEditorUserId.mockReturnValue("different-user");
+  expect(() => lifetime.assertWritable()).toThrow(/session/);
+  getEditorUserId.mockReturnValue("editor");
+  getAnchorPlacement.mockReturnValue(null);
+  expect(() => lifetime.assertWritable()).toThrow(/owner/);
+  detach();
+  expect(lifetime.signal.aborted).toBe(true);
+  expect(() => api.beginAnchorPlacement("saved-pin")).toThrow(
+    /no longer active/,
+  );
 });
 
 test("scene preview authority stays bound to its mounted owner and principal", () => {

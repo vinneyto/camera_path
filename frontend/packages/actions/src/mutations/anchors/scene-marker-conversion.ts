@@ -9,6 +9,7 @@ export interface SceneMarkerConversion {
   revision: string;
   // Client-only snapshot; the API accepts just the conversion request.
   sourcePosition: Vec3;
+  assertCurrent?(): void;
 }
 
 export const SCENE_MARKER_CONVERSION = "scene-marker-conversion";
