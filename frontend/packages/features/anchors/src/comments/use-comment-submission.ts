@@ -42,6 +42,7 @@ export function useCommentSubmission<T extends Target>(
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
   const [attempt, setAttempt] = useState<CommentAttempt<T>>();
+  const [review, setReview] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
@@ -49,6 +50,7 @@ export function useCommentSubmission<T extends Target>(
   if (trackedOwner !== owner) {
     setTrackedOwner(owner);
     setAttempt(undefined);
+    setReview(undefined);
     setDeletedPin(false);
   }
   useLayoutEffect(
@@ -128,7 +130,9 @@ export function useCommentSubmission<T extends Target>(
       ) {
         track(undefined);
         if (revisionConflict) {
-          conflict.current = { selection, submission, pending: false };
+          const stale = { selection, submission, pending: false };
+          if (replay && selection.kind === "comment") setReview(stale);
+          else conflict.current = stale;
           return "conflict";
         }
         if (error instanceof ApiError && error.status === 413)
@@ -152,7 +156,8 @@ export function useCommentSubmission<T extends Target>(
     files?: CommentFileUpload[],
   ) {
     const previous = current.current;
-    if (owner === null || !text || previous?.pending) return "blocked";
+    if (owner === null || !text || previous?.pending || review)
+      return "blocked";
     if (previous) {
       if (
         !matches(previous, selection, text) ||
@@ -219,10 +224,45 @@ export function useCommentSubmission<T extends Target>(
     }
   }
 
+  async function sendReviewedReply(selection: T) {
+    if (
+      !review ||
+      owner === null ||
+      current.current ||
+      !targets(review, selection) ||
+      review.submission.kind !== "append"
+    )
+      return;
+    // The exact receipt replay proved there was no write. Only this explicit
+    // review can start a fresh submission, with a new UUID and a fresh ETag.
+    const body = {
+      ...review.submission.body,
+      client_message_id: crypto.randomUUID(),
+    };
+    setReview(undefined);
+    const result = await send(
+      review.selection,
+      { ...review.submission, body, serializedBody: JSON.stringify(body) },
+      false,
+    );
+    if (
+      ["conflict", "rejected", "invalid-files", "too-large"].includes(result)
+    ) {
+      conflict.current = undefined;
+      setReview(review);
+    }
+    return result;
+  }
+
   return {
     attempt,
+    review,
     deletedPin,
     dismissDeletedPin: () => setDeletedPin(false),
+    discardReview: () => setReview(undefined),
+    isReviewTarget: (selection: T) =>
+      review !== undefined && targets(review, selection),
+    sendReviewedReply,
     submit,
     retry,
     isSubmitting: (selection: T) =>
@@ -230,8 +270,9 @@ export function useCommentSubmission<T extends Target>(
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
     blocks: (selection: T, text: string, files?: CommentFileUpload[]) =>
-      attempt !== undefined &&
-      (!matches(attempt, selection, text) ||
-        attempt.submission.body.file_attachments !== files),
+      review !== undefined ||
+      (attempt !== undefined &&
+        (!matches(attempt, selection, text) ||
+          attempt.submission.body.file_attachments !== files)),
   };
 }

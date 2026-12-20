@@ -2162,6 +2162,7 @@
         "packages/features/anchors/src/comments/comment-file-original.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
+        "packages/features/anchors/src/comments/comment-reply-review.tsx",
         "packages/features/anchors/src/comments/read-comment-file.ts",
         "packages/features/anchors/src/comments/use-comment-annotation.ts",
         "packages/features/anchors/src/comments/use-comment-file-draft.tsx",
@@ -2221,13 +2222,13 @@
             {
               "name": "MobilePointOverlay",
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 21,
+              "line": 22,
               "column": 1
             },
             {
               "name": "DesktopCommentOverlay",
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 25,
+              "line": 26,
               "column": 1
             }
           ],
@@ -2262,7 +2263,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 57,
+              "line": 59,
               "column": 24,
               "expression": "closeDeletedDesktopComment"
             }
@@ -2280,19 +2281,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 63,
+              "line": 65,
               "column": 34,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 64,
+              "line": 66,
               "column": 18,
               "expression": "closeDesktopComment"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 139,
+              "line": 152,
               "column": 24,
               "expression": "closeDesktopComment"
             }
@@ -2310,25 +2311,25 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 36,
+              "line": 38,
               "column": 12,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 50,
+              "line": 52,
               "column": 34,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 51,
+              "line": 53,
               "column": 18,
               "expression": "closeMobilePoint"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 80,
+              "line": 93,
               "column": 22,
               "expression": "closeMobilePoint"
             }
@@ -2346,7 +2347,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 48,
+              "line": 50,
               "column": 7,
               "expression": "completeDesktopComment"
             }
@@ -2364,7 +2365,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 35,
+              "line": 37,
               "column": 22,
               "expression": "completeMobileComment"
             }
@@ -2447,6 +2448,12 @@
           },
           "usages": [
             {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
+              "line": 89,
+              "column": 17,
+              "expression": "selectDesktopComment"
+            },
+            {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
               "line": 40,
               "column": 5,
@@ -2464,6 +2471,12 @@
             "column": 5
           },
           "usages": [
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
+              "line": 74,
+              "column": 17,
+              "expression": "selectMobilePoint"
+            },
             {
               "file": "packages/features/anchors/src/mobile/mobile-points-scene.tsx",
               "line": 36,
@@ -2514,7 +2527,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 131,
+              "line": 144,
               "column": 11,
               "expression": "setDesktopCommentPanelSide"
             }
@@ -2550,7 +2563,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 84,
+              "line": 86,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -2568,7 +2581,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 56,
+              "line": 58,
               "column": 20,
               "expression": "useCommentPinMutation"
             },
@@ -2628,7 +2641,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 39,
+              "line": 41,
               "column": 7,
               "expression": "useEditorActions"
             },
@@ -2646,8 +2659,8 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 30,
-              "column": 55,
+              "line": 32,
+              "column": 5,
               "expression": "useEditorActions"
             },
             {
@@ -2682,7 +2695,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 31,
+              "line": 32,
               "column": 27,
               "expression": "usePendingCommentConversionPosition"
             }
@@ -2786,7 +2799,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 27,
+              "line": 28,
               "column": 31,
               "expression": "useAuth()"
             },
@@ -2798,7 +2811,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 24,
+              "line": 25,
               "column": 31,
               "expression": "useAuth()"
             },
@@ -2840,7 +2853,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 60,
+              "line": 62,
               "column": 16,
               "expression": "useCommentPins(!mobile && selection?.kind === \"comment\")"
             },
@@ -2882,7 +2895,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 49,
+              "line": 50,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },
@@ -2949,7 +2962,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 23,
+              "line": 24,
               "column": 17,
               "expression": "useCameraState()"
             },
@@ -2992,7 +3005,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 30,
+              "line": 31,
               "column": 16,
               "expression": "useDesktopCommentPanelSide()"
             }
@@ -3015,7 +3028,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
-              "line": 29,
+              "line": 30,
               "column": 21,
               "expression": "useDesktopCommentSelection()"
             },
@@ -3052,7 +3065,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 27,
+              "line": 28,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -3107,7 +3120,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 28,
+              "line": 29,
               "column": 21,
               "expression": "useMobilePointSelection()"
             },
@@ -3144,7 +3157,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-overlay.tsx",
-              "line": 26,
+              "line": 27,
               "column": 23,
               "expression": "usePlaybackState()"
             },

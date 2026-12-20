@@ -21,6 +21,7 @@ import {
   type DesktopCommentPanelProps,
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentReplyReview } from "../comments/comment-reply-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
@@ -47,7 +48,7 @@ export function DesktopCommentThread({
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
-  const { attempt, deletedPin } = submission;
+  const { attempt, deletedPin, review } = submission;
   const annotation = useCommentAnnotation();
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
@@ -63,8 +64,9 @@ export function DesktopCommentThread({
     !missing && history.data?.status === 200 ? history.data.data : undefined;
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
+  const reviewingThisPin = submission.isReviewTarget(selection);
   const files = useCommentFileDraft(
-    disabled || submission.ownsAttempt(selection),
+    disabled || submission.ownsAttempt(selection) || reviewingThisPin,
     () => setSendError(undefined),
   );
   const blocksSend =
@@ -175,6 +177,26 @@ export function DesktopCommentThread({
       setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
+  async function sendRecoveredReply() {
+    setSendError(undefined);
+    const body = review?.submission.body;
+    const result = await submission.sendReviewedReply(selection);
+    if (
+      result === "saved" &&
+      body &&
+      body.file_attachments === files.uploads &&
+      message.trim() === body.text
+    ) {
+      setMessage("");
+      files.clear();
+      annotation.cancel();
+    } else if (result && result in COMMENT_SEND_ERRORS) {
+      setSendError(
+        COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
+      );
+    }
+  }
+
   if (!canEdit) {
     return (
       <DesktopCommentPanel {...panel}>
@@ -195,7 +217,7 @@ export function DesktopCommentThread({
           frame={annotation.frame}
           strokes={annotation.strokes}
           setStrokes={annotation.setStrokes}
-          locked={Boolean(attempt)}
+          locked={Boolean(attempt) || reviewingThisPin}
           onClose={closeAnnotation}
         />
       )}
@@ -256,7 +278,10 @@ export function DesktopCommentThread({
               icon: <Pencil className="size-4" />,
               onClick: startAnnotation,
               disabled: Boolean(
-                attempt || annotation.frame || annotation.capturing,
+                attempt ||
+                reviewingThisPin ||
+                annotation.frame ||
+                annotation.capturing,
               ),
             },
             files.action,
@@ -302,6 +327,18 @@ export function DesktopCommentThread({
                 </p>
               )}
               {files.content}
+              {review && (
+                <CommentReplyReview
+                  review={review}
+                  disabled={disabled}
+                  onSend={
+                    reviewingThisPin
+                      ? () => void sendRecoveredReply()
+                      : undefined
+                  }
+                  onDiscard={submission.discardReview}
+                />
+              )}
               {attempt || deletedPin ? (
                 <CommentRecovery
                   attempt={attempt}

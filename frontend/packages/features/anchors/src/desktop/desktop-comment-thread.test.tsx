@@ -732,6 +732,125 @@ it("keeps a rejected draft and replays its reduced file set with exact bytes and
   ).toBe(true);
 });
 
+it("keeps an unsent stale reply on its original pin with its files and screenshot until explicit review", async () => {
+  const test = setup({ capture: true });
+  const noop = () => undefined;
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        canvas: this,
+        clearRect: noop,
+        drawImage: noop,
+        save: noop,
+        restore: noop,
+        setTransform: noop,
+        beginPath: noop,
+        arc: noop,
+        fill: noop,
+      } as unknown as CanvasRenderingContext2D;
+    });
+  const png = vi
+    .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+    .mockReturnValue("data:image/png;base64,AAAA");
+  try {
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("An annotated reply for pin A");
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [new File(["one"], "original.pdf", { type: "application/pdf" })],
+      },
+    });
+    await screen.findByRole("button", { name: "Remove original.pdf" });
+    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    const canvas = await screen.findByLabelText("Annotation canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, 20, 500, 300),
+    );
+    canvas.setPointerCapture = vi.fn();
+    const stroke = {
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 260,
+      clientY: 95,
+    };
+    fireEvent.pointerDown(canvas, stroke);
+    fireEvent.pointerUp(canvas, stroke);
+    test.fail("unsent");
+    fireEvent.click(send());
+    await screen.findByRole("button", { name: "Retry original comment" });
+    expect(test.writes[0].body.annotation?.png_base64).toBe("AAAA");
+    expect(test.writes[0].body.file_attachments).toEqual([
+      { filename: "original.pdf", content_base64: "b25l" },
+    ]);
+
+    test.open(pinB.id);
+    await screen.findByText("Editor reply B");
+    type("Unrelated pin B draft");
+    test.replyFromAnotherEditor(pinB.id, "B advanced the revision");
+    await screen.findByText("B advanced the revision");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry original comment" }),
+    );
+    await screen.findByText(/Close this comment, then reopen the original/);
+    expect(field().value).toBe("Unrelated pin B draft");
+    expect(
+      screen.queryByRole("button", { name: "Send recovered reply" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(2);
+    expect(test.writes[1]).toEqual(test.writes[0]);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+
+    fireEvent.click(closeComment());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reopen original comment" }),
+    );
+    await screen.findByText("Editor reply A");
+    const preview = screen.getByRole("img", {
+      name: "Recovered annotated screenshot",
+    });
+    expect(preview.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(
+      screen.getByRole("list", { name: "Recovered files" }).textContent,
+    ).toBe("original.pdf");
+    expect(screen.getByText("An annotated reply for pin A")).toBeTruthy();
+    expect(test.writes).toHaveLength(2);
+    const confirm = screen.getByRole("button", {
+      name: "Send recovered reply",
+    });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await screen.findByRole("link", { name: "Download original.pdf" });
+    expect(test.writes).toHaveLength(3);
+    const expected = test.writes[0];
+    const confirmed = test.writes[2];
+    expect(confirmed.url).toBe(expected.url);
+    expect(confirmed.revision).toBe('"5"');
+    expect(confirmed.body.client_message_id).not.toBe(
+      expected.body.client_message_id,
+    );
+    expect({
+      ...confirmed.body,
+      client_message_id: expected.body.client_message_id,
+    }).toEqual(expected.body);
+    expect(
+      test.threads
+        .get(pinA.id)
+        ?.messages.filter(({ text }) => text === expected.body.text),
+    ).toHaveLength(1);
+    expect(
+      test.threads
+        .get(pinB.id)
+        ?.messages.some(({ text }) => text === expected.body.text),
+    ).toBe(false);
+  } finally {
+    png.mockRestore();
+    context.mockRestore();
+  }
+});
+
 it("counts the complete UTF-8 envelope, rejects oversize without a POST, and resets files on selection change", async () => {
   const test = setup();
   test.open(pinA.id);

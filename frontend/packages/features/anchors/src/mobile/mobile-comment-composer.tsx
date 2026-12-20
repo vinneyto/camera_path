@@ -6,6 +6,7 @@ import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Pencil, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentReplyReview } from "../comments/comment-reply-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
@@ -29,15 +30,17 @@ export function MobileCommentComposer({
   const { events } = useViewportServices();
   const [message, setMessage] = useState("");
   const [sendError, setSendError] = useState<string>();
-  const { attempt, deletedPin } = submission;
+  const { attempt, deletedPin, review } = submission;
+  const reviewingThisPin = submission.isReviewTarget(selection);
   const files = useCommentFileDraft(
-    blocked || submission.ownsAttempt(selection),
+    blocked || submission.ownsAttempt(selection) || reviewingThisPin,
     () => setSendError(undefined),
   );
   const text = message.trim();
   const canSend =
     !blocked &&
     !attempt &&
+    !review &&
     !files.blocked &&
     !annotation.capturing &&
     (!annotation.frame || annotation.strokes.length > 0) &&
@@ -87,6 +90,26 @@ export function MobileCommentComposer({
       setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
+  async function sendRecoveredReply() {
+    setSendError(undefined);
+    const body = review?.submission.body;
+    const result = await submission.sendReviewedReply(selection);
+    if (
+      result === "saved" &&
+      body &&
+      body.file_attachments === files.uploads &&
+      text === body.text
+    ) {
+      setMessage((current) => (current.trim() === body.text ? "" : current));
+      files.clear();
+      annotation.cancel();
+    } else if (result && result in COMMENT_SEND_ERRORS) {
+      setSendError(
+        COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
+      );
+    }
+  }
+
   return (
     <div hidden={hidden} className="shrink-0">
       <MessageComposer
@@ -113,7 +136,12 @@ export function MobileCommentComposer({
             icon: <Pencil className="size-4" />,
             disabled:
               blocked ||
-              Boolean(attempt || annotation.frame || annotation.capturing),
+              Boolean(
+                attempt ||
+                reviewingThisPin ||
+                annotation.frame ||
+                annotation.capturing,
+              ),
             preserveFocus: true,
             onClick: () => {
               events.emit("stopOrbitInertia", undefined);
@@ -152,6 +180,16 @@ export function MobileCommentComposer({
               </p>
             )}
             {files.content}
+            {review && (
+              <CommentReplyReview
+                review={review}
+                disabled={blocked}
+                onSend={
+                  reviewingThisPin ? () => void sendRecoveredReply() : undefined
+                }
+                onDiscard={submission.discardReview}
+              />
+            )}
             {attempt || deletedPin ? (
               <CommentRecovery
                 attempt={attempt}
