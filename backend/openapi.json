@@ -1622,6 +1622,89 @@
         "title": "CommentAttachment",
         "type": "object"
       },
+      "CommentFileAttachment": {
+        "properties": {
+          "download_url": {
+            "description": "Authorized, same-origin original download.",
+            "title": "Download Url",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "library_asset_id": {
+            "title": "Library Asset Id",
+            "type": "string"
+          },
+          "library_file_id": {
+            "title": "Library File Id",
+            "type": "string"
+          },
+          "media_type": {
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/webp",
+              "application/pdf"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Safe PNG preview for rasters only.",
+            "title": "Thumbnail Url"
+          }
+        },
+        "required": [
+          "library_asset_id",
+          "library_file_id",
+          "filename",
+          "media_type",
+          "size_bytes",
+          "download_url",
+          "thumbnail_url"
+        ],
+        "title": "CommentFileAttachment",
+        "type": "object"
+      },
+      "CommentFileUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "content_base64": {
+            "description": "Standard padded base64 without a data URL prefix (maximum 8 MiB decoded).",
+            "maxLength": 11184812,
+            "minLength": 4,
+            "title": "Content Base64",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Original basename, not a path.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content_base64"
+        ],
+        "title": "CommentFileUpload",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -1934,6 +2017,15 @@
             "title": "Client Message Id",
             "type": "string"
           },
+          "file_attachments": {
+            "description": "Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.",
+            "items": {
+              "$ref": "#/components/schemas/CommentFileUpload"
+            },
+            "maxItems": 4,
+            "title": "File Attachments",
+            "type": "array"
+          },
           "position": {
             "maxItems": 3,
             "minItems": 3,
@@ -2055,6 +2147,14 @@
             ],
             "title": "Edited At"
           },
+          "file_attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentFileAttachment"
+            },
+            "maxItems": 4,
+            "title": "File Attachments",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -2117,6 +2217,15 @@
             "format": "uuid",
             "title": "Client Message Id",
             "type": "string"
+          },
+          "file_attachments": {
+            "description": "Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.",
+            "items": {
+              "$ref": "#/components/schemas/CommentFileUpload"
+            },
+            "maxItems": 4,
+            "title": "File Attachments",
+            "type": "array"
           },
           "scene_view": {
             "anyOf": [
@@ -3933,7 +4042,8 @@
               "png",
               "jpg",
               "jpeg",
-              "webp"
+              "webp",
+              "pdf"
             ],
             "title": "Format",
             "type": "string"
@@ -4097,7 +4207,8 @@
               "png",
               "jpg",
               "jpeg",
-              "webp"
+              "webp",
+              "pdf"
             ],
             "title": "Format",
             "type": "string"
@@ -9391,7 +9502,7 @@
     },
     "/api/v1/library": {
       "get": {
-        "description": "List ready Library files; a valid editor session also sees private annotations.",
+        "description": "List ready Library files; editors also see private screenshots and originals.",
         "operationId": "listLibraryAssets",
         "responses": {
           "200": {
@@ -9558,7 +9669,7 @@
         ]
       },
       "get": {
-        "description": "Get one ready Library asset. Private annotations require a valid editor session.",
+        "description": "Get one ready Library asset. Private comment media requires an editor session.",
         "operationId": "getLibraryAsset",
         "parameters": [
           {
@@ -9709,6 +9820,90 @@
         "tags": [
           "Library"
         ]
+      }
+    },
+    "/api/v1/library/{asset_id}/files/{file_id}/original": {
+      "get": {
+        "description": "Resolve the exact asset and file IDs saved with a comment. Requires an editor session or self-issued local client key. Originals are downloads, never inline PDFs; thumbnail=true serves a re-encoded PNG for raster images only.",
+        "operationId": "getCommentFileOriginal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thumbnail",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Thumbnail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "description": "The private original or thumbnail is missing or revoked."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Private Library storage is unavailable."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download a private comment original or its safe thumbnail",
+        "tags": [
+          "Library"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/profile/settings": {
@@ -13584,7 +13779,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/thread": {
       "post": {
-        "description": "Create a pin, its first message and optional private screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
+        "description": "Create a pin, its first message, optional private original files, and optional screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
         "operationId": "createCommentThread",
         "parameters": [
           {
@@ -13664,7 +13859,7 @@
             "description": "Revision or reference conflict."
           },
           "413": {
-            "description": "The comment request exceeds 9 MiB."
+            "description": "The comment request exceeds 25 MiB."
           },
           "422": {
             "content": {
@@ -13687,7 +13882,7 @@
             "description": "The If-Match header is required."
           },
           "502": {
-            "description": "Private image storage is unavailable; no partial submission is saved."
+            "description": "Private file storage is unavailable; no partial submission is saved."
           }
         },
         "security": [
@@ -14005,7 +14200,7 @@
         "x-camera-path-auth": "self-issued-local-client"
       },
       "post": {
-        "description": "Append a message and optional private screenshot to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
+        "description": "Append a message with optional private original files and an optional screenshot atomically to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
         "operationId": "appendCommentThreadMessage",
         "parameters": [
           {
@@ -14094,7 +14289,7 @@
             "description": "Revision or reference conflict."
           },
           "413": {
-            "description": "The comment request exceeds 9 MiB."
+            "description": "The comment request exceeds 25 MiB."
           },
           "422": {
             "content": {
@@ -14117,7 +14312,7 @@
             "description": "The If-Match header is required."
           },
           "502": {
-            "description": "Private image storage is unavailable; no partial submission is saved."
+            "description": "Private file storage is unavailable; no partial submission is saved."
           }
         },
         "security": [
@@ -14681,7 +14876,7 @@
             "description": "Revision or reference conflict."
           },
           "413": {
-            "description": "The comment request exceeds 9 MiB."
+            "description": "The screenshot request exceeds 9 MiB."
           },
           "422": {
             "content": {
@@ -14704,7 +14899,7 @@
             "description": "The If-Match header is required."
           },
           "502": {
-            "description": "Private image storage is unavailable; no partial submission is saved."
+            "description": "Private file storage is unavailable; no partial submission is saved."
           }
         },
         "security": [

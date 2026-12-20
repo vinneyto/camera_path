@@ -241,6 +241,7 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         "getCommentThread", "getCommentAnnotationImage", "createCommentThread",
         "appendCommentThreadMessage", "setCommentThreadWorkflow", "updateCommentThreadMessage",
         "deleteCommentThreadMessage", "attachCommentAnnotation", "removeCommentAnnotation",
+        "getCommentFileOriginal",
     }
     assert {name for name in comment_clients if "403" in operations[name]["responses"]} == {
         "deleteCommentThreadMessage", "removeCommentAnnotation",
@@ -252,11 +253,13 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         assert op["responses"]["401"]["description"] == (
             "Valid editor session or self-issued local client API key required."
         )
-        if name not in {"getCommentThread", "getCommentAnnotationImage"}:
+        if name not in {"getCommentThread", "getCommentAnnotationImage", "getCommentFileOriginal"}:
             assert next(p for p in op["parameters"] if p["name"] == "If-Match")["required"]
             assert "428" in op["responses"]
             success = next(value for code, value in op["responses"].items() if code.startswith("2"))
             assert "ETag" in success["headers"]
+    original_response = operations["getCommentFileOriginal"]["responses"]["200"]["content"]
+    assert set(original_response) == {"application/octet-stream", "image/png"}
     for name in approved:
         assert operations[name]["security"] == [{"HTTPBearer": []}]
         assert operations[name]["responses"]["401"]["description"] == (

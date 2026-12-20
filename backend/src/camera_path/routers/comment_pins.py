@@ -24,6 +24,7 @@ from camera_path.services.comment_annotations import (
     MAX_ANNOTATED_REQUEST_BYTES,
     CommentAnnotationCreate,
 )
+from camera_path.services.comment_files import MAX_COMMENT_SUBMISSION_BYTES
 from camera_path.services.comment_message_mutations import CommentMessageMutations
 from camera_path.services.comment_pins import (
     CommentPin,
@@ -59,9 +60,11 @@ async def protect_comment_queries() -> AsyncIterator[None]:
 class CommentPinRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
-        if self.operation_id not in {
-            "createCommentThread", "appendCommentThreadMessage", "attachCommentAnnotation"
-        }:
+        if self.operation_id in {"createCommentThread", "appendCommentThreadMessage"}:
+            limit = MAX_COMMENT_SUBMISSION_BYTES
+        elif self.operation_id == "attachCommentAnnotation":
+            limit = MAX_ANNOTATED_REQUEST_BYTES
+        else:
             return handler
 
         async def bounded_body(request: Request) -> Response:
@@ -71,8 +74,8 @@ class CommentPinRoute(AuthenticatedRoute):
                 nonlocal received
                 message = await request.receive()
                 received += len(message.get("body", b""))
-                if received > MAX_ANNOTATED_REQUEST_BYTES:
-                    raise HTTPException(413, "Comment submission exceeds 9 MiB")
+                if received > limit:
+                    raise HTTPException(413, f"Comment request exceeds {limit // 1024**2} MiB")
                 return message
 
             return await handler(Request(request.scope, receive))
@@ -109,8 +112,8 @@ Threads = Annotated[CommentThreads, Depends(get_thread_service)]
 ThreadRevision = Annotated[int, Depends(required_revision)]
 THREAD_SUBMISSION_ERRORS = {
     **MUTATION_ERROR_RESPONSES,
-    413: {"description": "The comment request exceeds 9 MiB."},
-    502: {"description": "Private image storage is unavailable; no partial submission is saved."},
+    413: {"description": "The comment request exceeds 25 MiB."},
+    502: {"description": "Private file storage is unavailable; no partial submission is saved."},
 }
 MESSAGE_PATH = "/{pin_id}/thread/messages/{message_id}"
 ANNOTATION_PATH = MESSAGE_PATH + "/annotation"
@@ -379,7 +382,11 @@ async def delete_comment_thread_message(
     "on the named active message. This accepts image data, not an existing Library asset ID. "
     "Requires If-Match; remove an existing screenshot before attaching another.",
     status_code=201,
-    responses={**THREAD_SUBMISSION_ERRORS, 201: {"headers": COMMENT_REVISION_HEADER}},
+    responses={
+        **THREAD_SUBMISSION_ERRORS,
+        413: {"description": "The screenshot request exceeds 9 MiB."},
+        201: {"headers": COMMENT_REVISION_HEADER},
+    },
 )
 @comment_client_authenticated
 async def attach_comment_annotation(
@@ -430,7 +437,8 @@ async def remove_comment_annotation(
     "/thread",
     operation_id="createCommentThread",
     summary="Create a pin with its first thread message",
-    description="Create a pin, its first message and optional private screenshot atomically. "
+    description="Create a pin, its first message, optional private original files, and "
+    "optional screenshot atomically. "
     "Retry the identical body with the same client_message_id and original or current If-Match "
     "to get the stored IDs and current state without a second write.",
     status_code=201,
@@ -452,7 +460,8 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a message and optional private screenshot to an active pin. The server "
+    description="Append a message with optional private original files and an optional screenshot "
+    "atomically to an active pin. The server "
     "derives attribution from the authenticated client. Retry as the same actor with the "
     "identical body, client_message_id and original or current If-Match.",
     status_code=201,

@@ -201,7 +201,7 @@ def test_failed_and_stale_submissions_never_publish(editor, capture):
         project.path + thread,
         413,
         headers={"If-Match": etag, "Content-Type": "application/json"},
-        content=(b" " * (1024**2) for _ in range(10)),
+        content=(b" " * (1024**2) for _ in range(26)),
     )
     editor.request(
         "POST",

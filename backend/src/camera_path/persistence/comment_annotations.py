@@ -3,7 +3,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from camera_path.persistence.records import Base
 
-# Also protects uncommitted bytes and references from other Library consumers.
+# All private comment media lives here. Keeping a common prefix means older
+# servers also deny access to newer private object types through public routes.
 COMMENT_ANNOTATION_PREFIX = "_comment_annotations/"
 
 

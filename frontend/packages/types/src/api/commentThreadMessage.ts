@@ -7,6 +7,7 @@
  */
 import type { CommentAnnotation } from './commentAnnotation';
 import type { CommentAttachment } from './commentAttachment';
+import type { CommentFileAttachment } from './commentFileAttachment';
 import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessage {
@@ -19,6 +20,8 @@ export interface CommentThreadMessage {
   author_kind?: 'local_agent' | null;
   created_at: number | null;
   edited_at: number | null;
+  /** @maxItems 4 */
+  file_attachments?: CommentFileAttachment[];
   id: string;
   is_solution: boolean;
   /** Rendered viewpoint, independent of the optional frozen annotation. */
