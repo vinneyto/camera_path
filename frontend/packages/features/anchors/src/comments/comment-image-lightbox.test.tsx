@@ -15,7 +15,10 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ userId: "editor" }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const original =
   "/api/v1/projects/p/comment-pins/a/thread/messages/a/annotation";
@@ -29,6 +32,7 @@ const thread: CommentThread = JSON.parse(
 );
 
 it("opens the authorized original from a legacy thumbnail and keeps loading and error distinct", () => {
+  vi.stubGlobal("visualViewport", undefined);
   render(<CommentHistory thread={thread} />);
   expect(screen.getByRole("img").getAttribute("src")).toBe(thumbnail);
   expect(document.querySelector(`img[src='${original}']`)).toBeNull();
@@ -36,6 +40,7 @@ it("opens the authorized original from a legacy thumbnail and keeps loading and 
   expect(trigger.getAttribute("type")).toBe("button");
   fireEvent.click(trigger);
   const preview = screen.getByRole("dialog", { name: "Scene annotation" });
+  expect(preview.getAttribute("style")).toBeNull();
   expect(within(preview).getByRole("status").textContent).toBe(
     "Loading image…",
   );
@@ -137,4 +142,44 @@ it("ignores clicks on the image and dismisses a completed click on the backdrop"
   fireEvent.click(preview);
   expect(preview.isConnected).toBe(false);
   expect(document.activeElement).toBe(trigger);
+});
+
+it("tracks the visible viewport until the lightbox closes", () => {
+  const viewport = Object.assign(new EventTarget(), {
+    offsetLeft: 52,
+    offsetTop: 140,
+    width: 160,
+    height: 320,
+  });
+  vi.stubGlobal("visualViewport", viewport);
+  render(<CommentHistory thread={thread} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open scene annotation" }),
+  );
+  const preview = screen.getByRole<HTMLDialogElement>("dialog", {
+    name: "Scene annotation",
+  });
+  expect(preview.style).toMatchObject({
+    left: "52px",
+    top: "140px",
+    width: "160px",
+    height: "320px",
+  });
+
+  viewport.offsetLeft = 0;
+  viewport.offsetTop = 90;
+  viewport.dispatchEvent(new Event("scroll"));
+  expect(preview.style).toMatchObject({ left: "0px", top: "90px" });
+
+  viewport.width = 320;
+  viewport.height = 160;
+  viewport.dispatchEvent(new Event("resize"));
+  expect(preview.style).toMatchObject({ width: "320px", height: "160px" });
+
+  fireEvent.click(within(preview).getByRole("button", { name: "Close image" }));
+  viewport.offsetTop = 100;
+  viewport.width = 300;
+  viewport.dispatchEvent(new Event("scroll"));
+  viewport.dispatchEvent(new Event("resize"));
+  expect(preview.style).toMatchObject({ top: "90px", width: "320px" });
 });

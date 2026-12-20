@@ -31,9 +31,26 @@ export function CommentImageLightbox({
     const modal = dialog.current;
     if (!open || !modal) return;
     const opener = trigger.current;
+    const viewport = window.visualViewport;
+    const fitViewport = () => {
+      if (!viewport) return;
+      modal.style.left = `${viewport.offsetLeft}px`;
+      modal.style.top = `${viewport.offsetTop}px`;
+      modal.style.width = `${viewport.width}px`;
+      modal.style.height = `${viewport.height}px`;
+    };
+
+    // showModal focuses the close control before we can pass preventScroll.
+    // Put it onscreen first, and make the trigger the native return target.
+    fitViewport();
+    viewport?.addEventListener("resize", fitViewport);
+    viewport?.addEventListener("scroll", fitViewport);
+    opener?.focus({ preventScroll: true });
     modal.showModal();
     closeButton.current?.focus({ preventScroll: true });
     return () => {
+      viewport?.removeEventListener("resize", fitViewport);
+      viewport?.removeEventListener("scroll", fitViewport);
       modal.close();
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
@@ -71,7 +88,7 @@ export function CommentImageLightbox({
             ref={dialog}
             aria-label={alt}
             aria-modal="true"
-            className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none touch-none overflow-hidden overscroll-none bg-transparent p-0 text-white backdrop:bg-black/75"
+            className="fixed top-0 left-0 m-0 h-dvh max-h-none w-full max-w-none touch-pinch-zoom overflow-hidden overscroll-none bg-transparent p-0 text-white backdrop:bg-black/75"
             onKeyDown={(event) => {
               // React portal events still bubble to the enclosing thread.
               event.stopPropagation();
@@ -108,7 +125,7 @@ export function CommentImageLightbox({
               backdropPress.current = false;
             }}
           >
-            <div className="pointer-events-none grid size-full place-items-center">
+            <div className="pointer-events-none absolute inset-x-[min(1rem,10%)] inset-y-[min(3.5rem,40%)] grid grid-cols-1 grid-rows-1 place-items-center">
               {status !== "error" && (
                 // eslint-disable-next-line @next/next/no-img-element -- the browser requests the authorized, uncropped original directly.
                 <img
@@ -118,7 +135,7 @@ export function CommentImageLightbox({
                   draggable={false}
                   onLoad={() => setStatus("loaded")}
                   onError={() => setStatus("error")}
-                  className="pointer-events-auto max-h-[calc(100dvh-7rem)] max-w-[calc(100vw-2rem)] object-contain"
+                  className="pointer-events-auto max-h-full max-w-full object-contain"
                 />
               )}
               {status !== "loaded" && (
