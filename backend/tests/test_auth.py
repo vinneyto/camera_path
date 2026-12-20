@@ -86,6 +86,10 @@ async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
         pin = f"{path}/{created.json()['id']}"
         current = created.headers["etag"]
 
+        owner = (await client.get("/api/v1/auth/session", headers=editor)).json()["user_id"]
+        first = (await client.get(f"{pin}/thread", headers=editor)).json()["messages"][0]
+        assert first["author_id"] == owner
+
         def bearer(token):
             return {"Authorization": f"Bearer {token}"}
 
@@ -97,6 +101,16 @@ async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
         granted = await keys.issue_local_agent(1000, allow_destructive=True)
         assert (await delete_pin(standard, current)).status_code == 401
         assert (await delete_pin(granted, etag)).status_code == 409
+        workflow = await client.put(
+            f"{pin}/thread/workflow",
+            headers={**bearer(granted), "If-Match": current},
+            json={"status": "done", "solution": "Explicit solution"},
+        )
+        assert workflow.status_code == 200
+        current = workflow.headers["etag"]
+        solution = (await client.get(f"{pin}/thread", headers=editor)).json()["messages"][-1]
+        assert solution["author_id"] == owner and solution["author_kind"] == "local_agent"
+        assert solution["is_solution"] and solution["attachments"] == []
         assert len((await client.get(path)).json()) == 1
         management = "/api/v1/auth/api-keys"
         assert (await client.get(management, headers=bearer(granted))).status_code == 401
@@ -121,6 +135,8 @@ async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
         pin = f"{path}/{created.json()['id']}"
         current = created.headers["etag"]
         assert (await delete_pin(granted, current)).status_code == 403
+        first = (await client.get(f"{pin}/thread", headers=editor)).json()["messages"][0]
+        assert first["author_id"] == owner
         key_id = await keys.principal(granted, "agent")
         # Documented safe rollback probe: empty JSON cannot create a job and
         # distinguishes an authenticated key from a revoked one.
@@ -244,9 +260,12 @@ async def test_credentials_write_and_revocation(auth_app):
             assert response.headers["www-authenticate"] == "Bearer"
         token = await sign_in(client)
         headers = {"Authorization": f"Bearer {token}"}
-        assert (await client.get("/api/v1/auth/session", headers=headers)).json() == {
-            "username": "leonid@example.com"
-        }
+        identity = (await client.get("/api/v1/auth/session", headers=headers)).json()
+        assert identity["username"] == "leonid@example.com"
+        assert (
+            identity["user_id"]
+            == (await auth_app.state.auth_service.editor_principal(token)).user_id
+        )
         created = await client.post("/api/v1/projects", json={"name": "Shared"}, headers=headers)
         assert created.status_code == 201
         project_id = created.json()["id"]

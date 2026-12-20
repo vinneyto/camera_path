@@ -1,9 +1,10 @@
 import time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, with_config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing_extensions import TypedDict
 
 from camera_path.models import new_id
 from camera_path.persistence.comment_threads import CommentMessageRecord
@@ -16,6 +17,7 @@ from camera_path.persistence.records import (
 )
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.exceptions import ReferenceConflictError
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.revisions import advance_project_revision
 
 MAX_COMMENT_LENGTH = 2000
@@ -28,14 +30,21 @@ CommentSceneObjectId = Annotated[
 ]
 
 
-class CommentPinUpdate(BaseModel):
+CommentPosition = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class CommentPinUpdate(TypedDict, total=False):
+    text: CommentText
+    position: CommentPosition
+    scene_object_id: CommentSceneObjectId
+
+
+class CommentPinCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: CommentText
-
-
-class CommentPinCreate(CommentPinUpdate):
-    position: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+    position: CommentPosition
     scene_object_id: CommentSceneObjectId = None
 
 
@@ -45,11 +54,34 @@ class CommentPin(CommentPinCreate):
     scene_object_id: CommentSceneObjectId = Field(...)
 
 
-def to_pin(row: CommentPinRecord) -> CommentPin:
+def initial_text_projection():
+    # The initial note (including legacy pins) has the stable ID of its pin.
+    return (
+        select(CommentMessageRecord.text)
+        .where(
+            CommentMessageRecord.id == CommentPinRecord.id,
+            CommentMessageRecord.pin_id == CommentPinRecord.id,
+        )
+        .correlate(CommentPinRecord)
+        .scalar_subquery()
+    )
+
+
+async def initial_message(session: AsyncSession, pin_id: str) -> CommentMessageRecord:
+    return (
+        await session.scalars(
+            select(CommentMessageRecord).where(
+                CommentMessageRecord.id == pin_id, CommentMessageRecord.pin_id == pin_id
+            )
+        )
+    ).one()
+
+
+def to_pin(row: CommentPinRecord, text: str) -> CommentPin:
     return CommentPin(
         id=row.id,
         position=row.position.as_tuple(),
-        text=row.text,
+        text=text,
         status=row.status,
         scene_object_id=row.scene_object_id,
     )
@@ -60,46 +92,62 @@ def comment_time() -> int:
 
 
 def append_reply(
-    session: AsyncSession, pin_id: str, text: str, *,
-    author_kind: Literal["local_agent"] | None, message_id: str | None = None,
+    session: AsyncSession,
+    pin_id: str,
+    text: str,
+    *,
+    author_id: str,
+    author_kind: Literal["local_agent"] | None = None,
+    message_id: str | None = None,
+    is_solution: bool = False,
 ) -> CommentMessageRecord:
     message = CommentMessageRecord(
-        id=message_id or new_id(), pin_id=pin_id, text=text,
-        created_at=comment_time(), author_kind=author_kind,
+        id=message_id or new_id(),
+        pin_id=pin_id,
+        text=text,
+        created_at=comment_time(),
+        author_id=author_id,
+        author_kind=author_kind,
+        is_solution=is_solution,
     )
     session.add(message)
     return message
 
 
-async def insert_pin(
-    session: AsyncSession, project_id: str, data: CommentPinCreate
-) -> tuple[CommentPinRecord, CommentMessageRecord]:
-    if data.scene_object_id is not None:
-        # Both callers already hold the project writer lock, so the object cannot
-        # disappear between this project-scoped validation and the insert.
-        object_id = await session.scalar(
+async def require_comment_scene_object(
+    session: AsyncSession, project_id: str, object_id: str | None
+) -> None:
+    if object_id is None:
+        return
+    # Call while holding the project writer lock so the object cannot disappear
+    # between this project-scoped validation and the write.
+    if (
+        await session.scalar(
             select(SceneObjectRecord.id).where(
-                SceneObjectRecord.id == data.scene_object_id,
+                SceneObjectRecord.id == object_id,
                 SceneObjectRecord.project_id == project_id,
             )
         )
-        if object_id is None:
-            raise ReferenceConflictError("Comment scene object does not belong to this project")
+        is None
+    ):
+        raise ReferenceConflictError("Comment scene object does not belong to this project")
+
+
+async def insert_pin(
+    session: AsyncSession, project_id: str, data: CommentPinCreate, *, author_id: str
+) -> tuple[CommentPinRecord, CommentMessageRecord]:
+    await require_comment_scene_object(session, project_id, data.scene_object_id)
     pin_id = new_id()
     pin = CommentPinRecord(
         id=pin_id,
         project_id=project_id,
         position=Vector3(*data.position),
-        text=data.text,
         scene_object_id=data.scene_object_id,
     )
     session.add(pin)
     await session.flush()
     # Pin ID doubles as the stable initial message ID, including migrated pins.
-    message = CommentMessageRecord(
-        id=pin_id, pin_id=pin_id, text=data.text, created_at=comment_time()
-    )
-    session.add(message)
+    message = append_reply(session, pin_id, data.text, author_id=author_id, message_id=pin_id)
     return pin, message
 
 
@@ -117,15 +165,16 @@ async def scoped_pin(session: AsyncSession, project_id: str, pin_id: str) -> Com
 
 
 class CommentPins:
-    def __init__(self, repository: ProjectRepository):
+    def __init__(self, repository: ProjectRepository, events: CommentEventHub | None = None):
         self.sessions = repository.session_factory
+        self.events = events or CommentEventHub()
 
     async def list(self, project_id: str) -> tuple[list[CommentPin], int]:
         async with self.sessions() as session:
             # Join to read the pins and the matching project revision in one snapshot.
             rows = (
                 await session.execute(
-                    select(ProjectRecord.revision, CommentPinRecord)
+                    select(ProjectRecord.revision, CommentPinRecord, initial_text_projection())
                     .outerjoin(
                         CommentPinRecord,
                         (CommentPinRecord.project_id == ProjectRecord.id)
@@ -137,15 +186,19 @@ class CommentPins:
             ).all()
             if not rows:
                 raise ProjectNotFoundError(project_id)
-            return [to_pin(pin) for _, pin in rows if pin is not None], rows[0][0]
+            return [to_pin(pin, text) for _, pin, text in rows if pin is not None], rows[0][0]
 
     async def create(
-        self, project_id: str, expected: int, data: CommentPinCreate
+        self, project_id: str, expected: int, data: CommentPinCreate, *, author_id: str
     ) -> tuple[CommentPin, int]:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
-            row, _ = await insert_pin(session, project_id, data)
-        return to_pin(row), revision
+            pin, message = await insert_pin(session, project_id, data, author_id=author_id)
+        self.events.publish_committed(
+            CommentEvent.comment("created", project_id, pin.id),
+            CommentEvent.message("created", project_id, pin.id, message.id),
+        )
+        return to_pin(pin, message.text), revision
 
     async def update(
         self, project_id: str, pin_id: str, expected: int, data: CommentPinUpdate
@@ -153,19 +206,31 @@ class CommentPins:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             row = await scoped_pin(session, project_id, pin_id)
-            if row.text != data.text:
-                row.text = data.text
-                message = await session.scalar(
-                    select(CommentMessageRecord).where(CommentMessageRecord.id == pin_id)
-                )
-                assert message is not None, "Missing initial comment message"
-                message.text = data.text
+            before = (row.scene_object_id, row.position.as_tuple())
+            if "scene_object_id" in data:
+                await require_comment_scene_object(session, project_id, data["scene_object_id"])
+                row.scene_object_id = data["scene_object_id"]
+            if "position" in data:
+                row.position = Vector3(*data["position"])
+            message = await initial_message(session, pin_id)
+            text_changed = "text" in data and message.text != data["text"]
+            if text_changed:
+                message.text = data["text"]
                 message.edited_at = comment_time()
-        return to_pin(row), revision
+            pin_changed = text_changed or before != (row.scene_object_id, row.position.as_tuple())
+        events = []
+        if pin_changed:
+            events.append(CommentEvent.comment("updated", project_id, row.id))
+        if text_changed:
+            events.append(CommentEvent.message("updated", project_id, row.id, message.id))
+        if events:
+            self.events.publish_committed(*events)
+        return to_pin(row, message.text), revision
 
     async def delete(self, project_id: str, pin_id: str, expected: int) -> int:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             row = await scoped_pin(session, project_id, pin_id)
             await session.delete(row)
+        self.events.publish_committed(CommentEvent.comment("deleted", project_id, row.id))
         return revision

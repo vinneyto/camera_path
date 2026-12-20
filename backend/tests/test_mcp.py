@@ -76,7 +76,7 @@ async def mcp_client(transport, token):
 async def test_mcp_uses_the_shared_handlers_and_edits_the_scene(project_with_mcp, monkeypatch):
     rest, database_url, keys, project, _, primitive = project_with_mcp
     private = create_mcp_app(database_url)
-    writer = await keys.issue(project, "hermes-telegram", can_write=True)
+    writer = await keys.issue(project, "fixture-mcp-client", can_write=True)
     handler = COMMANDS["set_default_speed"].handler
     dispatch = AsyncMock(wraps=handler)
     monkeypatch.setattr(
@@ -139,7 +139,7 @@ async def test_mcp_uses_the_shared_handlers_and_edits_the_scene(project_with_mcp
 async def test_mcp_authorizes_calls_and_revokes_keys_independently(project_with_mcp):
     rest, database_url, keys, project, other, _ = project_with_mcp
     private = create_mcp_app(database_url)
-    writer = await keys.issue(project, "hermes-telegram", can_write=True)
+    writer = await keys.issue(project, "fixture-mcp-client", can_write=True)
     reader = await keys.issue(project, "camera-path-chat")
     assert writer.token != reader.token
     async with keys.sessions() as store:

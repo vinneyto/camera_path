@@ -12,7 +12,6 @@ from starlette.types import Send
 from camera_path.chat_agent import (
     AgentUnavailableError,
     AgentUpstreamError,
-    PreparesChatStream,
     replay_chat_events,
 )
 from camera_path.models import (
@@ -1337,8 +1336,6 @@ async def stream_chat_message(
     try:
         if saved_result is not None:
             stream = replay_chat_events(saved_result)
-        elif isinstance(agent, PreparesChatStream):
-            stream = await agent.prepare_stream(project_id, data, request)
         else:
             await service.save_user_message(
                 project_id, data.id, data.message, data.selected_object_id, data.attachment_ids

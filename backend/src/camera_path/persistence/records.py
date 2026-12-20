@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
@@ -104,8 +105,8 @@ class ProjectRecord(Base):
     )
 
 
-class HermesChatTurnRecord(Base):
-    __tablename__ = "hermes_chat_turns"
+class LegacyChatTurnReceipt(Base):
+    __tablename__ = "legacy_chat_turn_receipts"
 
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
@@ -363,8 +364,6 @@ class CommentPinRecord(ProjectChildRecord, Base):
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )
-    # Changes across marker transitions; workers may have observations from a previous lifetime.
-    marker_epoch: Mapped[int] = mapped_column(Integer, server_default="0")
     scene_object_id: Mapped[str | None] = mapped_column(
         ForeignKey("scene_objects.id", ondelete="SET NULL"), index=True
     )
@@ -373,7 +372,6 @@ class CommentPinRecord(ProjectChildRecord, Base):
         mapped_column("position_y", Float, nullable=False),
         mapped_column("position_z", Float, nullable=False),
     )
-    text: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[CommentThreadStatus] = mapped_column(
         enum_column(CommentThreadStatus, "ck_comment_pins_status"),
         server_default=CommentThreadStatus.NOT_IN_PROGRESS.value,
@@ -644,6 +642,8 @@ class EditorRecord(Base):
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
     temporary_password_expires_at: Mapped[int | None] = mapped_column(Integer)
+    # The login slot ID is fixed; this ID identifies this account across credential changes.
+    user_id: Mapped[str] = mapped_column(Text, default=lambda: str(uuid4()))
 
 
 class EditorRecreationRecord(Base):

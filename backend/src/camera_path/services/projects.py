@@ -1,4 +1,4 @@
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from camera_path.models import (
     AimTimeline,
@@ -12,6 +12,7 @@ from camera_path.models import (
     new_id,
 )
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord
+from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
 from camera_path.repositories.camera_track import CameraTrackRepository
@@ -24,9 +25,14 @@ from camera_path.repositories.scene_point import ScenePointRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.base import ServiceBase
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 
 
 class ProjectService(ServiceBase):
+    def __init__(self, repository: ProjectRepository, events: CommentEventHub | None = None):
+        super().__init__(repository)
+        self.events = events or CommentEventHub()
+
     async def create_project(self, data: ProjectCreate) -> Project:
         project = Project(id=new_id(), name=data.name)
         await self.repository.initialize()
@@ -70,6 +76,16 @@ class ProjectService(ServiceBase):
             cover_version=current.cover_version,
         )
         async with self._transaction(draft, current.revision) as session:
+            visible_ids = (
+                await session.scalars(
+                    select(CommentPinRecord.id)
+                    .where(
+                        CommentPinRecord.project_id == project_id,
+                        CommentPinRecord.suspended_by_anchor_id.is_(None),
+                    )
+                    .order_by(CommentPinRecord.id)
+                )
+            ).all()
             await SceneObjectRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
@@ -92,4 +108,8 @@ class ProjectService(ServiceBase):
             await ScenePointRepository(session).replace(project_id, {})
             await SpeedTimelineRepository(session).replace(project_id, draft.motion_profile)
             await ChatMessageRepository(session).clear(project_id)
+        if visible_ids:
+            self.events.publish_committed(
+                *(CommentEvent.comment("deleted", project_id, pin_id) for pin_id in visible_ids)
+            )
         return draft

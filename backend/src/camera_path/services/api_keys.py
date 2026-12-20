@@ -58,6 +58,13 @@ class LocalAgentEditorRequired(Exception):
 class ApprovedLocalAgent:
     key_id: str
     uid: int
+    user_id: str
+
+
+@dataclass(frozen=True)
+class AgentKeyPrincipal:
+    user_id: str
+    allow_destructive: bool
 
 
 class ApiKeyService:
@@ -168,7 +175,16 @@ class ApiKeyService:
         return (await self._authenticate(token, role)).id
 
     async def agent_allows_destructive(self, token: str) -> bool:
-        return (await self._authenticate(token, "agent")).allow_destructive
+        return (await self.agent_principal(token)).allow_destructive
+
+    async def agent_principal(self, token: str) -> AgentKeyPrincipal:
+        query = self._active_key(token, "agent").add_columns(EditorRecord.user_id)
+        async with self.repository.sessions() as session:
+            row = (await session.execute(query)).one_or_none()
+            if row is None:
+                raise self.editor_auth.unauthorized()
+            key, user_id = row
+            return AgentKeyPrincipal(user_id, key.allow_destructive)
 
     def _active_key(self, token: str, role: ApiKeyRole):
         if not token.startswith(API_KEY_PREFIX) or len(token) != len(API_KEY_PREFIX) + 43:
@@ -181,18 +197,30 @@ class ApiKeyService:
 
     async def approved_local_agent(self, token: str) -> ApprovedLocalAgent:
         """Require the operator's grant on the exact active key bound to a local UID."""
+        return await self._local_agent(token, approved_only=True)
+
+    async def local_comment_client(self, token: str, *, destructive: bool) -> ApprovedLocalAgent:
+        """Use the existing local issuer binding without elevating unrelated client routes."""
+        return await self._local_agent(token, destructive=destructive)
+
+    async def _local_agent(
+        self, token: str, *, approved_only: bool = False, destructive: bool = False
+    ) -> ApprovedLocalAgent:
         query = (
             self._active_key(token, "agent")
             .join(LocalAgentKeyRecord, LocalAgentKeyRecord.api_key_id == ApiKeyRecord.id)
-            .where(ApiKeyRecord.allow_destructive.is_(True))
-            .add_columns(LocalAgentKeyRecord.uid)
+            .add_columns(LocalAgentKeyRecord.uid, EditorRecord.user_id)
         )
+        if approved_only:
+            query = query.where(ApiKeyRecord.allow_destructive.is_(True))
         async with self.repository.sessions() as session:
             row = (await session.execute(query)).one_or_none()
             if row is None:
                 raise self.editor_auth.unauthorized()
-            key, uid = row
-            return ApprovedLocalAgent(key.id, uid)
+            key, uid, user_id = row
+            if destructive:
+                require_destructive_permission(key.allow_destructive)
+            return ApprovedLocalAgent(key.id, uid, user_id)
 
     async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
         async with self.repository.sessions() as session:

@@ -224,6 +224,11 @@ def _parser() -> argparse.ArgumentParser:
         help_text = operation["summary"]
         if operation.get("auth") == "approved-local-agent":
             help_text += " (requires an operator-approved local agent key)"
+        if operation.get("auth") == "self-issued-local-client":
+            help_text += " (requires a self-issued local client key"
+            if operation["method"] == "DELETE":
+                help_text += " with destructive permission"
+            help_text += ")"
         command = commands.add_parser(name, help=help_text, description=help_text)
         for key in operation.get("path_parameters", ()):
             command.add_argument("--" + key.replace("_", "-"), required=True)

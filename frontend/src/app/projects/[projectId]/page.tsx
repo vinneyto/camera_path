@@ -9,7 +9,12 @@ export default async function ProjectPage({
   const { projectId } = await params;
   return (
     <ProjectProviders key={projectId} projectId={projectId}>
-      <ProjectWorkspace projectId={projectId} />
+      <ProjectWorkspace
+        projectId={projectId}
+        commentEventsOrigin={
+          process.env.CAMERA_PATH_COMMENT_EVENTS_ORIGIN ?? null
+        }
+      />
     </ProjectProviders>
   );
 }

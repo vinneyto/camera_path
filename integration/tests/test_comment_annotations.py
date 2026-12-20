@@ -68,6 +68,7 @@ def test_create_append_reload_and_keep_private_library_scope(editor, capture):
     original = root.json()["message"]["annotation"]
     assert root.headers["etag"] != old_etag
     assert original is not None
+    assert root.json()["message"]["attachments"] == [{**original, "kind": "screenshot"}]
     assert {k: original[k] for k in replay} == replay
     assert "png_base64" not in original
     asset_id = original["library_asset_id"]
@@ -79,14 +80,23 @@ def test_create_append_reload_and_keep_private_library_scope(editor, capture):
         == root.json()
     )
 
-    reply = note("Private annotation reply", annotation=annotation)
+    reply = note("Private annotation reply", attachments=[annotation])
     reply_response = project.mutate("POST", thread, 201, json=reply)
     reply_attachment = reply_response.json()["message"]["annotation"]
     assert reply_attachment["library_asset_id"] != asset_id
+    assert reply_response.json()["message"]["attachments"] == [
+        {**reply_attachment, "kind": "screenshot"}
+    ]
+    retry_with_legacy_alias = {**reply, "annotation": annotation}
+    del retry_with_legacy_alias["attachments"]
+    replayed = project.mutate("POST", thread, 201, json=retry_with_legacy_alias)
+    assert replayed.json() == reply_response.json()
+    assert replayed.headers["etag"] == reply_response.headers["etag"]
     assert reply_attachment["image_url"] != original["image_url"]
     assert len(annotation_files(editor)) == 4
     legacy = project.mutate("POST", thread, 201, json=note("Text only")).json()
     assert legacy["message"]["annotation"] is None
+    assert legacy["message"]["attachments"] == []
 
     editor.stop()
     editor.start()
@@ -182,6 +192,10 @@ def test_failed_and_stale_submissions_never_publish(editor, capture):
     ]
     for data in bad:
         project.mutate("POST", thread, 422, json=note("Invalid", annotation=data))
+    project.mutate("POST", thread, 422, json=note("Too many", attachments=[annotation, annotation]))
+    project.mutate(
+        "POST", thread, 422, json=note("Ambiguous", annotation=annotation, attachments=[annotation])
+    )
     editor.request(
         "POST",
         project.path + thread,

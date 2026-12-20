@@ -51,7 +51,7 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
   useCommentThread: () => ({}),
 }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
-  useAuth: () => ({ canEdit: true }),
+  useAuth: () => ({ canEdit: true, userId: "editor-id" }),
 }));
 vi.mock("@camera-path/api/resources", () => ({
   useSceneModels: () => ({ data: { data: [{ id: "model", name: "Chair" }] } }),

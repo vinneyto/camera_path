@@ -47,7 +47,11 @@ import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/appl
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
-const identity = vi.hoisted(() => ({ canEdit: true, mobile: false }));
+const identity = vi.hoisted(() => ({
+  canEdit: true,
+  mobile: false,
+  userId: "editor-id",
+}));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => identity,
 }));
@@ -81,6 +85,8 @@ function message(id: string, text: string): CommentThreadMessage {
     created_at: null,
     edited_at: null,
     is_solution: false,
+    author_id: null,
+    attachments: [],
   };
 }
 
@@ -400,7 +406,10 @@ function setup({
             ? json({ ...saved, pin: threads.get(saved.pin.id)!.pin }, 201)
             : json({ code: "not_found", detail: "Comment pin not found" }, 404);
         }
-        const saved = message(`msg-${writes.length}`, body.text);
+        const saved = {
+          ...message(`msg-${writes.length}`, body.text),
+          author_id: identity.userId,
+        };
         if (body.scene_view) saved.scene_view = body.scene_view;
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         const pin: CommentPin = pinId
@@ -423,12 +432,15 @@ function setup({
           const { png_base64, ...metadata } = body.annotation;
           expect(png_base64.startsWith("data:")).toBe(false);
           const attachment = `${pinsUrl}/${pin.id}/thread/messages/${saved.id}/annotation`;
-          saved.annotation = {
-            ...metadata,
-            image_url: attachment,
-            thumbnail_url: `${attachment}?thumbnail=true`,
-            library_asset_id: "annotation-asset",
-          };
+          saved.attachments = [
+            {
+              ...metadata,
+              kind: "screenshot",
+              image_url: attachment,
+              thumbnail_url: `${attachment}?thumbnail=true`,
+              library_asset_id: "annotation-asset",
+            },
+          ];
         }
         thread.messages.push(saved);
         threads.set(pin.id, thread);

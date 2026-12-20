@@ -12,7 +12,16 @@ from test_library import upload
 
 PINS = "/comment-pins"
 CREATE = PINS + "/thread"
-MESSAGE_FIELDS = {"id", "text", "created_at", "edited_at", "is_solution", "annotation"}
+MESSAGE_FIELDS = {
+    "id",
+    "text",
+    "created_at",
+    "edited_at",
+    "is_solution",
+    "annotation",
+    "author_id",
+    "attachments",
+}
 
 
 def note(text, **extra):
@@ -45,6 +54,9 @@ def test_plain_note_and_manual_reply_stay_on_their_pin(editor):
     assert isinstance(saved["message"]["created_at"], int)
     assert saved["message"]["edited_at"] is None
     assert saved["message"]["annotation"] is None
+    assert saved["message"]["attachments"] == []
+    user_id = editor.request("GET", "/api/v1/auth/session").json()["user_id"]
+    assert saved["message"]["author_id"] == user_id
 
     second = project.mutate("POST", CREATE, 201, json=note("Separate pin", position=[2, 0, 0]))
     second_pin = second.json()["pin"]["id"]
@@ -55,6 +67,7 @@ def test_plain_note_and_manual_reply_stay_on_their_pin(editor):
     assert reply.json()["pin"] == saved["pin"]
     assert set(reply.json()["message"]) == MESSAGE_FIELDS
     assert reply.json()["message"]["id"] != pin
+    assert reply.json()["message"]["author_id"] == user_id
     history = project.get(thread)
     assert history.headers["etag"] == reply.headers["etag"]
     assert history.headers["cache-control"] == "private, no-store"
@@ -107,6 +120,8 @@ def test_legacy_mode_is_rejected_without_writing(editor):
     thread = pin_thread(root.json()["pin"]["id"])
     history = project.get(thread)
     before = comment_counts(editor)
+    project.mutate("POST", CREATE, 422, json={**data, "author_id": "forged"})
+    project.mutate("POST", thread, 422, json=note(data["text"], author_id="forged"))
     for mode in ("add_message", "start_fixing_now"):
         project.mutate("POST", CREATE, 422, json={**data, "mode": mode})
         project.mutate("POST", thread, 422, json=note(data["text"], mode=mode))

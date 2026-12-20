@@ -15,7 +15,6 @@ from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from camera_path.agent.command_executor import CommandExecutor
-from camera_path.agent.hermes_agent import HermesChatAgent
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
@@ -36,6 +35,7 @@ from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
+from camera_path.routers.comment_events import comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
@@ -61,10 +61,9 @@ from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
-from camera_path.services.comment_events import CommentEvents
+from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
-from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
@@ -101,7 +100,6 @@ ETAG_OPERATION_IDS = {
     "listCommentPins",
     "createCommentPin",
     "updateCommentPin",
-    "deleteCommentPin",
     "getCommentThread",
     "createCommentThread",
     "appendCommentThreadMessage",
@@ -172,13 +170,17 @@ def _error_content(
 def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     project_repository = dependencies.repository
     storage = dependencies.library_storage
-    library_service = LibraryService(LibraryRepository(project_repository.session_factory), storage)
+    comment_event_hub = CommentEventHub()
+    library_service = LibraryService(
+        LibraryRepository(project_repository.session_factory), storage, events=comment_event_hub
+    )
     scene_object_service = SceneObjectService(
         SceneObjectRepository(project_repository.session_factory),
         library_service.repository,
         storage,
+        events=comment_event_hub,
     )
-    project_service = ProjectService(project_repository)
+    project_service = ProjectService(project_repository, comment_event_hub)
     anchor_service = AnchorService(project_repository)
     scene_point_service = ScenePointService(project_repository)
     trajectory_service = TrajectoryService(project_repository, configured.compile_tolerance)
@@ -194,10 +196,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         job_service, default_rotation_deg=configured.generation_default_rotation_deg
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
-    event_settings = configured.comment_events
-    comment_events = CommentEvents(project_repository, event_settings) if event_settings else None
     comment_threads = CommentThreads(
-        project_repository, CommentAnnotations(library_service.import_journal), comment_events
+        project_repository, CommentAnnotations(library_service.import_journal), comment_event_hub
     )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(
@@ -234,8 +234,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
             ]
-            if comment_events is not None:
-                tasks.append(asyncio.create_task(comment_events.run()))
             try:
                 yield
             finally:
@@ -287,11 +285,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         ],
     )
     application.state.project_service = project_service
-    application.state.comment_pins = CommentPins(project_repository)
+    application.state.comment_pins = CommentPins(project_repository, comment_event_hub)
     application.state.comment_threads = comment_threads
-    if comment_events is not None:
-        application.state.comment_events = comment_events
-    application.state.marker_conversions = MarkerConversions(project_repository)
+    application.state.comment_event_hub = comment_event_hub
+    application.state.marker_conversions = MarkerConversions(project_repository, comment_event_hub)
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)
@@ -351,16 +348,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.chat_service = chat_service
     application.state.command_executor = command_executor
     application.state.trajectory_agent = agent
-    application.state.hermes_turns = HermesTurnStore(project_repository, chat_service)
-    application.state.hermes_chat_agent = (
-        HermesChatAgent(
-            configured.hermes_profiles,
-            application.state.hermes_turns,
-            trajectory_service,
-        )
-        if configured.hermes_chat_enabled
-        else None
-    )
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
     application.add_middleware(RequestFailureLogging)
     application.add_middleware(
@@ -485,6 +472,14 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
+    application.include_router(
+        comment_event_router(
+            entry.strip()
+            for entry in configured.comment_event_browser_origins.split(",")
+            if entry.strip()
+        ),
+        prefix=API_PREFIX,
+    )
     application.include_router(profile_router, prefix=API_PREFIX)
     application.include_router(business_router, include_in_schema=False)
 

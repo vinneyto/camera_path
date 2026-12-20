@@ -1517,6 +1517,111 @@
         "title": "CommentAnnotationCreate",
         "type": "object"
       },
+      "CommentAttachment": {
+        "additionalProperties": false,
+        "properties": {
+          "css_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Height",
+            "type": "number"
+          },
+          "css_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Width",
+            "type": "number"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "kind": {
+            "const": "screenshot",
+            "title": "Kind",
+            "type": "string"
+          },
+          "library_asset_id": {
+            "title": "Library Asset Id",
+            "type": "string"
+          },
+          "ndc_depth": {
+            "enum": [
+              "minus_one_to_one",
+              "zero_to_one"
+            ],
+            "title": "Ndc Depth",
+            "type": "string"
+          },
+          "projection_matrix": {
+            "description": "Column-major view-to-clip matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Projection Matrix",
+            "type": "array"
+          },
+          "raster_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Height",
+            "type": "integer"
+          },
+          "raster_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Width",
+            "type": "integer"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/CommentStroke"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Strokes",
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "view_matrix": {
+            "description": "Column-major world-to-view matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "View Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "css_width",
+          "css_height",
+          "raster_width",
+          "raster_height",
+          "view_matrix",
+          "projection_matrix",
+          "ndc_depth",
+          "strokes",
+          "library_asset_id",
+          "image_url",
+          "thumbnail_url",
+          "kind"
+        ],
+        "title": "CommentAttachment",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -1621,7 +1726,37 @@
       },
       "CommentPinUpdate": {
         "additionalProperties": false,
+        "minProperties": 1,
         "properties": {
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "scene_object_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hit scene object instance in this project, or null if not associated.",
+            "title": "Scene Object Id"
+          },
           "text": {
             "maxLength": 2000,
             "minLength": 1,
@@ -1629,9 +1764,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "text"
-        ],
         "title": "CommentPinUpdate",
         "type": "object"
       },
@@ -1788,6 +1920,15 @@
               }
             ]
           },
+          "attachments": {
+            "description": "Optional private screenshot.",
+            "items": {
+              "$ref": "#/components/schemas/CommentAnnotationCreate"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
+          },
           "client_message_id": {
             "format": "uuid",
             "title": "Client Message Id",
@@ -1859,6 +2000,26 @@
               }
             ]
           },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentAttachment"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Verified user ID; null for unknown authors.",
+            "title": "Author Id"
+          },
           "author_kind": {
             "anyOf": [
               {
@@ -1869,7 +2030,7 @@
                 "type": "null"
               }
             ],
-            "description": "Present for approved local-agent messages; otherwise omitted.",
+            "description": "Present for messages submitted with a local issuer key; otherwise omitted.",
             "title": "Author Kind"
           },
           "created_at": {
@@ -1923,7 +2084,9 @@
           "text",
           "created_at",
           "edited_at",
-          "is_solution"
+          "is_solution",
+          "author_id",
+          "attachments"
         ],
         "title": "CommentThreadMessage",
         "type": "object"
@@ -1940,6 +2103,15 @@
                 "type": "null"
               }
             ]
+          },
+          "attachments": {
+            "description": "Optional private screenshot.",
+            "items": {
+              "$ref": "#/components/schemas/CommentAnnotationCreate"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
           },
           "client_message_id": {
             "format": "uuid",
@@ -1968,6 +2140,22 @@
           "text"
         ],
         "title": "CommentThreadMessageCreate",
+        "type": "object"
+      },
+      "CommentThreadMessageUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "CommentThreadMessageUpdate",
         "type": "object"
       },
       "CommentThreadStatus": {
@@ -5956,13 +6144,18 @@
       },
       "SessionResponse": {
         "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
           "username": {
             "title": "Username",
             "type": "string"
           }
         },
         "required": [
-          "username"
+          "username",
+          "user_id"
         ],
         "title": "SessionResponse",
         "type": "object"
@@ -7246,7 +7439,7 @@
     },
     "/api/v1/auth/session": {
       "get": {
-        "description": "Validate the JWT and return the editor name.",
+        "description": "Validate the JWT and return the editor name and stable user ID.",
         "operationId": "getEditorSession",
         "responses": {
           "200": {
@@ -13154,7 +13347,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Comment Pins",
+        "summary": "List a project's comment pins",
         "tags": [
           "Comment pins"
         ]
@@ -13265,7 +13458,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Comment Pin",
+        "summary": "Create a comment pin",
         "tags": [
           "Comment pins"
         ]
@@ -13448,7 +13641,7 @@
             }
           },
           "401": {
-            "description": "Valid editor JWT required."
+            "description": "Valid editor session or self-issued local client API key required."
           },
           "404": {
             "content": {
@@ -13505,12 +13698,13 @@
         "summary": "Create a pin with its first thread message",
         "tags": [
           "Comment pins"
-        ]
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}": {
       "delete": {
-        "description": "Remove a comment pin from its project.",
+        "description": "Delete the active comment pin and its messages from this project. Agent keys require a destructive grant. A prior submission receipt cannot restore a deleted pin.",
         "operationId": "deleteCommentPin",
         "parameters": [
           {
@@ -13545,7 +13739,18 @@
         ],
         "responses": {
           "204": {
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           },
           "401": {
             "description": "Valid editor session or agent API key required."
@@ -13561,18 +13766,7 @@
                 }
               }
             },
-            "description": "The requested resource was not found.",
-            "headers": {
-              "ETag": {
-                "description": "Revision of the returned project snapshot.",
-                "schema": {
-                  "examples": [
-                    "\"4\""
-                  ],
-                  "type": "string"
-                }
-              }
-            }
+            "description": "The requested resource was not found."
           },
           "409": {
             "content": {
@@ -13610,13 +13804,13 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Delete Comment Pin",
+        "summary": "Delete a comment pin and its thread",
         "tags": [
           "Comment pins"
         ]
       },
       "patch": {
-        "description": "Replace the plain-text content of a comment pin.",
+        "description": "Update the world-space position, scene object association, or first note of an active comment pin. Omit fields to keep them unchanged; set scene_object_id to null to clear the association. An assigned scene object must belong to this project. The pin and its messages keep their IDs. Use the reviewed project revision in If-Match.",
         "operationId": "updateCommentPin",
         "parameters": [
           {
@@ -13730,7 +13924,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Update Comment Pin",
+        "summary": "Edit a comment pin",
         "tags": [
           "Comment pins"
         ]
@@ -13783,7 +13977,7 @@
             }
           },
           "401": {
-            "description": "Valid editor session or operator-approved local agent API key required."
+            "description": "Valid editor session or self-issued local client API key required."
           },
           "404": {
             "description": "Project or pin not found."
@@ -13808,10 +14002,10 @@
         "tags": [
           "Comment pins"
         ],
-        "x-camera-path-auth": "approved-local-agent"
+        "x-camera-path-auth": "self-issued-local-client"
       },
       "post": {
-        "description": "Append a message and optional private annotation. Approved local-agent replies are attributed to the agent and do not send owner events. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
+        "description": "Append a message and optional private screenshot to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
         "operationId": "appendCommentThreadMessage",
         "parameters": [
           {
@@ -13877,7 +14071,7 @@
             }
           },
           "401": {
-            "description": "Valid editor session or operator-approved local agent API key required."
+            "description": "Valid editor session or self-issued local client API key required."
           },
           "404": {
             "content": {
@@ -13935,10 +14129,374 @@
         "tags": [
           "Comment pins"
         ],
-        "x-camera-path-auth": "approved-local-agent"
+        "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/messages/{message_id}": {
+      "delete": {
+        "description": "Delete the named reply or solution from the active pin and revoke access to its screenshot. Removing the current solution reopens the pin. Delete the pin instead to remove its first note. Requires If-Match and a destructive grant for keys. An earlier submission receipt cannot recreate the deleted message.",
+        "operationId": "deleteCommentThreadMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete a comment thread message",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      },
+      "patch": {
+        "description": "Edit the text of the named message in this active pin. Editing the first message also changes the public first-note projection; editing a reply never changes it. The message ID, original author and screenshot are unchanged. Requires If-Match.",
+        "operationId": "updateCommentThreadMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentThreadMessageUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadSubmission"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit a comment thread message",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/messages/{message_id}/annotation": {
+      "delete": {
+        "description": "Remove the attachment from the named active message and revoke access to the screenshot and its thumbnail. The message and pin are unchanged. Requires If-Match and a destructive grant for keys.",
+        "operationId": "removeCommentAnnotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove a private screenshot from a comment message",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      },
       "get": {
         "description": "Read the saved private PNG. Project, pin, and message must match the Library screenshot's owner. Set thumbnail=true for the reduced PNG.",
         "operationId": "getCommentAnnotationImage",
@@ -13994,7 +14552,7 @@
             "description": "Successful Response"
           },
           "401": {
-            "description": "Valid editor session or operator-approved local agent API key required."
+            "description": "Valid editor session or self-issued local client API key required."
           },
           "404": {
             "description": "No screenshot in the requested project, pin, and message scope."
@@ -14022,7 +14580,143 @@
         "tags": [
           "Comment pins"
         ],
-        "x-camera-path-auth": "approved-local-agent"
+        "x-camera-path-auth": "self-issued-local-client"
+      },
+      "post": {
+        "description": "Store one annotated PNG and its thumbnail as a private Library screenshot on the named active message. This accepts image data, not an existing Library asset ID. Requires If-Match; remove an existing screenshot before attaching another.",
+        "operationId": "attachCommentAnnotation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentAnnotationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentThreadSubmission"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "413": {
+            "description": "The comment request exceeds 9 MiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          },
+          "502": {
+            "description": "Private image storage is unavailable; no partial submission is saved."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Attach a private screenshot to a comment message",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow": {
@@ -14109,7 +14803,7 @@
             }
           },
           "401": {
-            "description": "Valid editor session or operator-approved local agent API key required."
+            "description": "Valid editor session or self-issued local client API key required."
           },
           "404": {
             "content": {
@@ -14161,7 +14855,7 @@
         "tags": [
           "Comment pins"
         ],
-        "x-camera-path-auth": "approved-local-agent"
+        "x-camera-path-auth": "self-issued-local-client"
       }
     },
     "/api/v1/projects/{project_id}/cover": {

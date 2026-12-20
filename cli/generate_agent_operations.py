@@ -10,6 +10,8 @@ DESTINATION = ROOT / "cli/src/camera_path_cli/agent_operations.json"
 CLIENT_RESOURCES = ("/projects", "/jobs", "/library", "/profile/settings")
 APPROVED_LOCAL_AGENT = "approved-local-agent"
 LOCAL_AGENT_401 = "Valid editor session or operator-approved local agent API key required."
+LOCAL_COMMENT_CLIENT = "self-issued-local-client"
+LOCAL_COMMENT_CLIENT_401 = "Valid editor session or self-issued local client API key required."
 
 
 def operation_auth(operation: dict) -> str:
@@ -22,6 +24,8 @@ def operation_auth(operation: dict) -> str:
     if security == [{"HTTPBearer": []}]:
         if marker == APPROVED_LOCAL_AGENT and denial == LOCAL_AGENT_401:
             return APPROVED_LOCAL_AGENT
+        if marker == LOCAL_COMMENT_CLIENT and denial == LOCAL_COMMENT_CLIENT_401:
+            return LOCAL_COMMENT_CLIENT
         if "x-camera-path-auth" not in operation:
             if denial == "Valid editor JWT required.":
                 return "editor"
@@ -53,8 +57,8 @@ def generate() -> str:
                 "path": resource[1:],
                 "summary": operation["summary"],
             }
-            if auth == APPROVED_LOCAL_AGENT:
-                command["auth"] = APPROVED_LOCAL_AGENT
+            if auth in {APPROVED_LOCAL_AGENT, LOCAL_COMMENT_CLIENT}:
+                command["auth"] = auth
             for parameter in operation.get("parameters", []):
                 location, key = parameter["in"], parameter["name"]
                 if location == "path":

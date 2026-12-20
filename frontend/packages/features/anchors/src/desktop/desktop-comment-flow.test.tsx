@@ -54,7 +54,7 @@ const mock = vi.hoisted(() => ({
   events: null as SceneEvents | null,
 }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
-  useAuth: () => ({ canEdit: mock.canEdit }),
+  useAuth: () => ({ canEdit: mock.canEdit, userId: "editor-id" }),
 }));
 vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
   useCommentPins: () => ({ data: { status: 200, data: pins } }),
@@ -72,6 +72,8 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
           created_at: null,
           edited_at: null,
           is_solution: false,
+          author_id: null,
+          attachments: [],
         },
       ],
     };

@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import logging
 import secrets
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -32,6 +33,13 @@ DUMMY_HASH = PASSWORD_HASH.hash(uuid4().hex)
 MIN_EDITOR_PASSWORD_LENGTH = 8
 MAX_EDITOR_PASSWORD_LENGTH = 1024
 TEMPORARY_PASSWORD_TTL = 24 * 60 * 60
+
+
+@dataclass(frozen=True)
+class EditorPrincipal:
+    user_id: str
+    username: str
+    session_id: str
 
 
 class AuthService:
@@ -377,6 +385,10 @@ class AuthService:
         return await self.deliver(challenge_id, recipient, code, digest, binding)
 
     async def principal(self, token: str | None) -> tuple[str, str]:
+        principal = await self.editor_principal(token)
+        return principal.username, principal.session_id
+
+    async def editor_principal(self, token: str | None) -> EditorPrincipal:
         if not token:
             raise self.unauthorized()
         try:
@@ -406,7 +418,7 @@ class AuthService:
                 or active.expires_at <= datetime.now(UTC).timestamp()
             ):
                 raise self.unauthorized()
-        return editor.username, active.id
+        return EditorPrincipal(editor.user_id, editor.username, active.id)
 
     async def logout(self, token: str) -> None:
         _, session_id = await self.principal(token)

@@ -85,8 +85,10 @@ async def test_password_is_only_a_challenge_and_code_is_single_use(email_app):
         )
         token = verify.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
-        assert (await client.get("/api/v1/auth/session", headers=headers)).json() == {
-            "username": EMAIL
+        identity = (await client.get("/api/v1/auth/session", headers=headers)).json()
+        assert identity == {
+            "username": EMAIL,
+            "user_id": (await service.editor_principal(token)).user_id,
         }
         assert (
             await client.post(
@@ -115,6 +117,7 @@ async def test_password_change_requires_session_and_current_password_without_otp
         assert (
             await client.post(CHANGE, headers=headers, json={**payload, "new_password": PASSWORD})
         ).status_code == 400
+        original_session = (await client.get("/api/v1/auth/session", headers=headers)).json()
         responses = await asyncio.gather(
             client.post(CHANGE, headers=headers, json=payload),
             client.post(CHANGE, headers=headers, json=payload),
@@ -126,7 +129,7 @@ async def test_password_change_requires_session_and_current_password_without_otp
             await client.get(
                 "/api/v1/auth/session", headers={"Authorization": f"Bearer {replacement}"}
             )
-        ).json() == {"username": EMAIL}
+        ).json() == original_session
         assert len(mailbox.messages) == 1
         for retired in ("request", "complete"):
             assert (

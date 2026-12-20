@@ -8,10 +8,7 @@ from camera_path.persistence.records import Base
 
 class CommentMessageRecord(Base):
     __tablename__ = "comment_messages"
-    __table_args__ = (
-        Index("ix_comment_messages_pin_sequence", "pin_id", "sequence"),
-        Index("ux_comment_messages_gateway_origin", "pin_id", "gateway_origin", unique=True),
-    )
+    __table_args__ = (Index("ix_comment_messages_pin_sequence", "pin_id", "sequence"),)
 
     sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
     id: Mapped[str] = mapped_column(Text, unique=True)
@@ -22,9 +19,10 @@ class CommentMessageRecord(Base):
     is_solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     author_kind: Mapped[str | None] = mapped_column(Text)
     scene_view: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
-    gateway_origin: Mapped[str | None] = mapped_column(Text)
-    gateway_order: Mapped[int | None] = mapped_column(BigInteger)
-    gateway_started: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Historical display slots may differ from the original insertion order.
+    display_sequence: Mapped[int | None] = mapped_column(Integer)
+    # Historical attribution survives deletion/recreation of the editor account.
+    author_id: Mapped[str | None] = mapped_column(Text)
 
 
 class CommentSubmissionRecord(Base):

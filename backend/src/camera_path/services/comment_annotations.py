@@ -20,10 +20,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from camera_path.persistence.comment_annotations import (
     COMMENT_ANNOTATION_PREFIX,
     CommentAnnotationRecord,
+    CommentMessageAttachmentRecord,
     is_comment_annotation,
 )
+from camera_path.persistence.comment_threads import CommentMessageRecord
 from camera_path.persistence.enums import LibraryAssetStatus
-from camera_path.persistence.records import LibraryAssetFileRecord, LibraryAssetRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    LibraryAssetFileRecord,
+    LibraryAssetRecord,
+)
 from camera_path.services.io import blocking_io
 from camera_path.services.library_import_journal import LibraryImportJournal
 from camera_path.services.library_metadata import LibraryError
@@ -83,6 +89,10 @@ class CommentAnnotation(CommentAnnotationReplay):
     thumbnail_url: str
 
 
+class CommentAttachment(CommentAnnotation):
+    kind: Literal["screenshot"]
+
+
 def annotation_image_url(owner: CommentAnnotationRecord, *, thumbnail: bool = False) -> str:
     assert owner.project_id is not None
     project, pin, message = (
@@ -92,11 +102,10 @@ def annotation_image_url(owner: CommentAnnotationRecord, *, thumbnail: bool = Fa
     return f"{url}?thumbnail=true" if thumbnail else url
 
 
-def to_annotation(owner: CommentAnnotationRecord | None) -> CommentAnnotation | None:
-    if owner is None:
-        return None
-    return CommentAnnotation(
+def to_attachment(owner: CommentAnnotationRecord) -> CommentAttachment:
+    return CommentAttachment(
         **owner.replay,
+        kind="screenshot",
         library_asset_id=owner.asset_id,
         image_url=annotation_image_url(owner),
         thumbnail_url=annotation_image_url(owner, thumbnail=True),
@@ -199,6 +208,9 @@ class CommentAnnotations:
             replay=staged.replay,
         )
         session.add(owner)
+        # Flush the message and Library metadata before inserting their FK link.
+        await session.flush()
+        session.add(CommentMessageAttachmentRecord(message_id=message, asset_id=owner.asset_id))
         return owner
 
     async def image(self, project: str, pin: str, message: str, *, thumbnail: bool) -> bytes:
@@ -207,11 +219,33 @@ class CommentAnnotations:
                 await session.execute(
                     select(LibraryAssetRecord.object_key, LibraryAssetRecord.thumbnail_key)
                     .join(CommentAnnotationRecord)
+                    .outerjoin(
+                        CommentPinRecord,
+                        (CommentPinRecord.id == CommentAnnotationRecord.pin_id)
+                        & (CommentPinRecord.project_id == CommentAnnotationRecord.project_id),
+                    )
+                    .outerjoin(
+                        CommentMessageRecord,
+                        (CommentMessageRecord.id == CommentAnnotationRecord.message_id)
+                        & (CommentMessageRecord.pin_id == CommentPinRecord.id),
+                    )
+                    .outerjoin(
+                        CommentMessageAttachmentRecord,
+                        (CommentMessageAttachmentRecord.message_id == CommentMessageRecord.id)
+                        & (
+                            CommentMessageAttachmentRecord.asset_id
+                            == CommentAnnotationRecord.asset_id
+                        ),
+                    )
                     .where(
                         CommentAnnotationRecord.project_id == project,
                         CommentAnnotationRecord.pin_id == pin,
                         CommentAnnotationRecord.message_id == message,
                         LibraryAssetRecord.status == LibraryAssetStatus.READY,
+                        # The Library still serves its original after pin deletion or
+                        # for an archive-only snapshot, but live messages need a link.
+                        CommentMessageRecord.id.is_(None)
+                        | CommentMessageAttachmentRecord.asset_id.is_not(None),
                     )
                 )
             ).one_or_none()

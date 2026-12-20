@@ -21,8 +21,8 @@ import { MobilePointSheet } from "./mobile-point-sheet";
 export function MobilePointOverlay() {
   const mobile = useMobileScene();
   const orbit = useCameraState().cameraMode === "orbit";
-  const { canEdit, username } = useAuth();
-  const owner = canEdit ? (username ?? "") : null;
+  const { canEdit, userId } = useAuth();
+  const owner = canEdit ? userId : null;
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();

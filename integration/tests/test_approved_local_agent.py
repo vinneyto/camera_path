@@ -2,11 +2,8 @@
 
 import json
 import os
-import secrets
 import socket
-import sqlite3
 import tempfile
-from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -108,19 +105,8 @@ def test_approved_local_key_edits_projects_and_transfers_library_assets(editor, 
 def test_local_agent_thread_auth_attribution_and_replays(editor, provision, request):
     b = editor
     raw, attachment = request.getfixturevalue("capture")
-    project = b.project("Opted-in disposable scene")
+    project = b.project("Disposable scene")
     unrelated = b.project("Unrelated scene")
-    b.stop()
-    b.env["CAMERA_PATH_COMMENT_EVENTS"] = json.dumps(
-        {
-            "editor_username": b.email,
-            # Leave the private peer socket absent: exercise durable Gateway
-            # admission without starting Hermes or contacting another service.
-            "gateway_socket": str(b.directory / "comment.sock"),
-            "gateway_peer_key": secrets.token_hex(32),
-        }
-    )
-    b.start()
     seeded = project.mutate(
         "POST",
         CREATE,
@@ -142,15 +128,6 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     reply = note("Agent reply")
     assert "author_kind" not in seeded["message"]
 
-    def outbox_messages():
-        with closing(sqlite3.connect(b.directory / "db.sqlite3")) as conn:
-            rows = conn.execute(
-                "SELECT message_id,version FROM comment_event_outbox ORDER BY project_revision"
-            ).fetchall()
-            assert all(version == 4 for _, version in rows)
-            return [message_id for message_id, _ in rows]
-
-    assert outbox_messages() == [seeded["message"]["id"]]
     local_standard = provision(approved=False)
     _, ordinary = issue(b, "agent")
     _, destructive = issue(b, "agent", allow_destructive=True)
@@ -161,13 +138,15 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
         ordinary,
         destructive,
         worker,
-        local_standard,
     ):
         as_key(b, denied, "GET", thread, 401)
         as_key(b, denied, "GET", image, 401)
         as_key(b, denied, "PUT", workflow, 401, etag=old_tag, json=start)
         as_key(b, denied, "POST", thread, 401, etag=old_tag, json=reply)
         as_key(b, denied, "POST", converter, 401, etag=old_tag, json={})
+    as_key(b, local_standard, "GET", thread)
+    as_key(b, local_standard, "GET", image)
+    as_key(b, local_standard, "POST", converter, 401, etag=old_tag, json={})
     assert project.get().headers["etag"] == old_tag
 
     approved = provision(approved=True)
@@ -181,7 +160,7 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     as_key(b, approved, "GET", "/api/v1/auth/session", 401)
     as_key(b, approved, "POST", "/api/v1/auth/change-password", 401, json={})
     as_key(b, approved, "GET", "/api/v1/inference/status", 401)
-    as_key(b, approved, "POST", project.path + CREATE, 401, etag=old_tag, json={})
+    as_key(b, approved, "POST", project.path + CREATE, 422, etag=old_tag, json={})
     as_key(b, approved, "PATCH", f"/projects/{project.id}", 401, json={"name": "Legacy alias"})
     assert as_key(b, approved, "GET", LIBRARY).json() == []
     as_key(b, approved, "GET", annotation_asset, 404)
@@ -222,7 +201,6 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
         saved.json()["message"],
         owner_saved.json()["message"],
     ]
-    assert outbox_messages() == [seeded["message"]["id"], owner_saved.json()["message"]["id"]]
     assert b.request("GET", project.path + PINS, auth=False).json()[0]["text"] == "Editor note"
 
     # The generated CLI uses the same canonical binary path and preserves the private reply.
@@ -234,8 +212,9 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     catalog = cli(b, config, "operations")
     assert catalog.returncode == 0
     operations = json.loads(catalog.stdout)
-    assert operations["getCommentAnnotationImage"]["auth"] == "approved-local-agent"
-    assert "createCommentThread" not in operations
+    assert operations["getCommentAnnotationImage"]["auth"] == "self-issued-local-client"
+    assert operations["createCommentThread"]["auth"] == "self-issued-local-client"
+    assert operations["convertSceneMarker"]["auth"] == "approved-local-agent"
     binary = cli(
         b,
         config,
@@ -260,7 +239,6 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     )
     solved = as_key(b, approved, "GET", thread).json()["messages"][-1]
     assert solved["author_kind"] == "local_agent" and solved["is_solution"]
-    assert outbox_messages() == [seeded["message"]["id"], owner_saved.json()["message"]["id"]]
     archived = as_key(
         b,
         approved,
@@ -291,14 +269,14 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     b.start()
     messages = as_key(b, approved, "GET", thread).json()["messages"]
     assert messages[1] == saved.json()["message"] and messages[-1] == solved
-    assert outbox_messages() == [seeded["message"]["id"], owner_saved.json()["message"]["id"]]
 
     # Issuer with no grant retires this exact key's elevation, even before revocation.
     with (
         tempfile.TemporaryDirectory(prefix="cp-key-", dir=os.environ.get("TMPDIR")) as tmp,
         issuer(b, Path(tmp) / "k.sock", os.geteuid()),
     ):
-        as_key(b, approved, "GET", thread, 401)
+        as_key(b, approved, "GET", thread)
+        as_key(b, approved, "POST", converter, 401, etag=restored.headers["etag"], json={})
         as_key(b, approved, "POST", "/api/v1/jobs", 422, json={})
     b.request("DELETE", f"{KEYS}/{managed['id']}", 204)
     assert not any(row["id"] == managed["id"] for row in b.request("GET", KEYS).json())

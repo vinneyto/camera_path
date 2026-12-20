@@ -1,4 +1,5 @@
 "use client";
+import { getEditorSession } from "@camera-path/api/client/generated/client";
 import { ApiError, orvalFetch } from "@camera-path/api/client/orval-fetch";
 import type {
   ChallengeResponse,
@@ -19,6 +20,7 @@ interface AuthContextValue {
   canEdit: boolean;
   loading: boolean;
   username: string | null;
+  userId: string | null;
   error: Error | null;
   pending: boolean;
   challenge: ChallengeResponse | null;
@@ -41,10 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     queryKey: SESSION_KEY,
     queryFn: async ({ signal }) => {
       try {
-        const response = await orvalFetch<{ data: { username: string } }>(
-          "/api/v1/auth/session",
-          { method: "GET", signal },
-        );
+        const response = await getEditorSession({ signal });
         return response.data;
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) return null;
@@ -57,11 +56,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const editor = session.isError ? null : (session.data?.username ?? null);
-  const previousEditor = useRef(editor);
+  const userId = session.isError ? null : (session.data?.user_id ?? null);
+  const previousEditor = useRef({ editor, userId });
   useLayoutEffect(() => {
     const previous = previousEditor.current;
-    previousEditor.current = editor;
-    if (previous === null || previous === editor) return;
+    previousEditor.current = { editor, userId };
+    if (
+      previous.editor === null ||
+      (previous.editor === editor && previous.userId === userId)
+    )
+      return;
     // Drop old authenticated caches, including requests in flight. Public
     // Library queries have separate keys and never send a session cookie.
     queryClient.removeQueries({
@@ -69,9 +73,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         typeof meta?.commentThreadProjectId === "string" ||
         (meta?.privateLibrary === true &&
           Array.isArray(queryKey[1]) &&
-          queryKey[1][1] === previous),
+          queryKey[1][1] === previous.editor),
     });
-  }, [editor, queryClient]);
+  }, [editor, userId, queryClient]);
 
   useEffect(() => {
     const expire = () => {
@@ -193,6 +197,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         canEdit: editor !== null,
         loading: session.isPending,
         username: session.data?.username ?? null,
+        userId,
         error: error ?? session.error,
         pending,
         challenge,

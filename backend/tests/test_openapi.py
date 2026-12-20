@@ -222,7 +222,7 @@ async def test_versioned_errors_follow_error_response_schema(app) -> None:
     assert body["field_errors"][0]["location"] == ["body", "name"]
 
 
-def test_approved_local_agent_auth_is_explicit_and_limited_to_project_data(app) -> None:
+def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
     operations = {
         op["operationId"]: op
         for routes in app.openapi()["paths"].values()
@@ -232,10 +232,31 @@ def test_approved_local_agent_auth_is_explicit_and_limited_to_project_data(app) 
         name for name, op in operations.items()
         if op.get("x-camera-path-auth") == "approved-local-agent"
     }
-    assert approved == {
-        "convertSceneMarker", "getCommentThread", "getCommentAnnotationImage",
-        "appendCommentThreadMessage", "setCommentThreadWorkflow",
+    assert approved == {"convertSceneMarker"}
+    comment_clients = {
+        name for name, op in operations.items()
+        if op.get("x-camera-path-auth") == "self-issued-local-client"
     }
+    assert comment_clients == {
+        "getCommentThread", "getCommentAnnotationImage", "createCommentThread",
+        "appendCommentThreadMessage", "setCommentThreadWorkflow", "updateCommentThreadMessage",
+        "deleteCommentThreadMessage", "attachCommentAnnotation", "removeCommentAnnotation",
+    }
+    assert {name for name in comment_clients if "403" in operations[name]["responses"]} == {
+        "deleteCommentThreadMessage", "removeCommentAnnotation",
+    }
+    for name in comment_clients:
+        op = operations[name]
+        assert op["security"] == [{"HTTPBearer": []}]
+        assert op["description"]
+        assert op["responses"]["401"]["description"] == (
+            "Valid editor session or self-issued local client API key required."
+        )
+        if name not in {"getCommentThread", "getCommentAnnotationImage"}:
+            assert next(p for p in op["parameters"] if p["name"] == "If-Match")["required"]
+            assert "428" in op["responses"]
+            success = next(value for code, value in op["responses"].items() if code.startswith("2"))
+            assert "ETag" in success["headers"]
     for name in approved:
         assert operations[name]["security"] == [{"HTTPBearer": []}]
         assert operations[name]["responses"]["401"]["description"] == (
@@ -245,7 +266,7 @@ def test_approved_local_agent_auth_is_explicit_and_limited_to_project_data(app) 
         assert operations[name]["responses"]["401"]["description"] == (
             "Valid editor session or agent API key required."
         )
-    for name in ("createCommentThread", "changeEditorPassword", "createApiKey"):
+    for name in ("changeEditorPassword", "createApiKey"):
         assert operations[name]["responses"]["401"]["description"] == "Valid editor JWT required."
 
 

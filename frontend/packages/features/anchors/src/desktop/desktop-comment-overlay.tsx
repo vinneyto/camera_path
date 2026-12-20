@@ -24,8 +24,8 @@ import { useCommentSubmission } from "../comments/use-comment-submission";
 
 export function DesktopCommentOverlay() {
   const mobile = useMobileScene();
-  const { canEdit, username } = useAuth();
-  const owner = canEdit ? (username ?? "") : null;
+  const { canEdit, userId } = useAuth();
+  const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(

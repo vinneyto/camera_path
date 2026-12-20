@@ -7,5 +7,6 @@
  */
 
 export interface SessionResponse {
+  user_id: string;
   username: string;
 }

@@ -5,9 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from starlette.requests import HTTPConnection
 
 from camera_path.services.api_keys import (
     API_KEY_PREFIX,
+    AgentKeyPrincipal,
     ApprovedLocalAgent,
     require_destructive_permission,
 )
@@ -15,6 +17,7 @@ from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
     AuthService,
+    EditorPrincipal,
 )
 from camera_path.services.authentik_editor import BINDING_COOKIE
 from camera_path.services.second_factor import SecondFactorChannel
@@ -30,24 +33,36 @@ def get_auth_service(request: Request) -> AuthService:
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
+async def require_editor_actor(
+    service: AuthServiceDep, credentials: Credentials
+) -> EditorPrincipal:
+    return await service.editor_principal(credentials.credentials if credentials else None)
+
+
+EditorActor = Annotated[EditorPrincipal, Depends(require_editor_actor)]
+
+
 async def require_editor(service: AuthServiceDep, credentials: Credentials) -> str:
-    username, _ = await service.principal(credentials.credentials if credentials else None)
-    return username
+    return (await require_editor_actor(service, credentials)).username
 
 
-async def require_client(
+async def require_client_actor(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> bool:
+) -> AgentKeyPrincipal | EditorPrincipal:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        allow_destructive = await request.app.state.api_key_service.agent_allows_destructive(
-            credentials.credentials
-        )
+        actor = await request.app.state.api_key_service.agent_principal(credentials.credentials)
         endpoint = request.scope.get("endpoint")
         if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
-            require_destructive_permission(allow_destructive)
-        return allow_destructive
-    await require_editor(service, credentials)
-    return True
+            require_destructive_permission(actor.allow_destructive)
+        return actor
+    return await require_editor_actor(service, credentials)
+
+
+ClientActor = Annotated[AgentKeyPrincipal | EditorPrincipal, Depends(require_client_actor)]
+
+
+async def require_client(actor: ClientActor) -> bool:
+    return actor.allow_destructive if isinstance(actor, AgentKeyPrincipal) else True
 
 
 ClientDestructivePermission = Annotated[bool, Depends(require_client)]
@@ -55,14 +70,46 @@ ClientDestructivePermission = Annotated[bool, Depends(require_client)]
 
 async def require_project_data_actor(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> str | ApprovedLocalAgent:
+) -> EditorPrincipal | ApprovedLocalAgent:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
         return await request.app.state.api_key_service.approved_local_agent(credentials.credentials)
-    return await require_editor(service, credentials)
+    return await require_editor_actor(service, credentials)
 
 
-ProjectDataActor = Annotated[str | ApprovedLocalAgent, Depends(require_project_data_actor)]
+ProjectDataActor = Annotated[
+    EditorPrincipal | ApprovedLocalAgent, Depends(require_project_data_actor)
+]
 
+
+async def require_comment_client(
+    request: Request, service: AuthServiceDep, credentials: Credentials
+) -> EditorPrincipal | ApprovedLocalAgent:
+    return await authenticate_comment_client(
+        request,
+        service,
+        credentials.credentials if credentials else None,
+        destructive=request.method == "DELETE",
+    )
+
+
+async def authenticate_comment_client(
+    connection: HTTPConnection,
+    service: AuthService,
+    token: str | None,
+    *,
+    destructive: bool = False,
+) -> EditorPrincipal | ApprovedLocalAgent:
+    """The same credential policy for private comment REST reads and subscriptions."""
+    if token and token.startswith(API_KEY_PREFIX):
+        return await connection.app.state.api_key_service.local_comment_client(
+            token, destructive=destructive
+        )
+    return await service.editor_principal(token)
+
+
+CommentClientActor = Annotated[
+    EditorPrincipal | ApprovedLocalAgent, Depends(require_comment_client)
+]
 
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
 
@@ -85,6 +132,12 @@ def project_data_authenticated(endpoint: Endpoint) -> Endpoint:
     return endpoint
 
 
+def comment_client_authenticated(endpoint: Endpoint) -> Endpoint:
+    """Allow an editor or self-issued local key for this comment operation only."""
+    endpoint.__requires_comment_client__ = True
+    return endpoint
+
+
 def destructive_client_operation(endpoint: Endpoint) -> Endpoint:
     endpoint.__destructive__ = True
     return client_authenticated(endpoint)
@@ -96,12 +149,17 @@ class AuthenticatedRoute(APIRoute):
     def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
         policies = {
             "__requires_client__": (
-                require_client, "Valid editor session or agent API key required."
+                require_client,
+                "Valid editor session or agent API key required.",
             ),
             "__requires_editor__": (require_editor, "Valid editor JWT required."),
             "__requires_project_data_actor__": (
                 require_project_data_actor,
                 "Valid editor session or operator-approved local agent API key required.",
+            ),
+            "__requires_comment_client__": (
+                require_comment_client,
+                "Valid editor session or self-issued local client API key required.",
             ),
         }
         declared = [value for marker, value in policies.items() if getattr(endpoint, marker, False)]
@@ -123,10 +181,15 @@ class AuthenticatedRoute(APIRoute):
                     **(kwargs.get("openapi_extra") or {}),
                     "x-camera-path-auth": "approved-local-agent",
                 }
-            if auth is require_client and (
-                "DELETE" in (kwargs.get("methods") or ())
-                or getattr(endpoint, "__destructive__", False)
-            ):
+            if auth is require_comment_client:
+                kwargs["openapi_extra"] = {
+                    **(kwargs.get("openapi_extra") or {}),
+                    "x-camera-path-auth": "self-issued-local-client",
+                }
+            if (
+                auth in {require_client, require_comment_client}
+                and "DELETE" in (kwargs.get("methods") or ())
+            ) or (auth is require_client and getattr(endpoint, "__destructive__", False)):
                 kwargs["responses"][403] = {
                     "description": "Destructive permission required for agent keys."
                 }
@@ -176,6 +239,7 @@ def request_source(request: Request) -> str:
 
 class SessionResponse(BaseModel):
     username: str
+    user_id: str
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
@@ -330,10 +394,10 @@ async def resend(
     response_model=SessionResponse,
     operation_id="getEditorSession",
     summary="Read the editor session",
-    description="Validate the JWT and return the editor name.",
+    description="Validate the JWT and return the editor name and stable user ID.",
 )
-async def current_session(username: Annotated[str, Depends(require_editor)]) -> SessionResponse:
-    return SessionResponse(username=username)
+async def current_session(actor: EditorActor) -> SessionResponse:
+    return SessionResponse(username=actor.username, user_id=actor.user_id)
 
 
 @router.post(

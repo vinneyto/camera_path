@@ -59,12 +59,12 @@ or the named timeline commands. Upload commands accept optional metadata from
 that return bytes include `getChatAttachmentContent`, `getJobImage` and
 `streamJobStatus`.
 
-`convertSceneMarker`, `getCommentThread`, `getCommentAnnotationImage`,
-`setCommentThreadWorkflow` and `appendCommentThreadMessage` are marked
-`approved-local-agent` in `operations`. They require an active local issuer key with the
-operator's destructive grant; an editor-issued API key cannot use them. Fetch a thread with
-`--with-etag` before changing it, and reuse the same key, message ID, payload and original or
-current ETag for a reply retry. `getCommentAnnotationImage` writes the PNG to stdout.
+Private comment thread, workflow and annotation operations are marked `self-issued-local-client`
+in `operations`. They require an active local issuer key; an editor-issued API key cannot use
+them. Message and screenshot deletes additionally require the operator's destructive grant.
+`convertSceneMarker` remains `approved-local-agent` and always needs that grant. Fetch a thread
+with `--with-etag` before changing it, and reuse the same key, client message ID, payload and
+original or current ETag for a reply retry. `getCommentAnnotationImage` writes the PNG to stdout.
 
 When the OpenAPI contract changes, rebuild the catalogue from the repository
 root with `python cli/generate_agent_operations.py`.
