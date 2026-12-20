@@ -6,7 +6,7 @@ import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Pencil, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import {
   useEffectEvent,
   useLayoutEffect,
@@ -64,7 +64,8 @@ export function DesktopCommentThread({
   const blocksSend =
     Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
   const incompleteAnnotation =
-    !attempt && annotating && annotation.strokes.length === 0;
+    !attempt &&
+    ((annotating && !annotation.frame) || Boolean(annotation.draft));
   const shouldSkipFocus = useEffectEvent(isSaveHandoff);
 
   useLayoutEffect(() => {
@@ -169,8 +170,7 @@ export function DesktopCommentThread({
         <DesktopAnnotationLayer
           panelSide={panel.side}
           frame={annotation.frame}
-          strokes={annotation.strokes}
-          setStrokes={annotation.setStrokes}
+          annotation={annotation}
           locked={Boolean(attempt)}
           onClose={closeAnnotation}
         />
@@ -228,8 +228,8 @@ export function DesktopCommentThread({
           actions={[
             {
               id: "annotate",
-              label: "Draw on scene",
-              icon: <Pencil className="size-4" />,
+              label: "Screenshot",
+              icon: <Camera className="size-4" />,
               onClick: startAnnotation,
               disabled: Boolean(
                 attempt || annotation.frame || annotation.capturing,

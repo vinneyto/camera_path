@@ -1380,11 +1380,11 @@
             "type": "integer"
           },
           "strokes": {
+            "description": "Freehand strokes in draw order; empty for a clean screenshot.",
             "items": {
               "$ref": "#/components/schemas/CommentStroke"
             },
             "maxItems": 128,
-            "minItems": 1,
             "title": "Strokes",
             "type": "array"
           },
@@ -1478,11 +1478,11 @@
             "type": "integer"
           },
           "strokes": {
+            "description": "Freehand strokes in draw order; empty for a clean screenshot.",
             "items": {
               "$ref": "#/components/schemas/CommentStroke"
             },
             "maxItems": 128,
-            "minItems": 1,
             "title": "Strokes",
             "type": "array"
           },
@@ -1576,11 +1576,11 @@
             "type": "integer"
           },
           "strokes": {
+            "description": "Freehand strokes in draw order; empty for a clean screenshot.",
             "items": {
               "$ref": "#/components/schemas/CommentStroke"
             },
             "maxItems": 128,
-            "minItems": 1,
             "title": "Strokes",
             "type": "array"
           },

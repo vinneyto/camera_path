@@ -1,12 +1,12 @@
 "use client";
 
-import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
-import { X } from "lucide-react";
+import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import {
   AnnotationCanvas,
   type AnnotationCanvasProps,
 } from "../comments/annotation-canvas";
+import { AnnotationToolbar } from "../comments/annotation-toolbar";
 import { getPointSheetViewport } from "./get-point-sheet-viewport";
 
 export function MobileAnnotationLayer({
@@ -78,18 +78,14 @@ export function MobileAnnotationLayer({
             className="pointer-events-none absolute inset-0 shadow-[inset_0_0_12px_#ff3e8670]"
           />
         </div>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label="Close annotation"
-          className="absolute top-2 right-2 size-10 rounded-full border border-border/50 bg-background/80 shadow"
-          onPointerDown={(event) => event.preventDefault()}
-          disabled={sending}
-          onClick={onClose}
-        >
-          <X aria-hidden="true" className="size-4" />
-        </Button>
+        <AnnotationToolbar
+          annotation={canvas.annotation}
+          locked={canvas.locked || sending}
+          touchInput
+          className="absolute top-2 right-2 flex gap-1"
+          closeDisabled={sending}
+          onClose={onClose}
+        />
       </div>
     </div>
   );
