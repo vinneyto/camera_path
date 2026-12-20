@@ -263,6 +263,36 @@ it("does not dispatch a reviewed write after observing a newer revision or losin
   }
 });
 
+it("hides a revoked reviewed preview while letting its accepted write reconcile", async () => {
+  const test = await setup();
+  const changed: SceneObject = { ...original, position: [3, 4, 5] };
+  let draft!: ReturnType<typeof test.result.current.interaction.beginReviewed>;
+  let done!: Promise<unknown>;
+  act(() => {
+    draft = test.result.current.interaction.beginReviewed(
+      original.id,
+      original,
+    );
+    done = draft.commit(changed, {
+      revision: 3,
+      expected: changed,
+      assertCurrent() {},
+    });
+  });
+  await waitFor(() => expect(test.requests).toHaveLength(1));
+  act(() => draft.cancel());
+  expect(test.result.current.interaction.preview).toBeNull();
+  expect(test.result.current.interaction.pending).toBe(true);
+  expect(test.result.current.models.data?.data).toEqual([original]);
+  await act(async () => {
+    test.complete(true);
+    await done;
+  });
+  expect(test.requests).toHaveLength(1);
+  expect(test.result.current.interaction.preview).toBeNull();
+  expect(test.result.current.models.data?.data).toEqual([changed]);
+});
+
 it("reports accepted but unverifiable when readback no longer has the reviewed transform", async () => {
   const test = await setup();
   const changed: SceneObject = { ...original, position: [3, 4, 5] };

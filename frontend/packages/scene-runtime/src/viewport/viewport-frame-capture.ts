@@ -36,7 +36,7 @@ export class ViewportFrameCapture {
     finish: (capture?: Capture, frame?: PresentedSceneFrame) => void;
   };
   private connection?: { invalidate: () => void; disconnect: () => void };
-  private connectionObservers = new Set<(connected: boolean) => void>();
+  private sessionObservers = new Set<(connected: boolean) => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -47,16 +47,25 @@ export class ViewportFrameCapture {
   }
 
   restore() {
+    if (this.failure === undefined) return;
     this.failure = undefined;
+    this.notifyRendererSession();
     this.connection?.invalidate();
   }
 
-  observeConnection(listener: (connected: boolean) => void) {
-    this.connectionObservers.add(listener);
+  /** Connections and graphics loss/restoration delimit browser handle lifetimes. */
+  observeRendererSession(listener: (connected: boolean) => void) {
+    this.sessionObservers.add(listener);
     listener(this.connection !== undefined);
     return () => {
-      this.connectionObservers.delete(listener);
+      this.sessionObservers.delete(listener);
     };
+  }
+
+  private notifyRendererSession() {
+    this.sessionObservers.forEach((listener) =>
+      listener(this.connection !== undefined),
+    );
   }
 
   connect(invalidate: () => void) {
@@ -68,19 +77,19 @@ export class ViewportFrameCapture {
         if (this.connection !== connection) return;
         this.connection = undefined;
         this.renderedFrame = undefined;
-        this.connectionObservers.forEach((listener) => listener(false));
+        this.notifyRendererSession();
         this.waiters.forEach((finish) => finish());
         this.pending?.finish();
       },
     };
     this.connection = connection;
-    this.connectionObservers.forEach((listener) => listener(true));
+    this.notifyRendererSession();
     if (this.waiters.size) invalidate();
     return connection.disconnect;
   }
 
   recordView(view: CommentSceneView | undefined) {
-    if (!this.connection) return;
+    if (!this.connection || this.failure !== undefined) return;
     this.renderedFrame = view
       ? { sequence: ++this.sequence, sceneView: view }
       : undefined;
@@ -91,10 +100,12 @@ export class ViewportFrameCapture {
   }
 
   fail(error: string) {
+    if (this.failure !== undefined) return;
     this.failure = error;
-    this.recordView(undefined);
+    this.renderedFrame = undefined;
     this.waiters.forEach((finish) => finish());
     this.pending?.finish();
+    this.notifyRendererSession();
   }
 
   readFrame(): PresentedSceneFrame | undefined {

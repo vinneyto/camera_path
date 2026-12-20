@@ -214,10 +214,48 @@ test("uses the exact presented metadata for PNG and rejects renderer mismatch an
   expect(api.getStatus()).toMatchObject({ renderer: "webgpu", state: "error" });
   await expect(api.capture()).rejects.toThrow(/Expected webgl/);
   frameCapture.recordView(view);
-  const pending = api.waitForFrame();
+  const pending = api.capture();
   frameCapture.fail("Device lost");
-  await expect(pending).rejects.toThrow("Device lost");
-  expect(api.getStatus()).toMatchObject({ state: "error", renderer: null });
+  await expect(pending).rejects.toThrow(/no longer active/);
+  expect(() => api.getStatus()).toThrow(/no longer active/);
+  expect(target.editor?.getStatus()).toMatchObject({
+    state: "error",
+    error: "Device lost",
+  });
+  unmount();
+});
+
+test("context loss irreversibly revokes operations without changing the renderer connection", async () => {
+  const { api, frameCapture, unmount } = mount();
+  frameCapture.recordView(view);
+  const pendingFrame = api.waitForFrame().catch((error: unknown) => error);
+  const pendingCopy = api.capture().catch((error: unknown) => error);
+  frameCapture.fail("Context lost");
+  const unavailable = target.editor!;
+  expect(unavailable).not.toBe(api);
+  expect(unavailable.getStatus()).toMatchObject({ state: "error" });
+  frameCapture.fail("Context lost");
+  expect(target.editor).toBe(unavailable);
+  frameCapture.recordView(view);
+  expect(frameCapture.readFrame()).toBeUndefined();
+  frameCapture.restore();
+  const fresh = target.editor!;
+  expect(fresh).not.toBe(unavailable);
+  expect(fresh.getStatus().state).toBe("loading");
+  expect(() => api.getCamera()).toThrow(/no longer active/);
+  expect(() => unavailable.getCamera()).toThrow(/no longer active/);
+  const restored = fresh.ready();
+  frameCapture.recordView(view);
+  await expect(restored).resolves.toMatchObject({
+    sequence: 2,
+    renderer: "webgl",
+  });
+  expect(await pendingFrame).toMatchObject({
+    message: expect.stringMatching(/no longer active/),
+  });
+  expect(await pendingCopy).toMatchObject({
+    message: expect.stringMatching(/no longer active/),
+  });
   unmount();
 });
 

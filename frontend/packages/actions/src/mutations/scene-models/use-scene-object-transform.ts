@@ -60,8 +60,15 @@ export function useSceneObjectTransform() {
       setPreview({ id: current.id, transform });
   }
   function discard(current: Draft) {
-    if (session.current !== current || current.saving) return;
-    session.current = null;
+    if (session.current !== current) {
+      // The reviewed lease releases its tool after validating the result.
+      if (current.reviewed && current.ownsTool()) finishObjectTransform();
+      return;
+    }
+    if (current.saving && !current.reviewed) return;
+    // A revoked review no longer owns pixels or the tool. A dispatched write
+    // still owns the mutation slot until canonical reconciliation completes.
+    if (!current.saving) session.current = null;
     setPreview(null);
     setReviewing(false);
     if (current.ownsTool()) finishObjectTransform();
@@ -96,7 +103,7 @@ export function useSceneObjectTransform() {
     } finally {
       if (session.current === current) {
         session.current = null;
-        if (current.ownsTool()) finishObjectTransform();
+        if (!current.reviewed && current.ownsTool()) finishObjectTransform();
         setPreview(null);
         setPending(false);
         setReviewing(false);

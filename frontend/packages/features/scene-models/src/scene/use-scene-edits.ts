@@ -162,7 +162,7 @@ export function useSceneEdits({
               },
             });
             // A request sent before revocation may already have committed; never retry it.
-            lifetime.assertWritable();
+            assertContext();
             return structuredClone(object);
           } finally {
             release();

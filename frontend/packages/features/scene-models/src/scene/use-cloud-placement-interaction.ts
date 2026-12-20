@@ -38,7 +38,7 @@ export function useCloudPlacementInteraction({
   clouds: SceneObject[];
 }) {
   const { pendingCloud, cancel } = useCloudPlacement();
-  const { canPointerPlaceCloud } = useEditorActions();
+  const { canPointerPlaceCloud, captureSceneEditTool } = useEditorActions();
   const pointerAllowed = () =>
     pendingCloud !== null && canPointerPlaceCloud(pendingCloud);
   const [preview, setPreview] = useState<PlacementPreview | null>(null);
@@ -87,6 +87,7 @@ export function useCloudPlacementInteraction({
       Number(v.toFixed(4)),
     ) as Vec3;
     const previousIds = new Set(clouds.map((cloud) => cloud.id));
+    const ownsTool = reviewed ? captureSceneEditTool() : null;
     // Reviewed placement transfers the preview to the exact returned ID.
     if (!reviewed) setPlaced({ ...committed, previousIds });
     let created: boolean | SceneObject = false;
@@ -98,7 +99,7 @@ export function useCloudPlacementInteraction({
             assetFileId: asset.primary_file_id,
           })
         : onPlace(asset.id, expected.position));
-      if (reviewed && typeof created === "object")
+      if (ownsTool?.() && typeof created === "object")
         setPlaced({ ...committed, previousIds, savedId: created.id });
       return created;
     } finally {
