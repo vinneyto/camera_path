@@ -72,6 +72,8 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
           created_at: null,
           edited_at: null,
           is_solution: false,
+          author_id: null,
+          attachments: [],
         },
       ],
     };

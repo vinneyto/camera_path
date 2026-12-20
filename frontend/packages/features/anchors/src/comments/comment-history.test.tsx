@@ -19,6 +19,8 @@ it("distinguishes only approved agent messages, without changing history order o
     created_at: null,
     edited_at: null,
     is_solution: false,
+    author_id: null,
+    attachments: [],
     ...extra,
   });
   const thread: CommentThread = {

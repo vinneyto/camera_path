@@ -1463,7 +1463,7 @@ export const getGetEditorSessionUrl = () => {
 }
 
 /**
- * Validate the JWT and return the editor name.
+ * Validate the JWT and return the editor name and stable user ID.
  * @summary Read the editor session
  */
 export const getEditorSession = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getEditorSessionResponse> => {
@@ -12210,7 +12210,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message and optional private annotation. Approved local-agent replies are attributed to the agent and do not send owner events. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
+ * Append a message and optional private screenshot. Authorship is derived from the authenticated editor or key owner. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,

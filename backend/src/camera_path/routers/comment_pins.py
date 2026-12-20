@@ -6,11 +6,12 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
+    ClientActor,
+    EditorActor,
     ProjectDataActor,
     authenticated,
     client_authenticated,
     project_data_authenticated,
-    require_editor,
 )
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
 from camera_path.routers.dependencies import (
@@ -18,7 +19,6 @@ from camera_path.routers.dependencies import (
     PreconditionRequiredError,
     parse_if_match,
 )
-from camera_path.services.api_keys import ApprovedLocalAgent
 from camera_path.services.comment_annotations import MAX_ANNOTATED_REQUEST_BYTES
 from camera_path.services.comment_pins import (
     CommentPin,
@@ -27,6 +27,7 @@ from camera_path.services.comment_pins import (
     CommentPinUpdate,
 )
 from camera_path.services.comment_threads import (
+    CommentActor,
     CommentThread,
     CommentThreadCreate,
     CommentThreadMessageCreate,
@@ -98,7 +99,6 @@ def required_revision(if_match: Annotated[str | None, Header(alias="If-Match")] 
 
 Threads = Annotated[CommentThreads, Depends(get_thread_service)]
 ThreadRevision = Annotated[int, Depends(required_revision)]
-EditorUsername = Annotated[str, Depends(require_editor)]
 THREAD_SUBMISSION_ERRORS = {
     **MUTATION_ERROR_RESPONSES,
     413: {"description": "The comment request exceeds 9 MiB."},
@@ -168,9 +168,10 @@ async def create_comment_pin(
     response: Response,
     service: Service,
     _guard: MutationGuard,
+    actor: ClientActor,
 ) -> CommentPin:
     pin, revision = await service.create(
-        project_id, parse_if_match(request.headers["If-Match"]), data
+        project_id, parse_if_match(request.headers["If-Match"]), data, author_id=actor.user_id
     )
     set_revision_etag(response, revision)
     return pin
@@ -288,7 +289,7 @@ async def create_comment_thread(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
-    editor: EditorUsername,
+    editor: EditorActor,
 ) -> CommentThreadSubmission:
     return await submit_thread(project_id, None, data, response, threads, expected, editor)
 
@@ -297,8 +298,8 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a message and optional private annotation. Approved local-agent replies "
-    "are attributed to the agent and do not send owner events. Retry as the same actor with the "
+    description="Append a message and optional private screenshot. Authorship is derived from "
+    "the authenticated editor or key owner. Retry as the same actor with the "
     "identical body, client_message_id and original or current If-Match.",
     status_code=201,
     responses=THREAD_SUBMISSION_ERRORS,
@@ -351,12 +352,10 @@ async def submit_thread(
     response: Response,
     threads: CommentThreads,
     expected: int,
-    actor: str | ApprovedLocalAgent,
+    actor: CommentActor,
 ) -> CommentThreadSubmission:
     try:
-        submitted, revision = await threads.submit(
-            project_id, pin_id, expected, data, actor=actor
-        )
+        submitted, revision = await threads.submit(project_id, pin_id, expected, data, actor=actor)
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error
     set_revision_etag(response, revision)

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from camera_path.services.api_keys import (
     API_KEY_PREFIX,
+    AgentKeyPrincipal,
     ApprovedLocalAgent,
     require_destructive_permission,
 )
@@ -15,6 +16,7 @@ from camera_path.services.auth import (
     MAX_EDITOR_PASSWORD_LENGTH,
     MIN_EDITOR_PASSWORD_LENGTH,
     AuthService,
+    EditorPrincipal,
 )
 from camera_path.services.authentik_editor import BINDING_COOKIE
 from camera_path.services.second_factor import SecondFactorChannel
@@ -30,24 +32,36 @@ def get_auth_service(request: Request) -> AuthService:
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
+async def require_editor_actor(
+    service: AuthServiceDep, credentials: Credentials
+) -> EditorPrincipal:
+    return await service.editor_principal(credentials.credentials if credentials else None)
+
+
+EditorActor = Annotated[EditorPrincipal, Depends(require_editor_actor)]
+
+
 async def require_editor(service: AuthServiceDep, credentials: Credentials) -> str:
-    username, _ = await service.principal(credentials.credentials if credentials else None)
-    return username
+    return (await require_editor_actor(service, credentials)).username
 
 
-async def require_client(
+async def require_client_actor(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> bool:
+) -> AgentKeyPrincipal | EditorPrincipal:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        allow_destructive = await request.app.state.api_key_service.agent_allows_destructive(
-            credentials.credentials
-        )
+        actor = await request.app.state.api_key_service.agent_principal(credentials.credentials)
         endpoint = request.scope.get("endpoint")
         if request.method == "DELETE" or getattr(endpoint, "__destructive__", False):
-            require_destructive_permission(allow_destructive)
-        return allow_destructive
-    await require_editor(service, credentials)
-    return True
+            require_destructive_permission(actor.allow_destructive)
+        return actor
+    return await require_editor_actor(service, credentials)
+
+
+ClientActor = Annotated[AgentKeyPrincipal | EditorPrincipal, Depends(require_client_actor)]
+
+
+async def require_client(actor: ClientActor) -> bool:
+    return actor.allow_destructive if isinstance(actor, AgentKeyPrincipal) else True
 
 
 ClientDestructivePermission = Annotated[bool, Depends(require_client)]
@@ -55,13 +69,15 @@ ClientDestructivePermission = Annotated[bool, Depends(require_client)]
 
 async def require_project_data_actor(
     request: Request, service: AuthServiceDep, credentials: Credentials
-) -> str | ApprovedLocalAgent:
+) -> EditorPrincipal | ApprovedLocalAgent:
     if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
         return await request.app.state.api_key_service.approved_local_agent(credentials.credentials)
-    return await require_editor(service, credentials)
+    return await require_editor_actor(service, credentials)
 
 
-ProjectDataActor = Annotated[str | ApprovedLocalAgent, Depends(require_project_data_actor)]
+ProjectDataActor = Annotated[
+    EditorPrincipal | ApprovedLocalAgent, Depends(require_project_data_actor)
+]
 
 
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
@@ -96,7 +112,8 @@ class AuthenticatedRoute(APIRoute):
     def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
         policies = {
             "__requires_client__": (
-                require_client, "Valid editor session or agent API key required."
+                require_client,
+                "Valid editor session or agent API key required.",
             ),
             "__requires_editor__": (require_editor, "Valid editor JWT required."),
             "__requires_project_data_actor__": (
@@ -176,6 +193,7 @@ def request_source(request: Request) -> str:
 
 class SessionResponse(BaseModel):
     username: str
+    user_id: str
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
@@ -330,10 +348,10 @@ async def resend(
     response_model=SessionResponse,
     operation_id="getEditorSession",
     summary="Read the editor session",
-    description="Validate the JWT and return the editor name.",
+    description="Validate the JWT and return the editor name and stable user ID.",
 )
-async def current_session(username: Annotated[str, Depends(require_editor)]) -> SessionResponse:
-    return SessionResponse(username=username)
+async def current_session(actor: EditorActor) -> SessionResponse:
+    return SessionResponse(username=actor.username, user_id=actor.user_id)
 
 
 @router.post(

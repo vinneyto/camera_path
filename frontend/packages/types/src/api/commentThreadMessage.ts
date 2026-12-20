@@ -6,10 +6,15 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CommentAnnotation } from './commentAnnotation';
+import type { CommentAttachment } from './commentAttachment';
 import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessage {
   annotation?: CommentAnnotation | null;
+  /** @maxItems 1 */
+  attachments: CommentAttachment[];
+  /** Verified user ID; null for unknown authors. */
+  author_id: string | null;
   /** Present for approved local-agent messages; otherwise omitted. */
   author_kind?: 'local_agent' | null;
   created_at: number | null;

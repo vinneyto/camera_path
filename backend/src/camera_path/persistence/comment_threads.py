@@ -21,6 +21,8 @@ class CommentMessageRecord(Base):
     scene_view: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))
     # Historical display slots may differ from the original insertion order.
     display_sequence: Mapped[int | None] = mapped_column(Integer)
+    # Historical attribution survives deletion/recreation of the editor account.
+    author_id: Mapped[str | None] = mapped_column(Text)
 
 
 class CommentSubmissionRecord(Base):

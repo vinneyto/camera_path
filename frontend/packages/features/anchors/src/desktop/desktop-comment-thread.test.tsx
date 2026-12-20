@@ -81,6 +81,8 @@ function message(id: string, text: string): CommentThreadMessage {
     created_at: null,
     edited_at: null,
     is_solution: false,
+    author_id: null,
+    attachments: [],
   };
 }
 

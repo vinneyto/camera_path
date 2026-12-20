@@ -65,6 +65,8 @@ export * from './commentAnnotation';
 export * from './commentAnnotationCreate';
 export * from './commentAnnotationCreateNdcDepth';
 export * from './commentAnnotationNdcDepth';
+export * from './commentAttachment';
+export * from './commentAttachmentNdcDepth';
 export * from './commentPin';
 export * from './commentPinCreate';
 export * from './commentPinUpdate';

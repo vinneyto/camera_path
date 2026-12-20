@@ -52,15 +52,16 @@ its first message; editing the pin edits that same message, without touching any
 | Route | Authorization | Body | Response |
 | --- | --- | --- | --- |
 | `GET /{pin_id}/thread` | Editor or approved local agent | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | Editor only | `{position, text, client_message_id, scene_object_id?, annotation?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | Editor or approved local agent | `{text, client_message_id, annotation?}` | `201 {pin, message}` |
+| `POST /thread` | Editor only | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | Editor or approved local agent | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | Editor or approved local agent | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 
-Every message has `{id, text, created_at, edited_at, is_solution, annotation}`. Timestamps are Unix milliseconds;
-the original time of a migrated first note is unknown. Replies by an approved local agent have
-`author_kind: "local_agent"`; its solutions and notes created by collapsing standalone anchors
-carry the same attribution. Other messages keep their existing shape. The API does not
-expose a key ID or host UID on messages.
+Every message has `{id, text, created_at, edited_at, is_solution, author_id, attachments, annotation}`.
+`author_id` is the verified editor or key owner's stable user ID (`GET /api/v1/auth/session`
+returns `user_id`); it is `null` for unknown historical authors. Editing text does not change
+authorship. Timestamps are Unix milliseconds; the original time of a migrated first note is
+unknown. Replies, solutions and standalone-anchor notes from an approved local agent retain
+the compatibility `author_kind: "local_agent"` flag. The API does not expose a key ID or host UID.
 Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
 return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
 the identical normalized payload and the original or current ETag, using the same actor (the
@@ -77,10 +78,13 @@ preserves the pin and its thread; moving the instance does not move the world-sp
 
 #### Private desktop annotation (version 1)
 
-Submit `annotation` with a normal nonempty message. Omission and `null` are equivalent and
-preserve old receipt digests. The same transaction saves the message, screenshot's Library
-record and replay metadata. Never pre-upload to `/library/uploads` or supply an existing asset
-ID. Freeze the complete draft and PNG for retry: on a lost response, reuse the same UUID,
+Submit `attachments` with zero or one annotation object and a normal nonempty message. The
+legacy `annotation` object is an alternate input, not a second attachment. Both shapes use the
+same receipt digest. In responses `attachments` is always an array; its screenshot has
+`kind: "screenshot"` and the same replay metadata, private Library ID and authenticated image
+paths as the legacy `annotation` projection. The message, Library record and attachment link
+commit together. Never pre-upload to `/library/uploads` or supply an existing asset ID.
+Freeze the complete draft and PNG for retry: on a lost response, reuse the same UUID,
 bytes, metadata and original `If-Match`. On `revision_conflict`, refresh the thread/project
 and retry the unchanged payload with the current ETag if still appropriate. A changed payload
 with an already-used UUID is `409`. No failed upload may be retried as text-only implicitly.

@@ -10,6 +10,11 @@ import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessageCreate {
   annotation?: CommentAnnotationCreate | null;
+  /**
+     * Optional private screenshot.
+     * @maxItems 1
+     */
+  attachments?: CommentAnnotationCreate[];
   client_message_id: string;
   scene_view?: CommentSceneView | null;
   /**

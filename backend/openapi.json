@@ -1517,6 +1517,111 @@
         "title": "CommentAnnotationCreate",
         "type": "object"
       },
+      "CommentAttachment": {
+        "additionalProperties": false,
+        "properties": {
+          "css_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Height",
+            "type": "number"
+          },
+          "css_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 8192.0,
+            "title": "Css Width",
+            "type": "number"
+          },
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "kind": {
+            "const": "screenshot",
+            "title": "Kind",
+            "type": "string"
+          },
+          "library_asset_id": {
+            "title": "Library Asset Id",
+            "type": "string"
+          },
+          "ndc_depth": {
+            "enum": [
+              "minus_one_to_one",
+              "zero_to_one"
+            ],
+            "title": "Ndc Depth",
+            "type": "string"
+          },
+          "projection_matrix": {
+            "description": "Column-major view-to-clip matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Projection Matrix",
+            "type": "array"
+          },
+          "raster_height": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Height",
+            "type": "integer"
+          },
+          "raster_width": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 4096.0,
+            "title": "Raster Width",
+            "type": "integer"
+          },
+          "strokes": {
+            "items": {
+              "$ref": "#/components/schemas/CommentStroke"
+            },
+            "maxItems": 128,
+            "minItems": 1,
+            "title": "Strokes",
+            "type": "array"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          },
+          "view_matrix": {
+            "description": "Column-major world-to-view matrix.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "View Matrix",
+            "type": "array"
+          }
+        },
+        "required": [
+          "version",
+          "css_width",
+          "css_height",
+          "raster_width",
+          "raster_height",
+          "view_matrix",
+          "projection_matrix",
+          "ndc_depth",
+          "strokes",
+          "library_asset_id",
+          "image_url",
+          "thumbnail_url",
+          "kind"
+        ],
+        "title": "CommentAttachment",
+        "type": "object"
+      },
       "CommentPin": {
         "additionalProperties": false,
         "properties": {
@@ -1788,6 +1893,15 @@
               }
             ]
           },
+          "attachments": {
+            "description": "Optional private screenshot.",
+            "items": {
+              "$ref": "#/components/schemas/CommentAnnotationCreate"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
+          },
           "client_message_id": {
             "format": "uuid",
             "title": "Client Message Id",
@@ -1859,6 +1973,26 @@
               }
             ]
           },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentAttachment"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Verified user ID; null for unknown authors.",
+            "title": "Author Id"
+          },
           "author_kind": {
             "anyOf": [
               {
@@ -1923,7 +2057,9 @@
           "text",
           "created_at",
           "edited_at",
-          "is_solution"
+          "is_solution",
+          "author_id",
+          "attachments"
         ],
         "title": "CommentThreadMessage",
         "type": "object"
@@ -1940,6 +2076,15 @@
                 "type": "null"
               }
             ]
+          },
+          "attachments": {
+            "description": "Optional private screenshot.",
+            "items": {
+              "$ref": "#/components/schemas/CommentAnnotationCreate"
+            },
+            "maxItems": 1,
+            "title": "Attachments",
+            "type": "array"
           },
           "client_message_id": {
             "format": "uuid",
@@ -5956,13 +6101,18 @@
       },
       "SessionResponse": {
         "properties": {
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          },
           "username": {
             "title": "Username",
             "type": "string"
           }
         },
         "required": [
-          "username"
+          "username",
+          "user_id"
         ],
         "title": "SessionResponse",
         "type": "object"
@@ -7246,7 +7396,7 @@
     },
     "/api/v1/auth/session": {
       "get": {
-        "description": "Validate the JWT and return the editor name.",
+        "description": "Validate the JWT and return the editor name and stable user ID.",
         "operationId": "getEditorSession",
         "responses": {
           "200": {
@@ -13811,7 +13961,7 @@
         "x-camera-path-auth": "approved-local-agent"
       },
       "post": {
-        "description": "Append a message and optional private annotation. Approved local-agent replies are attributed to the agent and do not send owner events. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
+        "description": "Append a message and optional private screenshot. Authorship is derived from the authenticated editor or key owner. Retry as the same actor with the identical body, client_message_id and original or current If-Match.",
         "operationId": "appendCommentThreadMessage",
         "parameters": [
           {

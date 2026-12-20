@@ -23,8 +23,20 @@ class CommentAnnotationRecord(Base):
     )
     # SET NULL makes project deletion an immediate access revocation with a durable cleanup record.
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"))
-    # Pin/message IDs survive comment-to-anchor archiving and restoration. Library originals
-    # survive pin deletion, independently of the thread, until the project itself is deleted.
+    # Historical download locator, not message ownership. Library originals remain
+    # accessible to the editor until the project is deleted, even after pin deletion.
     pin_id: Mapped[str] = mapped_column(Text)
     message_id: Mapped[str] = mapped_column(Text)
     replay: Mapped[dict] = mapped_column(JSON)
+
+
+class CommentMessageAttachmentRecord(Base):
+    __tablename__ = "comment_message_attachments"
+
+    # One screenshot per message for now. Removing a message drops only its link.
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("comment_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    asset_id: Mapped[str] = mapped_column(
+        ForeignKey("comment_annotations.asset_id", ondelete="CASCADE"), unique=True
+    )

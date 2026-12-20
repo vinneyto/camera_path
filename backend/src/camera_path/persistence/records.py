@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import uuid4
 
 from sqlalchemy import (
     JSON,
@@ -371,7 +372,6 @@ class CommentPinRecord(ProjectChildRecord, Base):
         mapped_column("position_y", Float, nullable=False),
         mapped_column("position_z", Float, nullable=False),
     )
-    text: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[CommentThreadStatus] = mapped_column(
         enum_column(CommentThreadStatus, "ck_comment_pins_status"),
         server_default=CommentThreadStatus.NOT_IN_PROGRESS.value,
@@ -642,6 +642,8 @@ class EditorRecord(Base):
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     credential_version: Mapped[str] = mapped_column(Text, nullable=False)
     temporary_password_expires_at: Mapped[int | None] = mapped_column(Integer)
+    # The login slot ID is fixed; this ID identifies this account across credential changes.
+    user_id: Mapped[str] = mapped_column(Text, default=lambda: str(uuid4()))
 
 
 class EditorRecreationRecord(Base):
