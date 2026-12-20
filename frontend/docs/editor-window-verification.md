@@ -11,3 +11,19 @@
 - 32 focused Vitest cases passed across the editor session, native canvas selection, hover, anchor colliders, and desktop Escape. This includes first-hit occlusion, revocation of the port, covered/out-of-bounds/background distinctions and authorization before anchor activation. Type checking and package boundaries passed.
 - Isolated WebGL Chromium at DPR 1.5 mounted the real project providers, `EditorWindow`, `SceneSelectEffect`, native renderer capture and editor actions. Test geometry included two overlapping placements and a clickable anchor target. For both an editor and a guest over fixture HTTP reads, a real mouse click and `selectAt()` selected the same rendered object; the nearest hit changed when the foreground object was hidden. Background cleared selection; an outside point did not. The editor could insert an anchor chat reference without sending chat; the guest could pick the anchor but not activate it or start a comment. A foreign placement ID was rejected for a comment draft, clearing did not dismiss an open draft, and the previous handle could not select after switching projects. Both browser sessions issued zero non-GET requests. This fixture did not mount the comment composer or submit an actual mutation.
 - The revised full harness asserts zero project mutations before normal **Send comment**, a single 201 POST with the expected `If-Match`, and exact backend readback. The bounded WebGL attempt exited 124 before completing a test. `backend/.venv/browser-receipts/picking/test_editor_window_browser0/next-editor.log:4–7` logged readiness in 5.6 seconds and then `/projects/[projectId]` compilation, with no route result. This is not a full Next, WebGPU, or persistence pass for this checkpoint.
+
+## Placement and transform drafts
+
+- 48 focused Vitest cases passed across editor lifetime, editor actions, placement interaction/raycast, native selection, scene hierarchy, transform mutations, and mesh placement targets. This includes revocation at dispatch, observed revision changes before dispatch, and a 200 response whose readback no longer matches the review. Type checking, scoped lint, package boundaries and generated module-map freshness passed.
+- The isolated WebGL Chromium fixture (SwiftShader, DPR 1.5) mounted the real `SceneContents`, camera, grid, scene-model slots and `EditorWindow`; its reads and writes went through real HTTP to the disposable backend. The test hit a cube face and the grid, verified the rendered GLB preview and shape restoration on cancel, and proved pointer taps / draft changes alone did not write. The browser issued exactly one POST (201), one transform PATCH (200) and one stale-revision PATCH (409). A separate HTTP client read the exact two final placements, including the GLB Library file and `[2, 0, 0]` position and the original cube's `[-1, 0.25, 0]` position, normalized rotation and `[1.5, 2, 0.5]` scale. Competing tool, guest and old-project draft/handle attempts did not write; the second project was unchanged.
+- No full Next, WebGPU, Gaussian asset browser-placement or merged history-preview run was made for this slice. The WebGL fixture uses the existing renderer and actual feature owners with only those slots; it does not exercise Next routing or the production proxy. When history preview lands, test both a retained draft while historic and the same retained draft after returning to live view.
+
+With frontend dependencies (including the lockfile's esbuild), backend dependencies, and installed Chromium:
+
+```sh
+PYTHONPATH=integration/tests CP_TEST_EDITOR_SCENE_EDITS=1 \
+  backend/.venv/bin/python -m pytest -p conftest -c integration/pyproject.toml \
+  frontend/scripts/test_editor_scene_edits.py -s
+```
+
+Set `CP_EDITOR_CHROMIUM_PATH` if Playwright's default Chromium build is absent. The process caps the bundler threads, Node heap and browser runtime, and uses the integration fixture's temporary SQLite database and Library directory.

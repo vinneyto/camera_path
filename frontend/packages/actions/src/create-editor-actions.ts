@@ -149,11 +149,12 @@ export function createEditorActions(store: EditorStoreApi) {
       return () => store.getState().tool === tool;
     },
     watchSceneEditContext: (check: () => void) => store.subscribe(check),
-    isCurrentCloudPlacement: (asset: LibraryAsset) => {
+    canPointerPlaceCloud: (asset: LibraryAsset) => {
       const { tool, camera, playback } = store.getState();
       return (
         tool.activeTool === "cloud" &&
         tool.pendingCloud === asset &&
+        !tool.explicitPlacementConfirmation &&
         camera.cameraMode === "orbit" &&
         !playback.playing
       );
@@ -221,6 +222,9 @@ export function createEditorActions(store: EditorStoreApi) {
         tool: {
           activeTool,
           pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
+          ...(activeTool === "cloud" && state.tool.explicitPlacementConfirmation
+            ? { explicitPlacementConfirmation: true as const }
+            : {}),
         },
         mobilePointSelection: null,
         ...(activeTool &&
@@ -333,11 +337,20 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { mobilePointSelection: { kind: "comment", id } }
           : state,
       ),
-    startCloudPlacement: (asset: LibraryAsset) => {
+    startCloudPlacement: (
+      asset: LibraryAsset,
+      { explicitConfirmation = false } = {},
+    ) => {
       const pendingCloud = { ...asset };
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },
-        tool: { activeTool: "cloud", pendingCloud },
+        tool: {
+          activeTool: "cloud",
+          pendingCloud,
+          ...(explicitConfirmation
+            ? { explicitPlacementConfirmation: true as const }
+            : {}),
+        },
         mobilePointSelection: null,
         desktopCommentDraft: null,
         sceneInteraction: {
@@ -351,6 +364,13 @@ export function createEditorActions(store: EditorStoreApi) {
       }));
       return pendingCloud;
     },
+    cancelCloudPlacement: (asset?: LibraryAsset) =>
+      store.setState((state) =>
+        state.tool.activeTool === "cloud" &&
+        (asset === undefined || state.tool.pendingCloud === asset)
+          ? { tool: { activeTool: null, pendingCloud: null } }
+          : state,
+      ),
     resetPlayback: () =>
       store.setState({
         playback: { elapsed: 0, pathPosition: 0, playing: false },

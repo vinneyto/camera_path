@@ -84,10 +84,13 @@ export function useSceneObjectActions(explicitProjectId?: string) {
             headers: { "If-Match": `"${review.revision}"` },
             body: JSON.stringify(
               add
-                ? {
+                ? ({
                     library_asset_id: action.assetId,
-                    position: action.position,
-                  }
+                    library_asset_file_id: review.assetFileId,
+                    // Library defaults and selected files can change independently
+                    // of the reviewed project revision. Write the reviewed pose.
+                    ...review.expected,
+                  } satisfies SceneObjectCreate)
                 : action.changes,
             ),
           },
@@ -106,6 +109,7 @@ export function useSceneObjectActions(explicitProjectId?: string) {
             result.data.project_id !== projectId ||
             !saved ||
             saved.project_id !== projectId ||
+            saved.parent_id !== result.data.parent_id ||
             (add
               ? saved.library_asset_id !== action.assetId ||
                 result.data.library_asset_id !== action.assetId ||

@@ -2,7 +2,7 @@ import { raycastPlacementSurfaces } from "@camera-path/scene-runtime/picking/ray
 import { canvasPointToClient } from "@camera-path/scene-runtime/interaction/canvas-point-to-client";
 import type { CanvasCssPoint } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { Raycaster, Vector2 } from "three";
 import type { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 
@@ -11,18 +11,21 @@ export function useCloudPlacementRaycast(
   placement: ReturnType<typeof useCloudPlacementInteraction>,
 ) {
   const { gl, camera, scene } = useThree();
-  const [raycaster] = useState(() => {
-    const value = new Raycaster();
-    value.layers.enableAll();
-    return value;
-  });
-  const [pointer] = useState(() => new Vector2());
+  const picker = useRef<{ raycaster: Raycaster; pointer: Vector2 } | null>(
+    null,
+  );
   const canvas = gl.domElement;
   function hit(
     event: { clientX: number; clientY: number },
     rect = canvas.getBoundingClientRect(),
   ) {
     if (rect.width === 0 || rect.height === 0) return null;
+    if (!picker.current) {
+      const raycaster = new Raycaster();
+      raycaster.layers.enableAll();
+      picker.current = { raycaster, pointer: new Vector2() };
+    }
+    const { raycaster, pointer } = picker.current;
     pointer.set(
       ((event.clientX - rect.left) / rect.width) * 2 - 1,
       (-(event.clientY - rect.top) / rect.height) * 2 + 1,

@@ -28,6 +28,7 @@ export type CameraMode = "orbit" | "trajectory";
 export interface ToolState {
   readonly activeTool: EditorTool | null;
   readonly pendingCloud: LibraryAsset | null;
+  readonly explicitPlacementConfirmation?: true;
 }
 export interface PlaybackState {
   /** @minimum 0 */

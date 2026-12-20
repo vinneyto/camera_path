@@ -29,7 +29,6 @@ export interface PlacementPreview {
 export function useCloudPlacementInteraction({
   onPlace,
   clouds,
-  pointerAllowed = () => true,
 }: {
   onPlace: (
     assetId: string,
@@ -37,10 +36,11 @@ export function useCloudPlacementInteraction({
     review?: SceneObjectReview,
   ) => Promise<boolean | SceneObject>;
   clouds: SceneObject[];
-  pointerAllowed?: () => boolean;
 }) {
   const { pendingCloud, cancel } = useCloudPlacement();
-  const { isCurrentCloudPlacement } = useEditorActions();
+  const { canPointerPlaceCloud } = useEditorActions();
+  const pointerAllowed = () =>
+    pendingCloud !== null && canPointerPlaceCloud(pendingCloud);
   const [preview, setPreview] = useState<PlacementPreview | null>(null);
   const placementIdentity = useRef<{
     asset: LibraryAsset;
@@ -116,14 +116,9 @@ export function useCloudPlacementInteraction({
   } = usePointerTap({
     movementThreshold: 5,
     onTap: (hit: SceneSurfaceHit) => {
-      if (
-        pendingCloud === null ||
-        !pointerAllowed() ||
-        !isCurrentCloudPlacement(pendingCloud)
-      )
-        return;
+      if (pendingCloud === null || !canPointerPlaceCloud(pendingCloud)) return;
       void confirm(pendingCloud, hit).catch(() => {});
-      cancel();
+      cancel(pendingCloud);
       setPreview(null);
       placementIdentity.current = null;
     },

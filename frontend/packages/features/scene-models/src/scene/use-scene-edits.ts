@@ -29,7 +29,6 @@ export function useSceneEdits({
   isReady,
   isBusy,
   writable,
-  pointerLock,
 }: {
   models: ReturnType<typeof useSceneModels>["data"];
   placement: ReturnType<typeof useCloudPlacementInteraction>;
@@ -38,12 +37,11 @@ export function useSceneEdits({
   isReady(id: string): boolean;
   isBusy: boolean;
   writable: boolean;
-  pointerLock: { current: (() => boolean) | null };
 }) {
   const { sceneEdits } = useViewportServices();
   const projectId = useProjectId();
   const actions = useEditorActions();
-  const { start, pendingCloud } = useCloudPlacement();
+  const { start, cancel, pendingCloud } = useCloudPlacement();
   const { canEdit, userId, pending: authPending } = useAuth();
   const catalog = useLibraryCatalog();
 
@@ -133,7 +131,6 @@ export function useSceneEdits({
       });
       lifetime.signal.addEventListener("abort", release, { once: true });
       return {
-        ownsTool,
         assertPreview() {
           assertCurrent();
           if (committing)
@@ -186,12 +183,10 @@ export function useSceneEdits({
           throw new Error(
             "Choose a ready, loaded GLB, PLY or SOG Library asset.",
           );
-        const pending = start(asset);
+        const pending = start(asset, { explicitConfirmation: true });
         const draft = lease(lifetime, "cloud", revision, () => {
-          pointerLock.current = null;
-          if (draft.ownsTool()) actions.setActiveTool(null);
+          cancel(pending);
         });
-        pointerLock.current = draft.ownsTool;
         let hit: ReturnType<typeof show> | null = null;
         return Object.freeze({
           move(point: Parameters<typeof raycast>[0]) {
@@ -302,7 +297,7 @@ export function useSceneEdits({
     actions,
     authPending,
     canEdit,
-    pointerLock,
+    cancel,
     projectId,
     sceneEdits,
     start,

@@ -59,10 +59,8 @@ export function SceneModels() {
   const surfaceEvents = useSurfaceEvents();
   const action = useSceneObjectActionMutation();
   const transform = useSceneObjectTransform();
-  const pointerLock = useRef<(() => boolean) | null>(null);
   const placement = useCloudPlacementInteraction({
     clouds,
-    pointerAllowed: () => !pointerLock.current?.(),
     onPlace: async (assetId, position, review) => {
       if (action.isPending || !canEdit || playing || mode !== "orbit")
         return false;
@@ -93,7 +91,6 @@ export function SceneModels() {
     isReady: (id) => ready.current.has(id),
     isBusy: action.isPending,
     writable: services.canEdit && services.interactive && !services.viewer,
-    pointerLock,
   });
   const errorMessages = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
