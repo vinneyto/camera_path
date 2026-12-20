@@ -80,15 +80,19 @@ export async function verifyAnchorPlacement({
     position[2],
   ]);
   const glyph = pin.locator("[data-marker-glyph]");
-  await page.waitForFunction(() =>
-    document.querySelector("[data-marker-glyph=anchor]"),
-  );
-  const rect = await pin.boundingBox();
-  const expected = await page.evaluate(
-    (point) => window.projectPoint(point),
-    reviewed.position,
-  );
-  assert.ok(Math.abs(rect.y + rect.height / 2 - (box.y + expected.y)) < 3);
+  await page.waitForFunction((point) => {
+    const rect = document
+      .querySelector("[data-marker-glyph=anchor]")
+      ?.closest("button")
+      ?.getBoundingClientRect();
+    const canvas = document.querySelector("canvas").getBoundingClientRect();
+    return (
+      rect &&
+      Math.abs(
+        rect.y + rect.height / 2 - (canvas.y + window.projectPoint(point).y),
+      ) < 3
+    );
+  }, reviewed.position);
   await page.mouse.click(box.x + 40, box.y + 40);
   assert.deepEqual(await get("/comment-pins"), saved);
   assert.deepEqual((await get("/anchors")).data, []);
@@ -130,7 +134,20 @@ export async function verifyAnchorPlacement({
 
   await begin();
   await height(1.25);
-  await restoreEditorContext(page);
+  const anchorAtLoss = await restoreEditorContext(page, "anchor", true);
+  const anchorsAtLoss = await get("/anchors");
+  console.log("Pre-event anchor confirmation:", {
+    anchorAtLoss,
+    writes: writes.slice(2),
+    anchors: anchorsAtLoss.data.length,
+  });
+  assert.equal(
+    writes.length,
+    2,
+    "pre-event anchor confirmation must not dispatch",
+  );
+  assert.deepEqual(anchorsAtLoss, { data: [], etag: current.etag });
+  assert.match(anchorAtLoss, /no longer active/);
   await assert.rejects(confirm(), /no longer active/i);
   await assert.rejects(
     page.evaluate((id) => window.beforeLossEditor.beginAnchorPlacement(id), id),

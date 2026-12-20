@@ -366,7 +366,9 @@ async function verifyModelEdits() {
   await frame();
   await move([2, 0, 0]);
   await frame();
-  await restoreEditorContext(page);
+  const placementAtLoss = await restoreEditorContext(page, "placement");
+  assert.equal(writes.length, 3, "pre-event placement must not dispatch");
+  assert.match(placementAtLoss, /no longer active/);
   await assert.rejects(
     page.evaluate(() => window.placement.confirm()),
     /no longer active/,
@@ -390,7 +392,9 @@ async function verifyModelEdits() {
     window.transform.preview({ position: [-2.5, 0, 0] }),
   );
   await frame();
-  await restoreEditorContext(page);
+  const transformAtLoss = await restoreEditorContext(page, "transform");
+  assert.equal(writes.length, 3, "pre-event transform must not dispatch");
+  assert.match(transformAtLoss, /no longer active/);
   await assert.rejects(
     page.evaluate(() => window.transform.commit()),
     /no longer active/,
@@ -480,22 +484,74 @@ async function verifyModelEdits() {
     "WebGL model owners: surface + grid, previews and fixed-revision writes; real context restore revokes old drafts and fresh capture works; busy transform hides on tool switch, one accepted PATCH survives.",
   );
 }
-async function restoreEditorContext(page) {
-  await page.evaluate(() => {
-    window.beforeLossEditor = window.editor;
-    const canvas = document.querySelector("canvas");
-    const loss = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
-    if (!loss) throw new Error("WEBGL_lose_context unavailable");
-    window.restoreProbeContext = () => loss.restoreContext();
-    loss.loseContext();
-  });
+async function restoreEditorContext(page, draftKind, loseBeforeEntry = false) {
+  await page.evaluate(
+    ({ draftKind, loseBeforeEntry }) => {
+      window.beforeLossEditor = window.editor;
+      const canvas = document.querySelector("canvas");
+      const gl = canvas.getContext("webgl2");
+      const loss = gl.getExtension("WEBGL_lose_context");
+      if (!loss) throw new Error("WEBGL_lose_context unavailable");
+      let delivered = false;
+      window.lossDelivered = new Promise((resolve) => {
+        canvas.addEventListener(
+          "webglcontextlost",
+          () => {
+            delivered = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      function lose() {
+        loss.loseContext();
+        if (!gl.isContextLost() || delivered)
+          throw new Error("Expected real WebGL loss before event delivery");
+      }
+      window.restoreProbeContext = () => loss.restoreContext();
+      window.pendingAtLoss = Promise.allSettled([
+        window.editor.waitForFrame(),
+        window.editor.capture(),
+      ]);
+      // Test both the reviewer's same-stack race and the final dispatch guard:
+      // the queued microtask runs after entry but before React Query dispatches.
+      if (loseBeforeEntry) lose();
+      else queueMicrotask(lose);
+      const dispatch =
+        draftKind === "placement"
+          ? window.placement.confirm()
+          : draftKind === "transform"
+            ? window.transform.commit()
+            : window.anchorDraft.confirm();
+      window.dispatchedAtLoss = dispatch.then(
+        () => "resolved",
+        (e) => e.message,
+      );
+    },
+    { draftKind, loseBeforeEntry },
+  );
+  const rejection = await page.evaluate(() => window.dispatchedAtLoss);
+  assert.deepEqual(
+    await page.evaluate(async () =>
+      (await window.pendingAtLoss).map(({ status, reason }) => [
+        status,
+        reason?.message,
+      ]),
+    ),
+    [
+      ["rejected", "This editor handle is no longer active."],
+      ["rejected", "This editor handle is no longer active."],
+    ],
+  );
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "error",
   );
+  await page.evaluate(() => window.lossDelivered);
   await page.evaluate(() => window.restoreProbeContext());
   await page.waitForFunction(
     () => window.editor?.getStatus().state === "ready",
   );
+  return rejection;
 }
 try {
   if (anchorTest)

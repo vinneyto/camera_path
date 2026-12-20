@@ -148,6 +148,7 @@ export function useSceneEdits({
           }) => Promise<SceneObject>,
           validate?: () => void,
         ) {
+          assertContext();
           if (committing)
             throw new Error("This scene preview is already committing.");
           committing = true;

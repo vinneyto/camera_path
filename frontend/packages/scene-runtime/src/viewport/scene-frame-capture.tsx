@@ -26,10 +26,17 @@ export function SceneFrameCapture() {
     if (!registerAfterRender) rendered.current = true;
   });
   useLayoutEffect(() => {
-    const disconnect = frameCapture.connect(() => get().invalidate());
     const canvas = gl.domElement;
-    const loseContext = () =>
-      frameCapture.fail("The scene graphics context was lost.");
+    const lossError = "The scene graphics context was lost.";
+    const disconnect = frameCapture.connect(
+      () => get().invalidate(),
+      () => {
+        if (get().gl !== gl) return "The scene renderer changed.";
+        if (!webGpuRenderer && gl.getContext().isContextLost())
+          return lossError;
+      },
+    );
+    const loseContext = () => frameCapture.fail(lossError);
     const restoreContext = () => frameCapture.restore();
     const stopObserving = webGpuRenderer
       ? observeWebGpuDeviceLoss(webGpuRenderer, () =>
@@ -43,8 +50,7 @@ export function SceneFrameCapture() {
     function capture() {
       const current = get();
       if (current.gl !== gl) return;
-      if (!registerAfterRender && gl.getContext().isContextLost())
-        loseContext();
+      frameCapture.checkRenderer();
       if (frameCapture.error) return;
       let view: CommentSceneView | undefined;
       try {

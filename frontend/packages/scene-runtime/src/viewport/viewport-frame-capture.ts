@@ -35,7 +35,11 @@ export class ViewportFrameCapture {
     requiresPresentation: boolean;
     finish: (capture?: Capture, frame?: PresentedSceneFrame) => void;
   };
-  private connection?: { invalidate: () => void; disconnect: () => void };
+  private connection?: {
+    invalidate: () => void;
+    readError?: () => string | undefined;
+    disconnect: () => void;
+  };
   private sessionObservers = new Set<(connected: boolean) => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
@@ -68,11 +72,12 @@ export class ViewportFrameCapture {
     );
   }
 
-  connect(invalidate: () => void) {
+  connect(invalidate: () => void, readError?: () => string | undefined) {
     this.connection?.disconnect();
     this.failure = undefined;
     const connection = {
       invalidate,
+      readError,
       disconnect: () => {
         if (this.connection !== connection) return;
         this.connection = undefined;
@@ -86,6 +91,13 @@ export class ViewportFrameCapture {
     this.notifyRendererSession();
     if (this.waiters.size) invalidate();
     return connection.disconnect;
+  }
+
+  /** Check the mounted renderer even between presentation or loss events. */
+  checkRenderer() {
+    if (this.failure !== undefined) return;
+    const error = this.connection?.readError?.();
+    if (error !== undefined) this.fail(error);
   }
 
   recordView(view: CommentSceneView | undefined) {

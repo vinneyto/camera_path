@@ -57,6 +57,10 @@ export function createEditorWindowSession(
   }
   function assertAvailable() {
     assertCurrent();
+    // Also called by each reviewed mutation's final dispatch guard. A WebGL
+    // loss here synchronously revokes this generation before the canvas event.
+    frameCapture.checkRenderer();
+    assertCurrent();
     const error = errorFor(frameCapture.readFrame());
     if (error) throw new Error(error);
   }
