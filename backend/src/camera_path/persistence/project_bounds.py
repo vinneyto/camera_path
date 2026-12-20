@@ -1,5 +1,8 @@
 """Derive project bounds from persisted scene placement and model-local metadata only."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from itertools import product
 
 import numpy as np
@@ -137,3 +140,19 @@ async def refresh_project_bbox(session: AsyncSession, project_id: str) -> None:
     )
     bbox = calculate_project_bbox(rows.mappings())
     await session.execute(projects.update().where(projects.c.id == project_id).values(bbox=bbox))
+
+
+@dataclass
+class ProjectBoundsBatch:
+    dirty: bool = False
+
+
+@asynccontextmanager
+async def batch_project_bounds(
+    session: AsyncSession, project_id: str
+) -> AsyncIterator[ProjectBoundsBatch]:
+    """Refresh once on success, before the owning writer transaction commits."""
+    batch = ProjectBoundsBatch()
+    yield batch
+    if batch.dirty:
+        await refresh_project_bbox(session, project_id)

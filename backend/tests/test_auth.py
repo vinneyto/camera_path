@@ -134,6 +134,32 @@ async def test_comment_submission_stream_limit_and_authenticated_validation(
         assert capped.status_code == 413
 
 
+@pytest.mark.parametrize("suffix", ["commits", "messages/reply/annotation"])
+async def test_comment_commit_and_annotation_keep_separate_body_cap(auth_app, monkeypatch, suffix):
+    monkeypatch.setattr(comment_pins, "MAX_ANNOTATED_REQUEST_BYTES", 8)
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        headers = {
+            "Authorization": f"Bearer {await sign_in(client)}",
+            "If-Match": '"0"',
+            "Content-Type": "application/json",
+        }
+
+        async def chunks(*, capped):
+            yield b"{   "
+            yield b"    "
+            yield b"}"
+            if capped:
+                pytest.fail("Stream was read beyond the cap")
+
+        path = thread_submission_path("/pin")
+        rejected = await client.post(
+            f"{path}/{suffix}", headers=headers, content=chunks(capped=True)
+        )
+        assert rejected.status_code == 413
+        validated = await client.post(path, headers=headers, content=chunks(capped=False))
+        assert validated.status_code == 422
+
+
 async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
     keys = auth_app.state.api_key_service
     async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:

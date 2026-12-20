@@ -1850,6 +1850,133 @@
         "title": "CommentPinUpdate",
         "type": "object"
       },
+      "CommentSceneCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "forward": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create": "#/components/schemas/SceneCommitCreate",
+                  "delete": "#/components/schemas/SceneCommitDelete",
+                  "update": "#/components/schemas/SceneCommitUpdate"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneCommitCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitUpdate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitDelete"
+                }
+              ]
+            },
+            "title": "Forward",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "inverse": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create": "#/components/schemas/SceneCommitCreate",
+                  "delete": "#/components/schemas/SceneCommitDelete",
+                  "update": "#/components/schemas/SceneCommitUpdate"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneCommitCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitUpdate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitDelete"
+                }
+              ]
+            },
+            "title": "Inverse",
+            "type": "array"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "published_revision": {
+            "title": "Published Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "message_id",
+          "published_revision",
+          "forward",
+          "inverse"
+        ],
+        "title": "CommentSceneCommit",
+        "type": "object"
+      },
+      "CommentSceneCommitPublication": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "$ref": "#/components/schemas/CommentSceneCommit"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CommentThreadMessage"
+          }
+        },
+        "required": [
+          "commit",
+          "message"
+        ],
+        "title": "CommentSceneCommitPublication",
+        "type": "object"
+      },
+      "CommentSceneCommitResult": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "CommentSceneCommitResult",
+        "type": "object"
+      },
+      "CommentSceneRestore": {
+        "additionalProperties": false,
+        "properties": {
+          "discarded_commit_ids": {
+            "description": "Newest discarded commit first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Discarded Commit Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "discarded_commit_ids"
+        ],
+        "title": "CommentSceneRestore",
+        "type": "object"
+      },
       "CommentSceneView": {
         "additionalProperties": false,
         "properties": {
@@ -5316,6 +5443,47 @@
         "title": "PromptInput",
         "type": "object"
       },
+      "PublishCommentSceneCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "forward": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create": "#/components/schemas/SceneCommitCreate",
+                  "delete": "#/components/schemas/SceneCommitDelete",
+                  "update": "#/components/schemas/SceneCommitUpdate"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneCommitCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitUpdate"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneCommitDelete"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Forward",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CommentSceneCommitResult"
+          }
+        },
+        "required": [
+          "forward",
+          "result"
+        ],
+        "title": "PublishCommentSceneCommit",
+        "type": "object"
+      },
       "RaiseCommentMarker": {
         "additionalProperties": false,
         "properties": {
@@ -5562,6 +5730,432 @@
           "position"
         ],
         "title": "ResolvedScenePointDepthOfFieldFocus",
+        "type": "object"
+      },
+      "SceneCommitAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "file_id"
+        ],
+        "title": "SceneCommitAsset",
+        "type": "object"
+      },
+      "SceneCommitCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SceneCommitObjectData"
+          },
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "create",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "data"
+        ],
+        "title": "SceneCommitCreate",
+        "type": "object"
+      },
+      "SceneCommitDelete": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id"
+        ],
+        "title": "SceneCommitDelete",
+        "type": "object"
+      },
+      "SceneCommitObjectChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCommitAsset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "quaternion": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quaternion"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "exclusiveMinimum": 0.0,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale"
+          },
+          "visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible"
+          }
+        },
+        "title": "SceneCommitObjectChanges",
+        "type": "object"
+      },
+      "SceneCommitObjectData": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCommitAsset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
+          "name": {
+            "maxLength": 256,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "primitive": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScenePrimitive"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quaternion": {
+            "default": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion",
+            "type": "array"
+          },
+          "scale": {
+            "default": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              }
+            ],
+            "title": "Scale",
+            "type": "array"
+          },
+          "sort_order": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Order"
+          },
+          "visible": {
+            "default": true,
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SceneCommitObjectData",
+        "type": "object"
+      },
+      "SceneCommitUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/SceneCommitObjectChanges"
+          },
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "update",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "changes"
+        ],
+        "title": "SceneCommitUpdate",
         "type": "object"
       },
       "SceneObject": {
@@ -6251,6 +6845,31 @@
           }
         },
         "title": "ScenePointUpdate",
+        "type": "object"
+      },
+      "ScenePrimitive": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "default": "#60a5fa",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "cube",
+              "sphere",
+              "cone"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ScenePrimitive",
         "type": "object"
       },
       "SessionResponse": {
@@ -14321,6 +14940,385 @@
           }
         ],
         "summary": "Append a message to a comment thread",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/commits": {
+      "get": {
+        "description": "Read retained commits in publication order with their canonical forward and server-derived inverse arrays. Each inverse array is already in execution order. The ETag is the same snapshot's project revision.",
+        "operationId": "listCommentSceneCommits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CommentSceneCommit"
+                  },
+                  "title": "Response Listcommentscenecommits",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List a comment thread's scene commits",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      },
+      "post": {
+        "description": "Apply typed scene object commands in order, derive inverses from the current scene under the writer lock, and record one attributed text result in the thread. All changes share one revision and transaction. Send the reviewed If-Match. A local key needs the existing destructive grant to include a delete command. This operation does not change thread workflow status.",
+        "operationId": "publishCommentSceneCommit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishCommentSceneCommit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneCommitPublication"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A destructive grant is required for this key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Stale revision or a non-executable scene command. Command diagnostics identify the object and zero-based command index."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The comment request exceeds 9 MiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage failed; the mutation was rolled back."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish a reversible scene edit and its comment result",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/commits/{commit_id}/restore": {
+      "post": {
+        "description": "Undo and discard only newer commits in this thread, newest first. Keep the selected commit, all messages and attachments, and unrelated scene edits. Current field values may differ; missing dependencies or invalid operations block the entire restore. Send the reviewed If-Match. A local key needs the existing destructive grant. Selecting the current tip is a no-op and keeps the ETag.",
+        "operationId": "restoreCommentSceneCommit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "commit_id",
+            "required": true,
+            "schema": {
+              "title": "Commit Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneRestore"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Revision of the returned project snapshot.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A destructive grant is required for this key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Stale revision or a non-executable scene command. Command diagnostics identify the object and zero-based command index."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage failed; the mutation was rolled back."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore the scene to after a selected comment commit",
         "tags": [
           "Comment pins"
         ],

@@ -220,6 +220,66 @@ historical retries); annotation capture remains separate. CSS dimensions are bou
 dimensions to 4096 per side and 12 million pixels. The editor omits metadata when
 no usable frame is available rather than reading or resampling pixels.
 
+### Reversible scene commits
+
+Under `/{pin_id}/thread/commits` on the same project-scoped comment API:
+
+| Method | Body | Response |
+| --- | --- | --- |
+| `GET` | — | `200` with commits in successful publication order |
+| `POST` | `{forward: [command, …], result: {text}}` | `201 {commit, message}` |
+| `POST /{commit_id}/restore` | — | `200 {discarded_commit_ids}` (newest first) |
+
+A commit is `{id, message_id, published_revision, forward, inverse}`; `message_id` identifies
+its one result in the thread. Both writes require the project's reviewed `If-Match`. All three
+routes return a project `ETag` and private, non-cacheable responses. They use the existing editor
+or self-issued local key; the existing destructive grant is required for a key to publish a
+`delete` or restore history. A result is an attributed text reply, not a workflow transition.
+An individual result message cannot be deleted while its commit is retained. Ordinary thread or
+project deletion/reset removes history with the thread.
+
+A command is one of:
+
+- `{op: "create", object_id, data}` places an object at a fresh client-generated canonical UUIDv4.
+  Include a name and exactly one of `asset: {asset_id, file_id}`, `primitive: {type, color?}`, or
+  `light` (the existing typed light). An asset must be a ready, placeable PLY/SOG/GLB Library file;
+  IDs are not resolved by name and the file ID is explicit. `parent_id`, `visible`, and canonical
+  local `position`, `quaternion`, and `scale` are optional; pose defaults are identity rather than
+  current Library defaults. `sort_order` optionally sets the insertion index (omit to append).
+  Deleting a placement does not free its ID while its project exists; only a saved inverse may
+  recreate that placement.
+- `{op: "update", object_id, changes}` changes at least one of the name, parent, visibility, local
+  transform, same-type light settings, or placed model's `{asset_id, file_id}` pair (`asset`). A
+  model reference replacement leaves the object's ID, transform and other fields alone. Omit
+  unchanged fields or use `parent_id: null` to detach. This is not a generic JSON patch.
+- `{op: "delete", object_id}` removes a placement, never a Library asset or screenshot. A forward
+  or inverse delete refuses to remove objects with children, linked pins, or archived threads.
+
+Commands run in request order and may refer to a placement created earlier in the batch; normal
+scene parent and light constraints apply. Skyboxes, other project resources and storage/job
+operations are outside this API. Up to 100 commands and one text result publish in one transaction.
+The server records each operation's inverse from the state immediately before it, not from a
+client-supplied snapshot. An `inverse` array is already in execution order. Omitted update fields
+are not touched. Published create commands use explicit pose and insertion index.
+
+Restore keeps the selected commit applied. It undoes only the newer commits on the same thread,
+newest first, retains every message and attachment, and discards the restored tail without redo.
+A recreated placement keeps its ID and original insertion index (capped to the current length),
+without changing the relative order of surviving objects. A different value on an existing field
+is not a conflict; inverse operations write their recorded values. A missing target, dependency or
+invalid operation blocks the entire restore. Restoring to the current tip is a no-op.
+
+Errors use the versioned `{code, detail, field_errors?}` shape: missing If-Match is `428`, stale or
+malformed revisions are `409 revision_conflict`, and a blocked command is `409 reference_conflict`
+with the operation index/object ID and (for undo) the failing commit ID. An absent project, active
+pin or selected commit is `404`; invalid bodies are `422`. A lost POST response is reconciled by
+reading the commit list/thread; these mutations do not automatically replay on a fresh revision.
+
+Migration `20261220_0064` upgrades directly from `20261220_0063`. It adds commit history and
+reserves all existing placement IDs in one transaction, without rewriting placements or messages.
+Reset and history deletion do not release reservations; project deletion does. Downgrade to
+`20261220_0063` refuses to discard retained history or reservations for retired placement IDs.
+
 ### Local 3DGS library
 
 The library stores file metadata in the database and PLY, SOG or original image files in

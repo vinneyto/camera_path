@@ -58,6 +58,9 @@ import type {
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
+  CommentSceneCommit,
+  CommentSceneCommitPublication,
+  CommentSceneRestore,
   CommentThread,
   CommentThreadCreate,
   CommentThreadMessageCreate,
@@ -108,6 +111,7 @@ import type {
   ProjectCreate,
   ProjectMetadata,
   ProjectUpdate,
+  PublishCommentSceneCommit,
   PutInferenceUploadParams,
   RaiseCommentMarker,
   Receipt,
@@ -12457,6 +12461,419 @@ export const useAppendCommentThreadMessage = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getAppendCommentThreadMessageMutationOptions(options), queryClient);
+    }
+
+export type listCommentSceneCommitsResponse200 = {
+  data: CommentSceneCommit[]
+  status: 200
+}
+
+export type listCommentSceneCommitsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type listCommentSceneCommitsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listCommentSceneCommitsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listCommentSceneCommitsResponseSuccess = (listCommentSceneCommitsResponse200) & {
+  headers: Headers;
+};
+export type listCommentSceneCommitsResponseError = (listCommentSceneCommitsResponse401 | listCommentSceneCommitsResponse404 | listCommentSceneCommitsResponse422) & {
+  headers: Headers;
+};
+
+export type listCommentSceneCommitsResponse = (listCommentSceneCommitsResponseSuccess | listCommentSceneCommitsResponseError)
+
+export const getListCommentSceneCommitsUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/commits`
+}
+
+/**
+ * Read retained commits in publication order with their canonical forward and server-derived inverse arrays. Each inverse array is already in execution order. The ETag is the same snapshot's project revision.
+ * @summary List a comment thread's scene commits
+ */
+export const listCommentSceneCommits = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentSceneCommitsResponse> => {
+
+  return orvalFetch<listCommentSceneCommitsResponse>(getListCommentSceneCommitsUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListCommentSceneCommitsQueryKey = (projectId: string,
+    pinId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/commits`
+    ] as const;
+    }
+
+
+export const getListCommentSceneCommitsQueryOptions = <TData = Awaited<ReturnType<typeof listCommentSceneCommits>>, TError = void | ErrorResponse | HTTPValidationError>(projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCommentSceneCommitsQueryKey(projectId,pinId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCommentSceneCommits>>> = ({ signal }) => listCommentSceneCommits(projectId,pinId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListCommentSceneCommitsQueryResult = NonNullable<Awaited<ReturnType<typeof listCommentSceneCommits>>>
+export type ListCommentSceneCommitsQueryError = void | ErrorResponse | HTTPValidationError
+
+
+export function useListCommentSceneCommits<TData = Awaited<ReturnType<typeof listCommentSceneCommits>>, TError = void | ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentSceneCommits>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentSceneCommits>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentSceneCommits<TData = Awaited<ReturnType<typeof listCommentSceneCommits>>, TError = void | ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentSceneCommits>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentSceneCommits>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentSceneCommits<TData = Awaited<ReturnType<typeof listCommentSceneCommits>>, TError = void | ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List a comment thread's scene commits
+ */
+
+export function useListCommentSceneCommits<TData = Awaited<ReturnType<typeof listCommentSceneCommits>>, TError = void | ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentSceneCommits>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListCommentSceneCommitsQueryOptions(projectId,pinId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type publishCommentSceneCommitResponse201 = {
+  data: CommentSceneCommitPublication
+  status: 201
+}
+
+export type publishCommentSceneCommitResponse401 = {
+  data: void
+  status: 401
+}
+
+export type publishCommentSceneCommitResponse403 = {
+  data: ErrorResponse
+  status: 403
+}
+
+export type publishCommentSceneCommitResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type publishCommentSceneCommitResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type publishCommentSceneCommitResponse413 = {
+  data: ErrorResponse
+  status: 413
+}
+
+export type publishCommentSceneCommitResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type publishCommentSceneCommitResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type publishCommentSceneCommitResponse500 = {
+  data: ErrorResponse
+  status: 500
+}
+
+export type publishCommentSceneCommitResponseSuccess = (publishCommentSceneCommitResponse201) & {
+  headers: Headers;
+};
+export type publishCommentSceneCommitResponseError = (publishCommentSceneCommitResponse401 | publishCommentSceneCommitResponse403 | publishCommentSceneCommitResponse404 | publishCommentSceneCommitResponse409 | publishCommentSceneCommitResponse413 | publishCommentSceneCommitResponse422 | publishCommentSceneCommitResponse428 | publishCommentSceneCommitResponse500) & {
+  headers: Headers;
+};
+
+export type publishCommentSceneCommitResponse = (publishCommentSceneCommitResponseSuccess | publishCommentSceneCommitResponseError)
+
+export const getPublishCommentSceneCommitUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/commits`
+}
+
+/**
+ * Apply typed scene object commands in order, derive inverses from the current scene under the writer lock, and record one attributed text result in the thread. All changes share one revision and transaction. Send the reviewed If-Match. A local key needs the existing destructive grant to include a delete command. This operation does not change thread workflow status.
+ * @summary Publish a reversible scene edit and its comment result
+ */
+export const publishCommentSceneCommit = async (projectId: string,
+    pinId: string,
+    publishCommentSceneCommitBody: PublishCommentSceneCommit, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<publishCommentSceneCommitResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<publishCommentSceneCommitResponse>(getPublishCommentSceneCommitUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(publishCommentSceneCommitBody)
+  }
+);}
+
+
+
+
+
+export const getPublishCommentSceneCommitMutationKey = () => ['publishCommentSceneCommit'] as const;
+
+export const getPublishCommentSceneCommitMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishCommentSceneCommit>>, TError,PublishCommentSceneCommitMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof publishCommentSceneCommit>>, TError,PublishCommentSceneCommitMutationVariables, TContext> => {
+
+const mutationKey = getPublishCommentSceneCommitMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof publishCommentSceneCommit>>, PublishCommentSceneCommitMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  publishCommentSceneCommit(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PublishCommentSceneCommitMutationResult = NonNullable<Awaited<ReturnType<typeof publishCommentSceneCommit>>>
+    export type PublishCommentSceneCommitMutationBody = PublishCommentSceneCommit
+    export type PublishCommentSceneCommitMutationError = void | ErrorResponse
+    export type PublishCommentSceneCommitMutationVariables = {projectId: string;pinId: string;data: PublishCommentSceneCommit}
+
+    /**
+ * @summary Publish a reversible scene edit and its comment result
+ */
+export const usePublishCommentSceneCommit = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof publishCommentSceneCommit>>, TError,PublishCommentSceneCommitMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof publishCommentSceneCommit>>,
+        TError,
+        PublishCommentSceneCommitMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPublishCommentSceneCommitMutationOptions(options), queryClient);
+    }
+
+export type restoreCommentSceneCommitResponse200 = {
+  data: CommentSceneRestore
+  status: 200
+}
+
+export type restoreCommentSceneCommitResponse401 = {
+  data: void
+  status: 401
+}
+
+export type restoreCommentSceneCommitResponse403 = {
+  data: ErrorResponse
+  status: 403
+}
+
+export type restoreCommentSceneCommitResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type restoreCommentSceneCommitResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type restoreCommentSceneCommitResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type restoreCommentSceneCommitResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type restoreCommentSceneCommitResponse500 = {
+  data: ErrorResponse
+  status: 500
+}
+
+export type restoreCommentSceneCommitResponseSuccess = (restoreCommentSceneCommitResponse200) & {
+  headers: Headers;
+};
+export type restoreCommentSceneCommitResponseError = (restoreCommentSceneCommitResponse401 | restoreCommentSceneCommitResponse403 | restoreCommentSceneCommitResponse404 | restoreCommentSceneCommitResponse409 | restoreCommentSceneCommitResponse422 | restoreCommentSceneCommitResponse428 | restoreCommentSceneCommitResponse500) & {
+  headers: Headers;
+};
+
+export type restoreCommentSceneCommitResponse = (restoreCommentSceneCommitResponseSuccess | restoreCommentSceneCommitResponseError)
+
+export const getRestoreCommentSceneCommitUrl = (projectId: string,
+    pinId: string,
+    commitId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/commits/${commitId}/restore`
+}
+
+/**
+ * Undo and discard only newer commits in this thread, newest first. Keep the selected commit, all messages and attachments, and unrelated scene edits. Current field values may differ; missing dependencies or invalid operations block the entire restore. Send the reviewed If-Match. A local key needs the existing destructive grant. Selecting the current tip is a no-op and keeps the ETag.
+ * @summary Restore the scene to after a selected comment commit
+ */
+export const restoreCommentSceneCommit = async (projectId: string,
+    pinId: string,
+    commitId: string, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<restoreCommentSceneCommitResponse> => {
+
+  return orvalFetchWithReviewedRevision<restoreCommentSceneCommitResponse>(getRestoreCommentSceneCommitUrl(projectId,pinId,commitId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRestoreCommentSceneCommitMutationKey = () => ['restoreCommentSceneCommit'] as const;
+
+export const getRestoreCommentSceneCommitMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreCommentSceneCommit>>, TError,RestoreCommentSceneCommitMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof restoreCommentSceneCommit>>, TError,RestoreCommentSceneCommitMutationVariables, TContext> => {
+
+const mutationKey = getRestoreCommentSceneCommitMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreCommentSceneCommit>>, RestoreCommentSceneCommitMutationVariables> = (props) => {
+          const {projectId,pinId,commitId} = props ?? {};
+
+          return  restoreCommentSceneCommit(projectId,pinId,commitId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RestoreCommentSceneCommitMutationResult = NonNullable<Awaited<ReturnType<typeof restoreCommentSceneCommit>>>
+
+    export type RestoreCommentSceneCommitMutationError = void | ErrorResponse
+    export type RestoreCommentSceneCommitMutationVariables = {projectId: string;pinId: string;commitId: string}
+
+    /**
+ * @summary Restore the scene to after a selected comment commit
+ */
+export const useRestoreCommentSceneCommit = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreCommentSceneCommit>>, TError,RestoreCommentSceneCommitMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof restoreCommentSceneCommit>>,
+        TError,
+        RestoreCommentSceneCommitMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRestoreCommentSceneCommitMutationOptions(options), queryClient);
     }
 
 export type deleteCommentThreadMessageResponse204 = {

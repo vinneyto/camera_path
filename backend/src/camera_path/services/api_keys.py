@@ -59,6 +59,7 @@ class ApprovedLocalAgent:
     key_id: str
     uid: int
     user_id: str
+    allow_destructive: bool = False
 
 
 @dataclass(frozen=True)
@@ -220,7 +221,7 @@ class ApiKeyService:
             key, uid, user_id = row
             if destructive:
                 require_destructive_permission(key.allow_destructive)
-            return ApprovedLocalAgent(key.id, uid, user_id)
+            return ApprovedLocalAgent(key.id, uid, user_id, key.allow_destructive)
 
     async def _authenticate(self, token: str, role: ApiKeyRole) -> ApiKeyRecord:
         async with self.repository.sessions() as session:

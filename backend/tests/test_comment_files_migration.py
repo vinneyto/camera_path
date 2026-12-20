@@ -20,9 +20,11 @@ def test_originals_revision_roundtrip_and_refusal_to_lose_links(tmp_path, monkey
     script = ScriptDirectory.from_config(config)
     (head,) = script.get_heads()
     assert ORIGINALS in {rev.revision for rev in script.iterate_revisions(head, "base")}
-    predecessor = script.get_revision(ORIGINALS).down_revision
-    assert predecessor in {"20261220_0063", "20261220_0064"}
-    command.upgrade(config, predecessor)
+    predecessor = "20261220_0064"
+    prior = "20261220_0063"
+    assert script.get_revision(ORIGINALS).down_revision == predecessor
+    assert script.get_revision(predecessor).down_revision == prior
+    command.upgrade(config, prior)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','example',0)")
         db.execute(
@@ -32,13 +34,34 @@ def test_originals_revision_roundtrip_and_refusal_to_lose_links(tmp_path, monkey
         db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('pin','pin','Initial')")
         db.execute("INSERT INTO comment_submissions VALUES ('p','client','digest','pin',0)")
         baseline = db.execute("SELECT * FROM comment_messages").fetchall()
+    command.upgrade(config, predecessor)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        assert db.execute("SELECT * FROM comment_messages").fetchall() == baseline
+        db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('result','pin','Commit')")
+        db.execute(
+            "INSERT INTO comment_scene_commits "
+            "(id,pin_id,message_id,published_revision,forward,inverse) "
+            "VALUES ('commit','pin','result',1,'[]','[]')"
+        )
+        baseline = db.execute("SELECT * FROM comment_messages").fetchall()
+        commits = db.execute("SELECT * FROM comment_scene_commits").fetchall()
     command.upgrade(config, ORIGINALS)
     command.downgrade(config, predecessor)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (predecessor,)
+        assert not db.execute(
+            "SELECT name FROM sqlite_schema WHERE name IN "
+            "('comment_file_originals', 'revoke_originals_on_comment_message_delete')"
+        ).fetchall()
+        assert db.execute("SELECT * FROM comment_messages").fetchall() == baseline
+        assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == commits
     command.upgrade(config, ORIGINALS)
 
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         assert db.execute("SELECT * FROM comment_messages").fetchall() == baseline
+        assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == commits
         assert db.execute("SELECT * FROM comment_submissions").fetchall() == [
             ("p", "client", "digest", "pin", 0),
         ]
@@ -73,6 +96,7 @@ def test_originals_revision_roundtrip_and_refusal_to_lose_links(tmp_path, monkey
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (ORIGINALS,)
+        assert db.execute("SELECT * FROM comment_scene_commits").fetchall() == commits
         assert db.execute("SELECT * FROM comment_file_originals ORDER BY asset_id").fetchall() == [
             ("asset", "main", "p", "pin", 0),
             ("reply-asset", "main", "p", "reply", 0),

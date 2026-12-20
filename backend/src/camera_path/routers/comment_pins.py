@@ -62,7 +62,10 @@ class CommentPinRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
         submission = self.operation_id in {"createCommentThread", "appendCommentThreadMessage"}
-        if not submission and self.operation_id != "attachCommentAnnotation":
+        if not submission and self.operation_id not in {
+            "attachCommentAnnotation",
+            "publishCommentSceneCommit",
+        }:
             return handler
 
         async def bounded_body(request: Request) -> Response:
