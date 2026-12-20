@@ -82,6 +82,10 @@ def successful_exchange(monkeypatch):
 
 async def test_authentik_login_is_bound_single_use_and_retains_editor(app, monkeypatch):
     c, auth = app
+    async with auth.repository.sessions() as session:
+        editor = await auth.repository.editor(session)
+        assert editor is not None
+        editor_user_id = editor.user_id
     calls = successful_exchange(monkeypatch)
     assert (await c.get(AUTH + "/method")).json() == {"method": "authentik"}
     assert (await c.get("/api/v1/projects")).status_code == 200
@@ -95,7 +99,10 @@ async def test_authentik_login_is_bound_single_use_and_retains_editor(app, monke
     result = next(r.json() for r in responses if r.is_success)
     assert result["return_path"] == "/cli/authorize?code=ABCD" and len(calls) == 1
     headers = {"Authorization": "Bearer " + result["access_token"]}
-    assert (await c.get(AUTH + "/session", headers=headers)).json() == {"username": EDITOR}
+    assert (await c.get(AUTH + "/session", headers=headers)).json() == {
+        "username": EDITOR,
+        "user_id": editor_user_id,
+    }
     device = (await c.post(AUTH + "/cli/device")).json()
     decision = {"user_code": device["user_code"], "approve": True}
     assert (await c.post(AUTH + "/cli/decision", json=decision)).status_code == 401
