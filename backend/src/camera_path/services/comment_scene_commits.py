@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_scene_commits import CommentSceneCommitRecord as Commit
+from camera_path.persistence.project_bounds import batch_project_bounds
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
@@ -109,12 +110,15 @@ class CommentSceneCommits:
     ) -> tuple[CommentSceneCommitPublication, int]:
         if any(isinstance(op, SceneCommitDelete) for op in data.forward):
             _require_destructive(actor)
-        async with self.sessions.begin() as session:
+        async with (
+            self.sessions.begin() as session,
+            batch_project_bounds(session, project_id) as bounds,
+        ):
             revision = await advance_project_revision(session, project_id, expected)
             await self._require_pin(session, project_id, pin_id)
             forward, inverse = [], []
             for i, op in enumerate(data.forward):
-                applied, undo = await self._run(session, project_id, op, f"forward[{i}]")
+                applied, undo = await self._run(session, project_id, op, f"forward[{i}]", bounds)
                 forward.append(applied)
                 inverse.append(undo)
             message = append_reply(
@@ -150,7 +154,10 @@ class CommentSceneCommits:
         actor: CommentActor,
     ) -> tuple[CommentSceneRestore, int]:
         _require_destructive(actor)
-        async with self.sessions.begin() as session:
+        async with (
+            self.sessions.begin() as session,
+            batch_project_bounds(session, project_id) as bounds,
+        ):
             revision = await lock_project_revision(session, project_id)
             if revision is None:
                 raise ProjectNotFoundError(project_id)
@@ -179,7 +186,7 @@ class CommentSceneCommits:
                     ) from error
                 for i, op in enumerate(commands):
                     await self._run(
-                        session, project_id, op, f"commit {item.id} inverse[{i}]", undo=True
+                        session, project_id, op, f"commit {item.id} inverse[{i}]", bounds, undo=True
                     )
                 await session.delete(item)
             if tail:
@@ -194,10 +201,10 @@ class CommentSceneCommits:
         except KeyError as error:
             raise KeyError("Comment pin not found") from error
 
-    async def _run(self, session, project_id, op, location, *, undo=False):
+    async def _run(self, session, project_id, op, location, bounds, *, undo=False):
         try:
-            result = await self.executor.execute(session, project_id, op, undo=undo)
-            # Later commands must see every earlier change, including SQL-side derived values.
+            result = await self.executor.execute(session, project_id, op, bounds=bounds, undo=undo)
+            # Later commands must see earlier placement edits, not intermediate bounds.
             await session.flush()
             return result
         except (ValueError, KeyError, ReferenceConflictError) as error:

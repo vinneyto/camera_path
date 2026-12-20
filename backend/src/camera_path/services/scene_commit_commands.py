@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
+from camera_path.persistence.project_bounds import ProjectBoundsBatch
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -142,14 +143,20 @@ class SceneCommitExecutor:
         self.repository = repository
 
     async def execute(
-        self, session: AsyncSession, project_id: str, op: SceneCommitCommand, *, undo: bool = False
+        self,
+        session: AsyncSession,
+        project_id: str,
+        op: SceneCommitCommand,
+        *,
+        bounds: ProjectBoundsBatch,
+        undo: bool = False,
     ) -> tuple[SceneCommitCommand, SceneCommitCommand | None]:
         """Use the caller's writer transaction; return canonical forward and optional inverse."""
         target = await session.get(SceneObjectRecord, op.object_id, populate_existing=True)
         if isinstance(op, SceneCommitCreate):
             if target is not None:
                 raise ReferenceConflictError("Scene object ID is already in use")
-            return await self._create(session, project_id, op, undo=undo)
+            return await self._create(session, project_id, op, bounds=bounds, undo=undo)
         if target is None or target.project_id != project_id:
             raise ReferenceConflictError("Scene object not found in this project")
         if target.is_skybox:
@@ -158,10 +165,10 @@ class SceneCommitExecutor:
         if asset is not None:
             await _require_asset(session, asset)
         if isinstance(op, SceneCommitUpdate):
-            return await self._update(session, project_id, target, op, undo=undo)
-        return await self._remove(session, project_id, target, op, undo=undo)
+            return await self._update(session, project_id, target, op, bounds=bounds, undo=undo)
+        return await self._remove(session, project_id, target, op, bounds=bounds, undo=undo)
 
-    async def _create(self, session, project_id, op: SceneCommitCreate, *, undo: bool):
+    async def _create(self, session, project_id, op: SceneCommitCreate, *, bounds, undo: bool):
         data = op.data
         if not undo:
             _forward_create_id(op.object_id)
@@ -182,7 +189,9 @@ class SceneCommitExecutor:
         if not undo:
             values["quaternion"] = normalize_quaternion(data.quaternion)
         self.repository._set_transform(record, values)
-        order = await self.repository.insert_exact(session, record, data.sort_order, restore=undo)
+        order = await self.repository.insert_exact(
+            session, record, data.sort_order, restore=undo, bounds=bounds
+        )
         applied = op.model_copy(
             update={
                 "data": data.model_copy(
@@ -207,7 +216,9 @@ class SceneCommitExecutor:
         inverse = None if undo else SceneCommitDelete(op="delete", object_id=op.object_id)
         return applied, inverse
 
-    async def _update(self, session, project_id, target, op: SceneCommitUpdate, *, undo: bool):
+    async def _update(
+        self, session, project_id, target, op: SceneCommitUpdate, *, bounds, undo: bool
+    ):
         changes = op.changes.model_dump(mode="json", exclude_unset=True, exclude={"asset"})
         if not undo and op.changes.quaternion is not None:
             changes["quaternion"] = normalize_quaternion(op.changes.quaternion)
@@ -228,7 +239,7 @@ class SceneCommitExecutor:
                 ),
             )
         await self.repository.update(
-            session, project_id, target.id, changes, model_asset=replacement
+            session, project_id, target.id, changes, model_asset=replacement, bounds=bounds
         )
         applied = op
         if "quaternion" in changes:
@@ -239,7 +250,9 @@ class SceneCommitExecutor:
             )
         return applied, inverse
 
-    async def _remove(self, session, project_id, target, op: SceneCommitDelete, *, undo: bool):
+    async def _remove(
+        self, session, project_id, target, op: SceneCommitDelete, *, bounds, undo: bool
+    ):
         # Ordinary detach clears pin and archive links via FK. Never do so here.
         if (
             await session.scalar(
@@ -277,5 +290,5 @@ class SceneCommitExecutor:
                     **{field: _before(target, field) for field in TRANSFORMS},
                 ),
             )
-        await self.repository.remove(session, project_id, target.id)
+        await self.repository.remove(session, project_id, target.id, bounds=bounds)
         return op, inverse
