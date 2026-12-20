@@ -60,8 +60,17 @@ export function SceneGrid({
     appearance.lineOpacity,
   );
 
-  function isFrontmost(event: ThreeEvent<PointerEvent>) {
-    return event.intersections[0]?.object === event.object;
+  function isPlacementFallback(event: ThreeEvent<PointerEvent>) {
+    // Let a registered model surface emit its own point and instance ID, even
+    // when the grid is closer. Don't reorder R3F hits or raycast a second time.
+    return (
+      event.intersections[0]?.object === event.object &&
+      !event.intersections.some(
+        ({ eventObject }) =>
+          eventObject !== event.eventObject &&
+          eventObject.userData.sceneSurfacePickable === true,
+      )
+    );
   }
 
   function hit(event: ThreeEvent<PointerEvent>): SceneSurfaceHit {
@@ -76,16 +85,16 @@ export function SceneGrid({
         layers={planeLayers}
         onPointerCancel={placementEvents.onPointerCancel}
         onPointerDown={(event) => {
-          if (isFrontmost(event))
+          if (isPlacementFallback(event))
             placementEvents.onSurfacePointerDown?.(hit(event), event);
         }}
         onPointerMove={(event) => {
-          if (isFrontmost(event))
+          if (isPlacementFallback(event))
             placementEvents.onSurfacePointerMove?.(hit(event), event);
         }}
         onPointerOut={placementEvents.onPointerOut}
         onPointerUp={(event) => {
-          if (isFrontmost(event))
+          if (isPlacementFallback(event))
             placementEvents.onSurfacePointerUp?.(hit(event), event);
         }}
         raycast={interactive ? Mesh.prototype.raycast : () => undefined}
