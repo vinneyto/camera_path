@@ -1,0 +1,149 @@
+"use client";
+
+import { X } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+export function CommentImageLightbox({
+  thumbnailSrc,
+  originalSrc,
+  alt,
+  openLabel,
+  thumbnailClassName,
+}: {
+  thumbnailSrc: string;
+  originalSrc: string;
+  alt: string;
+  openLabel: string;
+  thumbnailClassName: string;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const backdropPress = useRef(false);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [status, setStatus] = useState<"loading" | "loaded" | "error">(
+    "loading",
+  );
+  const open = viewing === originalSrc;
+
+  useLayoutEffect(() => {
+    const modal = dialog.current;
+    if (!open || !modal) return;
+    const opener = trigger.current;
+    modal.showModal();
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      modal.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={openLabel}
+        aria-haspopup="dialog"
+        className="mt-2 block max-w-full cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onKeyDown={(event) => {
+          // A held Escape can repeat here after focus returns from the lightbox.
+          if (event.key === "Escape" && event.repeat) event.stopPropagation();
+        }}
+        onClick={(event) => {
+          event.stopPropagation();
+          backdropPress.current = false;
+          setStatus("loading");
+          setViewing(originalSrc);
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- same-origin cookie is required; don't proxy through the image optimizer. */}
+        <img
+          src={thumbnailSrc}
+          alt={alt}
+          className={`max-w-full rounded object-contain ${thumbnailClassName}`}
+        />
+      </button>
+      {open &&
+        createPortal(
+          <dialog
+            ref={dialog}
+            aria-label={alt}
+            aria-modal="true"
+            className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none touch-none overflow-hidden overscroll-none bg-transparent p-0 text-white backdrop:bg-black/75"
+            onKeyDown={(event) => {
+              // React portal events still bubble to the enclosing thread.
+              event.stopPropagation();
+              if (event.key === "Escape") {
+                event.preventDefault();
+                if (!event.repeat && !event.nativeEvent.isComposing)
+                  setViewing(null);
+              } else if (event.key === "Tab") {
+                // The close button is the only focusable control.
+                event.preventDefault();
+                closeButton.current?.focus({ preventScroll: true });
+              }
+            }}
+            onCancel={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              setViewing(null);
+            }}
+            onPointerDown={(event) => {
+              backdropPress.current =
+                event.button === 0 && event.target === event.currentTarget;
+            }}
+            onPointerUp={(event) => {
+              if (event.target !== event.currentTarget)
+                backdropPress.current = false;
+            }}
+            onPointerCancel={() => {
+              backdropPress.current = false;
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (backdropPress.current && event.target === event.currentTarget)
+                setViewing(null);
+              backdropPress.current = false;
+            }}
+          >
+            <div className="pointer-events-none grid size-full place-items-center">
+              {status !== "error" && (
+                // eslint-disable-next-line @next/next/no-img-element -- the browser requests the authorized, uncropped original directly.
+                <img
+                  src={originalSrc}
+                  alt={alt}
+                  hidden={status !== "loaded"}
+                  draggable={false}
+                  onLoad={() => setStatus("loaded")}
+                  onError={() => setStatus("error")}
+                  className="pointer-events-auto max-h-[calc(100dvh-7rem)] max-w-[calc(100vw-2rem)] object-contain"
+                />
+              )}
+              {status !== "loaded" && (
+                <p
+                  role={status === "error" ? "alert" : "status"}
+                  className="pointer-events-auto mx-4 rounded-lg bg-neutral-900 px-4 py-3 text-center text-sm"
+                >
+                  {status === "error"
+                    ? "Could not load the image."
+                    : "Loading image…"}
+                </p>
+              )}
+            </div>
+            <button
+              ref={closeButton}
+              type="button"
+              aria-label="Close image"
+              className="absolute top-3 right-3 grid size-11 cursor-pointer place-items-center rounded-full bg-neutral-900 text-white hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              onClick={() => setViewing(null)}
+            >
+              <X aria-hidden="true" className="size-5" />
+            </button>
+          </dialog>,
+          document.body,
+        )}
+    </>
+  );
+}
