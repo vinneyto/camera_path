@@ -8,6 +8,8 @@ import pytest
 from conftest import create_editor_app as create_app
 from fastapi import Request
 from httpx import ASGITransport, AsyncClient
+from test_auth import auth_app as auth_app
+from test_auth import sign_in
 
 from camera_path.chat_agent import ChatAgent, ChatEvent
 from camera_path.config import Settings
@@ -31,21 +33,30 @@ def app(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["add_message", "start_fixing_now"])
-async def test_comment_thread_creation_rejects_old_mode(app, mode):
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        project = await client.post("/api/v1/projects", json={"name": "Pin validation"})
-        path = f"/api/v1/projects/{project.json()['id']}/comment-pins"
-        response = await client.post(
-            path + "/thread",
-            headers={"If-Match": project.headers["etag"]},
-            json={
-                "position": [0, 0, 0],
-                "text": "Must not be saved",
-                "client_message_id": str(uuid4()),
-                "mode": mode,
-            },
+async def test_comment_thread_creation_rejects_old_mode(auth_app, mode):
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        project = await client.post(
+            "/api/v1/projects", headers=editor, json={"name": "Pin validation"}
         )
+        assert project.status_code == 201
+        path = f"/api/v1/projects/{project.json()['id']}/comment-pins"
+        headers = {"If-Match": project.headers["etag"]}
+        payload = {
+            "position": [0, 0, 0],
+            "text": "Must not be saved",
+            "client_message_id": str(uuid4()),
+            "mode": mode,
+        }
+        anonymous = await client.post(path + "/thread", headers=headers, json=payload)
+        assert anonymous.status_code == 401
+
+        response = await client.post(path + "/thread", headers={**editor, **headers}, json=payload)
         assert response.status_code == 422
+        fields = response.json()["field_errors"]
+        assert [(field["location"], field["type"]) for field in fields] == [
+            (["body", "mode"], "extra_forbidden")
+        ]
         pins = await client.get(path)
         assert pins.headers["etag"] == project.headers["etag"]
         assert pins.json() == []
