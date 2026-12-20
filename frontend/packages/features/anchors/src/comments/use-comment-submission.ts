@@ -1,5 +1,6 @@
 "use client";
 
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import {
   ApiError,
@@ -9,9 +10,10 @@ import type {
   CommentAnnotationCreate,
   CommentPin,
 } from "@camera-path/types/api";
-import type {
-  DesktopCommentSelection,
-  MobilePointSelection,
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type DesktopCommentSelection,
+  type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -74,12 +76,20 @@ export function useCommentSubmission<T extends Target>(
     );
   }
 
-  async function send(selection: T, submission: Submission, replay: boolean) {
+  async function send(
+    selection: T,
+    submission: Submission,
+    replay: boolean,
+    assertDispatch?: () => void,
+  ) {
+    const previous = current.current;
     setDeletedPin(false);
     const pending = { selection, submission, pending: true };
     track(pending);
     try {
-      const saved = await mutation.submit(submission);
+      const saved = await (assertDispatch
+        ? mutation.submit(submission, assertDispatch)
+        : mutation.submit(submission));
       if (current.current !== pending) return "blocked";
       track(undefined);
       if (!saved) {
@@ -91,6 +101,10 @@ export function useCommentSubmission<T extends Target>(
       }
       return "saved";
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) {
+        if (current.current === pending) track(previous);
+        throw error;
+      }
       if (current.current !== pending) return "blocked";
       // The backend retains the receipt after deleting the pin. This particular
       // 404 ends recovery without issuing another ID or recreating the pin.
@@ -132,12 +146,24 @@ export function useCommentSubmission<T extends Target>(
     selection: T,
     text: string,
     annotation?: CommentAnnotationCreate,
+    assertDispatch?: () => void,
   ) {
     const previous = current.current;
-    if (owner === null || !text || previous?.pending) return "blocked";
+    if (
+      owner === null ||
+      !text ||
+      text.length > MAX_COMMENT_TEXT_LENGTH ||
+      previous?.pending
+    )
+      return "blocked";
     if (previous) {
       if (!matches(previous, selection, text)) return "blocked";
-      return send(previous.selection, previous.submission, true);
+      return send(
+        previous.selection,
+        previous.submission,
+        true,
+        assertDispatch,
+      );
     }
     const stale = conflict.current;
     conflict.current = undefined;
@@ -146,7 +172,7 @@ export function useCommentSubmission<T extends Target>(
       matches(stale, selection, text) &&
       stale.submission.body.annotation === annotation
     ) {
-      return send(stale.selection, stale.submission, false);
+      return send(stale.selection, stale.submission, false, assertDispatch);
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
@@ -182,7 +208,7 @@ export function useCommentSubmission<T extends Target>(
         "This annotation is too large to send with this message.",
       );
     }
-    return send(selection, submission, false);
+    return send(selection, submission, false, assertDispatch);
   }
 
   function retry() {

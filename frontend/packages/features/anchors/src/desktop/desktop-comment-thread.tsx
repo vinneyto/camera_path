@@ -1,9 +1,13 @@
 "use client";
 
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
 import type { CommentPin } from "@camera-path/types/api";
-import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type DesktopCommentSelection,
+} from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Pencil, X } from "lucide-react";
@@ -22,6 +26,7 @@ import {
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
@@ -50,7 +55,9 @@ export function DesktopCommentThread({
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() =>
+    selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
+  );
   const [sendError, setSendError] = useState<"conflict" | "rejected">();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
@@ -101,7 +108,9 @@ export function DesktopCommentThread({
     setMessage(value);
   }
 
-  async function send() {
+  async function send(assertDispatch?: () => void) {
+    if (!canEdit || disabled || blocksSend || incompleteAnnotation)
+      return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
     try {
@@ -111,6 +120,7 @@ export function DesktopCommentThread({
         selection,
         message.trim(),
         attachment,
+        assertDispatch,
       );
       if (result === "saved" || (result === "deleted" && !annotated)) {
         setMessage("");
@@ -118,19 +128,22 @@ export function DesktopCommentThread({
       } else if (result === "conflict" || result === "rejected") {
         setSendError(result);
       }
+      return result;
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) throw error;
       annotation.setError(
         error instanceof Error
           ? error.message
           : "Could not prepare the screenshot.",
       );
+      return "rejected";
     }
   }
+  useBrowserCommentSubmit(selection, canEdit, send);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canEdit && !disabled && !blocksSend && !incompleteAnnotation)
-      void send();
+    void send();
   }
 
   function closeAnnotation() {
@@ -252,7 +265,7 @@ export function DesktopCommentThread({
           }
           sendLabel="Send comment"
           submitOnEnter
-          maxLength={2000}
+          maxLength={MAX_COMMENT_TEXT_LENGTH}
           content={
             <>
               {pinId === undefined && (

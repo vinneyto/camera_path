@@ -7,9 +7,10 @@ import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-s
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useEditorStoreApi, useProjectId } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
-import type {
-  DesktopCommentSelection,
-  MobilePointSelection,
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type DesktopCommentSelection,
+  type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef } from "react";
 import { bindEditorWindowSession } from "../bind-editor-window-session";
@@ -30,13 +31,14 @@ export function EditorWindow({
     frameCapture,
     orbitCamera,
     canvasSelection,
+    commentComposer,
     sceneEdits,
     anchorPlacement,
   } = useViewportServices();
   const mobile = useMobileScene();
-  const { canEdit, userId } = useAuth();
+  const { canEdit, userId, pending } = useAuth();
   const { data } = useSceneModels();
-  const authorized = canEdit && Boolean(userId);
+  const authorized = canEdit && Boolean(userId) && !pending;
   // The externally retained handle must see committed auth/viewport changes
   // without exchanging its identity on every resource update.
   const current = useRef<{
@@ -111,6 +113,12 @@ export function EditorWindow({
         openCommentDraft(draft) {
           if (!draft || !isEditorPoint(draft.position))
             throw new TypeError("Invalid world-space comment position.");
+          if (
+            draft.text !== undefined &&
+            (typeof draft.text !== "string" ||
+              draft.text.length > MAX_COMMENT_TEXT_LENGTH)
+          )
+            throw new TypeError("Invalid initial comment text.");
           const position = [...draft.position] as typeof draft.position;
           const sceneObjectId = draft.sceneObjectId ?? null;
           const state = store.getState();
@@ -152,28 +160,56 @@ export function EditorWindow({
               "The comment attachment must be a loaded project scene placement ID.",
             );
           }
-          if (ui.mobile) {
-            const selection: MobilePointSelection = {
-              kind: "surface",
-              modelId: sceneObjectId,
-              hit: { position, normal: null },
-            };
+          const browserDraft = {
+            id: crypto.randomUUID(),
+            text: draft.text ?? "",
+          };
+          const selection: Extract<
+            DesktopCommentSelection | MobilePointSelection,
+            { kind: "surface" }
+          > = ui.mobile
+            ? {
+                kind: "surface",
+                browserDraft,
+                modelId: sceneObjectId,
+                hit: { position, normal: null },
+              }
+            : {
+                kind: "surface",
+                browserDraft,
+                hit: { position, normal: null, sceneObjectId },
+              };
+          if ("modelId" in selection) {
             actions.selectMobilePoint(selection);
           } else {
-            const selection: DesktopCommentSelection = {
-              kind: "surface",
-              hit: { position, normal: null, sceneObjectId },
-            };
             actions.selectDesktopComment(selection, {
               fromCoordinates: true,
             });
           }
+          return (assertWritable) =>
+            commentComposer.submit(selection, () => {
+              assertWritable();
+              const state = store.getState();
+              const activeTool = state.tool.activeTool;
+              if (
+                current.current?.mobile !== ui.mobile ||
+                state.camera.cameraMode !== "orbit" ||
+                state.playback.playing ||
+                (activeTool !== null &&
+                  (ui.mobile || activeTool !== "comment")) ||
+                (ui.mobile
+                  ? state.mobilePointSelection
+                  : state.desktopCommentDraft) !== selection
+              )
+                throw new Error("This comment draft is no longer active.");
+            });
         },
       }),
     [
       actions,
       anchorPlacement,
       canvasSelection,
+      commentComposer,
       frameCapture,
       orbitCamera,
       projectId,

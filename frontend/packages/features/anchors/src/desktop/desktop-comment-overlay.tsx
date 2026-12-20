@@ -113,7 +113,11 @@ export function DesktopCommentOverlay() {
       key={
         selection.kind === "comment"
           ? JSON.stringify(["pin", selection.id, owner])
-          : JSON.stringify(["draft", selection.hit.position, owner])
+          : JSON.stringify([
+              "draft",
+              selection.browserDraft?.id ?? selection.hit.position,
+              owner,
+            ])
       }
       selection={selection}
       pin={pin}

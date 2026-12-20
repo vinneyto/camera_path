@@ -6,6 +6,7 @@ import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewpo
 import { afterEach, expect, test, vi } from "vitest";
 import { bindEditorWindowSession } from "./bind-editor-window-session";
 import { DEFAULT_EDITOR_CAMERA } from "./default-editor-camera";
+import type { EditorWindowPorts } from "./create-editor-window-session";
 
 const target: Pick<Window, "editor"> = {};
 const view: CommentSceneView = {
@@ -25,7 +26,10 @@ function mount(projectId = "one") {
   const get = vi.fn(() => structuredClone(DEFAULT_EDITOR_CAMERA));
   const set = vi.fn();
   const takeCameraOwnership = vi.fn();
-  const openCommentDraft = vi.fn();
+  const submitComment = vi.fn(async (guard: () => void) => guard());
+  const openCommentDraft = vi.fn<EditorWindowPorts["openCommentDraft"]>(
+    () => submitComment,
+  );
   const canEdit = vi.fn(() => true);
   const getEditorUserId = vi.fn<() => string | null>(() => "editor");
   const getSceneEdits = vi.fn<() => SceneEditsPort | null>(() => null);
@@ -73,6 +77,7 @@ function mount(projectId = "one") {
     takeCameraOwnership,
     openCommentDraft,
     canEdit,
+    submitComment,
     getEditorUserId,
     getSceneEdits,
     getAnchorPlacement,
@@ -85,6 +90,24 @@ function mount(projectId = "one") {
 afterEach(() => {
   delete target.editor;
   vi.useRealTimers();
+});
+
+test("comment submit rechecks the opening editor and mounted renderer at dispatch", async () => {
+  const { frameCapture, getEditorUserId, submitComment } = mount();
+  const readRendererError = vi.fn<() => string | undefined>();
+  frameCapture.connect(vi.fn(), readRendererError);
+  frameCapture.recordView(view);
+  const api = target.editor!;
+  const draft = api.openCommentDraft({ position: [1, 2, 3] });
+  expect(submitComment).not.toHaveBeenCalled();
+  await expect(draft.submit()).resolves.toBeUndefined();
+  getEditorUserId.mockReturnValue("another-editor");
+  await expect(draft.submit()).rejects.toThrow(/session.*no longer active/);
+  getEditorUserId.mockReturnValue("editor");
+  readRendererError.mockReturnValue("graphics context lost");
+  await expect(draft.submit()).rejects.toThrow(/handle is no longer active/);
+  expect(target.editor).not.toBe(api);
+  expect(target.editor?.getStatus().state).toBe("error");
 });
 
 test("anchor placement requires the presented editor and its current marker owner", () => {

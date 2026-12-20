@@ -30,7 +30,9 @@ export interface EditorWindowPorts {
   getOrbitCamera(forWrite: boolean): OrbitCameraPort;
   getCanvasSelection(): CanvasSelectionPort;
   takeCameraOwnership(): void;
-  openCommentDraft(draft: EditorCommentDraft): void;
+  openCommentDraft(
+    draft: EditorCommentDraft,
+  ): (assertWritable: () => void) => Promise<void>;
 }
 
 export function createEditorWindowSession(
@@ -179,10 +181,22 @@ export function createEditorWindowSession(
     },
     openCommentDraft(draft) {
       assertCurrent();
-      if (!ports.canEdit())
+      const user = ports.getEditorUserId();
+      if (!user || !ports.canEdit())
         throw new Error("Editor permission is required to draft a comment.");
       assertPresented();
-      ports.openCommentDraft(draft);
+      const submit = ports.openCommentDraft(draft);
+      return Object.freeze({
+        async submit() {
+          await submit(() => {
+            assertPresented();
+            if (!ports.canEdit() || ports.getEditorUserId() !== user)
+              throw new Error(
+                "The editor session for this comment draft is no longer active.",
+              );
+          });
+        },
+      });
     },
     beginPlacement(assetId) {
       const { owner, scope } = editLifetime(ports.getSceneEdits);

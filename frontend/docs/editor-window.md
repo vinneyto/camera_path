@@ -45,19 +45,30 @@ editor.clearSelection();
 - Coordinates are canvas-local CSS pixels from the top left. Use the actual canvas bounds to convert a browser `clientX`/`clientY`; do not multiply by DPR. For a point located in a capture, map the PNG pixel fraction back to the source CSS width and height. Wait for a new frame after changing camera pose before picking on the displayed view.
 - `pick()` reads the same layer-aware, nearest-hit result as a canvas tap. `{ kind: "selectable", id }` identifies a rendered placement or the `trajectory` selection; `{ kind: "clickable", id }` identifies a canvas anchor collider (`anchor:<id>`). It does not update hover, select, or insert a chat reference. A miss, a non-interactive occluder, a point outside the canvas, or a DOM overlay covering the point returns `null`. Picking does not look through a DOM marker, panel, or toolbar.
 - `selectAt()` runs a new pick and invokes the ordinary tap action. Objects and trajectory can be selected by guests; activating an anchor collider requires the current editor session and only inserts a reference into the chat draft. It does not select, move or change the anchor. Tapping the canvas background clears selection; out-of-bounds or covered points do nothing. `clearSelection()` clears the current canvas target without tapping or otherwise resetting the tool. There is no selection-by-ID path. No method sends chat or writes the scene.
-- Use these methods after the first frame in **Orbit** with playback stopped and no active tool or comment panel/sheet. They reject rather than dismissing a draft or superseding a tool. Keep using existing DOM marker and composer controls for opening, editing or submitting comments.
+- Use these methods after the first frame in **Orbit** with playback stopped and no active tool or comment panel/sheet. They reject rather than dismissing a draft or superseding a tool. Existing DOM marker and composer controls remain independent of canvas selection.
 
 ## Coordinate-based comment draft
 
 ```js
-window.editor.openCommentDraft({
+const editor = window.editor;
+await editor.ready();
+const draft = editor.openCommentDraft({
   position: [0, 0.5, 0],
   // Optional: a current scene placement ID from this project, not a Library ID.
   sceneObjectId: placementId,
+  text: "Review this spot", // Optional, editable prefill.
 });
 ```
 
-Use a known world coordinate; this method does not cast a ray or require the point to be on the object. Omit `sceneObjectId` for a free pin. If supplied, it must be an existing geometry placement in this project's loaded scene-object list. Foreign, light and skybox IDs are rejected; the backend still validates the association on submit. The editor must be in Orbit with playback stopped, with no other comment open, and not in a competing tool. The method opens the existing desktop composer or mobile point sheet. On desktop a coordinate draft does not arm the modifier-only pointer tool. It is draft-only: no pin is created until an editor explicitly uses **Send comment** in that same composer, with the normal text and attachment checks, revision (`If-Match`), server authorization and recovery behavior. Use the normal Close/Escape controls to discard. There is no programmatic submit method in this checkpoint.
+After the composer is visible, either click **Send comment** there or explicitly submit the same draft:
+
+```js
+await draft.submit();
+```
+
+Use a known world coordinate; this method does not cast a ray or require the point to be on the object. Omit `sceneObjectId` for a free pin. If supplied, it must be an existing geometry placement in this project's loaded scene-object list. Foreign, light and skybox IDs are rejected; the backend still validates the association on submit. The editor must be in Orbit with playback stopped, with no other comment open, and not in a competing tool. The method opens the existing desktop composer or mobile point sheet. On desktop a coordinate draft does not arm the modifier-only pointer tool.
+
+Opening never writes. Both **Send comment** and `draft.submit()` send the current text and any existing annotation through the mounted composer's normal validation, `If-Match`, authorization and client message ID/recovery handling. `submit()` takes no payload, resolves on confirmed save and cannot send a different draft or an existing thread. Wait for the composer to mount before calling it. Close/Escape discards an unsent draft; replacement, project switch or renderer loss invalidates its bridge handle. For a conflict or ambiguous response, inspect the composer and use its normal recovery controls rather than opening a replacement and resending blindly.
 
 ## Placement and transform drafts
 
@@ -91,7 +102,7 @@ if (hit?.kind === "selectable" && hit.id === placed.id) {
 
 ## Anchor placement from a saved surface comment
 
-This revision's native anchor placement lifts an existing saved comment. To start from a surface, use the normal desktop Ctrl/Cmd-click or mobile point hold: the renderer picks the surface, and the ordinary composer previews the hit and sends only on **Send comment**. Alternatively, open a known-coordinate draft as above and explicitly send it. Close the composer/thread before starting the anchor preview. There is no direct bare-surface-to-anchor tool on this revision and no programmatic Send.
+This revision's native anchor placement lifts an existing saved comment. To start from a surface, use the normal desktop Ctrl/Cmd-click or mobile point hold: the renderer picks the surface, and the ordinary composer previews the hit and sends only on **Send comment**. Alternatively, open a known-coordinate draft as above and explicitly send it. Close the composer/thread before starting the anchor preview. There is no direct bare-surface-to-anchor tool on this revision.
 
 ```js
 const editor = window.editor;
@@ -116,7 +127,7 @@ const anchor = await draft.confirm(); // Or draft.cancel() to keep the comment.
 | Hover and CSS-position pick; choose object or trajectory; activate an anchor as a chat reference; clear via background/Escape               | `scene-runtime/interaction/scene-hover.tsx` and `scene-select.tsx`, host `scene-select-effect.tsx` and `use-clear-scene-selection-on-escape.ts`                              | Pick, select/activate and clear exposed; no hover mutation or DOM-marker action.                                                                                                                                                    |
 | Move/rotate selected object; hierarchy, scale, visibility, reorder/reparent, delete                                                         | `scene-models/scene/cloud-scene-object.tsx`, `scene-models/ui/transform-toolbar.tsx`, `actions/mutations/scene-models/use-scene-object-transform.ts`, Scene objects controls | Position, quaternion and scale draft/commit exposed. No hierarchy, visibility or deletion commands.                                                                                                                                 |
 | Choose a GLB/Gaussian asset and place on a surface/grid; move placement preview; cancel or confirm                                          | `scene-models/commands/add-*-command.tsx`, `scene-models/scene/use-cloud-placement-{interaction,raycast}.ts`                                                                 | Browser draft uses the existing renderer and picker; only explicit confirmation persists.                                                                                                                                           |
-| Surface comment via desktop modifier or mobile hold; saved pin selection, edit/reply, screenshot annotation, delete; move or convert marker | `anchors/desktop/use-desktop-comment-placement.ts`, `anchors/mobile/use-mobile-point-gesture.ts`, composer and `anchors/scene/use-marker-drag.ts`                            | Known-world-coordinate draft only; normal UI performs Send and other edits.                                                                                                                                                         |
+| Surface comment via desktop modifier or mobile hold; saved pin selection, edit/reply, screenshot annotation, delete; move or convert marker | `anchors/desktop/use-desktop-comment-placement.ts`, `anchors/mobile/use-mobile-point-gesture.ts`, composer and `anchors/scene/use-marker-drag.ts`                            | Known-world-coordinate draft and its explicit composer Send exposed; other actions stay native.                                                                                                                                     |
 | Raise a saved comment into an anchor; collapse an anchor back to a comment; delete an anchor; activate anchor references                    | `anchors/scene/scene.tsx`, `anchors/scene/anchor-placement-owner.tsx`, `anchors/scene/use-marker-drag.ts`, anchor context menu and actions                                   | Reviewed raise exposed; collapse and deletion remain native-only. Activation is via DOM or canvas selection. Direct anchor creation, label editing, free move and standalone resize are not mounted UI operations on this revision. |
 
 ## Disposable browser test

@@ -5,6 +5,7 @@ import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import postcss from "postcss";
 import { verifyAnchorPlacement } from "./editor-anchor-placement-browser.mjs";
+import { verifyCommentSubmit } from "./editor-comment-submit-browser.mjs";
 
 const {
   CP_EDITOR_BACKEND: backend,
@@ -20,7 +21,8 @@ assert.ok(
   token && project && other && project !== other && landmark && asset && bundle,
 );
 const origin = "http://127.0.0.1:49197"; // Intercepted locally, never bound.
-const anchorTest = process.env.CP_EDITOR_ANCHOR_TEST === "1";
+const mode = process.env.CP_EDITOR_MODE;
+const anchorTest = mode === "anchors" || mode === "comments";
 const stylesheet = anchorTest
   ? (
       await postcss([tailwind()]).process(
@@ -68,10 +70,11 @@ const browser = await chromium.launch({
     "--renderer-process-limit=2",
   ],
 });
-async function open(guest) {
+async function open(guest, mobile = false) {
   const page = await browser.newPage({
     viewport: { width: 900, height: 650 },
     deviceScaleFactor: 1.5,
+    hasTouch: mobile,
   });
   page.on("pageerror", (error) => unexpectedErrors.push(error.message));
   // The disposable local storage backend can emit its absolute content URL.
@@ -554,7 +557,17 @@ async function restoreEditorContext(page, draftKind, loseBeforeEntry = false) {
   return rejection;
 }
 try {
-  if (anchorTest)
+  if (mode === "comments")
+    await verifyCommentSubmit({
+      open,
+      backend,
+      headers,
+      project,
+      other,
+      landmark,
+      writes,
+    });
+  else if (mode === "anchors")
     await verifyAnchorPlacement({
       open,
       backend,

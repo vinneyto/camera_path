@@ -12,8 +12,8 @@ from test_library_bounds import glb_triangle
 @pytest.mark.skipif(
     os.environ.get("CP_TEST_EDITOR_SCENE_EDITS") != "1", reason="requires Chromium and esbuild"
 )
-@pytest.mark.parametrize("anchor_test", [False, True], ids=["models", "anchors"])
-def test_editor_scene_edits(editor, anchor_test):
+@pytest.mark.parametrize("mode", ["models", "anchors", "comments"])
+def test_editor_scene_edits(editor, mode):
     project = editor.project("Scene edit fixture")
     other = editor.project("Must stay unchanged")
     landmark = project.mutate(
@@ -35,7 +35,7 @@ def test_editor_scene_edits(editor, anchor_test):
         "CP_EDITOR_ASSET": asset["id"],
         "CP_EDITOR_BUNDLE": str(bundle),
         "CP_EDITOR_CHROMIUM_PATH": os.environ.get("CP_EDITOR_CHROMIUM_PATH", ""),
-        "CP_EDITOR_ANCHOR_TEST": "1" if anchor_test else "0",
+        "CP_EDITOR_MODE": mode,
     }
     frontend = ROOT / "frontend"
     subprocess.run(
@@ -51,8 +51,18 @@ def test_editor_scene_edits(editor, anchor_test):
         cwd=frontend, env=env, check=True, timeout=110,
     )
     # The model case also accepts one PATCH while switching away from its preview.
-    assert project.get().json()["revision"] == before + (3 if anchor_test else 4)
-    if anchor_test:
+    assert project.get().json()["revision"] == before + (4 if mode == "models" else 3)
+    if mode == "comments":
+        pins = {pin["text"]: pin for pin in project.get("/comment-pins").json()}
+        assert set(pins) == {"Bound bridge edit", "Unbound mobile bridge", "Ordinary Send"}
+        assert pins["Bound bridge edit"]["scene_object_id"] == landmark["id"]
+        assert pins["Bound bridge edit"]["position"] == [0, 0, 0.5]
+        assert pins["Unbound mobile bridge"]["scene_object_id"] is None
+        assert pins["Unbound mobile bridge"]["position"] == [0.75, 0, 0.25]
+        assert other.get().json()["revision"] == other_before
+        assert other.get("/comment-pins").json() == []
+        return
+    if mode == "anchors":
         anchors = project.get("/anchors").json()
         assert len(anchors) == 1
         assert anchors[0]["surface_position"] == pytest.approx([0, 0, 0.5], abs=0.02)

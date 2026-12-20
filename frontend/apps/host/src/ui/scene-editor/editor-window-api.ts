@@ -28,6 +28,13 @@ export interface EditorCapture extends EditorFrame {
 export interface EditorCommentDraft {
   position: Vec3;
   sceneObjectId?: string | null;
+  /** Optional initial composer text. Opening never submits it. */
+  text?: string;
+}
+
+export interface EditorCommentDraftHandle {
+  /** Send this draft's current composer contents; resolves on confirmed save. */
+  submit(): Promise<void>;
 }
 
 /** Only mounted on the normal interactive project route. A handle cannot be reused after unmount. */
@@ -50,7 +57,7 @@ export interface EditorWindowApi {
   pick(point: CanvasCssPoint): CanvasSelectionHit | null;
   selectAt(point: CanvasCssPoint): CanvasSelectionHit | null;
   clearSelection(): void;
-  openCommentDraft(draft: EditorCommentDraft): void;
+  openCommentDraft(draft: EditorCommentDraft): EditorCommentDraftHandle;
   beginPlacement(assetId: string): PlacementDraft;
   beginTransform(placementId: string): TransformDraft;
   /** Raise a saved spatial comment through the existing marker conversion. */

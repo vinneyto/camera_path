@@ -6,9 +6,12 @@ export type EditorTool =
 export type SceneSelectionTarget =
   { kind: "object"; id: string } | { kind: "comment"; id: string };
 export type DesktopCommentPanelSide = "left" | "right";
+export const MAX_COMMENT_TEXT_LENGTH = 2000;
+type BrowserCommentDraft = { readonly id: string; readonly text: string };
 export type DesktopCommentSelection =
   | {
       kind: "surface";
+      browserDraft?: BrowserCommentDraft;
       hit: {
         position: Vec3;
         normal: Vec3 | null;
@@ -19,6 +22,7 @@ export type DesktopCommentSelection =
 export type MobilePointSelection =
   | {
       kind: "surface";
+      browserDraft?: BrowserCommentDraft;
       modelId: string | null;
       hit: { position: Vec3; normal: Vec3 | null };
     }
