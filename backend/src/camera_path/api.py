@@ -98,7 +98,6 @@ ETAG_OPERATION_IDS = {
     "listCommentPins",
     "createCommentPin",
     "updateCommentPin",
-    "deleteCommentPin",
     "getCommentThread",
     "createCommentThread",
     "appendCommentThreadMessage",

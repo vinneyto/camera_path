@@ -77,6 +77,7 @@ export * from './commentThread';
 export * from './commentThreadCreate';
 export * from './commentThreadMessage';
 export * from './commentThreadMessageCreate';
+export * from './commentThreadMessageUpdate';
 export * from './commentThreadStatus';
 export * from './commentThreadSubmission';
 export * from './commentWorkflowComplete';

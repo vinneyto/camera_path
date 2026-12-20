@@ -28,6 +28,30 @@ export default defineConfig({
               name: "orvalFetchWithReviewedRevision",
             },
           },
+          updateCommentThreadMessage: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+          deleteCommentThreadMessage: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+          attachCommentAnnotation: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+          removeCommentAnnotation: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
         },
       },
     },

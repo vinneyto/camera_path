@@ -96,7 +96,7 @@ class CommentThreadMessage(BaseModel):
     author_kind: Literal["local_agent"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="Present for approved local-agent messages; otherwise omitted.",
+        description="Present for messages submitted with a local issuer key; otherwise omitted.",
     )
 
 
@@ -352,6 +352,8 @@ class CommentThreads:
                     ),
                     author_id=actor.user_id,
                 )
+                if isinstance(actor, ApprovedLocalAgent):
+                    message.author_kind = "local_agent"
                 text = message.text
             else:
                 assert pin_id is not None

@@ -80,6 +80,20 @@ ProjectDataActor = Annotated[
 ]
 
 
+async def require_comment_client(
+    request: Request, service: AuthServiceDep, credentials: Credentials
+) -> EditorPrincipal | ApprovedLocalAgent:
+    if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
+        return await request.app.state.api_key_service.local_comment_client(
+            credentials.credentials, destructive=request.method == "DELETE"
+        )
+    return await require_editor_actor(service, credentials)
+
+
+CommentClientActor = Annotated[
+    EditorPrincipal | ApprovedLocalAgent, Depends(require_comment_client)
+]
+
 Endpoint = TypeVar("Endpoint", bound=Callable[..., Any])
 
 
@@ -98,6 +112,12 @@ def client_authenticated(endpoint: Endpoint) -> Endpoint:
 def project_data_authenticated(endpoint: Endpoint) -> Endpoint:
     """Allow an editor or approved local agent on an explicitly selected data route."""
     endpoint.__requires_project_data_actor__ = True
+    return endpoint
+
+
+def comment_client_authenticated(endpoint: Endpoint) -> Endpoint:
+    """Allow an editor or self-issued local key for this comment operation only."""
+    endpoint.__requires_comment_client__ = True
     return endpoint
 
 
@@ -120,6 +140,10 @@ class AuthenticatedRoute(APIRoute):
                 require_project_data_actor,
                 "Valid editor session or operator-approved local agent API key required.",
             ),
+            "__requires_comment_client__": (
+                require_comment_client,
+                "Valid editor session or self-issued local client API key required.",
+            ),
         }
         declared = [value for marker, value in policies.items() if getattr(endpoint, marker, False)]
         if len(declared) > 1:
@@ -140,9 +164,16 @@ class AuthenticatedRoute(APIRoute):
                     **(kwargs.get("openapi_extra") or {}),
                     "x-camera-path-auth": "approved-local-agent",
                 }
-            if auth is require_client and (
-                "DELETE" in (kwargs.get("methods") or ())
-                or getattr(endpoint, "__destructive__", False)
+            if auth is require_comment_client:
+                kwargs["openapi_extra"] = {
+                    **(kwargs.get("openapi_extra") or {}),
+                    "x-camera-path-auth": "self-issued-local-client",
+                }
+            if (
+                auth in {require_client, require_comment_client}
+                and "DELETE" in (kwargs.get("methods") or ())
+            ) or (
+                auth is require_client and getattr(endpoint, "__destructive__", False)
             ):
                 kwargs["responses"][403] = {
                     "description": "Destructive permission required for agent keys."

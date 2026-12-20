@@ -15,7 +15,7 @@ export interface CommentThreadMessage {
   attachments: CommentAttachment[];
   /** Verified user ID; null for unknown authors. */
   author_id: string | null;
-  /** Present for approved local-agent messages; otherwise omitted. */
+  /** Present for messages submitted with a local issuer key; otherwise omitted. */
   author_kind?: 'local_agent' | null;
   created_at: number | null;
   edited_at: number | null;

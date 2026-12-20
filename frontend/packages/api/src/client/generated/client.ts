@@ -54,12 +54,14 @@ import type {
   ClaimRequest,
   CliToken,
   CollapseAnchorMarker,
+  CommentAnnotationCreate,
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
   CommentThread,
   CommentThreadCreate,
   CommentThreadMessageCreate,
+  CommentThreadMessageUpdate,
   CommentThreadSubmission,
   CommentWorkflowComplete,
   CommentWorkflowUpdate,
@@ -11271,7 +11273,7 @@ export const getListCommentPinsUrl = (projectId: string,) => {
 
 /**
  * List the project's world-space comment pins, first public notes and workflow status.
- * @summary List Comment Pins
+ * @summary List a project's comment pins
  */
 export const listCommentPins = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentPinsResponse> => {
 
@@ -11342,7 +11344,7 @@ export function useListCommentPins<TData = Awaited<ReturnType<typeof listComment
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List Comment Pins
+ * @summary List a project's comment pins
  */
 
 export function useListCommentPins<TData = Awaited<ReturnType<typeof listCommentPins>>, TError = HTTPValidationError>(
@@ -11412,7 +11414,7 @@ export const getCreateCommentPinUrl = (projectId: string,) => {
 
 /**
  * Add a plain-text comment pin at the specified world-space position.
- * @summary Create Comment Pin
+ * @summary Create a comment pin
  */
 export const createCommentPin = async (projectId: string,
     commentPinCreate: CommentPinCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createCommentPinResponse> => {
@@ -11479,7 +11481,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateCommentPinMutationVariables = {projectId: string;data: CommentPinCreate}
 
     /**
- * @summary Create Comment Pin
+ * @summary Create a comment pin
  */
 export const useCreateCommentPin = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentPin>>, TError,CreateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -11814,8 +11816,8 @@ export const getDeleteCommentPinUrl = (projectId: string,
 }
 
 /**
- * Remove a comment pin from its project.
- * @summary Delete Comment Pin
+ * Delete the active comment pin and its messages from this project. Agent keys require a destructive grant. A prior submission receipt cannot restore a deleted pin.
+ * @summary Delete a comment pin and its thread
  */
 export const deleteCommentPin = async (projectId: string,
     pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteCommentPinResponse> => {
@@ -11868,7 +11870,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteCommentPinMutationVariables = {projectId: string;pinId: string}
 
     /**
- * @summary Delete Comment Pin
+ * @summary Delete a comment pin and its thread
  */
 export const useDeleteCommentPin = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCommentPin>>, TError,DeleteCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -11930,8 +11932,8 @@ export const getUpdateCommentPinUrl = (projectId: string,
 }
 
 /**
- * Replace the plain-text content of a comment pin.
- * @summary Update Comment Pin
+ * Update the world-space position, scene object association, or first note of an active comment pin. Omit fields to keep them unchanged; set scene_object_id to null to clear the association. An assigned scene object must belong to this project. The pin and its messages keep their IDs. Use the reviewed project revision in If-Match.
+ * @summary Edit a comment pin
  */
 export const updateCommentPin = async (projectId: string,
     pinId: string,
@@ -11999,7 +12001,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateCommentPinMutationVariables = {projectId: string;pinId: string;data: CommentPinUpdate}
 
     /**
- * @summary Update Comment Pin
+ * @summary Edit a comment pin
  */
 export const useUpdateCommentPin = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCommentPin>>, TError,UpdateCommentPinMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
@@ -12210,7 +12212,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message and optional private screenshot. Authorship is derived from the authenticated editor or key owner. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
+ * Append a message and optional private screenshot to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,
@@ -12290,6 +12292,385 @@ export const useAppendCommentThreadMessage = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getAppendCommentThreadMessageMutationOptions(options), queryClient);
+    }
+
+export type deleteCommentThreadMessageResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteCommentThreadMessageResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteCommentThreadMessageResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteCommentThreadMessageResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteCommentThreadMessageResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteCommentThreadMessageResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type deleteCommentThreadMessageResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type deleteCommentThreadMessageResponseSuccess = (deleteCommentThreadMessageResponse204) & {
+  headers: Headers;
+};
+export type deleteCommentThreadMessageResponseError = (deleteCommentThreadMessageResponse401 | deleteCommentThreadMessageResponse403 | deleteCommentThreadMessageResponse404 | deleteCommentThreadMessageResponse409 | deleteCommentThreadMessageResponse422 | deleteCommentThreadMessageResponse428) & {
+  headers: Headers;
+};
+
+export type deleteCommentThreadMessageResponse = (deleteCommentThreadMessageResponseSuccess | deleteCommentThreadMessageResponseError)
+
+export const getDeleteCommentThreadMessageUrl = (projectId: string,
+    pinId: string,
+    messageId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}`
+}
+
+/**
+ * Delete the named reply or solution from the active pin and revoke access to its screenshot. Removing the current solution reopens the pin. Delete the pin instead to remove its first note. Requires If-Match and a destructive grant for keys. An earlier submission receipt cannot recreate the deleted message.
+ * @summary Delete a comment thread message
+ */
+export const deleteCommentThreadMessage = async (projectId: string,
+    pinId: string,
+    messageId: string, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<deleteCommentThreadMessageResponse> => {
+
+  return orvalFetchWithReviewedRevision<deleteCommentThreadMessageResponse>(getDeleteCommentThreadMessageUrl(projectId,pinId,messageId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteCommentThreadMessageMutationKey = () => ['deleteCommentThreadMessage'] as const;
+
+export const getDeleteCommentThreadMessageMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCommentThreadMessage>>, TError,DeleteCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteCommentThreadMessage>>, TError,DeleteCommentThreadMessageMutationVariables, TContext> => {
+
+const mutationKey = getDeleteCommentThreadMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteCommentThreadMessage>>, DeleteCommentThreadMessageMutationVariables> = (props) => {
+          const {projectId,pinId,messageId} = props ?? {};
+
+          return  deleteCommentThreadMessage(projectId,pinId,messageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteCommentThreadMessageMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCommentThreadMessage>>>
+
+    export type DeleteCommentThreadMessageMutationError = void | ErrorResponse
+    export type DeleteCommentThreadMessageMutationVariables = {projectId: string;pinId: string;messageId: string}
+
+    /**
+ * @summary Delete a comment thread message
+ */
+export const useDeleteCommentThreadMessage = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteCommentThreadMessage>>, TError,DeleteCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteCommentThreadMessage>>,
+        TError,
+        DeleteCommentThreadMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteCommentThreadMessageMutationOptions(options), queryClient);
+    }
+
+export type updateCommentThreadMessageResponse200 = {
+  data: CommentThreadSubmission
+  status: 200
+}
+
+export type updateCommentThreadMessageResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateCommentThreadMessageResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type updateCommentThreadMessageResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type updateCommentThreadMessageResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateCommentThreadMessageResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type updateCommentThreadMessageResponseSuccess = (updateCommentThreadMessageResponse200) & {
+  headers: Headers;
+};
+export type updateCommentThreadMessageResponseError = (updateCommentThreadMessageResponse401 | updateCommentThreadMessageResponse404 | updateCommentThreadMessageResponse409 | updateCommentThreadMessageResponse422 | updateCommentThreadMessageResponse428) & {
+  headers: Headers;
+};
+
+export type updateCommentThreadMessageResponse = (updateCommentThreadMessageResponseSuccess | updateCommentThreadMessageResponseError)
+
+export const getUpdateCommentThreadMessageUrl = (projectId: string,
+    pinId: string,
+    messageId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}`
+}
+
+/**
+ * Edit the text of the named message in this active pin. Editing the first message also changes the public first-note projection; editing a reply never changes it. The message ID, original author and screenshot are unchanged. Requires If-Match.
+ * @summary Edit a comment thread message
+ */
+export const updateCommentThreadMessage = async (projectId: string,
+    pinId: string,
+    messageId: string,
+    commentThreadMessageUpdate: CommentThreadMessageUpdate, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<updateCommentThreadMessageResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<updateCommentThreadMessageResponse>(getUpdateCommentThreadMessageUrl(projectId,pinId,messageId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentThreadMessageUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateCommentThreadMessageMutationKey = () => ['updateCommentThreadMessage'] as const;
+
+export const getUpdateCommentThreadMessageMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCommentThreadMessage>>, TError,UpdateCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateCommentThreadMessage>>, TError,UpdateCommentThreadMessageMutationVariables, TContext> => {
+
+const mutationKey = getUpdateCommentThreadMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCommentThreadMessage>>, UpdateCommentThreadMessageMutationVariables> = (props) => {
+          const {projectId,pinId,messageId,data} = props ?? {};
+
+          return  updateCommentThreadMessage(projectId,pinId,messageId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateCommentThreadMessageMutationResult = NonNullable<Awaited<ReturnType<typeof updateCommentThreadMessage>>>
+    export type UpdateCommentThreadMessageMutationBody = CommentThreadMessageUpdate
+    export type UpdateCommentThreadMessageMutationError = void | ErrorResponse
+    export type UpdateCommentThreadMessageMutationVariables = {projectId: string;pinId: string;messageId: string;data: CommentThreadMessageUpdate}
+
+    /**
+ * @summary Edit a comment thread message
+ */
+export const useUpdateCommentThreadMessage = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCommentThreadMessage>>, TError,UpdateCommentThreadMessageMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateCommentThreadMessage>>,
+        TError,
+        UpdateCommentThreadMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateCommentThreadMessageMutationOptions(options), queryClient);
+    }
+
+export type removeCommentAnnotationResponse204 = {
+  data: void
+  status: 204
+}
+
+export type removeCommentAnnotationResponse401 = {
+  data: void
+  status: 401
+}
+
+export type removeCommentAnnotationResponse403 = {
+  data: void
+  status: 403
+}
+
+export type removeCommentAnnotationResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type removeCommentAnnotationResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type removeCommentAnnotationResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type removeCommentAnnotationResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type removeCommentAnnotationResponseSuccess = (removeCommentAnnotationResponse204) & {
+  headers: Headers;
+};
+export type removeCommentAnnotationResponseError = (removeCommentAnnotationResponse401 | removeCommentAnnotationResponse403 | removeCommentAnnotationResponse404 | removeCommentAnnotationResponse409 | removeCommentAnnotationResponse422 | removeCommentAnnotationResponse428) & {
+  headers: Headers;
+};
+
+export type removeCommentAnnotationResponse = (removeCommentAnnotationResponseSuccess | removeCommentAnnotationResponseError)
+
+export const getRemoveCommentAnnotationUrl = (projectId: string,
+    pinId: string,
+    messageId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}/annotation`
+}
+
+/**
+ * Remove the attachment from the named active message and revoke access to the screenshot and its thumbnail. The message and pin are unchanged. Requires If-Match and a destructive grant for keys.
+ * @summary Remove a private screenshot from a comment message
+ */
+export const removeCommentAnnotation = async (projectId: string,
+    pinId: string,
+    messageId: string, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<removeCommentAnnotationResponse> => {
+
+  return orvalFetchWithReviewedRevision<removeCommentAnnotationResponse>(getRemoveCommentAnnotationUrl(projectId,pinId,messageId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemoveCommentAnnotationMutationKey = () => ['removeCommentAnnotation'] as const;
+
+export const getRemoveCommentAnnotationMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeCommentAnnotation>>, TError,RemoveCommentAnnotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof removeCommentAnnotation>>, TError,RemoveCommentAnnotationMutationVariables, TContext> => {
+
+const mutationKey = getRemoveCommentAnnotationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeCommentAnnotation>>, RemoveCommentAnnotationMutationVariables> = (props) => {
+          const {projectId,pinId,messageId} = props ?? {};
+
+          return  removeCommentAnnotation(projectId,pinId,messageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveCommentAnnotationMutationResult = NonNullable<Awaited<ReturnType<typeof removeCommentAnnotation>>>
+
+    export type RemoveCommentAnnotationMutationError = void | ErrorResponse
+    export type RemoveCommentAnnotationMutationVariables = {projectId: string;pinId: string;messageId: string}
+
+    /**
+ * @summary Remove a private screenshot from a comment message
+ */
+export const useRemoveCommentAnnotation = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeCommentAnnotation>>, TError,RemoveCommentAnnotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeCommentAnnotation>>,
+        TError,
+        RemoveCommentAnnotationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveCommentAnnotationMutationOptions(options), queryClient);
     }
 
 export type getCommentAnnotationImageResponse200 = {
@@ -12458,6 +12839,149 @@ export function useGetCommentAnnotationImage<TData = Awaited<ReturnType<typeof g
 
 
 
+
+export type attachCommentAnnotationResponse201 = {
+  data: CommentThreadSubmission
+  status: 201
+}
+
+export type attachCommentAnnotationResponse401 = {
+  data: void
+  status: 401
+}
+
+export type attachCommentAnnotationResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type attachCommentAnnotationResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type attachCommentAnnotationResponse413 = {
+  data: void
+  status: 413
+}
+
+export type attachCommentAnnotationResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type attachCommentAnnotationResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type attachCommentAnnotationResponse502 = {
+  data: void
+  status: 502
+}
+
+export type attachCommentAnnotationResponseSuccess = (attachCommentAnnotationResponse201) & {
+  headers: Headers;
+};
+export type attachCommentAnnotationResponseError = (attachCommentAnnotationResponse401 | attachCommentAnnotationResponse404 | attachCommentAnnotationResponse409 | attachCommentAnnotationResponse413 | attachCommentAnnotationResponse422 | attachCommentAnnotationResponse428 | attachCommentAnnotationResponse502) & {
+  headers: Headers;
+};
+
+export type attachCommentAnnotationResponse = (attachCommentAnnotationResponseSuccess | attachCommentAnnotationResponseError)
+
+export const getAttachCommentAnnotationUrl = (projectId: string,
+    pinId: string,
+    messageId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/messages/${messageId}/annotation`
+}
+
+/**
+ * Store one annotated PNG and its thumbnail as a private Library screenshot on the named active message. This accepts image data, not an existing Library asset ID. Requires If-Match; remove an existing screenshot before attaching another.
+ * @summary Attach a private screenshot to a comment message
+ */
+export const attachCommentAnnotation = async (projectId: string,
+    pinId: string,
+    messageId: string,
+    commentAnnotationCreate: CommentAnnotationCreate, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<attachCommentAnnotationResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<attachCommentAnnotationResponse>(getAttachCommentAnnotationUrl(projectId,pinId,messageId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(commentAnnotationCreate)
+  }
+);}
+
+
+
+
+
+export const getAttachCommentAnnotationMutationKey = () => ['attachCommentAnnotation'] as const;
+
+export const getAttachCommentAnnotationMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachCommentAnnotation>>, TError,AttachCommentAnnotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof attachCommentAnnotation>>, TError,AttachCommentAnnotationMutationVariables, TContext> => {
+
+const mutationKey = getAttachCommentAnnotationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof attachCommentAnnotation>>, AttachCommentAnnotationMutationVariables> = (props) => {
+          const {projectId,pinId,messageId,data} = props ?? {};
+
+          return  attachCommentAnnotation(projectId,pinId,messageId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AttachCommentAnnotationMutationResult = NonNullable<Awaited<ReturnType<typeof attachCommentAnnotation>>>
+    export type AttachCommentAnnotationMutationBody = CommentAnnotationCreate
+    export type AttachCommentAnnotationMutationError = void | ErrorResponse
+    export type AttachCommentAnnotationMutationVariables = {projectId: string;pinId: string;messageId: string;data: CommentAnnotationCreate}
+
+    /**
+ * @summary Attach a private screenshot to a comment message
+ */
+export const useAttachCommentAnnotation = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof attachCommentAnnotation>>, TError,AttachCommentAnnotationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof attachCommentAnnotation>>,
+        TError,
+        AttachCommentAnnotationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAttachCommentAnnotationMutationOptions(options), queryClient);
+    }
 
 export type setCommentThreadWorkflowResponse200 = {
   data: CommentPin

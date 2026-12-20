@@ -138,13 +138,15 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
         ordinary,
         destructive,
         worker,
-        local_standard,
     ):
         as_key(b, denied, "GET", thread, 401)
         as_key(b, denied, "GET", image, 401)
         as_key(b, denied, "PUT", workflow, 401, etag=old_tag, json=start)
         as_key(b, denied, "POST", thread, 401, etag=old_tag, json=reply)
         as_key(b, denied, "POST", converter, 401, etag=old_tag, json={})
+    as_key(b, local_standard, "GET", thread)
+    as_key(b, local_standard, "GET", image)
+    as_key(b, local_standard, "POST", converter, 401, etag=old_tag, json={})
     assert project.get().headers["etag"] == old_tag
 
     approved = provision(approved=True)
@@ -158,7 +160,7 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     as_key(b, approved, "GET", "/api/v1/auth/session", 401)
     as_key(b, approved, "POST", "/api/v1/auth/change-password", 401, json={})
     as_key(b, approved, "GET", "/api/v1/inference/status", 401)
-    as_key(b, approved, "POST", project.path + CREATE, 401, etag=old_tag, json={})
+    as_key(b, approved, "POST", project.path + CREATE, 422, etag=old_tag, json={})
     as_key(b, approved, "PATCH", f"/projects/{project.id}", 401, json={"name": "Legacy alias"})
     assert as_key(b, approved, "GET", LIBRARY).json() == []
     as_key(b, approved, "GET", annotation_asset, 404)
@@ -210,8 +212,9 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
     catalog = cli(b, config, "operations")
     assert catalog.returncode == 0
     operations = json.loads(catalog.stdout)
-    assert operations["getCommentAnnotationImage"]["auth"] == "approved-local-agent"
-    assert "createCommentThread" not in operations
+    assert operations["getCommentAnnotationImage"]["auth"] == "self-issued-local-client"
+    assert operations["createCommentThread"]["auth"] == "self-issued-local-client"
+    assert operations["convertSceneMarker"]["auth"] == "approved-local-agent"
     binary = cli(
         b,
         config,
@@ -272,7 +275,8 @@ def test_local_agent_thread_auth_attribution_and_replays(editor, provision, requ
         tempfile.TemporaryDirectory(prefix="cp-key-", dir=os.environ.get("TMPDIR")) as tmp,
         issuer(b, Path(tmp) / "k.sock", os.geteuid()),
     ):
-        as_key(b, approved, "GET", thread, 401)
+        as_key(b, approved, "GET", thread)
+        as_key(b, approved, "POST", converter, 401, etag=restored.headers["etag"], json={})
         as_key(b, approved, "POST", "/api/v1/jobs", 422, json={})
     b.request("DELETE", f"{KEYS}/{managed['id']}", 204)
     assert not any(row["id"] == managed["id"] for row in b.request("GET", KEYS).json())

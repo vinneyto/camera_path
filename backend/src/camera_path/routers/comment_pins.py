@@ -2,15 +2,16 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import SQLAlchemyError
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
     ClientActor,
-    EditorActor,
+    CommentClientActor,
     ProjectDataActor,
-    authenticated,
     client_authenticated,
+    comment_client_authenticated,
     project_data_authenticated,
 )
 from camera_path.routers.contract import MUTATION_ERROR_RESPONSES, set_revision_etag
@@ -19,12 +20,17 @@ from camera_path.routers.dependencies import (
     PreconditionRequiredError,
     parse_if_match,
 )
-from camera_path.services.comment_annotations import MAX_ANNOTATED_REQUEST_BYTES
+from camera_path.services.comment_annotations import (
+    MAX_ANNOTATED_REQUEST_BYTES,
+    CommentAnnotationCreate,
+)
+from camera_path.services.comment_message_mutations import CommentMessageMutations
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
     CommentPins,
     CommentPinUpdate,
+    CommentText,
 )
 from camera_path.services.comment_threads import (
     CommentActor,
@@ -53,7 +59,9 @@ async def protect_comment_queries() -> AsyncIterator[None]:
 class CommentPinRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
-        if self.operation_id not in {"createCommentThread", "appendCommentThreadMessage"}:
+        if self.operation_id not in {
+            "createCommentThread", "appendCommentThreadMessage", "attachCommentAnnotation"
+        }:
             return handler
 
         async def bounded_body(request: Request) -> Response:
@@ -104,6 +112,27 @@ THREAD_SUBMISSION_ERRORS = {
     413: {"description": "The comment request exceeds 9 MiB."},
     502: {"description": "Private image storage is unavailable; no partial submission is saved."},
 }
+MESSAGE_PATH = "/{pin_id}/thread/messages/{message_id}"
+ANNOTATION_PATH = MESSAGE_PATH + "/annotation"
+COMMENT_REVISION_HEADER = {
+    "ETag": {
+        "description": "Revision of the returned project snapshot.",
+        "schema": {"type": "string", "examples": ['"4"']},
+    },
+}
+
+
+def get_message_mutations(threads: Threads) -> CommentMessageMutations:
+    return CommentMessageMutations(threads)
+
+
+MessageMutations = Annotated[CommentMessageMutations, Depends(get_message_mutations)]
+
+
+class CommentThreadMessageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: CommentText
 
 
 def get_conversion_service(request: Request) -> MarkerConversions:
@@ -141,6 +170,7 @@ async def convert_scene_marker(
 @router.get(
     "",
     operation_id="listCommentPins",
+    summary="List a project's comment pins",
     description=(
         "List the project's world-space comment pins, first public notes and workflow status."
     ),
@@ -156,6 +186,7 @@ async def list_comment_pins(
 @router.post(
     "",
     operation_id="createCommentPin",
+    summary="Create a comment pin",
     description="Add a plain-text comment pin at the specified world-space position.",
     status_code=201,
     responses=MUTATION_ERROR_RESPONSES,
@@ -180,7 +211,11 @@ async def create_comment_pin(
 @router.patch(
     "/{pin_id}",
     operation_id="updateCommentPin",
-    description="Replace the plain-text content of a comment pin.",
+    summary="Edit a comment pin",
+    description="Update the world-space position, scene object association, or first note of "
+    "an active comment pin. Omit fields to keep them unchanged; set scene_object_id to null "
+    "to clear the association. An assigned scene object must belong to this project. The pin "
+    "and its messages keep their IDs. Use the reviewed project revision in If-Match.",
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated
@@ -193,6 +228,8 @@ async def update_comment_pin(
     service: Service,
     _guard: MutationGuard,
 ) -> CommentPin:
+    if not data:
+        raise HTTPException(422, "Provide at least one field to update the comment pin")
     try:
         pin, revision = await service.update(
             project_id, pin_id, parse_if_match(request.headers["If-Match"]), data
@@ -206,9 +243,11 @@ async def update_comment_pin(
 @router.delete(
     "/{pin_id}",
     operation_id="deleteCommentPin",
-    description="Remove a comment pin from its project.",
+    summary="Delete a comment pin and its thread",
+    description="Delete the active comment pin and its messages from this project. Agent keys "
+    "require a destructive grant. A prior submission receipt cannot restore a deleted pin.",
     status_code=204,
-    responses=MUTATION_ERROR_RESPONSES,
+    responses={**MUTATION_ERROR_RESPONSES, 204: {"headers": COMMENT_REVISION_HEADER}},
 )
 @client_authenticated
 async def delete_comment_pin(
@@ -234,7 +273,7 @@ async def delete_comment_pin(
     "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
     responses={404: {"description": "Project or pin not found."}},
 )
-@project_data_authenticated
+@comment_client_authenticated
 async def get_comment_thread(
     project_id: str, pin_id: str, response: Response, threads: Threads
 ) -> CommentThread:
@@ -248,7 +287,7 @@ async def get_comment_thread(
 
 
 @router.get(
-    "/{pin_id}/thread/messages/{message_id}/annotation",
+    ANNOTATION_PATH,
     operation_id="getCommentAnnotationImage",
     summary="Read a private comment screenshot or thumbnail",
     description="Read the saved private PNG. Project, pin, and message "
@@ -260,7 +299,7 @@ async def get_comment_thread(
         502: {"description": "Private image storage is unavailable."},
     },
 )
-@project_data_authenticated
+@comment_client_authenticated
 async def get_comment_annotation_image(
     project_id: str, pin_id: str, message_id: str, threads: Threads, thumbnail: bool = False
 ) -> Response:
@@ -270,6 +309,121 @@ async def get_comment_annotation_image(
         media_type="image/png",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+def set_private_revision(response: Response, revision: int) -> None:
+    set_revision_etag(response, revision)
+    response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.patch(
+    MESSAGE_PATH,
+    operation_id="updateCommentThreadMessage",
+    summary="Edit a comment thread message",
+    description="Edit the text of the named message in this active pin. Editing the first "
+    "message also changes the public first-note projection; editing a reply never changes it. "
+    "The message ID, original author and screenshot are unchanged. Requires If-Match.",
+    responses={**MUTATION_ERROR_RESPONSES, 200: {"headers": COMMENT_REVISION_HEADER}},
+)
+@comment_client_authenticated
+async def update_comment_thread_message(
+    project_id: str,
+    pin_id: str,
+    message_id: str,
+    data: CommentThreadMessageUpdate,
+    response: Response,
+    service: MessageMutations,
+    expected: ThreadRevision,
+) -> CommentThreadSubmission:
+    try:
+        saved, revision = await service.edit(project_id, pin_id, message_id, expected, data.text)
+    except KeyError as error:
+        raise HTTPException(404, "Comment message not found") from error
+    set_private_revision(response, revision)
+    return saved
+
+
+@router.delete(
+    MESSAGE_PATH,
+    operation_id="deleteCommentThreadMessage",
+    summary="Delete a comment thread message",
+    description="Delete the named reply or solution from the active pin and revoke access to "
+    "its screenshot. Removing the current solution reopens the pin. Delete the pin instead "
+    "to remove its first note. Requires If-Match and a destructive grant for keys. An earlier "
+    "submission receipt cannot recreate the deleted message.",
+    status_code=204,
+    responses={**MUTATION_ERROR_RESPONSES, 204: {"headers": COMMENT_REVISION_HEADER}},
+)
+@comment_client_authenticated
+async def delete_comment_thread_message(
+    project_id: str,
+    pin_id: str,
+    message_id: str,
+    service: MessageMutations,
+    expected: ThreadRevision,
+) -> Response:
+    try:
+        revision = await service.delete(project_id, pin_id, message_id, expected)
+    except KeyError as error:
+        raise HTTPException(404, "Comment message not found") from error
+    response = Response(status_code=204)
+    set_private_revision(response, revision)
+    return response
+
+
+@router.post(
+    ANNOTATION_PATH,
+    operation_id="attachCommentAnnotation",
+    summary="Attach a private screenshot to a comment message",
+    description="Store one annotated PNG and its thumbnail as a private Library screenshot "
+    "on the named active message. This accepts image data, not an existing Library asset ID. "
+    "Requires If-Match; remove an existing screenshot before attaching another.",
+    status_code=201,
+    responses={**THREAD_SUBMISSION_ERRORS, 201: {"headers": COMMENT_REVISION_HEADER}},
+)
+@comment_client_authenticated
+async def attach_comment_annotation(
+    project_id: str,
+    pin_id: str,
+    message_id: str,
+    data: CommentAnnotationCreate,
+    response: Response,
+    service: MessageMutations,
+    expected: ThreadRevision,
+) -> CommentThreadSubmission:
+    try:
+        saved, revision = await service.attach(project_id, pin_id, message_id, expected, data)
+    except KeyError as error:
+        raise HTTPException(404, "Comment message not found") from error
+    set_private_revision(response, revision)
+    return saved
+
+
+@router.delete(
+    ANNOTATION_PATH,
+    operation_id="removeCommentAnnotation",
+    summary="Remove a private screenshot from a comment message",
+    description="Remove the attachment from the named active message and revoke access to the "
+    "screenshot and its thumbnail. The message and pin are unchanged. Requires If-Match and "
+    "a destructive grant for keys.",
+    status_code=204,
+    responses={**MUTATION_ERROR_RESPONSES, 204: {"headers": COMMENT_REVISION_HEADER}},
+)
+@comment_client_authenticated
+async def remove_comment_annotation(
+    project_id: str,
+    pin_id: str,
+    message_id: str,
+    service: MessageMutations,
+    expected: ThreadRevision,
+) -> Response:
+    try:
+        revision = await service.detach(project_id, pin_id, message_id, expected)
+    except KeyError as error:
+        raise HTTPException(404, "Comment screenshot not found") from error
+    response = Response(status_code=204)
+    set_private_revision(response, revision)
+    return response
 
 
 @router.post(
@@ -282,29 +436,29 @@ async def get_comment_annotation_image(
     status_code=201,
     responses=THREAD_SUBMISSION_ERRORS,
 )
-@authenticated
+@comment_client_authenticated
 async def create_comment_thread(
     project_id: str,
     data: CommentThreadCreate,
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
-    editor: EditorActor,
+    actor: CommentClientActor,
 ) -> CommentThreadSubmission:
-    return await submit_thread(project_id, None, data, response, threads, expected, editor)
+    return await submit_thread(project_id, None, data, response, threads, expected, actor)
 
 
 @router.post(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a message and optional private screenshot. Authorship is derived from "
-    "the authenticated editor or key owner. Retry as the same actor with the "
+    description="Append a message and optional private screenshot to an active pin. The server "
+    "derives attribution from the authenticated client. Retry as the same actor with the "
     "identical body, client_message_id and original or current If-Match.",
     status_code=201,
     responses=THREAD_SUBMISSION_ERRORS,
 )
-@project_data_authenticated
+@comment_client_authenticated
 async def append_comment_thread_message(
     project_id: str,
     pin_id: str,
@@ -312,7 +466,7 @@ async def append_comment_thread_message(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
-    actor: ProjectDataActor,
+    actor: CommentClientActor,
 ) -> CommentThreadSubmission:
     return await submit_thread(project_id, pin_id, data, response, threads, expected, actor)
 
@@ -326,7 +480,7 @@ async def append_comment_thread_message(
     "A new ordinary follow-up is required before changing a completed thread again.",
     responses=MUTATION_ERROR_RESPONSES,
 )
-@project_data_authenticated
+@comment_client_authenticated
 async def set_comment_thread_workflow(
     project_id: str,
     pin_id: str,
@@ -334,7 +488,7 @@ async def set_comment_thread_workflow(
     response: Response,
     threads: Threads,
     expected: ThreadRevision,
-    actor: ProjectDataActor,
+    actor: CommentClientActor,
 ) -> CommentPin:
     try:
         pin, revision = await threads.set_workflow(project_id, pin_id, expected, data, actor=actor)

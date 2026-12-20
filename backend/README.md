@@ -45,29 +45,42 @@ are intentionally discarded; CP-41 and CP-42 introduce the replacement command-b
 ### Comment pin threads
 
 Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list returns
-`{id, position, text, status, scene_object_id}`. The `text` is the first note only. The existing mobile `POST` and
-`PATCH /{pin_id}` keep their permissions and `If-Match` behavior. Creating a mobile pin creates
-its first message; editing the pin edits that same message, without touching any replies.
+`{id, position, text, status, scene_object_id}`. The `text` is the first note only. The existing
+`POST`, `PATCH /{pin_id}` and `DELETE /{pin_id}` keep their permissions and `If-Match` behavior.
+Creating a plain pin creates its first message. `PATCH /{pin_id}` accepts one or more of `text`,
+`position` and `scene_object_id`; omit unchanged fields, or use `scene_object_id: null` to clear
+the association. A text change edits the first message without touching replies. Use the thread
+workflow route to change status.
 
-| Route | Authorization | Body | Response |
-| --- | --- | --- | --- |
-| `GET /{pin_id}/thread` | Editor or approved local agent | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | Editor only | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | Editor or approved local agent | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
-| `PUT /{pin_id}/thread/workflow` | Editor or approved local agent | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
+These private routes accept either an editor session or a key bound to the existing local issuer.
+The operator's destructive grant is required for key-authenticated `DELETE` requests, not for
+reads or reversible mutations. Other agent keys and worker keys cannot use the private routes.
+
+| Route | Body | Response |
+| --- | --- | --- |
+| `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
+| `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
+| `PATCH /{pin_id}/thread/messages/{message_id}` | `{text}` | `200 {pin, message}` |
+| `DELETE /{pin_id}/thread/messages/{message_id}` | — | `204`; delete the pin to remove the first note |
+| `POST /{pin_id}/thread/messages/{message_id}/annotation` | Annotated PNG object below | `201 {pin, message}` |
+| `DELETE /{pin_id}/thread/messages/{message_id}/annotation` | — | `204`; screenshot removed, message retained |
 
 Every message has `{id, text, created_at, edited_at, is_solution, author_id, attachments, annotation}`.
 `author_id` is the verified editor or key owner's stable user ID (`GET /api/v1/auth/session`
 returns `user_id`); it is `null` for unknown historical authors. Editing text does not change
 authorship. Timestamps are Unix milliseconds; the original time of a migrated first note is
-unknown. Replies, solutions and standalone-anchor notes from an approved local agent retain
-the compatibility `author_kind: "local_agent"` flag. The API does not expose a key ID or host UID.
-Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
-return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
+unknown. Thread messages and solutions submitted with a local key, and standalone-anchor notes
+created with an approved local key, expose the compatibility `author_kind: "local_agent"` flag.
+The API does not expose a key ID or host UID.
+Extra submission and edit fields are rejected, including caller-supplied authors. All writes
+require the project's `If-Match` and return its `ETag`. To retry a message submission, send the
+same UUID `client_message_id`,
 the identical normalized payload and the original or current ETag, using the same actor (the
 same API key for an agent). The server returns the saved
 IDs and current state without appending again. Changing the payload or target for the same ID
-or retrying with another actor's ID conflicts; retrying after pin deletion or project reset
+or retrying with another actor's ID conflicts; retrying after message/pin deletion or project reset
 returns `404` and cannot restore history.
 Pin deletion and project reset remove messages; project deletion also removes submission receipts.
 
@@ -120,10 +133,10 @@ In the response, `message.annotation` is null for text-only messages. Otherwise 
 the replay fields (not `png_base64`) plus `library_asset_id`, `image_url` and `thumbnail_url`.
 Both URLs are relative and return `image/png`, `Cache-Control: private, no-store` from
 `GET /{pin_id}/thread/messages/{message_id}/annotation` (`?thumbnail=true` for a reduced image,
-fit within 480×480). Direct consumers use an editor JWT or an approved local agent key as a
+fit within 480×480). Direct consumers use an editor JWT or a self-issued local key as a
 Bearer credential; the browser uses the normal
 same-origin API proxy and session cookie, including when using the thumbnail URL as `img.src`.
-No anonymous or ordinary agent reads or signed storage URLs are available. Library list/get only include
+No anonymous or non-local agent reads or signed storage URLs are available. Library list/get only include
 these originals for a valid editor session and link to the same protected URLs. Annotation
 images cannot be reused as public covers, scene objects, or job inputs. Keep private catalog
 and thread cache entries scoped to the current editor session.
@@ -131,6 +144,9 @@ and thread cache entries scoped to the current editor session.
 Archive/restore preserves the pin and message IDs and their annotations. Removing a pin or
 resetting its project removes thread access, but its protected Library original remains until
 project deletion. Ordinary Library mutations cannot remove or republish a managed screenshot.
+Attaching through the message route requires an empty attachment slot. Explicit screenshot
+removal or reply deletion revokes access to its original and thumbnail immediately; the existing
+Library maintenance pass removes the bytes.
 Project deletion revokes access immediately, and the storage maintenance pass removes the
 original and thumbnail. Do not serve the predecessor version with private Library originals
 still present: migration `20261216_0052` refuses downgrade while they exist.
@@ -158,11 +174,12 @@ Downgrading migration 0046 preserves the pins and their current first-note text,
 and submission receipts.
 
 A desktop pin message does not trigger a model call or notification.
-Only an active `agent` key issued to a local UID with the operator's `--allow-destructive` grant
-can use the additional project-data operations. Editor-issued keys (even destructive ones),
-ordinary local agent keys and worker keys cannot use them. Removing the grant, rotating or
-revoking the key, or key expiration removes that access. Existing versioned project and Library
-client permissions, unversioned editor-only compatibility routes, private Library discovery,
+Outside comment-thread operations, access to the additional project-data operations still
+requires an active local issuer key with the operator's `--allow-destructive` grant. Editor-issued
+keys (even destructive ones), ungranted local keys and worker keys cannot use those operations.
+Grant withdrawal removes that access without denying ordinary comment-thread operations.
+Existing versioned project and Library client permissions, unversioned editor-only compatibility
+routes, private Library discovery,
 and editor-only account/key management do not change. Migration 0054 refuses downgrade
 while active or archived local-agent attribution would be lost.
 

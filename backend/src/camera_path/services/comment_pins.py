@@ -1,9 +1,10 @@
 import time
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints, with_config
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing_extensions import TypedDict
 
 from camera_path.models import new_id
 from camera_path.persistence.comment_threads import CommentMessageRecord
@@ -28,14 +29,21 @@ CommentSceneObjectId = Annotated[
 ]
 
 
-class CommentPinUpdate(BaseModel):
+CommentPosition = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class CommentPinUpdate(TypedDict, total=False):
+    text: CommentText
+    position: CommentPosition
+    scene_object_id: CommentSceneObjectId
+
+
+class CommentPinCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: CommentText
-
-
-class CommentPinCreate(CommentPinUpdate):
-    position: tuple[FiniteFloat, FiniteFloat, FiniteFloat]
+    position: CommentPosition
     scene_object_id: CommentSceneObjectId = None
 
 
@@ -105,20 +113,26 @@ def append_reply(
     return message
 
 
+async def require_comment_scene_object(
+    session: AsyncSession, project_id: str, object_id: str | None
+) -> None:
+    if object_id is None:
+        return
+    # Call while holding the project writer lock so the object cannot disappear
+    # between this project-scoped validation and the write.
+    if await session.scalar(
+        select(SceneObjectRecord.id).where(
+            SceneObjectRecord.id == object_id,
+            SceneObjectRecord.project_id == project_id,
+        )
+    ) is None:
+        raise ReferenceConflictError("Comment scene object does not belong to this project")
+
+
 async def insert_pin(
     session: AsyncSession, project_id: str, data: CommentPinCreate, *, author_id: str
 ) -> tuple[CommentPinRecord, CommentMessageRecord]:
-    if data.scene_object_id is not None:
-        # Both callers already hold the project writer lock, so the object cannot
-        # disappear between this project-scoped validation and the insert.
-        object_id = await session.scalar(
-            select(SceneObjectRecord.id).where(
-                SceneObjectRecord.id == data.scene_object_id,
-                SceneObjectRecord.project_id == project_id,
-            )
-        )
-        if object_id is None:
-            raise ReferenceConflictError("Comment scene object does not belong to this project")
+    await require_comment_scene_object(session, project_id, data.scene_object_id)
     pin_id = new_id()
     pin = CommentPinRecord(
         id=pin_id,
@@ -183,9 +197,14 @@ class CommentPins:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             row = await scoped_pin(session, project_id, pin_id)
+            if "scene_object_id" in data:
+                await require_comment_scene_object(session, project_id, data["scene_object_id"])
+                row.scene_object_id = data["scene_object_id"]
+            if "position" in data:
+                row.position = Vector3(*data["position"])
             message = await initial_message(session, pin_id)
-            if message.text != data.text:
-                message.text = data.text
+            if "text" in data and message.text != data["text"]:
+                message.text = data["text"]
                 message.edited_at = comment_time()
         return to_pin(row, message.text), revision
 
