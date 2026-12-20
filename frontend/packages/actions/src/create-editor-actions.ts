@@ -204,14 +204,18 @@ export function createEditorActions(store: EditorStoreApi) {
             }
           : {}),
       })),
-    selectDesktopComment: (selection: DesktopCommentSelection) => {
+    selectDesktopComment: (
+      selection: DesktopCommentSelection,
+      { fromCoordinates = false }: { fromCoordinates?: boolean } = {},
+    ) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
         return;
       }
       store.setState((state) => {
         if (
-          state.tool.activeTool !== "comment" ||
+          (state.tool.activeTool !== "comment" &&
+            !(fromCoordinates && state.tool.activeTool === null)) ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
           state.desktopCommentDraft

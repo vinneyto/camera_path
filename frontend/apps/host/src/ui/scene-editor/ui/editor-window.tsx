@@ -1,0 +1,145 @@
+"use client";
+
+import { useEditorActions } from "@camera-path/actions";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useSceneModels } from "@camera-path/api/resources";
+import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useEditorStoreApi, useProjectId } from "@camera-path/store";
+import type { SceneObject } from "@camera-path/types/api";
+import type {
+  DesktopCommentSelection,
+  MobilePointSelection,
+} from "@camera-path/types/editor-state";
+import { useLayoutEffect, useRef } from "react";
+import { createEditorWindowSession } from "../create-editor-window-session";
+import type { EditorRenderer } from "../editor-window-api";
+import { isEditorPoint } from "../is-editor-point";
+
+export function EditorWindow({
+  requestedRenderer,
+  unavailable,
+}: {
+  requestedRenderer: EditorRenderer;
+  unavailable?: string;
+}) {
+  const projectId = useProjectId();
+  const actions = useEditorActions();
+  const store = useEditorStoreApi();
+  const { frameCapture, orbitCamera } = useViewportServices();
+  const mobile = useMobileScene();
+  const { canEdit, userId } = useAuth();
+  const { data } = useSceneModels();
+  const authorized = canEdit && Boolean(userId);
+  // The externally retained handle must see committed auth/viewport changes
+  // without exchanging its identity on every resource update.
+  const current = useRef<{
+    authorized: boolean;
+    mobile: boolean;
+    objects?: SceneObject[];
+    unavailable?: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    current.current = {
+      authorized,
+      mobile,
+      objects: data?.status === 200 ? data.data : undefined,
+      unavailable,
+    };
+  }, [authorized, data, mobile, unavailable]);
+
+  useLayoutEffect(
+    () =>
+      createEditorWindowSession(window, {
+        projectId,
+        requestedRenderer,
+        frameCapture,
+        getError: () => current.current?.unavailable,
+        canEdit: () => current.current?.authorized === true,
+        getOrbitCamera(forWrite) {
+          const { camera, playback, tool } = store.getState();
+          if (
+            camera.cameraMode !== "orbit" ||
+            playback.playing ||
+            !orbitCamera.current
+          ) {
+            throw new Error(
+              "The editor camera requires the mounted Orbit view with playback stopped.",
+            );
+          }
+          if (
+            forWrite &&
+            tool.activeTool !== null &&
+            tool.activeTool !== "comment"
+          ) {
+            throw new Error(
+              "Exit the active viewport tool before setting the camera.",
+            );
+          }
+          return orbitCamera.current;
+        },
+        takeCameraOwnership: () => orbitCamera.takeOwnership(),
+        openCommentDraft(draft) {
+          if (!draft || !isEditorPoint(draft.position))
+            throw new TypeError("Invalid world-space comment position.");
+          const position = [...draft.position] as typeof draft.position;
+          const sceneObjectId = draft.sceneObjectId ?? null;
+          const state = store.getState();
+          const ui = current.current!;
+          if (state.camera.cameraMode !== "orbit" || state.playback.playing) {
+            throw new Error(
+              "Stop playback and switch to Orbit before opening a comment draft.",
+            );
+          }
+          if (
+            state.desktopCommentDraft ||
+            state.mobilePointSelection ||
+            state.sceneInteraction.selectedTarget?.kind === "comment"
+          ) {
+            throw new Error(
+              "Close the current comment before opening another draft.",
+            );
+          }
+          if (
+            state.tool.activeTool !== null &&
+            (ui.mobile || state.tool.activeTool !== "comment")
+          ) {
+            throw new Error(
+              "Exit the active viewport tool before opening a comment draft.",
+            );
+          }
+          if (
+            sceneObjectId !== null &&
+            (typeof sceneObjectId !== "string" ||
+              !ui.objects?.some(
+                (object) =>
+                  object.id === sceneObjectId &&
+                  object.project_id === projectId &&
+                  !object.light &&
+                  !object.skybox,
+              ))
+          ) {
+            throw new Error(
+              "The comment attachment must be a loaded project scene placement ID.",
+            );
+          }
+          if (ui.mobile) {
+            const selection: MobilePointSelection = {
+              kind: "surface",
+              modelId: sceneObjectId,
+              hit: { position, normal: null },
+            };
+            actions.selectMobilePoint(selection);
+          } else {
+            const selection: DesktopCommentSelection = {
+              kind: "surface",
+              hit: { position, normal: null, sceneObjectId },
+            };
+            actions.selectDesktopComment(selection, { fromCoordinates: true });
+          }
+        },
+      }),
+    [actions, frameCapture, orbitCamera, projectId, requestedRenderer, store],
+  );
+  return null;
+}

@@ -1,0 +1,47 @@
+import type { OrbitCameraPose } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
+import type { CommentSceneView } from "@camera-path/types/api";
+import type { Vec3 } from "@camera-path/types/project";
+
+export type EditorRenderer = "webgl" | "webgpu";
+
+export interface EditorFrame {
+  renderer: EditorRenderer;
+  sequence: number;
+  sceneView: CommentSceneView;
+}
+
+export interface EditorCapture extends EditorFrame {
+  png: string;
+  pixelWidth: number;
+  pixelHeight: number;
+}
+
+export interface EditorCommentDraft {
+  position: Vec3;
+  sceneObjectId?: string | null;
+}
+
+/** Only mounted on the normal interactive project route. A handle cannot be reused after unmount. */
+export interface EditorWindowApi {
+  readonly projectId: string;
+  getStatus(): {
+    requestedRenderer: EditorRenderer;
+    renderer: EditorRenderer | null;
+    state: "loading" | "ready" | "error";
+    error: string | null;
+    canEdit: boolean;
+  };
+  getCamera(): OrbitCameraPose;
+  setCamera(pose: OrbitCameraPose): void;
+  resetCamera(): void;
+  ready(): Promise<EditorFrame>;
+  waitForFrame(): Promise<EditorFrame>;
+  capture(): Promise<EditorCapture>;
+  openCommentDraft(draft: EditorCommentDraft): void;
+}
+
+declare global {
+  interface Window {
+    editor?: EditorWindowApi;
+  }
+}

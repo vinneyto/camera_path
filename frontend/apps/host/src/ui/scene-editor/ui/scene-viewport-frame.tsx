@@ -4,6 +4,7 @@ import { Slot } from "@camera-path/slots";
 import { ViewportProvider } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { FLOATING_UI_Z_INDEX_MIN } from "@camera-path/ui-kit";
 import { useTheme } from "@camera-path/ui-kit/theme/theme-provider";
+import { EditorWindow } from "./editor-window";
 import { SceneInputSurface } from "./scene-input-surface";
 import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
@@ -13,6 +14,7 @@ export function SceneViewportFrame({
   available,
   renderScene,
   unavailableMessage = "This renderer is unavailable in this browser",
+  editorRenderer,
   onScenePointerLeave,
 }: SceneViewportFrameProps) {
   const dark = useTheme().theme === "dark";
@@ -22,6 +24,12 @@ export function SceneViewportFrame({
       onPointerLeave={onScenePointerLeave}
     >
       <ViewportProvider>
+        {editorRenderer && (
+          <EditorWindow
+            requestedRenderer={editorRenderer}
+            unavailable={available === false ? unavailableMessage : undefined}
+          />
+        )}
         {available && (
           <SceneInputSurface>
             {renderScene({

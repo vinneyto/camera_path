@@ -1,0 +1,71 @@
+# Browser control on the project editor
+
+The normal `/projects/{projectId}` viewport installs `window.editor` when the project workspace mounts. The typed contract is [`EditorWindowApi`](../apps/host/src/ui/scene-editor/editor-window-api.ts). `/projects/{projectId}/agent-viewer` still exposes only its separate, read-only [`window.scene`](agent-viewer.md).
+
+Read `editor.projectId` before using a handle. Keep a handle only for the current viewport: navigation, project switches, and renderer remounts revoke it and reject unfinished waits/captures. Reacquire from the new page. This API inherits the browser session's permissions; it does not vend stores, API clients, credentials, or raw Three.js objects. Guests on the normal route can inspect the frame and move their own camera, but they cannot draft a comment.
+
+## Camera and displayed frames
+
+- `getCamera()`, `setCamera(pose)`, and `resetCamera()` use the mounted perspective camera and its actual OrbitControls. Use the existing **Orbit** view with playback stopped. For a camera write, exit any active tool other than Comment. These methods do not start or drive playback, change the trajectory, or write project data. User gestures can still move the view.
+- `pose` has world-space `position` and `target` `[x, y, z]`, vertical `fov` in degrees, `zoom`, `near`, and `far`. This is a Y-up, look-at orbit pose, not a free roll or matrix override. Inputs must be finite and within the supported perspective range; coincident or effectively vertical sightlines are rejected rather than moved by OrbitControls' limits. `resetCamera()` restores `[4,3,6]` looking at `[0,0,0]`, FOV `42`, zoom `1`, clipping `[0.01,100]`. It does not refit assets. An explicit set or reset, like starting an orbit gesture, takes precedence over late initial model framing for that viewport.
+- `getStatus()` distinguishes the requested renderer from the one that has actually produced usable canvas metadata; `renderer` is `null` until then. `ready()` returns the latest presented frame, or waits for the first one. `waitForFrame()` waits for a new frame after the call. Use it after `setCamera()` rather than using `ready()` as a barrier. These methods follow the active renderer, including on the trajectory view, and return a per-viewport increasing `sequence`. They return no pixels and do not wait for all assets, splat sorting or effects to converge. Use the viewport's ordinary loading/error cues for assets.
+- `capture()` copies the next frame from the same canvas and returns a PNG data URL with same-frame matrices and actual PNG `pixelWidth` and `pixelHeight`. Only one pixel capture may be queued across this API and the annotation tool. This is the composited GPU canvas, not a browser screenshot: DOM markers, panels, and CSS behind transparent pixels are not baked into the PNG. The copy may be downsampled by the existing annotation size limits. `sceneView` describes the source CSS viewport and drawing buffer (not the downsampled PNG); its column-major view/projection matrices include the editor's timeline and comment framing offsets, and declare the backend's NDC depth convention. CSS/raster origins are top-left; projection to a raster point is `[(ndcX + 1) * width / 2, (1 - ndcY) * height / 2]`.
+- Spark/WebGL copies in Fiber's after-render callback for the editor root, before the default framebuffer is discarded; WebGPU copies after the existing `RenderPipeline.render()` composite. There is no separate renderer and no preference change. The pipeline does not accept Three's WebGL2 fallback as WebGPU. A missing WebGPU API reports unavailable; an initialization failure follows the viewport's render-error path. Disconnected/lost contexts, unusable frames and waits that time out fail rather than returning an invented frame. Waits are bounded to four seconds; callers starting on a slow route should wait for `getStatus().state === "ready"` before scripting it.
+
+Example in the normal editor's console (or in `page.evaluate`):
+
+```js
+const editor = window.editor;
+await editor.ready();
+const original = editor.getCamera();
+editor.setCamera({
+  position: [1, 1, 5],
+  target: [0, 0, 0],
+  fov: 42,
+  zoom: 1,
+  near: 0.01,
+  far: 100,
+});
+const frame = await editor.waitForFrame();
+const image = await editor.capture();
+console.log(frame.renderer, image.pixelWidth, image.pixelHeight, image.png);
+editor.setCamera(original);
+```
+
+## Coordinate-based comment draft
+
+```js
+window.editor.openCommentDraft({
+  position: [0, 0.5, 0],
+  // Optional: a current scene placement ID from this project, not a Library ID.
+  sceneObjectId: placementId,
+});
+```
+
+Use a known world coordinate; this method does not cast a ray or require the point to be on the object. Omit `sceneObjectId` for a free pin. If supplied, it must be an existing geometry placement in this project's loaded scene-object list. Foreign, light and skybox IDs are rejected; the backend still validates the association on submit. The editor must be in Orbit with playback stopped, with no other comment open, and not in a competing tool. The method opens the existing desktop composer or mobile point sheet. On desktop a coordinate draft does not arm the modifier-only pointer tool. It is draft-only: no pin is created until an editor explicitly uses **Send comment** in that same composer, with the normal text and attachment checks, revision (`If-Match`), server authorization and recovery behavior. Use the normal Close/Escape controls to discard. There is no programmatic submit method in this checkpoint.
+
+## Remaining canvas actions
+
+| Existing interaction                                                                                                                        | UI owner / implementation seam                                                                                                                                               | Checkpoint                                                                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Orbit, pan, dolly; initial asset fit; timeline/comment projection offsets                                                                   | `camera-view/scene/scene.tsx`, `camera-view/scene/camera-view-offset.tsx`, host `frame-surface.ts`                                                                           | Orbit pose and lens exposed; no gesture emulation, fit command or projection override.                        |
+| Trajectory camera, scrub, play/pause, camera aim, speed and depth-of-field keys, LiDAR track                                                | `camera-view/scene/trajectory-camera-control.tsx`, `scene-runtime/viewport/trajectory-pose-provider.tsx`, playback and timeline feature slots                                | Can view/capture active rendered frames; no timeline, mode or trajectory writes/controls.                     |
+| Hover and CSS-position pick; choose object or trajectory; activate an anchor as a chat reference; clear via background/Escape               | `scene-runtime/interaction/scene-hover.tsx` and `scene-select.tsx`, host `scene-select-effect.tsx` and `use-clear-scene-selection-on-escape.ts`                              | Not exposed; a follow-up should reuse the existing layer-aware hit/occlusion rules and scoped select actions. |
+| Move/rotate selected object; hierarchy, scale, visibility, reorder/reparent, delete                                                         | `scene-models/scene/cloud-scene-object.tsx`, `scene-models/ui/transform-toolbar.tsx`, `actions/mutations/scene-models/use-scene-object-transform.ts`, Scene objects controls | Not exposed; keep gesture preview and reviewed mutation commits separate.                                     |
+| Choose a GLB/Gaussian asset and place on a surface/grid; move placement preview; cancel or confirm                                          | `scene-models/commands/add-*-command.tsx`, `scene-models/scene/use-cloud-placement-{interaction,raycast}.ts`                                                                 | Not exposed; reuse existing active adapter intersections and placement validation.                            |
+| Surface comment via desktop modifier or mobile hold; saved pin selection, edit/reply, screenshot annotation, delete; move or convert marker | `anchors/desktop/use-desktop-comment-placement.ts`, `anchors/mobile/use-mobile-point-gesture.ts`, composer and `anchors/scene/use-marker-drag.ts`                            | Known-world-coordinate draft only; normal UI performs Send and other edits.                                   |
+| Place anchors via surface/height flow; label, resize, move, remove, convert to/from comment                                                 | `anchors/scene/scene.tsx`, `anchors/scene/use-marker-drag.ts`, anchor context menu and actions                                                                               | Not exposed; preserve conversion previews, revision checks and confirmations.                                 |
+
+## Disposable browser test
+
+With the repository's normal frontend and backend dependencies installed and Chromium available:
+
+```sh
+PYTHONPATH=integration/tests CP_TEST_EDITOR_WINDOW=1 \
+  backend/.venv/bin/python -m pytest -p conftest -c integration/pyproject.toml \
+  frontend/scripts/test_editor_window.py -s
+```
+
+Set `CP_EDITOR_VERIFY_WEBGPU=1` to also verify WebGPU camera/capture on the same disposable scene, `CP_EDITOR_RENDERER=webgpu` to run the full workflow on WebGPU, or `CP_EDITOR_CHROMIUM_PATH` to select an installed Chromium binary. Run the tests sequentially. The harness launches loopback Next and a temporary backend database; it checks a red cube at independently projected positions, pose round-trip/reset and unchanged revision, an unbound draft, cross-project placement rejection, a bound draft followed by real composer Send and server readback, guest denial, and old-handle revocation after client navigation.
+
+Checkpoint verification used Chromium with SwiftShader. The WebGL cube moved from PNG centroid `(370.50, 328.50)` to `(148.72, 328.50)` after the second pose; the WebGPU PNG centroid was `(520.50, 328.50)` versus the projected `(521.00, 329.00)`. The desktop Send persisted exactly one comment at `[0, 0, 0.5]` bound to the fixture placement, and the second project was unchanged. Touch emulation opened and discarded the normal mobile draft sheet. This does not verify physical devices, every asset/effect, or full comment submission on WebGPU.

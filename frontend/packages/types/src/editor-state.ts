@@ -20,7 +20,7 @@ export type MobilePointSelection =
   | {
       kind: "surface";
       modelId: string | null;
-      hit: { position: Vec3; normal: Vec3 };
+      hit: { position: Vec3; normal: Vec3 | null };
     }
   | { kind: "comment"; id: string };
 export type SceneWidgetMode = "position" | "rotation";

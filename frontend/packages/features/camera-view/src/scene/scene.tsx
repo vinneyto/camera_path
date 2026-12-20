@@ -13,6 +13,7 @@ import { useCameraMode } from "../ports/use-camera-mode";
 import { CameraViewOffset } from "./camera-view-offset";
 import { PlaybackCamera } from "./playback-camera";
 import { TrajectoryCameraControl } from "./trajectory-camera-control";
+import { useEditorOrbitCamera } from "./use-editor-orbit-camera";
 import { useStopOrbitControlsInertia } from "./use-stop-orbit-controls-inertia";
 export function CameraViewScene() {
   const trajectory = useCompiledTrajectoryResource().data?.data;
@@ -23,6 +24,11 @@ export function CameraViewScene() {
   const services = useSceneServices();
   const controls = useRef<OrbitControlsImpl>(null);
   const viewport = useViewportServices();
+  useEditorOrbitCamera(
+    controls,
+    cameraMode === "orbit",
+    services.setOrbitTarget,
+  );
   const available = Boolean(trajectory?.position_segments.length);
   useEffect(() => {
     if (cameraMode !== "orbit") viewport.closeMenu();

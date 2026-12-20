@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { SceneEvents } from "./scene-events";
+import { ViewportOrbitCamera } from "./orbit-camera-port";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
 type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
 interface ViewportMessage {
@@ -22,6 +23,7 @@ interface ViewportMessage {
 interface ViewportServices {
   events: SceneEvents;
   frameCapture: ViewportFrameCapture;
+  orbitCamera: ViewportOrbitCamera;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -76,6 +78,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   const [services] = useState<ViewportServices>(() => ({
     events,
     frameCapture: new ViewportFrameCapture(),
+    orbitCamera: new ViewportOrbitCamera(),
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => setMenu({ items, position }),
