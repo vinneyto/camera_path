@@ -6,7 +6,9 @@ import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Pencil, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useCommentFileDraft } from "../comments/use-comment-file-draft";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 
 export function MobileCommentComposer({
@@ -28,10 +30,15 @@ export function MobileCommentComposer({
   const [message, setMessage] = useState("");
   const [sendError, setSendError] = useState<string>();
   const { attempt, deletedPin } = submission;
+  const files = useCommentFileDraft(
+    blocked || submission.ownsAttempt(selection),
+    () => setSendError(undefined),
+  );
   const text = message.trim();
   const canSend =
     !blocked &&
     !attempt &&
+    !files.blocked &&
     !annotation.capturing &&
     (!annotation.frame || annotation.strokes.length > 0) &&
     (Boolean(annotation.frame) || !annotation.error);
@@ -43,15 +50,19 @@ export function MobileCommentComposer({
     annotation.setError(undefined);
     try {
       const attachment = annotation.encode();
-      const result = await submission.submit(selection, text, attachment);
+      const result = await submission.submit(
+        selection,
+        text,
+        attachment,
+        files.uploads,
+      );
       if (result === "saved") {
         setMessage((current) => (current.trim() === text ? "" : current));
         annotation.cancel();
-      } else if (result === "conflict" || result === "rejected") {
+        files.clear();
+      } else if (result in COMMENT_SEND_ERRORS) {
         setSendError(
-          result === "conflict"
-            ? "The project changed. Review the latest data, then send again."
-            : "The comment was not saved. Your draft is still here.",
+          COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
       }
     } catch (error) {
@@ -66,10 +77,14 @@ export function MobileCommentComposer({
   async function retryOriginal() {
     const sameThread = submission.ownsAttempt(selection);
     const original = attempt?.submission.body.text;
-    if ((await submission.retry()) === "saved" && sameThread) {
+    const result = await submission.retry();
+    if (result === "saved" && sameThread) {
       setMessage((current) => (current.trim() === original ? "" : current));
       annotation.cancel();
-    }
+      if (files.uploads === attempt?.submission.body.file_attachments)
+        files.clear();
+    } else if (result === "conflict")
+      setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
   return (
@@ -105,6 +120,7 @@ export function MobileCommentComposer({
               void annotation.start();
             },
           },
+          files.action,
           ...(!annotation.frame && (annotation.capturing || annotation.error)
             ? [
                 {
@@ -135,6 +151,7 @@ export function MobileCommentComposer({
                 {annotation.error} Your draft is still here.
               </p>
             )}
+            {files.content}
             {attempt || deletedPin ? (
               <CommentRecovery
                 attempt={attempt}

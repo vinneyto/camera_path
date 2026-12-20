@@ -726,37 +726,37 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-            "line": 39,
+            "line": 40,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 106,
+              "line": 121,
               "column": 25,
               "expression": "revision"
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 134,
+              "line": 149,
               "column": 27,
               "expression": "revision"
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 192,
+              "line": 210,
               "column": 9,
               "expression": "revision"
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 193,
+              "line": 211,
               "column": 9,
               "expression": "revision"
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 193,
+              "line": 211,
               "column": 34,
               "expression": "revision"
             }
@@ -1330,7 +1330,7 @@
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-              "line": 33,
+              "line": 34,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -2158,9 +2158,13 @@
       "files": [
         "packages/features/anchors/src/comments/annotation-canvas.tsx",
         "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
+        "packages/features/anchors/src/comments/comment-file-limits.ts",
+        "packages/features/anchors/src/comments/comment-file-original.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
+        "packages/features/anchors/src/comments/read-comment-file.ts",
         "packages/features/anchors/src/comments/use-comment-annotation.ts",
+        "packages/features/anchors/src/comments/use-comment-file-draft.tsx",
         "packages/features/anchors/src/comments/use-comment-submission.ts",
         "packages/features/anchors/src/constants.ts",
         "packages/features/anchors/src/desktop/create-desktop-comment-cursor.tsx",
@@ -2540,13 +2544,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-            "line": 179,
+            "line": 197,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 82,
+              "line": 84,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -2726,13 +2730,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
-            "line": 32,
+            "line": 33,
             "column": 1
           },
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 38,
+              "line": 40,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -2776,7 +2780,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-history.tsx",
-              "line": 16,
+              "line": 17,
               "column": 22,
               "expression": "useAuth()"
             },
@@ -2878,7 +2882,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 47,
+              "line": 49,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },

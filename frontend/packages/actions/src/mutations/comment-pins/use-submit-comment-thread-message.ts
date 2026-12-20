@@ -25,9 +25,10 @@ import type {
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 
-type Submission =
+type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
-  | { kind: "append"; pinId: string; body: CommentThreadMessageCreate };
+  | { kind: "append"; pinId: string; body: CommentThreadMessageCreate }
+) & { serializedBody?: string };
 
 export function useSubmitCommentThreadMessage() {
   const projectId = useProjectId();
@@ -49,10 +50,13 @@ export function useSubmitCommentThreadMessage() {
       projectId: string;
       submission: Submission;
     }) => {
-      // Reconcile an ambiguous annotation against the revision actually sent.
+      // Reconcile ambiguous attachments against the revision actually sent.
       // Plain notes keep the existing retry with the most recently read ETag.
+      const hasFiles = Boolean(submission.body.file_attachments?.length);
       const expectedRevision =
-        (submission.body.annotation
+        (hasFiles ||
+        submission.body.annotation ||
+        submission.body.attachments?.length
           ? wireRevisions.current.get(submission)
           : undefined) ?? getProjectRevision(projectId);
       if (expectedRevision === undefined) {
@@ -76,13 +80,24 @@ export function useSubmitCommentThreadMessage() {
             {
               method: "POST",
               headers: { "If-Match": `"${expectedRevision}"` },
-              body: JSON.stringify(submission.body),
+              body:
+                submission.serializedBody ?? JSON.stringify(submission.body),
             },
           );
         if (response.status !== 201) throw new Error("Could not save comment");
+        if (
+          hasFiles &&
+          response.data.message.file_attachments?.length !==
+            submission.body.file_attachments?.length
+        ) {
+          throw new Error(
+            "The save receipt did not confirm the original files",
+          );
+        }
         return { response, expectedRevision, session };
       } catch (error) {
         if (
+          !hasFiles &&
           error instanceof ApiError &&
           error.payload?.code === "revision_conflict"
         ) {
@@ -150,7 +165,10 @@ export function useSubmitCommentThreadMessage() {
       );
     },
     onSettled: (result, _error, { projectId, submission }) => {
-      if (result?.response.data.message.attachments.length) {
+      if (
+        result?.response.data.message.attachments?.length ||
+        result?.response.data.message.file_attachments?.length
+      ) {
         void client.invalidateQueries({
           queryKey: getListLibraryAssetsQueryKey(),
         });

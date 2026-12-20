@@ -21,7 +21,9 @@ import {
   type DesktopCommentPanelProps,
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useCommentFileDraft } from "../comments/use-comment-file-draft";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
@@ -51,7 +53,7 @@ export function DesktopCommentThread({
     annotation.frame || annotation.capturing || annotation.error,
   );
   const [message, setMessage] = useState("");
-  const [sendError, setSendError] = useState<"conflict" | "rejected">();
+  const [sendError, setSendError] = useState<string>();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
   const focusPending = useRef(true);
@@ -61,8 +63,13 @@ export function DesktopCommentThread({
     !missing && history.data?.status === 200 ? history.data.data : undefined;
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
+  const files = useCommentFileDraft(
+    disabled || submission.ownsAttempt(selection),
+    () => setSendError(undefined),
+  );
   const blocksSend =
-    Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
+    Boolean(attempt?.pending) ||
+    submission.blocks(selection, message.trim(), files.uploads);
   const incompleteAnnotation =
     !attempt && annotating && annotation.strokes.length === 0;
   const shouldSkipFocus = useEffectEvent(isSaveHandoff);
@@ -106,17 +113,24 @@ export function DesktopCommentThread({
     annotation.setError(undefined);
     try {
       const attachment = attempt ? undefined : annotation.encode();
-      const annotated = attachment ?? attempt?.submission.body.annotation;
+      const hasAttachments =
+        attachment ||
+        attempt?.submission.body.annotation ||
+        files.uploads?.length;
       const result = await submission.submit(
         selection,
         message.trim(),
         attachment,
+        files.uploads,
       );
-      if (result === "saved" || (result === "deleted" && !annotated)) {
+      if (result === "saved" || (result === "deleted" && !hasAttachments)) {
         setMessage("");
         annotation.cancel();
-      } else if (result === "conflict" || result === "rejected") {
-        setSendError(result);
+        files.clear();
+      } else if (result in COMMENT_SEND_ERRORS) {
+        setSendError(
+          COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
+        );
       }
     } catch (error) {
       annotation.setError(
@@ -129,7 +143,13 @@ export function DesktopCommentThread({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canEdit && !disabled && !blocksSend && !incompleteAnnotation)
+    if (
+      canEdit &&
+      !disabled &&
+      !blocksSend &&
+      !incompleteAnnotation &&
+      !files.blocked
+    )
       void send();
   }
 
@@ -145,10 +165,14 @@ export function DesktopCommentThread({
 
   async function retryOriginal() {
     if (!blocksSend) return send();
-    const sameAttachment =
-      submission.ownsAttempt(selection) && attempt?.submission.body.annotation;
+    const sameThread = submission.ownsAttempt(selection);
     const result = await submission.retry();
-    if (result === "saved" && sameAttachment) annotation.cancel();
+    if (result === "saved" && sameThread) {
+      if (attempt?.submission.body.annotation) annotation.cancel();
+      if (files.uploads === attempt?.submission.body.file_attachments)
+        files.clear();
+    } else if (result === "conflict")
+      setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
   if (!canEdit) {
@@ -224,7 +248,7 @@ export function DesktopCommentThread({
           onChange={changeMessage}
           onSubmit={submit}
           disabled={disabled}
-          sendDisabled={blocksSend || incompleteAnnotation}
+          sendDisabled={blocksSend || incompleteAnnotation || files.blocked}
           actions={[
             {
               id: "annotate",
@@ -235,6 +259,7 @@ export function DesktopCommentThread({
                 attempt || annotation.frame || annotation.capturing,
               ),
             },
+            files.action,
             ...(!annotation.frame && annotating
               ? [
                   {
@@ -276,6 +301,7 @@ export function DesktopCommentThread({
                   {annotation.error} Your draft is still here.
                 </p>
               )}
+              {files.content}
               {attempt || deletedPin ? (
                 <CommentRecovery
                   attempt={attempt}
@@ -286,9 +312,7 @@ export function DesktopCommentThread({
               ) : (
                 sendError && (
                   <p role="alert" className="text-xs text-destructive">
-                    {sendError === "conflict"
-                      ? "The project changed. Review the latest data, then send again."
-                      : "The comment was not saved. Your draft is still here."}
+                    {sendError}
                   </p>
                 )
               )}
