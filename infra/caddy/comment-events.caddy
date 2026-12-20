@@ -1,0 +1,48 @@
+# Opt-in for the existing Camera Path VPS Caddy only. See backend/docs/comment-events.md.
+(camera_path_comment_target) {
+	protocol https
+	# Match the decoded request path, without path_regexp's dot/slash cleaning.
+	expression `string({http.request.uri.path}).matches('^/api/v1/projects/[^/]+/comment-events$') && (header({'Upgrade': '*'}) || method('CONNECT'))`
+}
+
+(camera_path_comment_handshake) {
+	# Standard Upgrade, or WebSocket extended CONNECT on Caddy versions that support it.
+	expression `((method('GET') && header_regexp('cp_ws_upgrade', 'Upgrade', '(?i)^websocket$') && header_regexp('cp_ws_connection', 'Connection', '(?i)(^|,)[[:blank:]]*upgrade[[:blank:]]*(,|$)')) || (method('CONNECT') && (header({':protocol': 'websocket'}) || {http.request.proto} == 'websocket'))) && {http.request.uri.query} == ''`
+	header !Sec-WebSocket-Protocol
+}
+
+(camera_path_scene_comment_events) {
+	@cp_scene_comment_target {
+		host scene.camerapath.dev
+		import camera_path_comment_target
+	}
+	route @cp_scene_comment_target {
+		@cp_scene_comment_socket {
+			header Origin https://scene.camerapath.dev
+			import camera_path_comment_handshake
+		}
+		# The private HTTP upstream retains the original Host, Origin and Cookie.
+		reverse_proxy @cp_scene_comment_socket http://camera-path-api:8000 {
+			header_up -Authorization
+		}
+		respond 403
+	}
+}
+
+(camera_path_api_comment_events) {
+	@cp_api_comment_target {
+		host api.camerapath.dev
+		import camera_path_comment_target
+	}
+	route @cp_api_comment_target {
+		@cp_api_comment_socket {
+			header !Origin
+			header Authorization *
+			import camera_path_comment_handshake
+		}
+		reverse_proxy @cp_api_comment_socket http://camera-path-api:8000 {
+			header_up -Cookie
+		}
+		respond 403
+	}
+}

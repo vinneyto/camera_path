@@ -13,16 +13,10 @@ preparation. Project revision SSE and the inference socket are unchanged.
   editor session. Pass a reviewed list of exact frontend origins (development ports are part of
   the origin); do not infer origins from forwarded headers. The ordinary Next `/api/v1/[...path]`
   handler calls `proxyApiRequest`, an HTTP `fetch` BFF that converts this cookie to a Bearer
-  header for REST, not a WebSocket tunnel. Route just the new upgrade path from the existing
-  upgrade-capable frontend reverse proxy to the API while preserving original `Host`, `Origin`
-  and the native cookie; strip inbound `Authorization` on that browser leg. Leave REST and SSE
-  on their existing paths. A frontend ingress that cannot tunnel upgrades remains unsupported
-  until there is a verified same-origin upgrade path. Do not move the browser JWT into JS.
-- Non-browser: use the existing `Authorization: Bearer <API key>` on the API upgrade, without
-  `Origin` or the session cookie. Strip the session cookie on the API-only ingress. The checked-in
-  AWS Nginx config reserves its only explicit Upgrade location for inference; a separate location
-  would be needed for comments if this is the selected ingress. Do not reuse the inference location.
-  No client token in a URL, subprotocol, frame or forwarded header. No proxy config is changed here.
+  header for REST, not a WebSocket tunnel. The opt-in VPS route below leaves REST and SSE on
+  their existing paths. Do not move the browser JWT into JS.
+- Non-browser: use the existing `Authorization: Bearer <key>` on the API upgrade, without
+  `Origin` or the session cookie. No client token in a URL, subprotocol, frame or forwarded header.
 - `authenticate_project_data_actor(connection, auth_service, token)` is shared with the pinned
   REST thread/screenshot guard: an active editor session or operator-approved local agent key.
   Worker and generic agent keys are denied on this baseline. Reconcile this helper against #355’s
@@ -39,6 +33,58 @@ preparation. Project revision SSE and the inference socket are unchanged.
   cross-worker fanout. Final ingress must route publishers and subscribers to the same API process
   (one worker/replica for this feature). A process loss between commit and publish is recoverable
   only by a client REST refresh; this is not a guaranteed-delivery feed.
+
+## Opt-in ingress: existing Camera Path VPS Caddy
+
+`scene.camerapath.dev` uses the VPS frontend behind operator-managed Caddy, with the API at
+`http://camera-path-api:8000` on the existing private `camera-path-edge` network. The live
+Caddyfile is not in this repo. The repo's [AWS Nginx generator](../../infra/scripts/configure_https.py)
+is for the EC2 API and only configures upgrades for `/api/v1/inference/commands`; it is not the
+Scene ingress. [Image Compose](../../compose.images.yml) does not install a proxy. Vercel-backed
+hosts remain unchanged and unsupported for the browser comment socket.
+
+After reconciling with #355's actual read policy and integrating the #356 router mount and
+publication hooks, place [comment-events.caddy](../../infra/caddy/comment-events.caddy) next to the
+existing Caddyfile as part of an approved ingress change. Import it at file scope, then import
+the matching route **first in each existing HTTPS site's ordered handler chain**, ahead of
+catch-all proxying and any path/header rewrites. These are insertion points, not replacement sites:
+
+```caddyfile
+import comment-events.caddy
+
+scene.camerapath.dev {
+    route {
+        import camera_path_scene_comment_events
+        # Existing Scene handlers, in their current effective order.
+    }
+}
+
+api.camerapath.dev {
+    route {
+        import camera_path_api_comment_events
+        # Existing API handlers, in their current effective order.
+    }
+}
+```
+
+- Confirm both sites and the private upstream in the operator's deployment before opting in.
+  Do not add a listener, publish the API port, join another network, or use public API DNS as
+  the Scene upstream. Configure the router's browser allowlist with `https://scene.camerapath.dev`.
+- Only upgrade attempts on the exact versioned, one-project comment-events path enter these
+  handlers. Normal HTTP, project SSE, inference WebSocket and file routes stay on the existing
+  handlers. The Scene leg passes original `Host`, `Origin` and `Cookie`, but never `Authorization`;
+  the API leg requires no `Origin`, passes native `Authorization` and removes all `Cookie` headers.
+  Bad handshake/credential transport does not fall through. The API validates the session/key
+  and project scope; Caddy does not authenticate either credential. Do not enable credential
+  logging or add header, cookie or bearer capture while testing.
+- Before any reload, adapt an offline Caddyfile with both imports on the deployed Caddy version
+  (`caddy adapt --adapter caddyfile --config ./Caddyfile`); review handler order and the unchanged
+  fallthrough. Adaptation does not exercise a socket. On the approved target, test a real signed-in
+  Scene browser and a disposable native key against their own hosts. Verify that missing/foreign
+  Origin on Scene, a bearer-only Scene request, a browser attempt on the API host, a wrong path,
+  query credentials and subprotocols never upgrade. Check existing REST, the initial project SSE
+  payload and inference independently. Roll back by restoring the prior Caddyfile (removing these
+  imports) and verifying the existing routes again.
 
 ## Publish after commit in #355
 
