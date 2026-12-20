@@ -180,15 +180,26 @@ export function SceneCommentHistory({
   }
 
   async function reconcileRestore(acknowledged: CommentSceneRestoreReceipt) {
-    let verified = false;
+    let result: Awaited<ReturnType<typeof reconcile>> = "unavailable";
     try {
-      verified = await reconcile(acknowledged);
+      result = await reconcile(acknowledged);
     } catch {
       // Bad or unavailable readbacks cannot turn an acknowledged POST into failure.
     }
-    if (verified) {
+    if (result === "exact" || result === "newer" || result === "superseded") {
       exit();
-      setNotice("Scene restored. The thread’s messages were kept.");
+      setNotice(
+        result === "exact"
+          ? "Scene restored. The thread’s messages were kept."
+          : result === "superseded"
+            ? "A later restore superseded this one. Showing a newer saved scene and thread."
+            : "Restore acknowledged. Showing a newer saved scene and thread.",
+      );
+    } else if (result === "invalid-receipt") {
+      setReceipt(null);
+      setNotice(
+        "The restore response could not be verified. Reload this page to check the latest scene and thread.",
+      );
     } else {
       setNotice(
         "Restored on the server, but the latest scene and thread could not be loaded. Retry the refresh or reload this page.",
@@ -226,8 +237,12 @@ export function SceneCommentHistory({
     try {
       const response = await restore(review.id, review.etag);
       const acknowledged = {
-        id: review.id,
         reviewedEtag: review.etag,
+        retainedIds: commits.slice(0, index + 1).map(({ id }) => id),
+        discardedIds: commits
+          .slice(index + 1)
+          .reverse()
+          .map(({ id }) => id),
         response,
       };
       setReceipt(acknowledged);
@@ -395,7 +410,7 @@ export function SceneCommentHistory({
             restoring &&
             (busy ? (
               <p role="status">
-                Restored on the server. Loading the latest scene and thread…
+                Checking the restore. Loading the latest scene and thread…
               </p>
             ) : (
               <Button

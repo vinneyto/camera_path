@@ -703,13 +703,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 47,
+            "line": 48,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-              "line": 120,
+              "line": 146,
               "column": 5,
               "expression": "reconcile"
             }
@@ -721,13 +721,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 38,
+            "line": 39,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-              "line": 119,
+              "line": 145,
               "column": 5,
               "expression": "refresh"
             }
@@ -1367,7 +1367,7 @@
             },
             {
               "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-              "line": 25,
+              "line": 26,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -2723,13 +2723,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 220,
+              "line": 231,
               "column": 8,
               "expression": "setCommentSceneRestoring"
             },
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 238,
+              "line": 253,
               "column": 7,
               "expression": "setCommentSceneRestoring"
             }
@@ -2777,14 +2777,14 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 120,
+            "line": 146,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
               "line": 185,
-              "column": 24,
+              "column": 22,
               "expression": "reconcile"
             }
           ]
@@ -2795,7 +2795,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 119,
+            "line": 145,
             "column": 5
           },
           "usages": [
@@ -2807,19 +2807,19 @@
             },
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 247,
+              "line": 262,
               "column": 15,
               "expression": "refresh"
             },
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 272,
+              "line": 287,
               "column": 15,
               "expression": "refresh"
             },
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 427,
+              "line": 442,
               "column": 37,
               "expression": "refresh"
             }
@@ -2849,13 +2849,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 121,
+            "line": 147,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
-              "line": 227,
+              "line": 238,
               "column": 30,
               "expression": "restore"
             }
@@ -2909,7 +2909,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
-            "line": 23,
+            "line": 24,
             "column": 1
           },
           "usages": [
@@ -6554,6 +6554,7 @@
         "packages/features/scene-models/src/scene/fit-directional-light.ts",
         "packages/features/scene-models/src/scene/glb-scene-object.tsx",
         "packages/features/scene-models/src/scene/glb-surface.tsx",
+        "packages/features/scene-models/src/scene/historical-scene-models.tsx",
         "packages/features/scene-models/src/scene/mesh-surface-hit.ts",
         "packages/features/scene-models/src/scene/parse-scene-primitive.ts",
         "packages/features/scene-models/src/scene/primitive-constants.ts",
@@ -6601,7 +6602,7 @@
             {
               "name": "SceneModels",
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 36,
+              "line": 37,
               "column": 1
             },
             {
@@ -6820,7 +6821,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 60,
+              "line": 61,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             },
@@ -6874,7 +6875,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 61,
+              "line": 62,
               "column": 21,
               "expression": "useSceneObjectTransform"
             }
@@ -6912,7 +6913,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 48,
+              "line": 49,
               "column": 19,
               "expression": "useAuth()"
             },
@@ -6949,12 +6950,12 @@
             {
               "file": "packages/features/scene-models/src/scene/scene-lights.tsx",
               "line": 6,
-              "column": 23,
+              "column": 35,
               "expression": "useDisplayedSceneModels()"
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 41,
+              "line": 42,
               "column": 7,
               "expression": "useDisplayedSceneModels()"
             }
@@ -7039,7 +7040,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 49,
+              "line": 50,
               "column": 16,
               "expression": "useCameraState()"
             },
@@ -7070,7 +7071,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 50,
+              "line": 51,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -7101,7 +7102,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 52,
+              "line": 53,
               "column": 23,
               "expression": "usePlaybackState()"
             }

@@ -15,8 +15,9 @@ import { useProjectId } from "@camera-path/store";
 import { useQueryClient } from "@tanstack/react-query";
 
 export type CommentSceneRestoreReceipt = {
-  id: string;
   reviewedEtag: string;
+  retainedIds: readonly string[];
+  discardedIds: readonly string[];
   response: Awaited<ReturnType<typeof restoreCommentSceneCommit>>;
 };
 
@@ -45,10 +46,28 @@ export function useCommentSceneRestore(pinId: string) {
   }
 
   async function reconcile({
-    id,
     reviewedEtag,
+    retainedIds,
+    discardedIds,
     response,
   }: CommentSceneRestoreReceipt) {
+    const restoredRevision = Number(
+      /^"(\d+)"$/.exec(response.headers.get("ETag") ?? "")?.[1],
+    );
+    const reviewedRevision = Number(/^"(\d+)"$/.exec(reviewedEtag)?.[1]);
+    const discarded =
+      response.status === 200 ? response.data?.discarded_commit_ids : undefined;
+    if (
+      response.status !== 200 ||
+      !Number.isSafeInteger(restoredRevision) ||
+      !(restoredRevision > reviewedRevision) ||
+      !Array.isArray(discarded) ||
+      !discardedIds.length ||
+      discarded.length !== discardedIds.length ||
+      !discardedIds.every((id, i) => discarded[i] === id)
+    )
+      return "invalid-receipt";
+
     // Invalidation alone can resolve with cached data or swallow GET errors.
     // Fetch explicitly even when a query became disabled after the commit list shrank.
     await Promise.all(
@@ -82,37 +101,44 @@ export function useCommentSceneRestore(pinId: string) {
       scene.value.status !== 200 ||
       thread.value.status !== 200 ||
       history.value.status !== 200 ||
-      pins.value.status !== 200 ||
-      response.status !== 200
+      pins.value.status !== 200
     )
-      return false;
+      return "unavailable";
 
     const tag = scene.value.headers.get("ETag");
     const revision = Number(/^"(\d+)"$/.exec(tag ?? "")?.[1]);
-    const restoredRevision = Number(
-      /^"(\d+)"$/.exec(response.headers.get("ETag") ?? "")?.[1],
-    );
-    const reviewedRevision = Number(/^"(\d+)"$/.exec(reviewedEtag)?.[1]);
     const commits = history.value.data;
-    const discarded = response.data.discarded_commit_ids;
     if (
-      !(revision >= restoredRevision && restoredRevision > reviewedRevision) ||
+      !Number.isSafeInteger(revision) ||
+      revision < restoredRevision ||
       revision < getLatestObservedProjectRevision(projectId) ||
       ![thread.value, history.value, pins.value].every(
         (read) => read.headers.get("ETag") === tag,
       ) ||
+      !Array.isArray(scene.value.data) ||
       thread.value.data.pin.id !== pinId ||
       !pins.value.data.some((pin) => pin.id === pinId) ||
-      !commits.some((commit) => commit.id === id) ||
-      (revision === restoredRevision && commits.at(-1)?.id !== id) ||
       commits.some((commit) => discarded.includes(commit.id))
     )
-      return false;
+      return "unavailable";
+
+    const exact = revision === restoredRevision;
+    // At the receipt revision, prove the exact reviewed prefix survived. A later
+    // restore may have pruned that prefix too, including the original target.
+    if (
+      exact &&
+      (commits.length !== retainedIds.length ||
+        !retainedIds.every((id, i) => commits[i].id === id))
+    )
+      return "unavailable";
 
     void Promise.all(
       projectFilters.map((filter) => client.invalidateQueries(filter)),
     );
-    return true;
+    if (exact) return "exact";
+    return commits.some((commit) => commit.id === retainedIds.at(-1))
+      ? "newer"
+      : "superseded";
   }
 
   return {

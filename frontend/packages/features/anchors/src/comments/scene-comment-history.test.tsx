@@ -121,21 +121,29 @@ function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
   let etag = '"7"';
   let current = commits;
   let restored = false;
-  let fault: "ok" | "failed scene" | "stale scene" | "failed thread" = "ok";
+  let fault:
+    | "ok"
+    | "failed scene"
+    | "stale scene"
+    | "failed thread"
+    | "mixed history"
+    | "wrong retained history"
+    | "coherent stale" = "ok";
+  let receiptFault: "missing revision" | "wrong discards" | undefined;
   const sceneGate = Promise.withResolvers<void>();
   let holdScene = false;
-  const restoredScene = [
-    { ...scene[0], position: [1, 0, 0] },
-    { ...scene[1], position: [12, 0, 0] },
-  ];
+  function supersede() {
+    etag = '"10"';
+    current = commits.slice(0, 1);
+  }
   const writes: Array<{
     url: string;
     tag: string | null;
     body: BodyInit | null | undefined;
   }> = [];
   const reads: string[] = [];
-  const reply = (data: unknown, status = 200, tag = etag) =>
-    Response.json(data, { status, headers: { ETag: tag } });
+  const reply = (data: unknown, status = 200, tag: string | null = etag) =>
+    Response.json(data, { status, headers: tag ? { ETag: tag } : {} });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -164,31 +172,58 @@ function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
         etag = '"9"';
         restored = true;
         current = commits.slice(0, Number(url.match(/\/c(\d)\/restore$/)?.[1]));
-        return reply({
-          discarded_commit_ids: commits
-            .slice(current.length)
-            .map(({ id }) => id)
-            .reverse(),
-        });
+        const receipt = reply(
+          {
+            discarded_commit_ids:
+              receiptFault === "wrong discards"
+                ? ["unreviewed"]
+                : commits
+                    .slice(current.length)
+                    .map(({ id }) => id)
+                    .reverse(),
+          },
+          200,
+          receiptFault === "missing revision" ? null : etag,
+        );
+        if (receiptFault) supersede();
+        return receipt;
       }
       reads.push(url);
+      const readTag = restored && fault === "coherent stale" ? '"7"' : etag;
       if (url === `${base}/scene-objects`) {
         if (!restored) return reply(scene);
         if (holdScene) await sceneGate.promise;
         if (fault === "failed scene")
           return reply({ detail: "Scene GET failed" }, 503);
         if (fault === "stale scene") return reply(scene, 200, '"7"');
-        return reply(restoredScene);
+        return reply(
+          [
+            { ...scene[0], position: [current.length, 0, 0] },
+            { ...scene[1], position: [12, 0, 0] },
+          ],
+          200,
+          readTag,
+        );
       }
       if (url === `${base}/comment-pins`)
-        return reply(threads.map((thread) => thread.pin));
+        return reply(
+          threads.map((thread) => thread.pin),
+          200,
+          readTag,
+        );
       if (url === `${base}/comment-pins/pin/thread/commits`)
-        return mode === "legacy" ? reply({}, 404) : reply(current);
+        return mode === "legacy"
+          ? reply({}, 404)
+          : reply(
+              fault === "wrong retained history" ? current.slice(1) : current,
+              200,
+              fault === "mixed history" ? '"9"' : readTag,
+            );
       if (url === `${base}/comment-pins/other/thread/commits`) return reply([]);
       if (url === `${base}/comment-pins/pin/thread`)
         return fault === "failed thread"
           ? reply({ detail: "Thread GET failed" }, 503)
-          : reply(threads[0]);
+          : reply(threads[0], 200, readTag);
       throw new Error(`Unexpected request: ${url}`);
     }),
   );
@@ -227,6 +262,10 @@ function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
     setReadFault: (value: typeof fault) => {
       fault = value;
     },
+    setReceiptFault: (value: typeof receiptFault) => {
+      receiptFault = value;
+    },
+    supersede,
   };
 }
 
@@ -318,7 +357,12 @@ it("confirms exactly which newer commits are discarded, uses the reviewed If-Mat
   ).toBe("1,12");
 });
 
-it.each(["failed scene", "stale scene", "failed thread"] as const)(
+it.each([
+  "failed scene",
+  "stale scene",
+  "failed thread",
+  "coherent stale",
+] as const)(
   "keeps preview through restore reconciliation and only retries reads (%s GET)",
   async (failure) => {
     const h = setup();
@@ -383,6 +427,85 @@ it.each(["failed scene", "stale scene", "failed thread"] as const)(
     expect(screen.getByText("Agent result 3")).toBeTruthy();
   },
 );
+
+it("accepts a coherent later restore with the selected commit gone, after GET-only retry", async () => {
+  const h = setup();
+  await older();
+  const snapshot = screen.getByLabelText("Rendered snapshot");
+  expect(snapshot.textContent).toBe("2,9");
+  h.setReadFault("failed scene");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Restore this commit" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Restore and discard" }));
+  const retry = await screen.findByRole("button", { name: "Retry refresh" });
+  h.supersede();
+  h.setReadFault("mixed history");
+  fireEvent.click(retry);
+  await screen.findByRole("button", { name: "Retry refresh" });
+  expect(snapshot.textContent).toBe("2,9");
+  expect(screen.queryByText(/showing a newer/i)).toBeNull();
+
+  h.setReadFault("ok");
+  const readsBeforeRetry = h.reads.length;
+  fireEvent.click(screen.getByRole("button", { name: "Retry refresh" }));
+  expect(await screen.findByText(/a later restore superseded/i)).toBeTruthy();
+  expect(screen.queryByText(/^Scene restored\./)).toBeNull();
+  expect(snapshot.textContent).toBe("current");
+  expect(snapshot.getAttribute("data-positions")).toBe("1,12");
+  expect(screen.getByText("Agent result 2")).toBeTruthy();
+  expect(screen.queryByText("Scene commit 2")).toBeNull();
+  expect(h.reads.slice(readsBeforeRetry)).toEqual(
+    expect.arrayContaining([
+      `${base}/scene-objects`,
+      `${base}/comment-pins/pin/thread`,
+      `${base}/comment-pins/pin/thread/commits`,
+      `${base}/comment-pins`,
+    ]),
+  );
+  expect(h.writes.map(({ url }) => url)).toEqual([
+    `${base}/comment-pins/pin/thread/commits/c2/restore`,
+  ]);
+});
+
+it.each(["missing revision", "wrong discards"] as const)(
+  "cannot verify a restore with an invalid receipt (%s) even if the server now has a newer snapshot",
+  async (fault) => {
+    const h = setup();
+    await older();
+    h.setReceiptFault(fault);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this commit" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore and discard" }),
+    );
+    expect(
+      await screen.findByText(/restore response could not be verified/i),
+    ).toBeTruthy();
+    expect(screen.getByLabelText("Rendered snapshot").textContent).toBe("2,9");
+    expect(screen.queryByText(/^Scene restored\./)).toBeNull();
+    expect(screen.queryByText(/showing a newer/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry refresh" })).toBeNull();
+    expect(h.writes).toHaveLength(1);
+  },
+);
+
+it("does not claim an exact restore when readback lost an earlier retained commit", async () => {
+  const h = setup();
+  await older();
+  h.setReadFault("wrong retained history");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Restore this commit" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Restore and discard" }));
+  expect(
+    await screen.findByRole("button", { name: "Retry refresh" }),
+  ).toBeTruthy();
+  expect(screen.getByLabelText("Rendered snapshot").textContent).toBe("2,9");
+  expect(screen.queryByText(/^Scene restored\./)).toBeNull();
+  expect(h.writes).toHaveLength(1);
+});
 
 it("refreshes a stale restore and requires a newly reviewed preview and confirmation", async () => {
   const h = setup("stale");

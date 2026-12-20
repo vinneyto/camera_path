@@ -1,13 +1,21 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
+import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { mergeSurfaceBounds } from "../lib/merge-surface-bounds";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { SceneDirectionalLight } from "./scene-directional-light";
 import { ScenePointLight } from "./scene-point-light";
 
-export function SceneLightsContent({ objects }: { objects: SceneObject[] }) {
-  const { surfaceBounds } = useSceneServices();
+export function SceneLightsContent({
+  objects,
+  previewBounds,
+}: {
+  objects: SceneObject[];
+  previewBounds?: Readonly<Record<string, SceneSurfaceBounds>>;
+}) {
+  const services = useSceneServices();
+  const surfaceBounds = previewBounds ?? services.surfaceBounds;
   const lights = objects.filter((object) => object.visible && object.light);
   const hasShadowLight = lights.some(
     ({ light }) => light && light.type !== "ambient" && light.cast_shadow,

@@ -29,6 +29,7 @@ import {
   useState,
 } from "react";
 import { resolveInitialSceneBounds } from "../lib/resolve-initial-scene-bounds";
+import { HistoricalSceneModels } from "./historical-scene-models";
 import { SceneClouds } from "./scene-clouds";
 import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
@@ -83,6 +84,24 @@ export function SceneModels() {
   const errors = useRef(new Set<string>());
   const errorMessages = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
+  const report = services.reportBounds;
+  // Only callbacks from the mounted live renderer can register canonical bounds.
+  const renderer = useMemo(() => ({ previewing }), [previewing]);
+  const liveRenderer = useRef<typeof renderer | null>(null);
+  useLayoutEffect(() => {
+    if (renderer.previewing) return;
+    liveRenderer.current = renderer;
+    const resources = ready.current;
+    const failures = errors.current;
+    const messages = errorMessages.current;
+    return () => {
+      liveRenderer.current = null;
+      for (const id of resources.keys()) report(id, null);
+      resources.clear();
+      failures.clear();
+      messages.clear();
+    };
+  }, [renderer, report]);
   useSceneEvent("controlsStart", () => {
     interrupted.current = true;
   });
@@ -138,6 +157,7 @@ export function SceneModels() {
     [clouds, mode, previewing, query.isSuccess, revision],
   );
   useEffect(() => {
+    if (previewing) return;
     const ids = clouds.map((c) => c.id);
     for (const cloud of clouds) {
       if (ready.current.has(cloud.id)) continue;
@@ -151,16 +171,9 @@ export function SceneModels() {
     return () => {
       for (const id of ids) viewport.setMessage(`scene-models.${id}`, null);
     };
-  }, [clouds, viewport]);
-  const report = services.reportBounds;
+  }, [clouds, previewing, viewport]);
   useEffect(() => {
-    const resources = ready.current;
-    for (const [id, bounds] of resources) report(id, bounds);
-    return () => {
-      for (const id of resources.keys()) report(id, null);
-    };
-  }, [report]);
-  useEffect(() => {
+    if (previewing) return;
     const current = new Set(clouds.map((c) => c.id));
     for (const id of errors.current) {
       if (!current.has(id)) {
@@ -173,7 +186,7 @@ export function SceneModels() {
         ready.current.delete(id);
         report(id, null);
       }
-  }, [clouds, report]);
+  }, [clouds, previewing, report]);
   const error = transform.error ?? action.error ?? query.error;
   useEffect(() => {
     viewport.setMessage(
@@ -182,24 +195,22 @@ export function SceneModels() {
     );
     return () => viewport.setMessage("scene-models.error", null);
   }, [viewport, error]);
+  if (previewing)
+    return <HistoricalSceneModels clouds={clouds} objects={sceneObjects} />;
   return (
     <>
       <SceneClouds
         clouds={clouds}
-        readOnly={previewing}
-        transformInteraction={previewing ? undefined : transform}
+        transformInteraction={transform}
         transformEditable={
           canEdit &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
         preview={canEdit && mode === "orbit" ? placement.preview : null}
-        placed={previewing ? null : placement.placed}
-        resourceKeyForCloud={
-          previewing ? () => undefined : placement.resourceKeyForCloud
-        }
+        placed={placement.placed}
+        resourceKeyForCloud={placement.resourceKeyForCloud}
         interactive={
-          !previewing &&
           mode === "orbit" &&
           (canPickMobilePoint ||
             canPickDesktopComment ||
@@ -213,6 +224,7 @@ export function SceneModels() {
             : {}
         }
         onReady={(id, surface) => {
+          if (liveRenderer.current !== renderer) return;
           placement.finishPlacement(id);
           ready.current.set(id, surface.bounds);
           errors.current.delete(id);
@@ -222,6 +234,7 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
         onLoading={(id) => {
+          if (liveRenderer.current !== renderer) return;
           ready.current.delete(id);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -233,6 +246,7 @@ export function SceneModels() {
           });
         }}
         onError={(id, error) => {
+          if (liveRenderer.current !== renderer) return;
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);
@@ -244,15 +258,14 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
-      {!previewing &&
-        ((canEdit && mode === "orbit" && placement.preview) ||
-          placement.placed) && (
-          <Suspense fallback={null}>
-            <SurfaceTargetRing
-              position={(placement.placed ?? placement.preview)!.hit.position}
-            />
-          </Suspense>
-        )}
+      {((canEdit && mode === "orbit" && placement.preview) ||
+        placement.placed) && (
+        <Suspense fallback={null}>
+          <SurfaceTargetRing
+            position={(placement.placed ?? placement.preview)!.hit.position}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

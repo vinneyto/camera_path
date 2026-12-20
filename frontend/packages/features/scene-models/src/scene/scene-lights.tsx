@@ -3,6 +3,6 @@ import { useDisplayedSceneModels } from "@camera-path/api/resources/use-displaye
 import { SceneLightsContent } from "./scene-lights-content";
 
 export function SceneLights() {
-  const { objects } = useDisplayedSceneModels();
-  return <SceneLightsContent objects={objects} />;
+  const { objects, previewing } = useDisplayedSceneModels();
+  return previewing ? null : <SceneLightsContent objects={objects} />;
 }

@@ -68,15 +68,18 @@ that thread's newer commits' inverses (newest commit first, using each inverse
 array in its original order). Both directions start from the canonical scene.
 The regular model and lighting renderers display that copy; scene editing,
 commands, and capturing a comment screenshot are disabled until preview ends.
+Only current models can complete the editor’s initial camera framing.
 Library references resolve by asset **and** file ID, never by the primary file
 default. A changed project revision invalidates the preview.
 
 **Restore this commit** lists the exact newer same-thread commits it will
 discards. It sends one restore request with the reviewed ETag, then checks the
 canonical scene, thread, and history at the restored revision or newer. The
-snapshot stays read-only until those reads agree. If the server acknowledges
-the restore but a read fails, **Retry refresh** only repeats the reads. Restore
-does not delete messages or attachments. A stale restore
+snapshot stays read-only until those reads agree with a valid restore receipt.
+If a later restore has already removed the selected commit, the editor shows
+the newer saved scene and says that the original restore was superseded. If the
+server acknowledges the restore but a read fails, **Retry refresh** only repeats
+the reads. Restore does not delete messages or attachments. A stale restore
 requires a new preview and confirmation. Preview can check objects, hierarchy,
 the public pin list, and Library files; the server additionally checks archived
 or suspended comment links invisible to the browser. A preview is not a guarantee
