@@ -10,6 +10,7 @@ from camera_path.routers.auth import (
     ClientActor,
     CommentClientActor,
     ProjectDataActor,
+    authenticate_comment_client_before_body,
     client_authenticated,
     comment_client_authenticated,
     project_data_authenticated,
@@ -60,14 +61,16 @@ async def protect_comment_queries() -> AsyncIterator[None]:
 class CommentPinRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
-        if self.operation_id in {"createCommentThread", "appendCommentThreadMessage"}:
-            limit = MAX_COMMENT_SUBMISSION_BYTES
-        elif self.operation_id == "attachCommentAnnotation":
-            limit = MAX_ANNOTATED_REQUEST_BYTES
-        else:
+        submission = self.operation_id in {"createCommentThread", "appendCommentThreadMessage"}
+        if not submission and self.operation_id != "attachCommentAnnotation":
             return handler
 
         async def bounded_body(request: Request) -> Response:
+            if submission:
+                # FastAPI reads JSON before solving its authentication dependencies.
+                await authenticate_comment_client_before_body(request)
+
+            limit = MAX_COMMENT_SUBMISSION_BYTES if submission else MAX_ANNOTATED_REQUEST_BYTES
             received = 0
 
             async def receive():

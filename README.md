@@ -21,6 +21,9 @@ GitHub Actions builds and smoke-tests the frontend and backend images for Linux 
 Successful runs on `main` publish `ghcr.io/vinneyto/camera_path-frontend` and
 `ghcr.io/vinneyto/camera_path-backend` with `latest` and `sha-<full-commit-sha>` tags.
 Set `CAMERA_PATH_IMAGE_TAG` to a SHA tag to deploy the same revision of both services or roll back.
+If the database has private comment originals, follow the
+[code rollback preflight](backend/docs/comment-file-attachments.md#code-rollback-with-retained-originals-sqlite)
+before starting an older backend against retained data.
 
 On the deployment machine, download [compose.images.yml](compose.images.yml) and put your
 backend settings in `camera-path.env` alongside it. See the [backend environment example](backend/.env.example)

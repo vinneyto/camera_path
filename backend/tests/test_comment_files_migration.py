@@ -56,26 +56,45 @@ def test_originals_revision_roundtrip_and_refusal_to_lose_links(tmp_path, monkey
         with pytest.raises(sqlite3.IntegrityError):
             db.execute("INSERT INTO comment_file_originals VALUES ('asset','bad','p','pin',0)")
         db.execute("INSERT INTO comment_file_originals VALUES ('asset','main','p','pin',0)")
+        db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('reply','pin','Reply')")
+        db.execute(
+            "INSERT INTO library_assets (id,name,format,object_key,size_bytes,status,created_at) "
+            "VALUES ('reply-asset','Reply.pdf','pdf',?,45,'ready','2026-12-20')",
+            ("_comment_annotations/originals/reply.pdf",),
+        )
+        db.execute(
+            "INSERT INTO library_asset_files (asset_id,id,position,is_primary,object_key,"
+            "format,size_bytes) VALUES ('reply-asset','main',0,1,?,'pdf',45)",
+            ("_comment_annotations/originals/reply.pdf",),
+        )
+        db.execute("INSERT INTO comment_file_originals VALUES ('reply-asset','main','p','reply',0)")
     with pytest.raises(RuntimeError, match="Private comment file links must be retained"):
         command.downgrade(config, predecessor)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (ORIGINALS,)
-        assert db.execute("SELECT * FROM comment_file_originals").fetchall() == [
+        assert db.execute("SELECT * FROM comment_file_originals ORDER BY asset_id").fetchall() == [
             ("asset", "main", "p", "pin", 0),
+            ("reply-asset", "main", "p", "reply", 0),
         ]
+        # A pre-0065 writer deletes only the message. Database revocation must be
+        # atomic with that delete, even without the new application's UPDATE.
+        db.execute("SAVEPOINT legacy_reply_delete")
+        db.execute("DELETE FROM comment_messages WHERE id='reply'")
+        assert db.execute(
+            "SELECT project_id,message_id FROM comment_file_originals WHERE asset_id='reply-asset'"
+        ).fetchone() == (None, None)
+        db.execute("ROLLBACK TO legacy_reply_delete")
+        db.execute("RELEASE legacy_reply_delete")
+        assert db.execute(
+            "SELECT project_id,message_id FROM comment_file_originals WHERE asset_id='reply-asset'"
+        ).fetchone() == ("p", "reply")
         db.execute("DELETE FROM comment_pins WHERE id='pin'")
         assert db.execute(
-            "SELECT project_id,message_id FROM comment_file_originals"
-        ).fetchone() == (
-            "p",
-            None,
-        )
+            "SELECT project_id,message_id FROM comment_file_originals ORDER BY asset_id"
+        ).fetchall() == [("p", None), ("p", None)]
         db.execute("DELETE FROM projects WHERE id='p'")
         assert db.execute(
-            "SELECT project_id,message_id FROM comment_file_originals"
-        ).fetchone() == (
-            None,
-            None,
-        )
+            "SELECT project_id,message_id FROM comment_file_originals ORDER BY asset_id"
+        ).fetchall() == [(None, None), (None, None)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
