@@ -150,7 +150,7 @@ export function useSubmitCommentThreadMessage() {
       );
     },
     onSettled: (result, _error, { projectId, submission }) => {
-      if (result?.response.data.message.annotation) {
+      if (result?.response.data.message.attachments.length) {
         void client.invalidateQueries({
           queryKey: getListLibraryAssetsQueryKey(),
         });

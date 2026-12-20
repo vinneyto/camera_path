@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentThread } from "@camera-path/types/api";
 import type { ReactNode } from "react";
 
@@ -12,6 +13,7 @@ export function CommentHistory({
   editFirstNote?: (text: string) => ReactNode;
   compact?: boolean;
 }) {
+  const { userId } = useAuth();
   // A replay can confirm the current status before history contains a new reply.
   const lastMessage = thread.messages.at(-1);
   const statusText =
@@ -31,10 +33,17 @@ export function CommentHistory({
     >
       <ol className="shrink-0 space-y-3 p-3">
         {thread.messages.map(
-          ({ id, text, is_solution, annotation, author_kind }) => (
+          ({
+            id,
+            text,
+            is_solution,
+            attachments: [screenshot],
+            author_kind,
+            author_id,
+          }) => (
             <li
               key={id}
-              className={`min-w-0 rounded-lg px-3 py-2 ${author_kind === "local_agent" ? "mr-3 bg-muted/50" : "ml-3 bg-ring/10"}`}
+              className={`min-w-0 rounded-lg px-3 py-2 ${userId != null && author_id === userId ? "ml-3 bg-ring/10" : "mr-3 bg-muted/50"}`}
             >
               {author_kind === "local_agent" && (
                 <p className="text-xs font-medium text-muted-foreground">
@@ -53,10 +62,10 @@ export function CommentHistory({
                   {text}
                 </p>
               )}
-              {annotation && (
+              {screenshot && (
                 // eslint-disable-next-line @next/next/no-img-element -- same-origin cookie is required; don't proxy through the image optimizer.
                 <img
-                  src={annotation.thumbnail_url}
+                  src={screenshot.thumbnail_url}
                   alt="Scene annotation"
                   className={`mt-2 max-w-full rounded object-contain ${compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"}`}
                 />

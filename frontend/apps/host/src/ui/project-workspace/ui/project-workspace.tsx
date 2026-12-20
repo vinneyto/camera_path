@@ -9,6 +9,7 @@ import {
   useProjectQuery,
 } from "@camera-path/api/project";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
+import { useCommentUpdates } from "@camera-path/api/resources/use-comment-updates";
 import { useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
@@ -18,15 +19,23 @@ import { useElementHeight } from "./use-element-height";
 
 interface ProjectWorkspaceProps {
   projectId: string;
+  commentEventsOrigin: string | null;
 }
 
-export function ProjectWorkspace({ projectId }: ProjectWorkspaceProps) {
+export function ProjectWorkspace({
+  projectId,
+  commentEventsOrigin,
+}: ProjectWorkspaceProps) {
   useClearSceneSelectionOnEscape();
   const { webGpuTileRenderer, loading: settingsLoading } = useUserSettings();
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);
   const project = projectQuery.data;
   useProjectUpdates(projectId, project !== undefined);
+  useCommentUpdates(
+    project?.id === projectId ? project.id : undefined,
+    commentEventsOrigin,
+  );
   const queryError = projectQuery.error ?? trajectoryQuery.error;
   const pending =
     projectQuery.isPending || trajectoryQuery.isPending || settingsLoading;

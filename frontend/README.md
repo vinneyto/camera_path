@@ -44,6 +44,15 @@ or encode does not send text alone; the sender must retry or explicitly cancel
 the attachment. The public pin still contains only its ordinary first-note text.
 The private PNG and thumbnail use the editor session, not the image optimizer.
 
+The comment WebSocket is off by default. Enable it only after the
+[Scene Caddy upgrade route and API allowlist](../backend/docs/comment-events.md#opt-in-ingress-camera-path-vps-caddy)
+are configured. For Scene, the API's `CAMERA_PATH_COMMENT_EVENT_BROWSER_ORIGINS`
+must include `https://scene.camerapath.dev`; separately set the frontend runtime
+variable `CAMERA_PATH_COMMENT_EVENTS_ORIGIN=https://scene.camerapath.dev` (also
+passed through by image Compose). The frontend setting is one exact origin,
+with no trailing slash. Vercel and ordinary Next dev do not tunnel that upgrade;
+leave it unset there. Comment REST and project SSE keep their existing routes.
+
 ## LiDAR data path
 
 Both viewport renderers capture six floating-point depth faces at the trajectory sensor pose.

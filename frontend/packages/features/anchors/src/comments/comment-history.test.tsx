@@ -4,12 +4,20 @@ import type {
   CommentThreadMessage,
 } from "@camera-path/types/api";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { CommentHistory } from "./comment-history";
+
+const identity = vi.hoisted(() => ({
+  userId: null as string | null,
+  username: "display-name",
+}));
+vi.mock("@camera-path/api/identity/auth-provider", () => ({
+  useAuth: () => identity,
+}));
 
 afterEach(cleanup);
 
-it("distinguishes only approved agent messages, without changing history order or solution labels", () => {
+it("aligns exact non-null author IDs, preserving history order and labels", () => {
   const message = (
     id: string,
     extra: Partial<CommentThreadMessage> = {},
@@ -23,7 +31,7 @@ it("distinguishes only approved agent messages, without changing history order o
     attachments: [],
     ...extra,
   });
-  const thread: CommentThread = {
+  const thread = {
     pin: {
       id: "first",
       position: [0, 0, 0],
@@ -32,33 +40,37 @@ it("distinguishes only approved agent messages, without changing history order o
       scene_object_id: null,
     },
     messages: [
-      message("first"),
-      message("agent", { author_kind: "local_agent" }),
-      message("human solution", { author_kind: null, is_solution: true }),
+      message("first", { author_id: "editor-123" }),
+      message("agent", { author_kind: "local_agent", author_id: "agent-01" }),
+      message("other case", { author_id: "Editor-123" }),
+      message("username match", { author_id: "display-name" }),
+      message("human solution", { author_id: null, is_solution: true }),
       message("agent solution", {
         author_kind: "local_agent",
         is_solution: true,
       }),
     ],
-  };
-  render(<CommentHistory thread={thread} compact />);
+  } satisfies CommentThread;
+  identity.userId = "editor-123";
+  const { rerender } = render(<CommentHistory thread={thread} compact />);
   const items = within(screen.getByLabelText("Comment history")).getAllByRole(
     "listitem",
   );
   expect(items.map((item) => item.textContent)).toEqual([
     "first",
     "Agentagent",
+    "other case",
+    "username match",
     "Solutionhuman solution",
     "AgentSolutionagent solution",
   ]);
-  for (const index of [0, 2]) {
-    expect(items[index].classList.contains("ml-3")).toBe(true);
-    expect(items[index].classList.contains("bg-ring/10")).toBe(true);
-    expect(within(items[index]).queryByText("Agent")).toBeNull();
-  }
-  for (const index of [1, 3]) {
-    expect(items[index].classList.contains("mr-3")).toBe(true);
-    expect(items[index].classList.contains("bg-muted/50")).toBe(true);
-    expect(within(items[index]).getByText("Agent")).toBeTruthy();
-  }
+  expect(items[0].classList.contains("ml-3")).toBe(true);
+  expect(items[0].classList.contains("bg-ring/10")).toBe(true);
+  expect(items.slice(1).every((item) => item.classList.contains("mr-3"))).toBe(
+    true,
+  );
+
+  identity.userId = null;
+  rerender(<CommentHistory thread={thread} compact />);
+  expect(items.every((item) => item.classList.contains("mr-3"))).toBe(true);
 });

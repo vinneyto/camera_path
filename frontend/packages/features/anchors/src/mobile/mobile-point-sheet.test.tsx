@@ -55,8 +55,18 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
                 status: "done",
               },
               messages: [
-                { id: "pin", text: state.text },
-                { id: "reply", text: "One prior reply" },
+                {
+                  id: "pin",
+                  text: state.text,
+                  author_id: null,
+                  attachments: [],
+                },
+                {
+                  id: "reply",
+                  text: "One prior reply",
+                  author_id: null,
+                  attachments: [],
+                },
               ],
             },
           },

@@ -11,6 +11,7 @@ services:
     image: ghcr.io/vinneyto/camera_path-frontend:${CAMERA_PATH_IMAGE_TAG:-latest}
     environment:
       CAMERA_PATH_BACKEND_URL: ${CAMERA_PATH_BACKEND_URL:-http://backend:8000}
+      CAMERA_PATH_COMMENT_EVENTS_ORIGIN: ${CAMERA_PATH_COMMENT_EVENTS_ORIGIN:-}
     ports:
       - "${CAMERA_PATH_FRONTEND_BIND:-127.0.0.1:3000}:3000"
     depends_on:
