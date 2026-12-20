@@ -20,7 +20,9 @@ export function CommentImageLightbox({
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const backdropPress = useRef(false);
+  const backdropPress = useRef<{ pointerId: number; released: boolean } | null>(
+    null,
+  );
   const [viewing, setViewing] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(
     "loading",
@@ -70,7 +72,7 @@ export function CommentImageLightbox({
         }}
         onClick={(event) => {
           event.stopPropagation();
-          backdropPress.current = false;
+          backdropPress.current = null;
           setStatus("loading");
           setViewing(originalSrc);
         }}
@@ -109,20 +111,43 @@ export function CommentImageLightbox({
             }}
             onPointerDown={(event) => {
               backdropPress.current =
-                event.button === 0 && event.target === event.currentTarget;
+                event.isPrimary &&
+                event.button === 0 &&
+                event.target === event.currentTarget
+                  ? { pointerId: event.pointerId, released: false }
+                  : null;
             }}
             onPointerUp={(event) => {
-              if (event.target !== event.currentTarget)
-                backdropPress.current = false;
+              const press = backdropPress.current;
+              const modal = event.currentTarget;
+              // Implicit touch capture can retarget pointerup to the dialog.
+              // Hit-test the release in client coordinates, even at page zoom.
+              backdropPress.current =
+                press?.pointerId === event.pointerId &&
+                modal.ownerDocument.elementFromPoint(
+                  event.clientX,
+                  event.clientY,
+                ) === modal
+                  ? { pointerId: press.pointerId, released: true }
+                  : null;
             }}
             onPointerCancel={() => {
-              backdropPress.current = false;
+              backdropPress.current = null;
             }}
             onClick={(event) => {
               event.stopPropagation();
-              if (backdropPress.current && event.target === event.currentTarget)
+              const press = backdropPress.current;
+              backdropPress.current = null;
+              // Let the browser decide whether the gesture was a click, and
+              // keep the modal in place until it has received that click.
+              if (
+                press?.released &&
+                event.target === event.currentTarget &&
+                event.detail > 0 &&
+                (!("pointerId" in event.nativeEvent) ||
+                  event.nativeEvent.pointerId === press.pointerId)
+              )
                 setViewing(null);
-              backdropPress.current = false;
             }}
           >
             <div className="pointer-events-none absolute inset-x-[min(1rem,10%)] inset-y-[min(3.5rem,40%)] grid grid-cols-1 grid-rows-1 place-items-center">

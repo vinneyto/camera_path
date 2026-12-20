@@ -17,6 +17,7 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -122,26 +123,84 @@ it("contains Escape in the portaled dialog and restores focus without touching t
   expect(reopened.isConnected).toBe(false);
 });
 
-it("ignores clicks on the image and dismisses a completed click on the backdrop", () => {
+it("dismisses only when a pointer presses and physically releases on the backdrop", () => {
   render(<CommentHistory thread={thread} />);
   const trigger = screen.getByRole("button", { name: "Open scene annotation" });
   fireEvent.click(trigger);
   const preview = screen.getByRole("dialog", { name: "Scene annotation" });
   const image = preview.querySelector("img")!;
   fireEvent.load(image);
-  fireEvent.pointerDown(image);
-  fireEvent.pointerUp(preview);
-  fireEvent.click(preview);
+  const hit = vi.spyOn(preview.ownerDocument, "elementFromPoint");
+  const pointer = { pointerId: 7, pointerType: "touch", isPrimary: true };
+  const clickBackdrop = () => fireEvent.click(preview, { detail: 1 });
+
+  hit.mockReturnValue(preview);
+  fireEvent.pointerDown(image, pointer);
+  fireEvent.pointerUp(preview, pointer);
+  clickBackdrop();
   expect(preview.isConnected).toBe(true);
-  fireEvent.pointerDown(preview);
-  fireEvent.pointerUp(image);
-  fireEvent.click(preview);
+
+  // Implicit touch capture reports the dialog even when the image is hit.
+  fireEvent.pointerDown(preview, pointer);
+  hit.mockReturnValue(image);
+  fireEvent.pointerUp(preview, { ...pointer, clientX: 230, clientY: 285 });
+  expect(hit).toHaveBeenLastCalledWith(230, 285);
+  clickBackdrop();
   expect(preview.isConnected).toBe(true);
-  fireEvent.pointerDown(preview);
-  fireEvent.pointerUp(preview);
-  fireEvent.click(preview);
+
+  hit.mockReturnValue(preview);
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerUp(preview, pointer);
+  clickBackdrop();
   expect(preview.isConnected).toBe(false);
   expect(document.activeElement).toBe(trigger);
+});
+
+it("only accepts a click from the completed primary backdrop sequence", () => {
+  render(<CommentHistory thread={thread} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open scene annotation" }),
+  );
+  const preview = screen.getByRole("dialog", { name: "Scene annotation" });
+  vi.spyOn(preview.ownerDocument, "elementFromPoint").mockReturnValue(preview);
+  const pointer = { pointerId: 7, pointerType: "touch", isPrimary: true };
+  const other = { ...pointer, pointerId: 8, isPrimary: false };
+  const click = (pointerId: number) => {
+    fireEvent(
+      preview,
+      new PointerEvent("click", { bubbles: true, detail: 1, pointerId }),
+    );
+  };
+
+  fireEvent.pointerDown(preview, pointer);
+  click(pointer.pointerId);
+  expect(preview.isConnected).toBe(true);
+
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerUp(preview, other);
+  click(pointer.pointerId);
+  expect(preview.isConnected).toBe(true);
+
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerUp(preview, pointer);
+  click(other.pointerId);
+  expect(preview.isConnected).toBe(true);
+
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerCancel(preview, pointer);
+  click(pointer.pointerId);
+  expect(preview.isConnected).toBe(true);
+
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerDown(preview, other);
+  fireEvent.pointerUp(preview, pointer);
+  click(pointer.pointerId);
+  expect(preview.isConnected).toBe(true);
+
+  fireEvent.pointerDown(preview, pointer);
+  fireEvent.pointerUp(preview, pointer);
+  click(pointer.pointerId);
+  expect(preview.isConnected).toBe(false);
 });
 
 it("tracks the visible viewport until the lightbox closes", () => {
