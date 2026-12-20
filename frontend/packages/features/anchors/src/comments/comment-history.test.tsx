@@ -17,6 +17,47 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
 
 afterEach(cleanup);
 
+it("renders comments and their screenshots when the deployed API omits attachments", () => {
+  const legacyThread = {
+    pin: {
+      id: "first",
+      position: [0, 0, 0],
+      text: "Old comment",
+      status: "done",
+      scene_object_id: null,
+    },
+    messages: [
+      {
+        id: "first",
+        text: "Old comment",
+        created_at: null,
+        edited_at: null,
+        is_solution: false,
+        annotation: { thumbnail_url: "/api/legacy-thumbnail" },
+      },
+      { id: "reply", text: "Old reply", is_solution: false },
+    ],
+  };
+  const thread: CommentThread = JSON.parse(JSON.stringify(legacyThread));
+  const { rerender } = render(<CommentHistory thread={thread} compact />);
+  expect(screen.getByText("Old comment")).toBeTruthy();
+  expect(screen.getByText("Old reply")).toBeTruthy();
+  expect(screen.getByRole("img").getAttribute("src")).toBe(
+    "/api/legacy-thumbnail",
+  );
+
+  // Once the API sends an empty list, it is authoritative.
+  const current = {
+    ...thread,
+    messages: thread.messages.map((message) => ({
+      ...message,
+      attachments: [],
+    })),
+  };
+  rerender(<CommentHistory thread={current} compact />);
+  expect(screen.queryByRole("img")).toBeNull();
+});
+
 it("aligns exact non-null author IDs, preserving history order and labels", () => {
   const message = (
     id: string,

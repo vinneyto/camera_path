@@ -37,7 +37,9 @@ export function CommentHistory({
             id,
             text,
             is_solution,
-            attachments: [screenshot],
+            annotation,
+            // Vercel can roll out before the API starts sending attachments.
+            attachments: [screenshot] = annotation ? [annotation] : [],
             author_kind,
             author_id,
           }) => (
