@@ -330,6 +330,14 @@ class ProjectChildRecord:
     )
 
 
+class SceneObjectIdentityRecord(ProjectChildRecord, Base):
+    """Reserve a placement ID for the lifetime of its project, even without a live row."""
+
+    __tablename__ = "scene_object_identities"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+
+
 class ProjectScopedKeyframeRecord:
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True, index=True

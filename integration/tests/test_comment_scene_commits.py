@@ -7,11 +7,13 @@ from contextlib import closing
 from threading import Barrier
 from uuid import uuid4
 
+import pytest
 from test_api_keys import issue
 from test_approved_local_agent import as_key, provision  # noqa: F401 - register local key fixture
 from test_cli_inference import WORKERS, attempt_path, pair, worker_request
 from test_comment_annotations import capture  # noqa: F401 - register screenshot fixture
 from test_library import gaussian_ply, upload
+from test_marker_conversions import CONVERT, conversion
 from test_pass_inference import manifest, register_pass_worker, stage
 from test_pass_jobs import JOBS, definition, pass_
 from websockets.sync.client import connect
@@ -279,6 +281,136 @@ def test_message_write_failure_rolls_back_scene_commit_and_revision(editor):
     assert p.get().headers["etag"] == etag
     assert p.get(a).json() == before
     assert p.get(a + "/commits").json() == []
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.execute("DROP TRIGGER reject_test_commit_message")
+    publish(p, a, primitive(new_id))
+    assert new_id in objects(p)
+
+
+@pytest.mark.parametrize("delete_with_commit", [False, True])
+def test_deleted_placement_id_cannot_be_repurposed_across_threads(editor, delete_with_commit):
+    p = editor.project()
+    a, b = thread(p), thread(p)
+    original = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
+    oid, witness = original["id"], str(uuid4())
+    a_base = publish(p, a, primitive(witness)).json()["commit"]
+    a_tail = publish(p, a, update(oid, name="Reviewed name")).json()["commit"]
+    b_base = publish(p, b, update(witness, name="Keep me")).json()["commit"]
+    if delete_with_commit:
+        b_tail = publish(p, b, delete(oid)).json()["commit"]
+    else:
+        p.mutate("DELETE", f"/scene-objects/{oid}", 204)
+
+    before = p.get().headers["etag"]
+    before_thread, before_history = p.get(b).json(), p.get(b + "/commits").json()
+    conflict = p.mutate(
+        "POST",
+        b + "/commits",
+        409,
+        json=payload(update(witness, name="Roll back"), primitive(oid, name="Different object")),
+    ).json()
+    assert conflict["code"] == "reference_conflict"
+    assert "forward[1]" in conflict["detail"] and oid in conflict["detail"]
+    assert p.get().headers["etag"] == before
+    assert p.get(b).json() == before_thread and p.get(b + "/commits").json() == before_history
+    assert list(objects(p)) == [witness] and objects(p)[witness]["name"] == "Keep me"
+    assert restore(p, a, a_base, 409).json()["code"] == "reference_conflict"
+    assert p.get(a + "/commits").json() == [a_base, a_tail]
+
+    if delete_with_commit:
+        assert restore(p, b, b_base).json() == {"discarded_commit_ids": [b_tail["id"]]}
+        assert objects(p)[oid]["name"] == "Reviewed name"
+        assert restore(p, a, a_base).json() == {"discarded_commit_ids": [a_tail["id"]]}
+        assert objects(p)[oid] == original
+
+
+def test_placement_identity_survives_reset_and_loss_of_history(editor):
+    p = editor.project()
+    a = thread(p)
+    oid = str(uuid4())
+    publish(p, a, primitive(oid))
+    p.mutate("POST", "/reset")
+    assert objects(p) == {}
+    editor.request("GET", p.path + a + "/commits", 404)
+    editor.stop()
+    editor.start()
+    b = thread(p)
+    conflict = p.mutate("POST", b + "/commits", 409, json=payload(primitive(oid))).json()
+    assert conflict["code"] == "reference_conflict"
+    assert oid in conflict["detail"]
+    assert objects(p) == {} and p.get(b + "/commits").json() == []
+
+
+@pytest.fixture
+def archive_only_thread(editor):
+    def seed(project, object_id):
+        base = [1, 2, 3]
+        anchor = project.mutate(
+            "POST", "/anchors", 201, json={"label": "Archive anchor", "surface_position": base}
+        ).json()
+        marker = anchor["id"]
+        # Older conversions stored the whole thread in the archive and had no pin row.
+        snapshot = {
+            "base": base,
+            "status": "not_in_progress",
+            "messages": [
+                {
+                    "id": marker,
+                    "text": "Archived note",
+                    "created_at": 10,
+                    "edited_at": None,
+                    "is_solution": False,
+                }
+            ],
+        }
+        with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute(
+                "INSERT INTO archived_comment_threads (anchor_id,scene_object_id,snapshot) "
+                "VALUES (?,?,?)",
+                (marker, object_id, json.dumps(snapshot)),
+            )
+            assert (
+                db.execute(
+                    "SELECT id FROM comment_pins WHERE scene_object_id=?", (object_id,)
+                ).fetchall()
+                == []
+            )
+        return marker
+
+    return seed
+
+
+@pytest.mark.parametrize("inverse", [False, True])
+def test_scene_commit_delete_preserves_archive_only_association(
+    editor, archive_only_thread, inverse
+):
+    p = editor.project()
+    a = thread(p)
+    oid, witness = str(uuid4()), str(uuid4())
+    base = publish(p, a, primitive(witness)).json()["commit"]
+    # Undo the witness rename first, so an inverse failure must roll that back too.
+    tail = publish(p, a, primitive(oid), update(witness, name="Review")).json()["commit"]
+    marker = archive_only_thread(p, oid)
+    before = p.get().headers["etag"]
+    before_scene, before_thread = objects(p), p.get(a).json()
+    if inverse:
+        conflict = restore(p, a, base, 409).json()
+        assert f"{tail['id']} inverse[1]" in conflict["detail"]
+    else:
+        conflict = p.mutate(
+            "POST",
+            a + "/commits",
+            409,
+            json=payload(update(witness, name="Roll back"), delete(oid)),
+        ).json()
+        assert "forward[1]" in conflict["detail"]
+    assert conflict["code"] == "reference_conflict" and oid in conflict["detail"]
+    assert p.get().headers["etag"] == before
+    assert objects(p) == before_scene and p.get(a).json() == before_thread
+    assert p.get(a + "/commits").json() == [base, tail]
+    collapsed = p.mutate("POST", CONVERT, json=conversion(marker)).json()["marker"]
+    assert collapsed["scene_object_id"] == oid and collapsed["text"] == "Archived note"
 
 
 def test_permissions_scope_and_nonreversible_operations(editor, request):

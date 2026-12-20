@@ -2,11 +2,17 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from sqlalchemy import Select, delete, select, update
+from sqlalchemy import Select, delete, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from camera_path.persistence.project_bounds import refresh_project_bbox
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    ProjectRecord,
+    SceneObjectIdentityRecord,
+    SceneObjectRecord,
+)
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
 
 
@@ -65,6 +71,30 @@ class SceneObjectRepository:
                 for axis, value in zip(axes, values[field], strict=True):
                     setattr(record, f"{field}_{axis}", value)
 
+    @staticmethod
+    async def _reserve_identity(
+        session: AsyncSession, record: SceneObjectRecord, *, restore: bool = False
+    ) -> None:
+        if restore:
+            identity = await session.get(SceneObjectIdentityRecord, record.id)
+            if identity is None or identity.project_id != record.project_id:
+                raise ReferenceConflictError("Scene object ID does not belong to this project")
+            return
+
+        # Claim in the placement's writer transaction. The primary key also arbitrates
+        # concurrent claims from different projects; unrelated integrity failures still propagate.
+        try:
+            async with session.begin_nested():
+                await session.execute(
+                    insert(SceneObjectIdentityRecord).values(
+                        id=record.id, project_id=record.project_id
+                    )
+                )
+        except IntegrityError as error:
+            if await session.get(SceneObjectIdentityRecord, record.id) is None:
+                raise
+            raise ReferenceConflictError("Scene object ID has already been used") from error
+
     async def add(
         self,
         session: AsyncSession,
@@ -105,6 +135,7 @@ class SceneObjectRepository:
         )
         self._validate_parent(objects, record.id, parent_id)
         self._set_transform(record, transform)
+        await self._reserve_identity(session, record)
         session.add(record)
         if light is None:
             await refresh_project_bbox(session, project_id)
@@ -118,16 +149,17 @@ class SceneObjectRepository:
         record: SceneObjectRecord,
         order: int | None,
         *,
-        clamp_order: bool,
+        restore: bool,
     ) -> int:
         """Insert a fully specified placement without allocating a name or changing its ID."""
         objects = await self._list(session, record.project_id)
         self._validate_parent(objects, record.id, record.parent_id)
         end = len(objects)
-        if order is not None and order > end and not clamp_order:
+        if order is not None and order > end and not restore:
             raise ValueError("Scene object sort_order is out of range")
         index = end if order is None else min(order, end)
         record.sort_order = end
+        await self._reserve_identity(session, record, restore=restore)
         session.add(record)
         await session.flush()
         if index != end:

@@ -244,12 +244,14 @@ A command is one of:
   IDs are not resolved by name and the file ID is explicit. `parent_id`, `visible`, and canonical
   local `position`, `quaternion`, and `scale` are optional; pose defaults are identity rather than
   current Library defaults. `sort_order` optionally sets the insertion index (omit to append).
+  Deleting a placement does not free its ID while its project exists; only a saved inverse may
+  recreate that placement.
 - `{op: "update", object_id, changes}` changes at least one of the name, parent, visibility, local
   transform, same-type light settings, or placed model's `{asset_id, file_id}` pair (`asset`). A
   model reference replacement leaves the object's ID, transform and other fields alone. Omit
   unchanged fields or use `parent_id: null` to detach. This is not a generic JSON patch.
-- `{op: "delete", object_id}` removes a placement, never a Library asset or screenshot. Objects with
-  children or linked comment pins (including suspended pins) must not be deleted this way.
+- `{op: "delete", object_id}` removes a placement, never a Library asset or screenshot. A forward
+  or inverse delete refuses to remove objects with children, linked pins, or archived threads.
 
 Commands run in request order and may refer to a placement created earlier in the batch; normal
 scene parent and light constraints apply. Skyboxes, other project resources and storage/job
@@ -271,8 +273,10 @@ with the operation index/object ID and (for undo) the failing commit ID. An abse
 pin or selected commit is `404`; invalid bodies are `422`. A lost POST response is reconciled by
 reading the commit list/thread; these mutations do not automatically replay on a fresh revision.
 
-Migration `20261220_0064` adds history without rewriting any existing message. Downgrade refuses
-while retained history would be lost.
+Migration `20261220_0064` adds history without rewriting any existing message. `20261220_0065`
+reserves IDs from live placements and retained deltas; reset and history deletion do not release
+those reservations. Project deletion does. Downgrade refuses to discard retained history or
+reservations for retired placement IDs.
 
 ### Local 3DGS library
 

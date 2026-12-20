@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, TypeAdapter, mod
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -181,9 +182,7 @@ class SceneCommitExecutor:
         if not undo:
             values["quaternion"] = normalize_quaternion(data.quaternion)
         self.repository._set_transform(record, values)
-        order = await self.repository.insert_exact(
-            session, record, data.sort_order, clamp_order=undo
-        )
+        order = await self.repository.insert_exact(session, record, data.sort_order, restore=undo)
         applied = op.model_copy(
             update={
                 "data": data.model_copy(
@@ -241,7 +240,7 @@ class SceneCommitExecutor:
         return applied, inverse
 
     async def _remove(self, session, project_id, target, op: SceneCommitDelete, *, undo: bool):
-        # Ordinary detach clears pin links via FK, even for suspended pins. Never do so here.
+        # Ordinary detach clears pin and archive links via FK. Never do so here.
         if (
             await session.scalar(
                 select(CommentPinRecord.id)
@@ -251,6 +250,15 @@ class SceneCommitExecutor:
             is not None
         ):
             raise ReferenceConflictError("Scene object is referenced by a comment pin")
+        if (
+            await session.scalar(
+                select(ArchivedCommentThreadRecord.anchor_id)
+                .where(ArchivedCommentThreadRecord.scene_object_id == target.id)
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ReferenceConflictError("Scene object is referenced by an archived comment thread")
         inverse = None
         if not undo:
             inverse = SceneCommitCreate(

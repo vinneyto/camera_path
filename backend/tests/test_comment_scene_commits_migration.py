@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -69,3 +70,75 @@ def test_upgrade_from_parent_preserves_messages_and_enforces_commit_links(tmp_pa
             == records[1:]
         )
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (REVISION,)
+
+
+def test_identity_migration_backfills_live_and_historical_placements(tmp_path, monkeypatch):
+    path = tmp_path / "identities.sqlite3"
+    monkeypatch.setattr(settings, "database_url", f"sqlite+aiosqlite:///{path}")
+    config = Config()
+    config.set_main_option("script_location", str(Path(__file__).resolve().parents[1] / "alembic"))
+    command.upgrade(config, REVISION)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute(
+            "INSERT INTO projects (id,name,revision) VALUES ('p','example',7),('q','other',0)"
+        )
+        for project_id, oid in (("p", "live"), ("q", "other-live")):
+            db.execute(
+                "INSERT INTO scene_objects (id,project_id,name,primitive,sort_order,visible,"
+                "position_x,position_y,position_z,quaternion_x,quaternion_y,quaternion_z,"
+                'quaternion_w,scale_x,scale_y,scale_z) VALUES (?,?,?,\'{"type":"cube"}\','
+                "0,1,0,0,0,0,0,0,1,1,1,1)",
+                (oid, project_id, oid),
+            )
+        db.execute(
+            "INSERT INTO comment_pins (id,project_id,position_x,position_y,position_z) "
+            "VALUES ('note','p',1,2,3)"
+        )
+        db.execute("INSERT INTO comment_messages (id,pin_id,text) VALUES ('reply','note','Update')")
+        forward = [
+            {"op": "update", "object_id": "live", "changes": {"parent_id": None}},
+            {"op": "delete", "object_id": "deleted"},
+        ]
+        inverse = [
+            {
+                "op": "create",
+                "object_id": "deleted",
+                "data": {"name": "Gone", "primitive": {"type": "cube"}},
+            },
+            {"op": "update", "object_id": "live", "changes": {"parent_id": "old-parent"}},
+        ]
+        db.execute(
+            "INSERT INTO comment_scene_commits "
+            "(id,pin_id,message_id,published_revision,forward,inverse) "
+            "VALUES ('c','note','reply',7,?,?)",
+            (json.dumps(forward), json.dumps(inverse)),
+        )
+
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys=ON")
+        identities = "SELECT id,project_id FROM scene_object_identities ORDER BY id"
+        assert db.execute(identities).fetchall() == [
+            ("deleted", "p"),
+            ("live", "p"),
+            ("old-parent", "p"),
+            ("other-live", "q"),
+        ]
+        assert db.execute("SELECT id FROM scene_objects ORDER BY id").fetchall() == [
+            ("live",),
+            ("other-live",),
+        ]
+        assert db.execute("SELECT id,message_id FROM comment_scene_commits").fetchall() == [
+            ("c", "reply")
+        ]
+        with pytest.raises(RuntimeError, match="scene object identities"):
+            command.downgrade(config, REVISION)
+        with db:
+            db.execute("DELETE FROM projects WHERE id='p'")
+        assert db.execute(identities).fetchall() == [("other-live", "q")]
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    command.downgrade(config, REVISION)
+    command.upgrade(config, "head")
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(identities).fetchall() == [("other-live", "q")]
