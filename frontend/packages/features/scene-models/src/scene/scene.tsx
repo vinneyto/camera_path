@@ -33,6 +33,7 @@ import { resolveInitialSceneBounds } from "../lib/resolve-initial-scene-bounds";
 import { SceneClouds } from "./scene-clouds";
 import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
+import { useSceneEdits } from "./use-scene-edits";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
@@ -58,19 +59,23 @@ export function SceneModels() {
   const surfaceEvents = useSurfaceEvents();
   const action = useSceneObjectActionMutation();
   const transform = useSceneObjectTransform();
+  const pointerLock = useRef<(() => boolean) | null>(null);
   const placement = useCloudPlacementInteraction({
     clouds,
-    onPlace: async (assetId, position) => {
-      if (action.isPending || !canEdit) return false;
+    pointerAllowed: () => !pointerLock.current?.(),
+    onPlace: async (assetId, position, review) => {
+      if (action.isPending || !canEdit || playing || mode !== "orbit")
+        return false;
       const result = await action.mutateAsync({
         type: "add",
         assetId,
-        position: position.map((v) => Number(v.toFixed(4))) as Vec3,
+        position,
+        review,
       });
-      return result.status === 201;
+      return result.status === 201 ? result.data : false;
     },
   });
-  useCloudPlacementRaycast(
+  const raycast = useCloudPlacementRaycast(
     canEdit && mode === "orbit" && tool.pendingCloud !== null,
     placement,
   );
@@ -80,6 +85,16 @@ export function SceneModels() {
   const framed = useRef(false);
   const ready = useRef(new Map<string, SceneSurfaceReady["bounds"]>());
   const errors = useRef(new Set<string>());
+  useSceneEdits({
+    models: query.data,
+    placement,
+    raycast,
+    transform,
+    isReady: (id) => ready.current.has(id),
+    isBusy: action.isPending,
+    writable: services.canEdit && services.interactive && !services.viewer,
+    pointerLock,
+  });
   const errorMessages = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
   useSceneEvent("controlsStart", () => {

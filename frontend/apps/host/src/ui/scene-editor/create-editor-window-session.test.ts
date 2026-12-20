@@ -1,5 +1,6 @@
 import type { CommentSceneView } from "@camera-path/types/api";
 import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
+import type { SceneEditsPort } from "@camera-path/scene-runtime/viewport/viewport-scene-edits";
 import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { afterEach, expect, test, vi } from "vitest";
 import { bindEditorWindowSession } from "./bind-editor-window-session";
@@ -25,6 +26,8 @@ function mount(projectId = "one") {
   const takeCameraOwnership = vi.fn();
   const openCommentDraft = vi.fn();
   const canEdit = vi.fn(() => true);
+  const getEditorUserId = vi.fn<() => string | null>(() => "editor");
+  const getSceneEdits = vi.fn<() => SceneEditsPort | null>(() => null);
   const activate = vi.fn();
   const clear = vi.fn();
   const hit = { kind: "clickable", id: "anchor:one" } as const;
@@ -43,6 +46,8 @@ function mount(projectId = "one") {
     frameCapture,
     getError: () => undefined,
     canEdit,
+    getEditorUserId,
+    getSceneEdits,
     getOrbitCamera: () => ({ get, set }),
     getCanvasSelection,
     takeCameraOwnership,
@@ -63,6 +68,8 @@ function mount(projectId = "one") {
     takeCameraOwnership,
     openCommentDraft,
     canEdit,
+    getEditorUserId,
+    getSceneEdits,
     activate,
     clear,
     getCanvasSelection,
@@ -72,6 +79,37 @@ function mount(projectId = "one") {
 afterEach(() => {
   delete target.editor;
   vi.useRealTimers();
+});
+
+test("scene preview authority stays bound to its mounted owner and principal", () => {
+  const { api, frameCapture, canEdit, getEditorUserId, getSceneEdits, detach } =
+    mount();
+  const beginPlacement = vi.fn<SceneEditsPort["beginPlacement"]>();
+  const beginTransform = vi.fn<SceneEditsPort["beginTransform"]>();
+  const owner = { beginPlacement, beginTransform };
+  getSceneEdits.mockReturnValue(owner);
+  expect(() => api.beginPlacement("asset")).toThrow(/presented/);
+  frameCapture.recordView(view);
+  frameCapture.accept(() => {
+    throw new Error("No capture requested");
+  });
+  canEdit.mockReturnValue(false);
+  expect(() => api.beginTransform("placement")).toThrow(/editor session/);
+  expect(beginTransform).not.toHaveBeenCalled();
+  canEdit.mockReturnValue(true);
+  api.beginPlacement("asset");
+  const [asset, scope] = beginPlacement.mock.calls[0];
+  expect(asset).toBe("asset");
+  expect(() => scope.assertWritable()).not.toThrow();
+  getEditorUserId.mockReturnValue("different-user");
+  expect(() => scope.assertWritable()).toThrow(/session/);
+  getEditorUserId.mockReturnValue("editor");
+  getSceneEdits.mockReturnValue(null);
+  expect(() => scope.assertWritable()).toThrow(/owner/);
+  getSceneEdits.mockReturnValue(owner);
+  detach();
+  expect(scope.signal.aborted).toBe(true);
+  expect(() => scope.assertWritable()).toThrow(/no longer active/);
 });
 
 test("cold capture reserves the annotation slot and copies the first usable presentation", async () => {

@@ -3,6 +3,7 @@ import type {
   OrbitCameraPose,
 } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
 import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
+import type { SceneEditsPort } from "@camera-path/scene-runtime/viewport/viewport-scene-edits";
 import type {
   PresentedSceneFrame,
   ViewportFrameCapture,
@@ -22,6 +23,8 @@ export interface EditorWindowPorts {
   frameCapture: ViewportFrameCapture;
   getError(): string | undefined;
   canEdit(): boolean;
+  getEditorUserId(): string | null;
+  getSceneEdits(): SceneEditsPort | null;
   getOrbitCamera(forWrite: boolean): OrbitCameraPort;
   getCanvasSelection(): CanvasSelectionPort;
   takeCameraOwnership(): void;
@@ -80,6 +83,30 @@ export function createEditorWindowSession(
     const orbit = ports.getOrbitCamera(true);
     ports.takeCameraOwnership();
     orbit.set(pose);
+  }
+  function editLifetime() {
+    assertPresented();
+    const user = ports.getEditorUserId();
+    if (!user || !ports.canEdit())
+      throw new Error("An editor session is required to edit the scene.");
+    const owner = ports.getSceneEdits();
+    if (!owner)
+      throw new Error("Live scene edits are unavailable in this viewport.");
+    return {
+      owner,
+      scope: {
+        signal: lifetime.signal,
+        assertWritable() {
+          assertPresented();
+          if (ports.getSceneEdits() !== owner)
+            throw new Error("The live scene edit owner is no longer active.");
+          if (!ports.canEdit() || ports.getEditorUserId() !== user)
+            throw new Error(
+              "The editor session for this scene preview is no longer active.",
+            );
+        },
+      },
+    };
   }
   const api: EditorWindowApi = Object.freeze<EditorWindowApi>({
     projectId,
@@ -150,6 +177,14 @@ export function createEditorWindowSession(
         throw new Error("Editor permission is required to draft a comment.");
       assertPresented();
       ports.openCommentDraft(draft);
+    },
+    beginPlacement(assetId) {
+      const { owner, scope } = editLifetime();
+      return owner.beginPlacement(assetId, scope);
+    },
+    beginTransform(placementId) {
+      const { owner, scope } = editLifetime();
+      return owner.beginTransform(placementId, scope);
     },
   });
   target.editor = api;

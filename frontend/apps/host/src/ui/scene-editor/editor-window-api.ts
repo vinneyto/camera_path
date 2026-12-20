@@ -5,6 +5,10 @@ import type {
 } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import type { CommentSceneView } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
+import type {
+  PlacementDraft,
+  TransformDraft,
+} from "@camera-path/scene-runtime/viewport/viewport-scene-edits";
 
 export type EditorRenderer = "webgl" | "webgpu";
 
@@ -46,6 +50,8 @@ export interface EditorWindowApi {
   selectAt(point: CanvasCssPoint): CanvasSelectionHit | null;
   clearSelection(): void;
   openCommentDraft(draft: EditorCommentDraft): void;
+  beginPlacement(assetId: string): PlacementDraft;
+  beginTransform(placementId: string): TransformDraft;
 }
 
 declare global {

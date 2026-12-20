@@ -1,77 +1,140 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useEditorActions } from "../../actions-provider";
-import { useSceneObjectActions } from "./use-scene-object-actions";
+import {
+  useSceneObjectActions,
+  type SceneObjectReview,
+} from "./use-scene-object-actions";
 import type {
   SceneObjectTransform,
   SceneObjectTransformDraft,
   SceneObjectTransformInteraction,
 } from "@camera-path/types/scene-object-transform";
 
-export function useSceneObjectTransform(): SceneObjectTransformInteraction & {
-  error: Error | null;
-} {
+export function useSceneObjectTransform() {
   const mutation = useSceneObjectActions();
-  const { setActiveTool, finishObjectTransform } = useEditorActions();
-  const session = useRef<{ id: string; saving: boolean } | null>(null);
+  const { setActiveTool, finishObjectTransform, captureSceneEditTool } =
+    useEditorActions();
+  type Draft = {
+    id: string;
+    saving: boolean;
+    reviewed: boolean;
+    ownsTool(): boolean;
+  };
+  const session = useRef<Draft | null>(null);
   const [preview, setPreview] = useState<SceneObjectTransformDraft | null>(
     null,
   );
   const [pending, setPending] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   useEffect(
     () => () => {
       const owned = session.current;
       session.current = null;
-      if (owned && !owned.saving) finishObjectTransform();
+      if (owned?.ownsTool()) finishObjectTransform();
     },
     [finishObjectTransform],
   );
-  function begin(id: string, transform: SceneObjectTransform) {
-    if (session.current !== null) return;
-    session.current = { id, saving: false };
+  function start(
+    id: string,
+    transform: SceneObjectTransform,
+    reviewed: boolean,
+  ) {
+    if (session.current !== null) return null;
+    setActiveTool("object-transform");
+    const current = {
+      id,
+      saving: false,
+      reviewed,
+      ownsTool: captureSceneEditTool(),
+    };
+    session.current = current;
+    setReviewing(reviewed);
     setError(null);
     setPreview({ id, transform });
-    setActiveTool("object-transform");
+    return current;
   }
-  function change(id: string, transform: SceneObjectTransform) {
-    if (session.current?.id === id && !session.current.saving)
-      setPreview({ id, transform });
+  function update(current: Draft, transform: SceneObjectTransform) {
+    if (session.current === current && !current.saving && current.ownsTool())
+      setPreview({ id: current.id, transform });
   }
-  function cancel(id: string) {
-    if (session.current?.id !== id || session.current.saving) return;
+  function discard(current: Draft) {
+    if (session.current !== current || current.saving) return;
     session.current = null;
     setPreview(null);
-    finishObjectTransform();
+    setReviewing(false);
+    if (current.ownsTool()) finishObjectTransform();
   }
-  function commit(id: string, transform: SceneObjectTransform) {
-    const current = session.current;
-    if (current?.id !== id || current.saving) return;
+  async function save(
+    current: Draft,
+    transform: SceneObjectTransform,
+    review?: SceneObjectReview,
+  ) {
+    if (session.current !== current || current.saving || !current.ownsTool())
+      throw new Error("This scene transform preview is no longer active.");
+    const { id } = current;
     current.saving = true;
     setPending(true);
     setPreview({ id, transform });
-    finishObjectTransform();
-    void mutation
-      .mutateAsync({
+    if (!review) finishObjectTransform();
+    try {
+      return await mutation.mutateAsync({
         type: "update",
         cloudId: id,
         changes: {
           position: transform.position,
           quaternion: transform.quaternion,
+          ...(review ? { scale: transform.scale } : {}),
         },
-      })
-      .catch((reason: unknown) => {
-        if (session.current === current)
-          setError(
-            reason instanceof Error ? reason : new Error(String(reason)),
-          );
-      })
-      .finally(() => {
-        if (session.current !== current) return;
+        review,
+      });
+    } catch (reason) {
+      if (session.current === current)
+        setError(reason instanceof Error ? reason : new Error(String(reason)));
+      throw reason;
+    } finally {
+      if (session.current === current) {
         session.current = null;
+        if (current.ownsTool()) finishObjectTransform();
         setPreview(null);
         setPending(false);
-      });
+        setReviewing(false);
+      }
+    }
   }
-  return { preview, pending, error, begin, change, commit, cancel };
+  function native(id: string) {
+    const current = session.current;
+    return current?.id === id && !current.reviewed ? current : null;
+  }
+  function beginReviewed(id: string, transform: SceneObjectTransform) {
+    const current = start(id, transform, true);
+    if (!current) throw new Error("Another transform is already active.");
+    return {
+      change: (value: SceneObjectTransform) => update(current, value),
+      commit: (value: SceneObjectTransform, review: SceneObjectReview) =>
+        save(current, value, review),
+      cancel: () => discard(current),
+    };
+  }
+  const interaction: SceneObjectTransformInteraction = {
+    preview,
+    pending: pending || reviewing,
+    begin: (id, value) => {
+      start(id, value, false);
+    },
+    change: (id, value) => {
+      const current = native(id);
+      if (current) update(current, value);
+    },
+    commit: (id, value) => {
+      const current = native(id);
+      if (current) void save(current, value).catch(() => discard(current));
+    },
+    cancel: (id) => {
+      const current = native(id);
+      if (current) discard(current);
+    },
+  };
+  return { ...interaction, error, beginReviewed };
 }

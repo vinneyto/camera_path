@@ -12,6 +12,7 @@ import { Raycaster } from "three";
 import { MOBILE_LONG_PRESS_MS, SELECT_CLICK_MAX_DISTANCE } from "./constants";
 import { findInteractiveSceneObject } from "./find-interactive-scene-object";
 import { raycastSceneAtPointer } from "./raycast-scene-at-pointer";
+import { canvasPointToClient } from "./canvas-point-to-client";
 import type {
   CanvasCssPoint,
   CanvasSelectionHit,
@@ -59,21 +60,8 @@ export function SceneSelect({
     }
     function pickCanvasPoint(point: CanvasCssPoint) {
       if (!active) throw new Error("This scene picker is no longer active.");
-      if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y))
-        throw new TypeError("Expected finite canvas CSS coordinates.");
-      const rect = canvas.getBoundingClientRect();
-      if (
-        point.x < 0 ||
-        point.x >= rect.width ||
-        point.y < 0 ||
-        point.y >= rect.height
-      )
-        return;
-      const clientX = rect.left + point.x;
-      const clientY = rect.top + point.y;
-      if (canvas.ownerDocument.elementFromPoint(clientX, clientY) !== canvas)
-        return;
-      return pick(rect, { clientX, clientY });
+      const client = canvasPointToClient(canvas, point);
+      if (client) return pick(client.rect, client);
     }
     const disconnect = connect?.({
       pick: (point) => pickCanvasPoint(point) ?? null,

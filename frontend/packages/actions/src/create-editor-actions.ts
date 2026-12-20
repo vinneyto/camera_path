@@ -124,6 +124,40 @@ export function createEditorActions(store: EditorStoreApi) {
         };
       });
     },
+    assertSceneEditContext: (tool: EditorTool | null, selectedId?: string) => {
+      const state = store.getState();
+      if (state.camera.cameraMode !== "orbit" || state.playback.playing)
+        throw new Error("Scene edits require stopped Orbit view.");
+      const target = state.sceneInteraction.selectedTarget;
+      if (
+        state.desktopCommentDraft ||
+        state.mobilePointSelection ||
+        target?.kind === "comment"
+      )
+        throw new Error("Close the current comment before editing the scene.");
+      if (
+        state.tool.activeTool !== tool ||
+        (selectedId !== undefined &&
+          (target?.kind !== "object" || target.id !== selectedId))
+      )
+        throw new Error(
+          "The required scene tool or selection is no longer active.",
+        );
+    },
+    captureSceneEditTool: () => {
+      const tool = store.getState().tool;
+      return () => store.getState().tool === tool;
+    },
+    watchSceneEditContext: (check: () => void) => store.subscribe(check),
+    isCurrentCloudPlacement: (asset: LibraryAsset) => {
+      const { tool, camera, playback } = store.getState();
+      return (
+        tool.activeTool === "cloud" &&
+        tool.pendingCloud === asset &&
+        camera.cameraMode === "orbit" &&
+        !playback.playing
+      );
+    },
     finishObjectTransform: () =>
       store.setState((state) =>
         state.tool.activeTool === "object-transform"
@@ -299,10 +333,11 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { mobilePointSelection: { kind: "comment", id } }
           : state,
       ),
-    startCloudPlacement: (asset: LibraryAsset) =>
+    startCloudPlacement: (asset: LibraryAsset) => {
+      const pendingCloud = { ...asset };
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },
-        tool: { activeTool: "cloud", pendingCloud: { ...asset } },
+        tool: { activeTool: "cloud", pendingCloud },
         mobilePointSelection: null,
         desktopCommentDraft: null,
         sceneInteraction: {
@@ -313,7 +348,9 @@ export function createEditorActions(store: EditorStoreApi) {
               ? null
               : state.sceneInteraction.selectedTarget,
         },
-      })),
+      }));
+      return pendingCloud;
+    },
     resetPlayback: () =>
       store.setState({
         playback: { elapsed: 0, pathPosition: 0, playing: false },

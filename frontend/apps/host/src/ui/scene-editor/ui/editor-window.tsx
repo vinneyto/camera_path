@@ -26,7 +26,8 @@ export function EditorWindow({
   const projectId = useProjectId();
   const actions = useEditorActions();
   const store = useEditorStoreApi();
-  const { frameCapture, orbitCamera, canvasSelection } = useViewportServices();
+  const { frameCapture, orbitCamera, canvasSelection, sceneEdits } =
+    useViewportServices();
   const mobile = useMobileScene();
   const { canEdit, userId } = useAuth();
   const { data } = useSceneModels();
@@ -35,16 +36,18 @@ export function EditorWindow({
   // without exchanging its identity on every resource update.
   const current = useRef<{
     authorized: boolean;
+    userId: string | null;
     mobile: boolean;
     objects?: SceneObject[];
   } | null>(null);
   useLayoutEffect(() => {
     current.current = {
       authorized,
+      userId,
       mobile,
       objects: data?.status === 200 ? data.data : undefined,
     };
-  }, [authorized, data, mobile]);
+  }, [authorized, data, mobile, userId]);
 
   useLayoutEffect(
     () =>
@@ -54,6 +57,8 @@ export function EditorWindow({
         frameCapture,
         getError: () => unavailable,
         canEdit: () => current.current?.authorized === true,
+        getEditorUserId: () => current.current?.userId ?? null,
+        getSceneEdits: () => sceneEdits.current,
         getOrbitCamera(forWrite) {
           const { camera, playback, tool } = store.getState();
           if (
@@ -166,6 +171,7 @@ export function EditorWindow({
       orbitCamera,
       projectId,
       requestedRenderer,
+      sceneEdits,
       store,
       unavailable,
     ],
