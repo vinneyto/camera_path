@@ -15,7 +15,7 @@ import type {
 } from "./editor-window-api";
 import { validateEditorCamera } from "./validate-editor-camera";
 
-interface EditorWindowPorts {
+export interface EditorWindowPorts {
   projectId: string;
   requestedRenderer: EditorRenderer;
   frameCapture: ViewportFrameCapture;
@@ -102,7 +102,6 @@ export function createEditorWindowSession(
     waitForFrame: nextFrame,
     async capture() {
       assertAvailable();
-      if (!frameCapture.readFrame()) await nextFrame();
       try {
         const { frame, pixels } = await frameCapture.requestPresentedPixels(
           lifetime.signal,

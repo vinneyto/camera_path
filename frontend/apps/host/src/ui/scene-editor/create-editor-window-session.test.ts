@@ -1,7 +1,7 @@
 import type { CommentSceneView } from "@camera-path/types/api";
 import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { afterEach, expect, test, vi } from "vitest";
-import { createEditorWindowSession } from "./create-editor-window-session";
+import { bindEditorWindowSession } from "./bind-editor-window-session";
 import { DEFAULT_EDITOR_CAMERA } from "./default-editor-camera";
 
 const target: Pick<Window, "editor"> = {};
@@ -24,7 +24,7 @@ function mount(projectId = "one") {
   const takeCameraOwnership = vi.fn();
   const openCommentDraft = vi.fn();
   const canEdit = vi.fn(() => true);
-  const unmount = createEditorWindowSession(target, {
+  const stop = bindEditorWindowSession(target, {
     projectId,
     requestedRenderer: "webgl",
     frameCapture,
@@ -34,9 +34,15 @@ function mount(projectId = "one") {
     takeCameraOwnership,
     openCommentDraft,
   });
+  expect(target.editor).toBeUndefined();
+  const detach = frameCapture.connect(invalidate);
   return {
     api: target.editor!,
-    unmount,
+    unmount() {
+      stop();
+      detach();
+    },
+    detach,
     frameCapture,
     invalidate,
     set,
@@ -48,13 +54,73 @@ function mount(projectId = "one") {
 
 afterEach(() => {
   delete target.editor;
+  vi.useRealTimers();
+});
+
+test("cold capture reserves the annotation slot and copies the first usable presentation", async () => {
+  vi.useFakeTimers();
+  const { api, frameCapture, unmount } = mount();
+  const pending = api.capture();
+  const annotation = frameCapture.request(new AbortController().signal);
+  await expect(annotation).rejects.toThrow();
+  const invalidCopy = vi.fn();
+  frameCapture.accept(invalidCopy);
+  expect(invalidCopy).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3999);
+  const pixels = {
+    width: 20,
+    height: 10,
+    toDataURL: () => "data:image/png;base64,first",
+  } as HTMLCanvasElement;
+  frameCapture.recordView(view);
+  frameCapture.accept(() => ({ ...view, pixels }));
+  await expect(pending).resolves.toMatchObject({
+    sequence: 1,
+    png: "data:image/png;base64,first",
+  });
+  unmount();
+});
+
+test("cold capture times out under one deadline without a usable frame", async () => {
+  vi.useFakeTimers();
+  const { api, unmount } = mount();
+  const pending = expect(api.capture()).rejects.toThrow(/capture/);
+  await vi.advanceTimersByTimeAsync(4000);
+  await pending;
+  unmount();
+});
+
+test("a same-viewport renderer reconnect revokes the old handle and installs a new one", async () => {
+  const { api, frameCapture, invalidate, set, unmount, detach } = mount();
+  frameCapture.recordView(view);
+  const waiting = expect(api.waitForFrame()).rejects.toThrow(
+    /no longer active/,
+  );
+  const copying = expect(api.capture()).rejects.toThrow(/no longer active/);
+  detach();
+  expect(target.editor).toBeUndefined();
+  expect(() => api.getStatus()).toThrow(/no longer active/);
+  const detachNew = frameCapture.connect(invalidate);
+  const replacement = target.editor!;
+  expect(replacement).not.toBe(api);
+  expect(replacement.projectId).toBe(api.projectId);
+  detach();
+  frameCapture.recordView(view);
+  await waiting;
+  await copying;
+  expect(() => api.resetCamera()).toThrow(/no longer active/);
+  expect(set).not.toHaveBeenCalled();
+  await expect(replacement.ready()).resolves.toMatchObject({
+    renderer: "webgl",
+  });
+  detachNew();
+  unmount();
 });
 
 test("waits for the actual new presentation, shares metadata without a pixel copy, and detaches public metadata", async () => {
   const { api, frameCapture, invalidate, unmount } = mount();
   expect(api.getStatus()).toMatchObject({ state: "loading", renderer: null });
   const initial = api.ready();
-  const disconnect = frameCapture.connect(invalidate);
   expect(invalidate).toHaveBeenCalledOnce();
   frameCapture.recordView(view);
   const first = await initial;
@@ -69,13 +135,11 @@ test("waits for the actual new presentation, shares metadata without a pixel cop
   expect((await firstWait).sequence).toBe(2);
   expect((await secondWait).sequence).toBe(2);
   expect(copy).not.toHaveBeenCalled();
-  disconnect();
   unmount();
 });
 
 test("uses the exact presented metadata for PNG and rejects renderer mismatch and context loss", async () => {
-  const { api, frameCapture, invalidate, unmount } = mount();
-  frameCapture.connect(invalidate);
+  const { api, frameCapture, unmount } = mount();
   frameCapture.recordView(view);
   const captured = api.capture();
   const pixels = {
@@ -104,7 +168,6 @@ test("uses the exact presented metadata for PNG and rejects renderer mismatch an
 
 test("revokes all pending operations and retained methods, even after another project mounts", async () => {
   const first = mount();
-  first.frameCapture.connect(first.invalidate);
   first.frameCapture.recordView(view);
   const next = first.api.waitForFrame();
   const pixels = first.api.capture();
@@ -124,7 +187,6 @@ test("revokes all pending operations and retained methods, even after another pr
 
 test("does not take camera ownership for invalid poses or prepare drafts without current permission", () => {
   const session = mount();
-  session.frameCapture.connect(session.invalidate);
   session.frameCapture.recordView(view);
   const { api, takeCameraOwnership, set, canEdit, openCommentDraft } = session;
   expect(() => api.setCamera({ ...DEFAULT_EDITOR_CAMERA, zoom: NaN })).toThrow(

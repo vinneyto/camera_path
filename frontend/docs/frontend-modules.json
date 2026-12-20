@@ -7129,6 +7129,7 @@
         "apps/host/src/ui/project-workspace/ui/trajectory-panel-slot.tsx",
         "apps/host/src/ui/project-workspace/ui/use-clear-scene-selection-on-escape.ts",
         "apps/host/src/ui/project-workspace/ui/use-element-height.ts",
+        "apps/host/src/ui/scene-editor/bind-editor-window-session.ts",
         "apps/host/src/ui/scene-editor/constants.ts",
         "apps/host/src/ui/scene-editor/create-editor-window-session.ts",
         "apps/host/src/ui/scene-editor/default-editor-camera.ts",
@@ -7223,7 +7224,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 138,
+              "line": 136,
               "column": 13,
               "expression": "actions.selectDesktopComment"
             }
@@ -7241,7 +7242,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 132,
+              "line": 130,
               "column": 13,
               "expression": "actions.selectMobilePoint"
             }
@@ -7978,67 +7979,67 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 62,
+              "line": 60,
               "column": 13,
               "expression": "camera.cameraMode"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 63,
+              "line": 61,
               "column": 13,
               "expression": "playback.playing"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 72,
+              "line": 70,
               "column": 13,
               "expression": "tool.activeTool"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 73,
+              "line": 71,
               "column": 13,
               "expression": "tool.activeTool"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 89,
+              "line": 87,
               "column": 15,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 89,
+              "line": 87,
               "column": 54,
               "expression": "state.playback.playing"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 95,
+              "line": 93,
               "column": 13,
               "expression": "state.desktopCommentDraft"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 96,
+              "line": 94,
               "column": 13,
               "expression": "state.mobilePointSelection"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 97,
+              "line": 95,
               "column": 13,
               "expression": "state.sceneInteraction.selectedTarget?.kind"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 104,
+              "line": 102,
               "column": 13,
               "expression": "state.tool.activeTool"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 105,
+              "line": 103,
               "column": 27,
               "expression": "state.tool.activeTool"
             }
@@ -8207,6 +8208,7 @@
         "packages/scene-runtime/src/three/webgpu-screen-space-line.tsx",
         "packages/scene-runtime/src/three/weighted-median-focus-distance.ts",
         "packages/scene-runtime/src/viewport/capture-scene-marker-overlays.ts",
+        "packages/scene-runtime/src/viewport/comment-raster-limits.ts",
         "packages/scene-runtime/src/viewport/copy-scene-frame.ts",
         "packages/scene-runtime/src/viewport/encode-scene-annotation.ts",
         "packages/scene-runtime/src/viewport/is-usable-scene-view.ts",

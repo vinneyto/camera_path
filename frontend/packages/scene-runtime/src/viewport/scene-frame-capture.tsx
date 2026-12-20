@@ -4,6 +4,7 @@ import {
   observeWebGpuDeviceLoss,
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
+import type { CommentSceneView } from "@camera-path/types/api";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
@@ -14,6 +15,7 @@ import { useViewportServices } from "./viewport-provider";
 export function SceneFrameCapture() {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
+  const gl = useThree((state) => state.gl);
   const pipeline = useOptionalRenderPipeline();
   const registerAfterRender = pipeline?.registerAfterRender;
   const webGpuRenderer = pipeline?.renderer;
@@ -25,7 +27,7 @@ export function SceneFrameCapture() {
   });
   useLayoutEffect(() => {
     const disconnect = frameCapture.connect(() => get().invalidate());
-    const canvas = get().gl.domElement;
+    const canvas = gl.domElement;
     const loseContext = () =>
       frameCapture.fail("The scene graphics context was lost.");
     const restoreContext = () => frameCapture.restore();
@@ -39,22 +41,22 @@ export function SceneFrameCapture() {
       canvas.addEventListener("webglcontextrestored", restoreContext);
     }
     function capture() {
-      const { gl, camera } = get();
+      const current = get();
+      if (current.gl !== gl) return;
       if (!registerAfterRender && gl.getContext().isContextLost())
         loseContext();
       if (frameCapture.error) return;
+      let view: CommentSceneView | undefined;
       try {
-        const view = readSceneFrameMetadata(gl.domElement, camera);
-        frameCapture.recordView(
-          view && isUsableSceneView(view) ? view : undefined,
-        );
+        const source = readSceneFrameMetadata(canvas, current.camera);
+        if (isUsableSceneView(source)) view = source;
       } catch {
-        frameCapture.recordView(undefined);
+        // A renderer can present before its viewport/lens is usable.
       }
+      frameCapture.recordView(view);
       frameCapture.accept(() => {
-        if (!frameCapture.readFrame())
-          throw new Error("The presented scene frame is not usable.");
-        return copySceneFrame(gl.domElement, camera);
+        if (!view) throw new Error("The presented scene frame is not usable.");
+        return copySceneFrame(canvas, view);
       });
     }
     const unregister = registerAfterRender
@@ -65,12 +67,13 @@ export function SceneFrameCapture() {
           capture();
         });
     return () => {
+      rendered.current = false;
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);
       unregister();
       disconnect();
     };
-  }, [frameCapture, get, registerAfterRender, webGpuRenderer]);
+  }, [frameCapture, get, gl, registerAfterRender, webGpuRenderer]);
   return null;
 }

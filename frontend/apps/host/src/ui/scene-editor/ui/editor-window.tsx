@@ -12,7 +12,7 @@ import type {
   MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef } from "react";
-import { createEditorWindowSession } from "../create-editor-window-session";
+import { bindEditorWindowSession } from "../bind-editor-window-session";
 import type { EditorRenderer } from "../editor-window-api";
 import { isEditorPoint } from "../is-editor-point";
 
@@ -37,24 +37,22 @@ export function EditorWindow({
     authorized: boolean;
     mobile: boolean;
     objects?: SceneObject[];
-    unavailable?: string;
   } | null>(null);
   useLayoutEffect(() => {
     current.current = {
       authorized,
       mobile,
       objects: data?.status === 200 ? data.data : undefined,
-      unavailable,
     };
-  }, [authorized, data, mobile, unavailable]);
+  }, [authorized, data, mobile]);
 
   useLayoutEffect(
     () =>
-      createEditorWindowSession(window, {
+      bindEditorWindowSession(window, {
         projectId,
         requestedRenderer,
         frameCapture,
-        getError: () => current.current?.unavailable,
+        getError: () => unavailable,
         canEdit: () => current.current?.authorized === true,
         getOrbitCamera(forWrite) {
           const { camera, playback, tool } = store.getState();
@@ -135,11 +133,21 @@ export function EditorWindow({
               kind: "surface",
               hit: { position, normal: null, sceneObjectId },
             };
-            actions.selectDesktopComment(selection, { fromCoordinates: true });
+            actions.selectDesktopComment(selection, {
+              fromCoordinates: true,
+            });
           }
         },
       }),
-    [actions, frameCapture, orbitCamera, projectId, requestedRenderer, store],
+    [
+      actions,
+      frameCapture,
+      orbitCamera,
+      projectId,
+      requestedRenderer,
+      store,
+      unavailable,
+    ],
   );
   return null;
 }

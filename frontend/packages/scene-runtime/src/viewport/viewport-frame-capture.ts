@@ -2,6 +2,10 @@ import type {
   CommentAnnotationCreate,
   CommentSceneView,
 } from "@camera-path/types/api";
+import {
+  MAX_COMMENT_RASTER_PIXELS,
+  MAX_COMMENT_RASTER_SIDE,
+} from "./comment-raster-limits";
 
 export interface CapturedMarkerOverlay {
   /** Normalized center in the original captured viewport, not the live camera. */
@@ -27,8 +31,12 @@ export interface PresentedSceneFrame {
 
 /** One queued pixel snapshot; metadata waits share the same presentation callback. */
 export class ViewportFrameCapture {
-  private pending?: (capture?: Capture, frame?: PresentedSceneFrame) => void;
-  private invalidate?: () => void;
+  private pending?: {
+    requiresPresentation: boolean;
+    finish: (capture?: Capture, frame?: PresentedSceneFrame) => void;
+  };
+  private connection?: { invalidate: () => void; disconnect: () => void };
+  private connectionObservers = new Set<(connected: boolean) => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -40,25 +48,39 @@ export class ViewportFrameCapture {
 
   restore() {
     this.failure = undefined;
-    this.invalidate?.();
+    this.connection?.invalidate();
   }
 
-  connect(invalidate: () => void) {
-    this.invalidate = invalidate;
-    this.renderedFrame = undefined;
-    this.failure = undefined;
-    if (this.waiters.size) invalidate();
+  observeConnection(listener: (connected: boolean) => void) {
+    this.connectionObservers.add(listener);
+    listener(this.connection !== undefined);
     return () => {
-      if (this.invalidate !== invalidate) return;
-      this.invalidate = undefined;
-      this.renderedFrame = undefined;
-      this.waiters.forEach((finish) => finish());
-      this.pending?.();
+      this.connectionObservers.delete(listener);
     };
   }
 
+  connect(invalidate: () => void) {
+    this.connection?.disconnect();
+    this.failure = undefined;
+    const connection = {
+      invalidate,
+      disconnect: () => {
+        if (this.connection !== connection) return;
+        this.connection = undefined;
+        this.renderedFrame = undefined;
+        this.connectionObservers.forEach((listener) => listener(false));
+        this.waiters.forEach((finish) => finish());
+        this.pending?.finish();
+      },
+    };
+    this.connection = connection;
+    this.connectionObservers.forEach((listener) => listener(true));
+    if (this.waiters.size) invalidate();
+    return connection.disconnect;
+  }
+
   recordView(view: CommentSceneView | undefined) {
-    if (!this.invalidate) return;
+    if (!this.connection) return;
     this.renderedFrame = view
       ? { sequence: ++this.sequence, sceneView: view }
       : undefined;
@@ -72,7 +94,7 @@ export class ViewportFrameCapture {
     this.failure = error;
     this.recordView(undefined);
     this.waiters.forEach((finish) => finish());
-    this.pending?.();
+    this.pending?.finish();
   }
 
   readFrame(): PresentedSceneFrame | undefined {
@@ -98,21 +120,29 @@ export class ViewportFrameCapture {
       };
       this.waiters.add(finish);
       signal.addEventListener("abort", abort, { once: true });
-      this.invalidate?.();
+      this.connection?.invalidate();
     });
   }
 
-  /** The frame already presented at Send, not a future camera pose. */
+  /** Text-only wire metadata: omit an out-of-contract raster, never invent a different size. */
   readView(): CommentSceneView | undefined {
-    return this.renderedFrame?.sceneView;
+    const view = this.renderedFrame?.sceneView;
+    if (!view) return;
+    const { raster_width: width, raster_height: height } = view;
+    if (
+      width <= MAX_COMMENT_RASTER_SIDE &&
+      height <= MAX_COMMENT_RASTER_SIDE &&
+      width * height <= MAX_COMMENT_RASTER_PIXELS
+    )
+      return view;
   }
 
   request(signal: AbortSignal): Promise<CapturedSceneFrame> {
-    return this.queueCapture(signal, (capture) => capture());
+    return this.queueCapture(signal, false, (capture) => capture());
   }
 
   requestPresentedPixels(signal: AbortSignal) {
-    return this.queueCapture(signal, (capture, frame) => {
+    return this.queueCapture(signal, true, (capture, frame) => {
       if (!frame) throw new Error("The presented scene frame is not usable.");
       return { frame, pixels: capture().pixels };
     });
@@ -120,10 +150,11 @@ export class ViewportFrameCapture {
 
   private queueCapture<T>(
     signal: AbortSignal,
+    requiresPresentation: boolean,
     read: (capture: Capture, frame?: PresentedSceneFrame) => T,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
-      if (!this.invalidate || this.error || signal.aborted || this.pending) {
+      if (!this.connection || this.error || signal.aborted || this.pending) {
         reject(
           new Error(this.error ?? "The scene frame is not ready to capture."),
         );
@@ -143,13 +174,14 @@ export class ViewportFrameCapture {
           reject(error);
         }
       };
-      this.pending = finish;
+      this.pending = { finish, requiresPresentation };
       signal.addEventListener("abort", abort, { once: true });
-      this.invalidate();
+      this.connection.invalidate();
     });
   }
 
   accept(capture: Capture) {
-    this.pending?.(capture, this.renderedFrame);
+    if (this.pending?.requiresPresentation && !this.renderedFrame) return;
+    this.pending?.finish(capture, this.renderedFrame);
   }
 }
