@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from sqlalchemy import Select, delete, insert, select, update
+from sqlalchemy import Select, case, delete, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 
-from camera_path.persistence.project_bounds import refresh_project_bbox
+from camera_path.persistence.project_bounds import ProjectBoundsBatch, refresh_project_bbox
 from camera_path.persistence.records import (
     CommentPinRecord,
     ProjectRecord,
@@ -14,6 +15,19 @@ from camera_path.persistence.records import (
     SceneObjectRecord,
 )
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
+
+# CASE uses two binds per placement plus another for the IN predicate. Keep each statement
+# below SQLite's legacy 999-variable limit regardless of the total project size.
+_ORDER_UPDATE_CHUNK = 250
+
+
+async def _geometry_changed(
+    session: AsyncSession, project_id: str, bounds: ProjectBoundsBatch | None
+) -> None:
+    if bounds is None:
+        await refresh_project_bbox(session, project_id)
+    else:
+        bounds.dirty = True
 
 
 class SceneObjectRepository:
@@ -28,7 +42,7 @@ class SceneObjectRepository:
                     select(ProjectRecord.revision, SceneObjectRecord)
                     .outerjoin(SceneObjectRecord, SceneObjectRecord.project_id == ProjectRecord.id)
                     .where(ProjectRecord.id == project_id)
-                    .order_by(SceneObjectRecord.sort_order)
+                    .order_by(SceneObjectRecord.sort_order, SceneObjectRecord.id)
                 )
             ).all()
             if not rows:
@@ -42,7 +56,7 @@ class SceneObjectRepository:
                 await session.scalars(
                     select(SceneObjectRecord)
                     .where(SceneObjectRecord.project_id == project_id)
-                    .order_by(SceneObjectRecord.sort_order)
+                    .order_by(SceneObjectRecord.sort_order, SceneObjectRecord.id)
                 )
             ).all()
         )
@@ -150,6 +164,7 @@ class SceneObjectRepository:
         order: int | None,
         *,
         restore: bool,
+        bounds: ProjectBoundsBatch | None = None,
     ) -> int:
         """Insert a fully specified placement without allocating a name or changing its ID."""
         objects = await self._list(session, record.project_id)
@@ -158,15 +173,14 @@ class SceneObjectRepository:
         if order is not None and order > end and not restore:
             raise ValueError("Scene object sort_order is out of range")
         index = end if order is None else min(order, end)
-        record.sort_order = end
         await self._reserve_identity(session, record, restore=restore)
+        # Open the final slot before inserting, without moving the new row twice.
+        await self._reorder(session, record.project_id, objects, gap=index)
+        record.sort_order = index
         session.add(record)
         await session.flush()
-        if index != end:
-            objects.insert(index, record)
-            await self._reorder(session, record.project_id, objects)
         if record.light is None:
-            await refresh_project_bbox(session, record.project_id)
+            await _geometry_changed(session, record.project_id, bounds)
         return index
 
     async def update(
@@ -178,6 +192,7 @@ class SceneObjectRepository:
         *,
         replacement: tuple[str, str] | None = None,
         model_asset: tuple[str, str] | None = None,
+        bounds: ProjectBoundsBatch | None = None,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
@@ -205,7 +220,6 @@ class SceneObjectRepository:
             objects.remove(record)
             objects.insert(order, record)
             await self._reorder(session, project_id, objects)
-            await session.refresh(record)
         if "visible" in values:
             record.visible = values["visible"]
         if "name" in values:
@@ -225,7 +239,7 @@ class SceneObjectRepository:
             model_asset is not None
             or values.keys() & {"parent_id", "position", "quaternion", "scale"}
         ):
-            await refresh_project_bbox(session, project_id)
+            await _geometry_changed(session, project_id, bounds)
         return record
 
     @staticmethod
@@ -244,7 +258,14 @@ class SceneObjectRepository:
             )
         )
 
-    async def remove(self, session: AsyncSession, project_id: str, object_id: str) -> list[str]:
+    async def remove(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        object_id: str,
+        *,
+        bounds: ProjectBoundsBatch | None = None,
+    ) -> list[str]:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
         if record is None:
@@ -257,7 +278,7 @@ class SceneObjectRepository:
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
         if record.light is None:
-            await refresh_project_bbox(session, project_id)
+            await _geometry_changed(session, project_id, bounds)
         return comments
 
     @staticmethod
@@ -321,17 +342,57 @@ class SceneObjectRepository:
         return comments
 
     @staticmethod
-    async def _reorder(session: AsyncSession, project_id: str, objects: list[SceneObjectRecord]):
-        await session.execute(
+    async def _reorder(
+        session: AsyncSession,
+        project_id: str,
+        objects: list[SceneObjectRecord],
+        *,
+        gap: int | None = None,
+    ) -> None:
+        changed = []
+        for index, record in enumerate(objects):
+            order = index + 1 if gap is not None and index >= gap else index
+            if record.sort_order != order:
+                changed.append((record, order))
+        if not changed:
+            return
+
+        # SQLite checks the project/order unique index row by row. Park every displaced
+        # row below the old and final ranges before filling any final positions. Encode
+        # the destination in the parked value so the second pass is one range update.
+        floor = min(0, min(record.sort_order for record in objects))
+        scoped_update = (
             update(SceneObjectRecord)
             .where(SceneObjectRecord.project_id == project_id)
-            .values(sort_order=-SceneObjectRecord.sort_order - 1)
             .execution_options(synchronize_session=False)
         )
-        for index, record in enumerate(objects):
+        # A dense insertion or deletion shifts just the contiguous suffix by one.
+        first, first_order = changed[0]
+        last, _ = changed[-1]
+        delta = first_order - first.sort_order
+        if last.sort_order - first.sort_order + 1 == len(changed) and all(
+            record.sort_order + delta == order for record, order in changed
+        ):
             await session.execute(
-                update(SceneObjectRecord)
-                .where(SceneObjectRecord.id == record.id)
-                .values(sort_order=index)
-                .execution_options(synchronize_session=False)
+                scoped_update.where(
+                    SceneObjectRecord.sort_order.between(first.sort_order, last.sort_order)
+                ).values(sort_order=floor - SceneObjectRecord.sort_order - (delta + 1))
             )
+        else:
+            for offset in range(0, len(changed), _ORDER_UPDATE_CHUNK):
+                parked = {
+                    record.id: floor - order - 1
+                    for record, order in changed[offset : offset + _ORDER_UPDATE_CHUNK]
+                }
+                await session.execute(
+                    scoped_update.where(SceneObjectRecord.id.in_(parked)).values(
+                        sort_order=case(parked, value=SceneObjectRecord.id)
+                    )
+                )
+        await session.execute(
+            scoped_update.where(SceneObjectRecord.sort_order < floor).values(
+                sort_order=floor - SceneObjectRecord.sort_order - 1
+            )
+        )
+        for record, order in changed:
+            set_committed_value(record, "sort_order", order)
