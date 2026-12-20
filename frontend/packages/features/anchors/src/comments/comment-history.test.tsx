@@ -58,7 +58,7 @@ it("renders comments and their screenshots when the deployed API omits attachmen
   expect(screen.queryByRole("img")).toBeNull();
 });
 
-it("aligns exact non-null author IDs, preserving history order and labels", () => {
+it("aligns only the viewer's human messages to the right, preserving history order and labels", () => {
   const message = (
     id: string,
     extra: Partial<CommentThreadMessage> = {},
@@ -82,12 +82,13 @@ it("aligns exact non-null author IDs, preserving history order and labels", () =
     },
     messages: [
       message("first", { author_id: "editor-123" }),
-      message("agent", { author_kind: "local_agent", author_id: "agent-01" }),
+      message("agent", { author_kind: "local_agent", author_id: "editor-123" }),
       message("other case", { author_id: "Editor-123" }),
       message("username match", { author_id: "display-name" }),
       message("human solution", { author_id: null, is_solution: true }),
       message("agent solution", {
         author_kind: "local_agent",
+        author_id: "editor-123",
         is_solution: true,
       }),
     ],
