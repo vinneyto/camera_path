@@ -1,5 +1,8 @@
 "use client";
-import { useClearTrajectoryMutation } from "@camera-path/actions";
+import {
+  useClearTrajectoryMutation,
+  useEditorActions,
+} from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
 import {
@@ -19,6 +22,7 @@ export function TrajectoryScene() {
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool().activeTool;
   const canEdit = useAuth().canEdit;
+  const { isCommentScenePreviewActive } = useEditorActions();
   const deletion = useClearTrajectoryMutation();
   const services = useSceneServices();
   const viewport = useViewportServices();
@@ -41,16 +45,19 @@ export function TrajectoryScene() {
     <TrajectoryLine
       trajectory={trajectory}
       dark={services.dark}
-      interactive={tool === null}
+      interactive={services.interactive && tool === null}
       onOpenMenu={(position) => {
-        if (canEdit)
+        if (canEdit && !isCommentScenePreviewActive())
           viewport.openMenu(
             [
               {
                 destructive: true,
                 disabled: deletion.isPending,
                 label: "Delete trajectory",
-                onSelect: () => deletion.mutate(undefined),
+                onSelect: () => {
+                  if (!isCommentScenePreviewActive())
+                    deletion.mutate(undefined);
+                },
               },
             ],
             position,

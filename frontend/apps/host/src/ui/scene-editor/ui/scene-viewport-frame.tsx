@@ -22,7 +22,10 @@ export function SceneViewportFrame({
       className="group/viewport relative h-full w-full"
       onPointerLeave={onScenePointerLeave}
     >
-      <ViewportProvider>
+      <ViewportProvider
+        menuDisabled={previewing}
+        desktopMarkers={available === true}
+      >
         {available && (
           <SceneInputSurface inert={previewing}>
             {renderScene({

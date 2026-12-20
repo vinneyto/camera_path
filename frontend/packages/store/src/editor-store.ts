@@ -12,6 +12,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import type { SceneObject } from "@camera-path/types/api";
 
 export interface CommentScenePreview {
+  restoring?: boolean;
   owner: string;
   etag: string;
   objects: SceneObject[];

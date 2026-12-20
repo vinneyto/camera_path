@@ -45,7 +45,8 @@ export function MobilePointSheet({
   onFrameChange?: (frame: PointFrame | null) => void;
 }) {
   const { canEdit } = useAuth();
-  const previewing = Boolean(useCommentScenePreview());
+  const preview = useCommentScenePreview();
+  const previewing = Boolean(preview);
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -66,7 +67,9 @@ export function MobilePointSheet({
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const missing =
-    history.error instanceof ApiError && history.error.status === 404;
+    !preview?.restoring &&
+    history.error instanceof ApiError &&
+    history.error.status === 404;
   const thread =
     canEdit && !missing && history.data?.status === 200
       ? history.data.data
@@ -159,6 +162,7 @@ export function MobilePointSheet({
           onKeyDown={(event) => {
             if (event.key !== "Escape" || busy || confirmDelete) return;
             event.stopPropagation();
+            if (preview?.restoring) return;
             if (drawing || annotation.capturing || annotation.error)
               annotation.cancel();
             else if (editDraft !== null) endEdit();
@@ -183,7 +187,7 @@ export function MobilePointSheet({
                 {name}
               </h2>
               <div className="flex shrink-0 items-center gap-1">
-                {canEdit && (pin || model) && (
+                {canEdit && !previewing && (pin || model) && (
                   <DropdownMenu
                     zIndex={SHEET_Z_INDEX + 1}
                     trigger={
@@ -194,11 +198,7 @@ export function MobilePointSheet({
                         size="icon"
                         className="size-10"
                         aria-label="More"
-                        disabled={
-                          busy ||
-                          previewing ||
-                          submission.ownsAttempt(selection)
-                        }
+                        disabled={busy || submission.ownsAttempt(selection)}
                       >
                         <Ellipsis aria-hidden="true" className="size-4" />
                       </Button>
@@ -224,7 +224,7 @@ export function MobilePointSheet({
                   aria-label="Close"
                   className="size-10"
                   onClick={onClose}
-                  disabled={busy}
+                  disabled={busy || preview?.restoring}
                 >
                   <X aria-hidden="true" className="size-4" />
                 </Button>
@@ -335,7 +335,7 @@ export function MobilePointSheet({
             </p>
           )}
           <ConfirmationDialog
-            open={confirmDelete}
+            open={confirmDelete && !previewing}
             zIndex={SHEET_Z_INDEX + 3}
             title={`${removeLabel}?`}
             description={

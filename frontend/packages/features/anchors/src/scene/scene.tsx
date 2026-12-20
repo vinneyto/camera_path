@@ -49,7 +49,8 @@ export function AnchorsScene() {
   const previewing = Boolean(useCommentScenePreview());
   const canEdit = useAuth().canEdit && !previewing;
   const { activeTool } = useEditorTool();
-  const { referenceChatObject, hoverObject } = useEditorActions();
+  const { referenceChatObject, hoverObject, isCommentScenePreviewActive } =
+    useEditorActions();
   const services = useSceneServices();
   const viewport = useViewportServices();
   const generating = useGeneratingAnchors();
@@ -98,13 +99,17 @@ export function AnchorsScene() {
             const preview =
               drag.preview?.id === anchor.id ? drag.preview : null;
             function menu(x: number, y: number) {
+              if (isCommentScenePreviewActive()) return;
               viewport.openMenu(
                 [
                   {
                     destructive: true,
                     disabled: deletion.isPending,
                     label: `Delete anchor ${anchor.label}`,
-                    onSelect: () => deletion.mutate(anchor.id),
+                    onSelect: () => {
+                      if (!isCommentScenePreviewActive())
+                        deletion.mutate(anchor.id);
+                    },
                   },
                 ],
                 { x, y },

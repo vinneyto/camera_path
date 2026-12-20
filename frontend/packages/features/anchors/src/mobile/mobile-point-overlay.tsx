@@ -5,6 +5,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useEditorActions } from "@camera-path/actions";
 import {
   useCameraState,
+  useCommentScenePreview,
   useEditorTool,
   useMobilePointSelection,
   usePlaybackState,
@@ -26,6 +27,7 @@ export function MobilePointOverlay() {
   const { playing } = usePlaybackState();
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
+  const restoring = useCommentScenePreview()?.restoring;
   const { setPointFrame } = useViewportServices();
   const { closeMobilePoint, completeMobileComment } = useEditorActions();
   const submission = useCommentSubmission<MobilePointSelection>(
@@ -41,7 +43,7 @@ export function MobilePointOverlay() {
     if (selection === point) input.current?.focus({ preventScroll: true });
   });
   const available =
-    mobile &&
+    (mobile || restoring) &&
     orbit &&
     idle &&
     !playing &&

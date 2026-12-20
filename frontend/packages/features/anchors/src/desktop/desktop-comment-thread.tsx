@@ -46,7 +46,8 @@ export function DesktopCommentThread({
 }: DesktopCommentThreadProps) {
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
-  const previewing = Boolean(useCommentScenePreview());
+  const preview = useCommentScenePreview();
+  const previewing = Boolean(preview);
   const { attempt, deletedPin } = submission;
   const annotation = useCommentAnnotation();
   const annotating = Boolean(
@@ -58,7 +59,9 @@ export function DesktopCommentThread({
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
   const focusPending = useRef(true);
   const missing =
-    history.error instanceof ApiError && history.error.status === 404;
+    !preview?.restoring &&
+    history.error instanceof ApiError &&
+    history.error.status === 404;
   const thread =
     !missing && history.data?.status === 200 ? history.data.data : undefined;
   const submitting = submission.isSubmitting(selection);
@@ -179,6 +182,7 @@ export function DesktopCommentThread({
       )}
       <DesktopCommentPanel
         {...panel}
+        closeLocked={preview?.restoring}
         onDelete={previewing ? undefined : panel.onDelete}
         // The visible background and marker overlay share the frozen camera.
         // Do not move the dock until capture/drawing finishes.
@@ -197,7 +201,9 @@ export function DesktopCommentThread({
           <SceneCommentHistory
             key={thread.pin.id}
             thread={thread}
-            disabled={annotating || submitting || Boolean(attempt)}
+            disabled={
+              annotating || submitting || panel.deleting || Boolean(attempt)
+            }
           />
         ) : (
           <div className="min-h-0 flex-1" />
@@ -207,7 +213,7 @@ export function DesktopCommentThread({
             Loading comment thread…
           </p>
         )}
-        {history.isError && (
+        {history.isError && !preview?.restoring && (
           <div className="flex shrink-0 items-center gap-2 px-3 py-1 text-xs">
             <p role="status">
               {missing

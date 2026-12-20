@@ -1,7 +1,10 @@
 "use client";
 
 import { useEditorActions } from "@camera-path/actions";
-import { useCommentSceneRestore } from "@camera-path/actions/mutations/comment-pins/use-comment-scene-restore";
+import {
+  useCommentSceneRestore,
+  type CommentSceneRestoreReceipt,
+} from "@camera-path/actions/mutations/comment-pins/use-comment-scene-restore";
 import {
   ApiError,
   getLatestObservedProjectRevision,
@@ -40,8 +43,12 @@ export function SceneCommentHistory({
   const owner = useId();
   const projectId = useProjectId();
   const preview = useCommentScenePreview();
-  const { showCommentScenePreview, closeCommentScenePreview } =
-    useEditorActions();
+  const {
+    showCommentScenePreview,
+    closeCommentScenePreview,
+    setCommentSceneRestoring,
+  } = useEditorActions();
+  const restoring = preview?.owner === owner && Boolean(preview.restoring);
   const commitsQuery = useCommentSceneCommits(pin);
   const commits =
     commitsQuery.data?.status === 200 && !commitsQuery.isError
@@ -49,8 +56,11 @@ export function SceneCommentHistory({
       : [];
   const scene = useSceneModels(undefined, commits.length > 1);
   const pins = useCommentPins(commits.length > 1);
-  const { restore, refresh } = useCommentSceneRestore(pin);
+  const { restore, refresh, reconcile } = useCommentSceneRestore(pin);
   const [review, setReview] = useState<Review | null>(null);
+  const [receipt, setReceipt] = useState<CommentSceneRestoreReceipt | null>(
+    null,
+  );
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -93,8 +103,8 @@ export function SceneCommentHistory({
   );
 
   useLayoutEffect(() => {
-    if (!active) closeCommentScenePreview(owner);
-  }, [active, closeCommentScenePreview, owner]);
+    if (!active && !restoring) closeCommentScenePreview(owner);
+  }, [active, restoring, closeCommentScenePreview, owner]);
 
   useLayoutEffect(() => () => read.current?.abort(), [etag, disabled]);
 
@@ -102,6 +112,7 @@ export function SceneCommentHistory({
     read.current?.abort();
     closeCommentScenePreview(owner);
     setReview(null);
+    setReceipt(null);
     setConfirm(false);
     setBlocked(false);
   }
@@ -109,6 +120,7 @@ export function SceneCommentHistory({
   async function select(target: number) {
     if (
       busy ||
+      restoring ||
       writing.current ||
       read.current ||
       disabled ||
@@ -167,18 +179,63 @@ export function SceneCommentHistory({
     }
   }
 
-  async function confirmRestore() {
-    if (!confirm || !active || blocked || busy || writing.current) return;
+  async function reconcileRestore(acknowledged: CommentSceneRestoreReceipt) {
+    let verified = false;
+    try {
+      verified = await reconcile(acknowledged);
+    } catch {
+      // Bad or unavailable readbacks cannot turn an acknowledged POST into failure.
+    }
+    if (verified) {
+      exit();
+      setNotice("Scene restored. The thread’s messages were kept.");
+    } else {
+      setNotice(
+        "Restored on the server, but the latest scene and thread could not be loaded. Retry the refresh or reload this page.",
+      );
+    }
+  }
+
+  async function retryRefresh() {
+    if (!receipt || !restoring || writing.current) return;
     writing.current = true;
     setBusy(true);
     setNotice(undefined);
     try {
-      await restore(review.id, review.etag);
-      exit();
-      await refresh();
-      setNotice("Scene restored. The thread’s messages were kept.");
+      await reconcileRestore(receipt);
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function confirmRestore() {
+    if (
+      !confirm ||
+      !active ||
+      blocked ||
+      busy ||
+      writing.current ||
+      restoring ||
+      !setCommentSceneRestoring(owner, true)
+    )
+      return;
+    writing.current = true;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const response = await restore(review.id, review.etag);
+      const acknowledged = {
+        id: review.id,
+        reviewedEtag: review.etag,
+        response,
+      };
+      setReceipt(acknowledged);
+      setConfirm(false);
+      await reconcileRestore(acknowledged);
     } catch (error) {
       setConfirm(false);
+      setCommentSceneRestoring(owner, false);
       if (
         error instanceof ApiError &&
         (error.payload?.code === "revision_conflict" || error.status === 404)
@@ -226,6 +283,7 @@ export function SceneCommentHistory({
     tip > 0 && !etag && !scene.isFetching && !pins.isFetching;
   const canNavigate =
     !disabled &&
+    !restoring &&
     !busy &&
     Boolean(etag) &&
     !commitsQuery.isFetching &&
@@ -271,18 +329,18 @@ export function SceneCommentHistory({
           );
         }}
       />
-      {(commits.length > 0 || notice || showingError || review) && (
+      {(commits.length > 0 || notice || showingError || review || receipt) && (
         <section
           aria-label="Scene commit history"
           className="shrink-0 space-y-1 border-t px-3 py-2 text-xs"
         >
-          {active && (
+          {active && !restoring && (
             <p role="status" className="font-medium">
               Previewing scene commit {index + 1} of {commits.length}. No
               changes are saved.
             </p>
           )}
-          {tip > 0 && (
+          {tip > 0 && !restoring && (
             <div className="flex flex-wrap gap-1">
               <Button
                 type="button"
@@ -333,12 +391,28 @@ export function SceneCommentHistory({
             </div>
           )}
           {notice && <p role="status">{notice}</p>}
-          {review && !active && !notice && (
+          {receipt &&
+            restoring &&
+            (busy ? (
+              <p role="status">
+                Restored on the server. Loading the latest scene and thread…
+              </p>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void retryRefresh()}
+              >
+                Retry refresh
+              </Button>
+            ))}
+          {review && !active && !notice && !restoring && (
             <p role="status">
               The scene changed. Review current history before previewing again.
             </p>
           )}
-          {(showingError || snapshotsDisagree) && (
+          {!restoring && (showingError || snapshotsDisagree) && (
             <div className="flex flex-wrap items-center gap-1">
               <p role="status">
                 {showingError
@@ -359,7 +433,7 @@ export function SceneCommentHistory({
         </section>
       )}
       <ConfirmationDialog
-        open={confirm && active}
+        open={confirm && (active || restoring)}
         onOpenChange={setConfirm}
         title={`Restore scene commit ${index + 1}?`}
         description="This permanently discards the newer scene commits listed below from this thread. Thread messages will stay. Other threads’ commits are not discarded."

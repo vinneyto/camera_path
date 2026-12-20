@@ -26,6 +26,7 @@ export interface DesktopCommentPanelProps {
   markerHalfExtent: number;
   returnFocusId?: string;
   onClose: () => void;
+  closeLocked?: boolean;
   onEscape?: () => void;
   onDelete?: () => void;
   deleting: boolean;
@@ -41,6 +42,7 @@ export function DesktopCommentPanel({
   markerHalfExtent,
   returnFocusId,
   onClose,
+  closeLocked,
   onEscape,
   onDelete,
   deleting,
@@ -65,6 +67,7 @@ export function DesktopCommentPanel({
   const dockLockReason = "Finish or cancel drawing before moving the panel";
   const DockIcon = side === "left" ? PanelRight : PanelLeft;
   function closePanel(keyboardClose = false) {
+    if (closeLocked) return;
     const doc = panel.current?.ownerDocument;
     const trigger = returnFocusId ? doc?.getElementById(returnFocusId) : null;
     if (trigger && panel.current?.contains(doc?.activeElement ?? null)) {
@@ -151,6 +154,7 @@ export function DesktopCommentPanel({
             variant="ghost"
             size="icon"
             aria-label="Close comment"
+            disabled={closeLocked}
             onClick={(event) => closePanel(event.detail === 0)}
           >
             <X aria-hidden="true" className="size-4" />

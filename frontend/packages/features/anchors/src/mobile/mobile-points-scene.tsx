@@ -6,6 +6,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
   useCameraState,
+  useCommentScenePreview,
   useEditorTool,
   useMobilePointSelection,
   usePlaybackState,
@@ -23,6 +24,7 @@ export function MobilePointsScene({
 }) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
+  const previewing = Boolean(useCommentScenePreview());
   const orbit = useCameraState().cameraMode === "orbit";
   const { activeTool } = useEditorTool();
   const selection = useMobilePointSelection();
@@ -31,7 +33,7 @@ export function MobilePointsScene({
   const show = mobile && orbit && !playing;
   const query = useCommentPins(show);
   useMobilePointGesture(
-    show && canEdit && activeTool === null,
+    show && canEdit && !previewing && activeTool === null,
     !selection,
     selectMobilePoint,
   );
@@ -45,7 +47,9 @@ export function MobilePointsScene({
   // The open sheet owns selection until it closes; a background click, including
   // a click synthesized at the end of a drag, must not replace its draft.
   const canOpenPin =
-    !selection && (activeTool === null || activeTool === "anchor-height");
+    !previewing &&
+    !selection &&
+    (activeTool === null || activeTool === "anchor-height");
   return (
     <>
       {selection?.kind === "surface" && (
@@ -66,7 +70,7 @@ export function MobilePointsScene({
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              canEdit
+              canEdit && !previewing
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

@@ -11,7 +11,8 @@ export function useDisplayedSceneModels() {
   const scene = useSceneModels();
   const preview = useCommentScenePreview();
   const objects =
-    preview && preview.etag === scene.data?.headers.get("ETag")
+    preview &&
+    (preview.restoring || preview.etag === scene.data?.headers.get("ETag"))
       ? preview.objects
       : (scene.data?.data ?? EMPTY);
   return { scene, objects, previewing: Boolean(preview) };

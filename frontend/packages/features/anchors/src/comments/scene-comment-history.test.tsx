@@ -109,11 +109,10 @@ afterEach(() => {
 
 function ViewportProbe() {
   const { objects, previewing } = useDisplayedSceneModels();
+  const positions = objects.map((object) => object.position[0]).join(",");
   return (
-    <output aria-label="Rendered snapshot">
-      {previewing
-        ? objects.map((object) => object.position[0]).join(",")
-        : "current"}
+    <output aria-label="Rendered snapshot" data-positions={positions}>
+      {previewing ? positions : "current"}
     </output>
   );
 }
@@ -121,14 +120,22 @@ function ViewportProbe() {
 function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
   let etag = '"7"';
   let current = commits;
+  let restored = false;
+  let fault: "ok" | "failed scene" | "stale scene" | "failed thread" = "ok";
+  const sceneGate = Promise.withResolvers<void>();
+  let holdScene = false;
+  const restoredScene = [
+    { ...scene[0], position: [1, 0, 0] },
+    { ...scene[1], position: [12, 0, 0] },
+  ];
   const writes: Array<{
     url: string;
     tag: string | null;
     body: BodyInit | null | undefined;
   }> = [];
   const reads: string[] = [];
-  const reply = (data: unknown, status = 200) =>
-    Response.json(data, { status, headers: { ETag: etag } });
+  const reply = (data: unknown, status = 200, tag = etag) =>
+    Response.json(data, { status, headers: { ETag: tag } });
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init?: RequestInit) => {
@@ -155,16 +162,33 @@ function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
           );
         }
         etag = '"9"';
-        current = commits.slice(0, 1);
-        return reply({ discarded_commit_ids: ["c3", "c2"] });
+        restored = true;
+        current = commits.slice(0, Number(url.match(/\/c(\d)\/restore$/)?.[1]));
+        return reply({
+          discarded_commit_ids: commits
+            .slice(current.length)
+            .map(({ id }) => id)
+            .reverse(),
+        });
       }
       reads.push(url);
-      if (url === `${base}/scene-objects`) return reply(scene);
+      if (url === `${base}/scene-objects`) {
+        if (!restored) return reply(scene);
+        if (holdScene) await sceneGate.promise;
+        if (fault === "failed scene")
+          return reply({ detail: "Scene GET failed" }, 503);
+        if (fault === "stale scene") return reply(scene, 200, '"7"');
+        return reply(restoredScene);
+      }
       if (url === `${base}/comment-pins`)
         return reply(threads.map((thread) => thread.pin));
       if (url === `${base}/comment-pins/pin/thread/commits`)
         return mode === "legacy" ? reply({}, 404) : reply(current);
       if (url === `${base}/comment-pins/other/thread/commits`) return reply([]);
+      if (url === `${base}/comment-pins/pin/thread`)
+        return fault === "failed thread"
+          ? reply({ detail: "Thread GET failed" }, 503)
+          : reply(threads[0]);
       throw new Error(`Unexpected request: ${url}`);
     }),
   );
@@ -188,7 +212,22 @@ function setup(mode: "success" | "stale" | "blocked" | "legacy" = "success") {
       </QueryClientProvider>
     );
   }
-  return { ...render(tree()), tree, client, writes, reads };
+  return {
+    ...render(tree()),
+    tree,
+    client,
+    writes,
+    reads,
+    store,
+    actions,
+    holdScene: () => {
+      holdScene = true;
+    },
+    releaseScene: sceneGate.resolve,
+    setReadFault: (value: typeof fault) => {
+      fault = value;
+    },
+  };
 }
 
 async function older() {
@@ -268,12 +307,82 @@ it("confirms exactly which newer commits are discarded, uses the reviewed If-Mat
       },
     ]),
   );
-  await waitFor(() => expect(screen.queryByText("Scene commit 3")).toBeNull());
+  expect(await screen.findByText(/^Scene restored\./)).toBeTruthy();
+  expect(screen.queryByText("Scene commit 3")).toBeNull();
   expect(screen.getByText("Agent result 3")).toBeTruthy();
   expect(screen.getByLabelText("Rendered snapshot").textContent).toBe(
     "current",
   );
+  expect(
+    screen.getByLabelText("Rendered snapshot").getAttribute("data-positions"),
+  ).toBe("1,12");
 });
+
+it.each(["failed scene", "stale scene", "failed thread"] as const)(
+  "keeps preview through restore reconciliation and only retries reads (%s GET)",
+  async (failure) => {
+    const h = setup();
+    act(() =>
+      h.actions.selectSceneTarget({ target: { kind: "comment", id: "pin" } }),
+    );
+    await older();
+    await older();
+    h.holdScene();
+    h.setReadFault(failure);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restore this commit" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore and discard" }),
+    );
+    try {
+      await waitFor(() =>
+        expect(
+          h.reads.filter((url) => url.endsWith("/scene-objects")),
+        ).toHaveLength(2),
+      );
+      expect(screen.getByLabelText("Rendered snapshot").textContent).toBe(
+        "1,9",
+      );
+      expect(screen.queryByText(/^Scene restored\./)).toBeNull();
+    } finally {
+      h.releaseScene();
+    }
+    expect(await screen.findByText(/restored on the server/i)).toBeTruthy();
+    expect(screen.queryByText(/^Scene restored\./)).toBeNull();
+    expect(screen.getByLabelText("Rendered snapshot").textContent).toBe("1,9");
+    act(() =>
+      h.actions.selectSceneTarget({ target: { kind: "comment", id: "other" } }),
+    );
+    expect(h.store.getState().sceneInteraction.selectedTarget?.id).toBe("pin");
+    const readsBeforeRetry = h.reads.length;
+    h.setReadFault("ok");
+    fireEvent.click(screen.getByRole("button", { name: "Retry refresh" }));
+    expect(await screen.findByText(/^Scene restored\./)).toBeTruthy();
+    expect(h.writes).toHaveLength(1);
+    expect(h.reads.slice(readsBeforeRetry)).toEqual(
+      expect.arrayContaining([
+        `${base}/scene-objects`,
+        `${base}/comment-pins/pin/thread`,
+        `${base}/comment-pins/pin/thread/commits`,
+      ]),
+    );
+    expect(screen.getByLabelText("Rendered snapshot").textContent).toBe(
+      "current",
+    );
+    expect(
+      screen.getByLabelText("Rendered snapshot").getAttribute("data-positions"),
+    ).toBe("1,12");
+    expect(
+      h.client
+        .getQueryData<{ data: SceneObject[] }>(
+          getListSceneObjectsQueryKey(project),
+        )
+        ?.data.map((object) => object.position[0]),
+    ).toEqual([1, 12]);
+    expect(screen.getByText("Agent result 3")).toBeTruthy();
+  },
+);
 
 it("refreshes a stale restore and requires a newly reviewed preview and confirmation", async () => {
   const h = setup("stale");

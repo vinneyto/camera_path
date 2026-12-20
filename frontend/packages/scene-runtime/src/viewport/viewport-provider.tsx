@@ -6,8 +6,11 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { SceneEvents } from "./scene-events";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
@@ -52,7 +55,20 @@ export interface DesktopCommentFrame {
 const DesktopCommentFrameContext = createContext<DesktopCommentFrame | null>(
   null,
 );
-export function ViewportProvider({ children }: { children: ReactNode }) {
+const DesktopMarkerLayerContext = createContext<
+  RefObject<HTMLDivElement | null> | undefined
+>(undefined);
+
+export function ViewportProvider({
+  children,
+  menuDisabled,
+  desktopMarkers,
+}: {
+  children: ReactNode;
+  menuDisabled?: boolean;
+  desktopMarkers?: boolean;
+}) {
+  const desktopMarkerLayer = useRef<HTMLDivElement>(null);
   const [events] = useState(() => new SceneEvents());
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [desktopCommentFrame, setDesktopCommentFrame] =
@@ -97,11 +113,27 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
         return next;
       }),
   }));
+  useLayoutEffect(() => {
+    if (menuDisabled) services.closeMenu();
+  }, [menuDisabled, services]);
   return (
     <Context.Provider value={services}>
       <PointFrameContext.Provider value={pointFrame}>
         <DesktopCommentFrameContext.Provider value={desktopCommentFrame}>
-          {children}
+          <DesktopMarkerLayerContext.Provider
+            value={desktopMarkers ? desktopMarkerLayer : undefined}
+          >
+            {desktopMarkers && (
+              // Drei projects into a DOM sibling of the inert edit surface.
+              // Only explicit desktop pin buttons can take pointer input here.
+              <div
+                ref={desktopMarkerLayer}
+                data-desktop-marker-layer
+                className="pointer-events-none absolute inset-0 group-has-[[data-scene-annotation]]/viewport:invisible"
+              />
+            )}
+            {children}
+          </DesktopMarkerLayerContext.Provider>
         </DesktopCommentFrameContext.Provider>
       </PointFrameContext.Provider>
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1">
@@ -124,11 +156,13 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
           </p>
         ))}
       </div>
-      <ContextMenu
-        items={menu?.items ?? []}
-        position={menu?.position ?? null}
-        onClose={services.closeMenu}
-      />
+      {!menuDisabled && (
+        <ContextMenu
+          items={menu?.items ?? []}
+          position={menu?.position ?? null}
+          onClose={services.closeMenu}
+        />
+      )}
     </Context.Provider>
   );
 }
@@ -142,4 +176,7 @@ export function usePointFrame() {
 }
 export function useDesktopCommentFrame() {
   return useContext(DesktopCommentFrameContext);
+}
+export function useDesktopMarkerLayer() {
+  return useContext(DesktopMarkerLayerContext);
 }

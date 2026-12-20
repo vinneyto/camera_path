@@ -59,7 +59,8 @@ In an editor's open comment thread, a scene commit is shown next to the exact
 result message returned by the API. Existing plain replies are unchanged. The
 latest retained commit is marked **Current**; earlier retained commits are
 **Applied** and can be previewed. Use **Previous**, **Next**, or an inline
-**Preview** button. **Return to current** or closing the thread ends preview.
+**Preview** button. **Return to current**, closing the thread, or selecting a
+different saved pin on desktop ends preview. On mobile, close the sheet first.
 
 Preview uses a private copy of the canonical scene object list at the same
 project ETag as the active thread's history and pin snapshot. It applies only
@@ -71,8 +72,11 @@ Library references resolve by asset **and** file ID, never by the primary file
 default. A changed project revision invalidates the preview.
 
 **Restore this commit** lists the exact newer same-thread commits it will
-discard. It sends one restore request with the reviewed ETag, then rereads the
-scene and history. It does not delete messages or attachments. A stale restore
+discards. It sends one restore request with the reviewed ETag, then checks the
+canonical scene, thread, and history at the restored revision or newer. The
+snapshot stays read-only until those reads agree. If the server acknowledges
+the restore but a read fails, **Retry refresh** only repeats the reads. Restore
+does not delete messages or attachments. A stale restore
 requires a new preview and confirmation. Preview can check objects, hierarchy,
 the public pin list, and Library files; the server additionally checks archived
 or suspended comment links invisible to the browser. A preview is not a guarantee
