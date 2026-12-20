@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from starlette.requests import HTTPConnection
 
 from camera_path.services.api_keys import (
     API_KEY_PREFIX,
@@ -83,11 +84,27 @@ ProjectDataActor = Annotated[
 async def require_comment_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
 ) -> EditorPrincipal | ApprovedLocalAgent:
-    if credentials and credentials.credentials.startswith(API_KEY_PREFIX):
-        return await request.app.state.api_key_service.local_comment_client(
-            credentials.credentials, destructive=request.method == "DELETE"
+    return await authenticate_comment_client(
+        request,
+        service,
+        credentials.credentials if credentials else None,
+        destructive=request.method == "DELETE",
+    )
+
+
+async def authenticate_comment_client(
+    connection: HTTPConnection,
+    service: AuthService,
+    token: str | None,
+    *,
+    destructive: bool = False,
+) -> EditorPrincipal | ApprovedLocalAgent:
+    """The same credential policy for private comment REST reads and subscriptions."""
+    if token and token.startswith(API_KEY_PREFIX):
+        return await connection.app.state.api_key_service.local_comment_client(
+            token, destructive=destructive
         )
-    return await require_editor_actor(service, credentials)
+    return await service.editor_principal(token)
 
 
 CommentClientActor = Annotated[
@@ -172,9 +189,7 @@ class AuthenticatedRoute(APIRoute):
             if (
                 auth in {require_client, require_comment_client}
                 and "DELETE" in (kwargs.get("methods") or ())
-            ) or (
-                auth is require_client and getattr(endpoint, "__destructive__", False)
-            ):
+            ) or (auth is require_client and getattr(endpoint, "__destructive__", False)):
                 kwargs["responses"][403] = {
                     "description": "Destructive permission required for agent keys."
                 }

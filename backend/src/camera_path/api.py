@@ -35,6 +35,7 @@ from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
+from camera_path.routers.comment_events import comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
@@ -169,13 +170,17 @@ def _error_content(
 def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     project_repository = dependencies.repository
     storage = dependencies.library_storage
-    library_service = LibraryService(LibraryRepository(project_repository.session_factory), storage)
+    comment_event_hub = CommentEventHub()
+    library_service = LibraryService(
+        LibraryRepository(project_repository.session_factory), storage, events=comment_event_hub
+    )
     scene_object_service = SceneObjectService(
         SceneObjectRepository(project_repository.session_factory),
         library_service.repository,
         storage,
+        events=comment_event_hub,
     )
-    project_service = ProjectService(project_repository)
+    project_service = ProjectService(project_repository, comment_event_hub)
     anchor_service = AnchorService(project_repository)
     scene_point_service = ScenePointService(project_repository)
     trajectory_service = TrajectoryService(project_repository, configured.compile_tolerance)
@@ -192,7 +197,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
     comment_threads = CommentThreads(
-        project_repository, CommentAnnotations(library_service.import_journal)
+        project_repository, CommentAnnotations(library_service.import_journal), comment_event_hub
     )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(
@@ -280,10 +285,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         ],
     )
     application.state.project_service = project_service
-    application.state.comment_pins = CommentPins(project_repository)
+    application.state.comment_pins = CommentPins(project_repository, comment_event_hub)
     application.state.comment_threads = comment_threads
-    application.state.comment_event_hub = CommentEventHub()
-    application.state.marker_conversions = MarkerConversions(project_repository)
+    application.state.comment_event_hub = comment_event_hub
+    application.state.marker_conversions = MarkerConversions(project_repository, comment_event_hub)
     application.state.image_jobs = image_jobs
 
     @application.exception_handler(LibraryError)
@@ -467,6 +472,14 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
+    application.include_router(
+        comment_event_router(
+            entry.strip()
+            for entry in configured.comment_event_browser_origins.split(",")
+            if entry.strip()
+        ),
+        prefix=API_PREFIX,
+    )
     application.include_router(profile_router, prefix=API_PREFIX)
     application.include_router(business_router, include_in_schema=False)
 

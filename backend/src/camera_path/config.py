@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     database_url: str = DEFAULT_DATABASE_URL
     cli_web_url: str = "http://localhost:3000"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    comment_event_browser_origins: str = ""
     library_directory: Path = Path.home() / ".camera-path" / "library"
     library_storage: Literal["local", "s3"] = Field(
         default="local", validation_alias="CAMERA_PATH_AWS_LIBRARY_STORAGE"

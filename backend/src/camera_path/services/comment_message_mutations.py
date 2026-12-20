@@ -12,6 +12,7 @@ from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories import ProjectNotFoundError
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_annotations import CommentAnnotationCreate, decode_png
+from camera_path.services.comment_events import CommentEvent
 from camera_path.services.comment_pins import comment_time, initial_message, scoped_pin
 from camera_path.services.comment_threads import (
     CommentThreads,
@@ -28,6 +29,7 @@ class CommentMessageMutations:
     def __init__(self, threads: CommentThreads):
         self.sessions = threads.sessions
         self.annotations = threads.annotations
+        self.events = threads.events
 
     @staticmethod
     async def _target(
@@ -68,16 +70,23 @@ class CommentMessageMutations:
     async def edit(
         self, project_id: str, pin_id: str, message_id: str, expected: int, text: str
     ) -> tuple[CommentThreadSubmission, int]:
+        events = []
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             pin, message, attachment = await self._target(session, project_id, pin_id, message_id)
             if message.text != text:
                 message.text = text
                 message.edited_at = comment_time()
+                if message.id == pin.id:
+                    events.append(CommentEvent.comment("updated", project_id, pin.id))
+                events.append(CommentEvent.message("updated", project_id, pin.id, message.id))
             result = await self._submission(session, pin, message, attachment)
+        if events:
+            self.events.publish_committed(*events)
         return result, revision
 
     async def delete(self, project_id: str, pin_id: str, message_id: str, expected: int) -> int:
+        events = []
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             pin, message, attachment = await self._target(session, project_id, pin_id, message_id)
@@ -93,10 +102,13 @@ class CommentMessageMutations:
                 )
                 if message.id == latest_solution:
                     pin.status = CommentThreadStatus.NOT_IN_PROGRESS
+                    events.append(CommentEvent.comment("updated", project_id, pin.id))
             if attachment is not None:
                 await self._revoke(session, attachment)
             # Leave the submission receipt: an old create/append retry must not resurrect this row.
             await session.delete(message)
+            events.append(CommentEvent.message("deleted", project_id, pin.id, message.id))
+        self.events.publish_committed(*events)
         return revision
 
     async def attach(
@@ -132,6 +144,8 @@ class CommentMessageMutations:
                     session, staged, project_id, pin.id, message.id
                 )
                 result = await self._submission(session, pin, message, owner)
+                event = CommentEvent.message("updated", project_id, pin.id, message.id)
+            self.events.publish_committed(event)
         except OSError as error:
             raise LibraryStorageError("Comment annotation storage unavailable") from error
         return result, revision
@@ -144,8 +158,10 @@ class CommentMessageMutations:
     async def detach(self, project_id: str, pin_id: str, message_id: str, expected: int) -> int:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
-            _, _, attachment = await self._target(session, project_id, pin_id, message_id)
+            pin, message, attachment = await self._target(session, project_id, pin_id, message_id)
             if attachment is None:
                 raise KeyError(message_id)
             await self._revoke(session, attachment)
+            event = CommentEvent.message("updated", project_id, pin.id, message.id)
+        self.events.publish_committed(event)
         return revision

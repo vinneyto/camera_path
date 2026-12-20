@@ -56,6 +56,9 @@ These private routes accept either an editor session or a key bound to the exist
 The operator's destructive grant is required for key-authenticated `DELETE` requests, not for
 reads or reversible mutations. Other agent keys and worker keys cannot use the private routes.
 
+See [Comment events](docs/comment-events.md) for the receive-only WebSocket, client recovery
+rules and opt-in same-origin ingress.
+
 | Route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |

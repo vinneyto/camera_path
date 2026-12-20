@@ -9,6 +9,7 @@ from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.persistence.records import LibraryAssetRecord, SceneObjectRecord
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.io import blocking_io
 from camera_path.services.library_storage import LibraryStorage, LibraryStorageError
 from camera_path.services.revisions import advance_project_revision
@@ -124,9 +125,15 @@ class SceneObjectUpdate(BaseModel):
 
 class SceneObjectService:
     def __init__(
-        self, repository: SceneObjectRepository, library: LibraryRepository, storage: LibraryStorage
+        self,
+        repository: SceneObjectRepository,
+        library: LibraryRepository,
+        storage: LibraryStorage,
+        *,
+        events: CommentEventHub | None = None,
     ) -> None:
         self.repository, self.library, self.storage = repository, library, storage
+        self.events = events or CommentEventHub()
 
     async def _model(
         self, record: SceneObjectRecord, request: Request, *, skybox: bool
@@ -339,9 +346,13 @@ class SceneObjectService:
         try:
             async with self.repository.sessions.begin() as session:
                 revision = await advance_project_revision(session, project_id, expected)
-                await self.repository.remove(session, project_id, object_id)
+                pin_ids = await self.repository.remove(session, project_id, object_id)
                 if on_commit is not None:
                     await on_commit(session, None)
+            if pin_ids:
+                self.events.publish_committed(
+                    *(CommentEvent.comment("updated", project_id, pin_id) for pin_id in pin_ids)
+                )
             return revision
         except KeyError as error:
             raise HTTPException(404, str(error)) from error

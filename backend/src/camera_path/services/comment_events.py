@@ -7,15 +7,31 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+Action = Literal["created", "updated", "deleted"]
+
 
 class CommentEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     entity: Literal["comment", "message"]
-    action: Literal["created", "updated", "deleted"]
+    action: Action
     project_id: str
     comment_id: str
     message_id: str | None = None
+
+    @classmethod
+    def comment(cls, action: Action, project_id: str, comment_id: str) -> Self:
+        return cls(entity="comment", action=action, project_id=project_id, comment_id=comment_id)
+
+    @classmethod
+    def message(cls, action: Action, project_id: str, comment_id: str, message_id: str) -> Self:
+        return cls(
+            entity="message",
+            action=action,
+            project_id=project_id,
+            comment_id=comment_id,
+            message_id=message_id,
+        )
 
     @model_validator(mode="after")
     def message_requires_id(self) -> Self:

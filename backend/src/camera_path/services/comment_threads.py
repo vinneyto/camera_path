@@ -30,6 +30,7 @@ from camera_path.services.comment_annotations import (
     decode_png,
     to_attachment,
 )
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -161,9 +162,15 @@ def with_attachment(query):
 
 
 class CommentThreads:
-    def __init__(self, repository: ProjectRepository, annotations: CommentAnnotations):
+    def __init__(
+        self,
+        repository: ProjectRepository,
+        annotations: CommentAnnotations,
+        events: CommentEventHub | None = None,
+    ):
         self.sessions = repository.session_factory
         self.annotations = annotations
+        self.events = events or CommentEventHub()
 
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
         async with self.sessions() as session:
@@ -211,13 +218,16 @@ class CommentThreads:
         *,
         actor: CommentActor,
     ) -> tuple[CommentPin, int]:
+        events = []
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
             pin = await scoped_pin(session, project_id, pin_id)
             if pin.status == CommentThreadStatus.DONE:
                 raise ReferenceConflictError("Add a new follow-up before updating a solved thread")
+            if pin.status != data.status:
+                events.append(CommentEvent.comment("updated", project_id, pin.id))
             if isinstance(data, CommentWorkflowComplete):
-                append_reply(
+                message = append_reply(
                     session,
                     pin.id,
                     data.solution,
@@ -225,8 +235,11 @@ class CommentThreads:
                     author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
                     is_solution=True,
                 )
+                events.append(CommentEvent.message("created", project_id, pin.id, message.id))
             pin.status = data.status
             text = (await initial_message(session, pin.id)).text
+        if events:
+            self.events.publish_committed(*events)
         return to_pin(pin, text), revision
 
     async def submit(
@@ -304,6 +317,7 @@ class CommentThreads:
         actor: CommentActor,
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
+        events = []
         async with self.sessions.begin() as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
             # cannot both write. Only a new submission advances the revision.
@@ -354,12 +368,14 @@ class CommentThreads:
                 )
                 if isinstance(actor, ApprovedLocalAgent):
                     message.author_kind = "local_agent"
+                events.append(CommentEvent.comment("created", project_id, pin.id))
                 text = message.text
             else:
                 assert pin_id is not None
                 pin = await scoped_pin(session, project_id, pin_id)
                 if pin.status == CommentThreadStatus.DONE:
                     pin.status = CommentThreadStatus.NOT_IN_PROGRESS
+                    events.append(CommentEvent.comment("updated", project_id, pin.id))
                 text = (await initial_message(session, pin.id)).text
                 message = append_reply(
                     session,
@@ -384,4 +400,6 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
+            events.append(CommentEvent.message("created", project_id, pin.id, message.id))
+        self.events.publish_committed(*events)
         return to_submission(pin, message, owner, text), revision

@@ -30,6 +30,7 @@ from camera_path.repositories import ProjectNotFoundError, ProjectRepository
 from camera_path.repositories.anchor import to_anchor
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.api_keys import ApprovedLocalAgent
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.comment_pins import (
     CommentPin,
     append_reply,
@@ -98,8 +99,9 @@ class LegacyArchivedThread(ArchivedThreadBase):
 
 
 class MarkerConversions:
-    def __init__(self, repository: ProjectRepository):
+    def __init__(self, repository: ProjectRepository, events: CommentEventHub | None = None):
         self.sessions = repository.session_factory
+        self.events = events or CommentEventHub()
 
     async def convert(
         self,
@@ -111,6 +113,7 @@ class MarkerConversions:
     ) -> tuple[MarkerConversionReceipt, int]:
         client_id = str(data.client_conversion_id)
         digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
+        events = []
         async with self.sessions.begin() as session:
             # Hold the writer lock across receipt lookup, reference checks and the swap.
             current = await lock_project_revision(session, project_id)
@@ -129,8 +132,18 @@ class MarkerConversions:
                 applied = await advance_project_revision(session, project_id, expected)
                 if isinstance(data, RaiseCommentMarker):
                     await self._raise_comment(session, project_id, data.marker_id, data.lift)
+                    events.append(CommentEvent.comment("deleted", project_id, data.marker_id))
                 else:
-                    await self._collapse_anchor(session, project_id, data.marker_id, actor=actor)
+                    new_message_id = await self._collapse_anchor(
+                        session, project_id, data.marker_id, actor=actor
+                    )
+                    events.append(CommentEvent.comment("created", project_id, data.marker_id))
+                    if new_message_id is not None:
+                        events.append(
+                            CommentEvent.message(
+                                "created", project_id, data.marker_id, new_message_id
+                            )
+                        )
                 session.add(
                     MarkerConversionRecord(
                         project_id=project_id,
@@ -149,6 +162,8 @@ class MarkerConversions:
                 else:
                     pin = await scoped_pin(session, project_id, data.marker_id)
                     marker = to_pin(pin, (await initial_message(session, pin.id)).text)
+        if events:
+            self.events.publish_committed(*events)
         return MarkerConversionReceipt(
             marker_id=data.marker_id,
             destination=data.destination,
@@ -197,7 +212,7 @@ class MarkerConversions:
         marker_id: str,
         *,
         actor: CommentActor,
-    ) -> None:
+    ) -> str | None:
         anchor = await session.get(AnchorRecord, marker_id)
         if anchor is None or anchor.project_id != project_id:
             raise KeyError(marker_id)
@@ -244,7 +259,7 @@ class MarkerConversions:
             await session.flush()
             await session.delete(anchor)
             await session.flush()
-            return
+            return None
         if legacy is not None and legacy.messages[0].id != marker_id:
             raise ReferenceConflictError("The archived comment has no initial note")
         text = anchor.label.strip()
@@ -265,7 +280,7 @@ class MarkerConversions:
         )
         await session.flush()
         if legacy is None:
-            append_reply(
+            message = append_reply(
                 session,
                 marker_id,
                 text,
@@ -273,6 +288,7 @@ class MarkerConversions:
                 author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
                 message_id=marker_id,
             )
+            return message.id
         else:
             # Preserve the snapshot's posting order, IDs, and timestamps. Its former
             # author flags don't establish any account identity.
@@ -296,3 +312,4 @@ class MarkerConversions:
                     ),
                 )
             )
+        return None

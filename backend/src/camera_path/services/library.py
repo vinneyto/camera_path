@@ -26,6 +26,7 @@ from camera_path.persistence.records import (
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.services.comment_annotations import annotation_image_url
+from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.glb import validate_glb
 from camera_path.services.io import blocking_io
 from camera_path.services.library_import_journal import LibraryImportJournal
@@ -124,8 +125,15 @@ class LibraryUpload(LibraryAsset):
 
 
 class LibraryService:
-    def __init__(self, repository: LibraryRepository, storage: LibraryStorage) -> None:
+    def __init__(
+        self,
+        repository: LibraryRepository,
+        storage: LibraryStorage,
+        *,
+        events: CommentEventHub | None = None,
+    ) -> None:
         self.repository, self.storage = repository, storage
+        self.events = events or CommentEventHub()
         self.import_journal = LibraryImportJournal(repository.sessions, storage)
         self.clouds = SceneObjectRepository(repository.sessions)
         self._asset_locks: WeakValueDictionary[str, Lock] = WeakValueDictionary()
@@ -293,11 +301,20 @@ class LibraryService:
             keys.extend(r.thumbnail_key for r in records if r.thumbnail_key)
             try:
                 async with self.storage.stage_delete(keys):
-                    await self.clouds.remove_library_assets(session, [r.id for r in records])
+                    comments = await self.clouds.remove_library_assets(
+                        session, [r.id for r in records]
+                    )
                     for record in records:
                         await self.repository.delete(session, record)
                     await session.flush()
                     await session.commit()
+                    if comments:
+                        self.events.publish_committed(
+                            *(
+                                CommentEvent.comment("updated", project_id, pin_id)
+                                for project_id, pin_id in comments
+                            )
+                        )
             except OSError as error:
                 raise HTTPException(502, "Could not delete the selected library files") from error
 

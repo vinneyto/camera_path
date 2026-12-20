@@ -1,6 +1,7 @@
-"""Unmounted until the comment REST policy and WebSocket ingress are integrated."""
+"""Receive-only WebSocket for project-scoped comment invalidations."""
 
 import asyncio
+import re
 from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from urllib.parse import urlsplit
@@ -8,7 +9,7 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.exc import SQLAlchemyError
 
-from camera_path.routers.auth import authenticate_project_data_actor
+from camera_path.routers.auth import authenticate_comment_client
 from camera_path.services.api_keys import API_KEY_PREFIX
 from camera_path.services.comment_events import (
     CommentEventHub,
@@ -24,7 +25,7 @@ _SEND_TIMEOUT = 5
 
 def _credential(socket: WebSocket, browser_hosts: Mapping[str, str]) -> str | None:
     # Never accept credentials via query strings, subprotocols or forwarded headers.
-    if socket.scope.get("query_string") or socket.scope.get("subprotocols"):
+    if socket.scope.get("query_string") or "sec-websocket-protocol" in socket.headers:
         return None
     origins = socket.headers.getlist("origin")
     authorization = socket.headers.getlist("authorization")
@@ -49,12 +50,12 @@ async def _can_read(socket: WebSocket, project_id: str, token: str) -> bool:
     state = socket.app.state
     async with asyncio.timeout(_AUTH_TIMEOUT):
         try:
-            await authenticate_project_data_actor(socket, state.auth_service, token)
+            await authenticate_comment_client(socket, state.auth_service, token)
         except HTTPException as error:
             if error.status_code in (401, 403):
                 return False
             raise
-        # The REST policy grants access to project data, not a per-project ACL.
+        # The private REST policy has no project ACL beyond the exact scope lookup.
         # Still check the exact project, including after deletion while connected.
         return await state.project_repository.get_revision(project_id) is not None
 
@@ -95,17 +96,15 @@ async def _stream(
 
 
 def comment_event_router(browser_origins: Iterable[str]) -> APIRouter:
-    """Prepare a receive-only route; mount separately under the canonical API prefix."""
+    """Use a dedicated exact browser allowlist, independent of CORS and proxy headers."""
     browser_hosts = {}
     for origin in browser_origins:
+        if not re.fullmatch(r"https?://(?:[a-z0-9.-]+|\[[0-9a-f:]+\])(?::[0-9]+)?", origin):
+            raise ValueError("Invalid CAMERA_PATH_COMMENT_EVENT_BROWSER_ORIGINS entry")
         url = urlsplit(origin)
-        if (
-            url.scheme in ("http", "https")
-            and url.hostname
-            and url.username is None
-            and origin == f"{url.scheme}://{url.netloc}"
-        ):
-            browser_hosts[origin] = url.netloc
+        if url.port is not None and not 0 < url.port <= 65535:
+            raise ValueError("Invalid comment-event origin port")
+        browser_hosts[origin] = url.netloc
     router = APIRouter()
 
     @router.websocket("/projects/{project_id}/comment-events")
