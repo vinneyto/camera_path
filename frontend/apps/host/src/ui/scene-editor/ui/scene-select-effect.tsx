@@ -3,6 +3,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useAnchors, useSceneModels } from "@camera-path/api/resources";
 import { SceneSelect } from "@camera-path/scene-runtime/interaction/scene-select";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useCameraState,
   useEditorTool,
@@ -13,6 +14,7 @@ import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 
 export function SceneSelectEffect() {
   const { selectObject, referenceChatObject } = useEditorActions();
+  const { canvasSelection } = useViewportServices();
   const { canEdit } = useAuth();
   const anchors = useAnchors();
   const models = useSceneModels();
@@ -21,6 +23,7 @@ export function SceneSelectEffect() {
   const point = useMobilePointSelection();
   return (
     <SceneSelect
+      connect={canvasSelection.connect}
       enabled={cameraMode === "orbit" && activeTool === null && !point}
       onActivate={(id) => {
         if (!canEdit) return;

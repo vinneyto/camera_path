@@ -1,4 +1,5 @@
 import type { CommentSceneView } from "@camera-path/types/api";
+import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import { ViewportFrameCapture } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import { afterEach, expect, test, vi } from "vitest";
 import { bindEditorWindowSession } from "./bind-editor-window-session";
@@ -24,6 +25,18 @@ function mount(projectId = "one") {
   const takeCameraOwnership = vi.fn();
   const openCommentDraft = vi.fn();
   const canEdit = vi.fn(() => true);
+  const activate = vi.fn();
+  const clear = vi.fn();
+  const hit = { kind: "clickable", id: "anchor:one" } as const;
+  const getCanvasSelection = vi.fn<() => CanvasSelectionPort>(() => ({
+    pick: () => hit,
+    selectAt: (_point, authorize) => {
+      authorize();
+      activate(hit);
+      return hit;
+    },
+    clear,
+  }));
   const stop = bindEditorWindowSession(target, {
     projectId,
     requestedRenderer: "webgl",
@@ -31,6 +44,7 @@ function mount(projectId = "one") {
     getError: () => undefined,
     canEdit,
     getOrbitCamera: () => ({ get, set }),
+    getCanvasSelection,
     takeCameraOwnership,
     openCommentDraft,
   });
@@ -49,6 +63,9 @@ function mount(projectId = "one") {
     takeCameraOwnership,
     openCommentDraft,
     canEdit,
+    activate,
+    clear,
+    getCanvasSelection,
   };
 }
 
@@ -180,9 +197,39 @@ test("revokes all pending operations and retained methods, even after another pr
   expect(() => first.api.openCommentDraft({ position: [1, 2, 3] })).toThrow(
     /no longer active/,
   );
+  expect(() => first.api.pick({ x: 1, y: 1 })).toThrow(/no longer active/);
+  expect(() => first.api.selectAt({ x: 1, y: 1 })).toThrow(/no longer active/);
+  expect(() => first.api.clearSelection()).toThrow(/no longer active/);
+  expect(first.getCanvasSelection).not.toHaveBeenCalled();
   expect(target.editor?.projectId).toBe("two");
   expect(second.set).not.toHaveBeenCalled();
   second.unmount();
+});
+
+test("canvas pick is read-only and anchor activation checks the current session", () => {
+  const {
+    api,
+    frameCapture,
+    canEdit,
+    activate,
+    clear,
+    getCanvasSelection,
+    unmount,
+  } = mount();
+  const point = { x: 22, y: 18 };
+  expect(() => api.pick(point)).toThrow(/not presented/);
+  expect(getCanvasSelection).not.toHaveBeenCalled();
+  frameCapture.recordView(view);
+  canEdit.mockReturnValue(false);
+  expect(api.pick(point)).toEqual({ kind: "clickable", id: "anchor:one" });
+  expect(() => api.selectAt(point)).toThrow(/permission/);
+  expect(activate).not.toHaveBeenCalled();
+  api.clearSelection();
+  expect(clear).toHaveBeenCalledOnce();
+  canEdit.mockReturnValue(true);
+  api.selectAt(point);
+  expect(activate).toHaveBeenCalledOnce();
+  unmount();
 });
 
 test("does not take camera ownership for invalid poses or prepare drafts without current permission", () => {

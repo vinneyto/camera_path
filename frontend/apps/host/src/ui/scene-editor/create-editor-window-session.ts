@@ -2,6 +2,7 @@ import type {
   OrbitCameraPort,
   OrbitCameraPose,
 } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
+import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import type {
   PresentedSceneFrame,
   ViewportFrameCapture,
@@ -22,6 +23,7 @@ export interface EditorWindowPorts {
   getError(): string | undefined;
   canEdit(): boolean;
   getOrbitCamera(forWrite: boolean): OrbitCameraPort;
+  getCanvasSelection(): CanvasSelectionPort;
   takeCameraOwnership(): void;
   openCommentDraft(draft: EditorCommentDraft): void;
 }
@@ -52,6 +54,11 @@ export function createEditorWindowSession(
     assertCurrent();
     const error = errorFor(frameCapture.readFrame());
     if (error) throw new Error(error);
+  }
+  function assertPresented() {
+    assertAvailable();
+    if (!frameCapture.readFrame())
+      throw new Error("The editor has not presented a frame yet.");
   }
   function describe(frame: PresentedSceneFrame): EditorFrame {
     const renderer = rendererOf(frame)!;
@@ -120,13 +127,28 @@ export function createEditorWindowSession(
         assertCurrent();
       }
     },
+    pick(point) {
+      assertPresented();
+      return ports.getCanvasSelection().pick(point);
+    },
+    selectAt(point) {
+      assertPresented();
+      return ports.getCanvasSelection().selectAt(point, () => {
+        if (!ports.canEdit())
+          throw new Error(
+            "Editor permission is required to activate an anchor.",
+          );
+      });
+    },
+    clearSelection() {
+      assertPresented();
+      ports.getCanvasSelection().clear();
+    },
     openCommentDraft(draft) {
       assertCurrent();
       if (!ports.canEdit())
         throw new Error("Editor permission is required to draft a comment.");
-      assertAvailable();
-      if (!frameCapture.readFrame())
-        throw new Error("The editor has not presented a frame yet.");
+      assertPresented();
       ports.openCommentDraft(draft);
     },
   });

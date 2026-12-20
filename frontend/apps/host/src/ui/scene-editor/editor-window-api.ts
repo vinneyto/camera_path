@@ -1,4 +1,8 @@
 import type { OrbitCameraPose } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
+import type {
+  CanvasCssPoint,
+  CanvasSelectionHit,
+} from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import type { CommentSceneView } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 
@@ -37,6 +41,10 @@ export interface EditorWindowApi {
   ready(): Promise<EditorFrame>;
   waitForFrame(): Promise<EditorFrame>;
   capture(): Promise<EditorCapture>;
+  /** Uses top-left, canvas-local CSS pixels, not client coordinates or device pixels. */
+  pick(point: CanvasCssPoint): CanvasSelectionHit | null;
+  selectAt(point: CanvasCssPoint): CanvasSelectionHit | null;
+  clearSelection(): void;
   openCommentDraft(draft: EditorCommentDraft): void;
 }
 

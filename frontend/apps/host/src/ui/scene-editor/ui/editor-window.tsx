@@ -26,7 +26,7 @@ export function EditorWindow({
   const projectId = useProjectId();
   const actions = useEditorActions();
   const store = useEditorStoreApi();
-  const { frameCapture, orbitCamera } = useViewportServices();
+  const { frameCapture, orbitCamera, canvasSelection } = useViewportServices();
   const mobile = useMobileScene();
   const { canEdit, userId } = useAuth();
   const { data } = useSceneModels();
@@ -77,6 +77,26 @@ export function EditorWindow({
           return orbitCamera.current;
         },
         takeCameraOwnership: () => orbitCamera.takeOwnership(),
+        getCanvasSelection() {
+          const state = store.getState();
+          if (state.camera.cameraMode !== "orbit" || state.playback.playing)
+            throw new Error(
+              "Canvas selection requires the Orbit view with playback stopped.",
+            );
+          if (
+            state.desktopCommentDraft ||
+            state.mobilePointSelection ||
+            state.sceneInteraction.selectedTarget?.kind === "comment"
+          )
+            throw new Error(
+              "Close the current comment before using canvas selection.",
+            );
+          if (state.tool.activeTool !== null || !canvasSelection.current)
+            throw new Error(
+              "Canvas selection requires the idle viewport tool.",
+            );
+          return canvasSelection.current;
+        },
         openCommentDraft(draft) {
           if (!draft || !isEditorPoint(draft.position))
             throw new TypeError("Invalid world-space comment position.");
@@ -141,6 +161,7 @@ export function EditorWindow({
       }),
     [
       actions,
+      canvasSelection,
       frameCapture,
       orbitCamera,
       projectId,

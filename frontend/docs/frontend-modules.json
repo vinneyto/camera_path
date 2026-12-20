@@ -7206,7 +7206,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 30,
+              "line": 33,
               "column": 21,
               "expression": "referenceChatObject"
             }
@@ -7224,7 +7224,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 136,
+              "line": 156,
               "column": 13,
               "expression": "actions.selectDesktopComment"
             }
@@ -7242,7 +7242,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 130,
+              "line": 150,
               "column": 13,
               "expression": "actions.selectMobilePoint"
             }
@@ -7278,7 +7278,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 37,
+              "line": 40,
               "column": 9,
               "expression": "selectObject"
             }
@@ -7500,7 +7500,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 15,
+              "line": 16,
               "column": 49,
               "expression": "useEditorActions"
             }
@@ -7538,7 +7538,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 17,
+              "line": 19,
               "column": 19,
               "expression": "useAnchors()"
             }
@@ -7586,7 +7586,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 16,
+              "line": 18,
               "column": 23,
               "expression": "useAuth()"
             }
@@ -7730,7 +7730,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 18,
+              "line": 20,
               "column": 18,
               "expression": "useSceneModels()"
             }
@@ -7761,7 +7761,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 19,
+              "line": 21,
               "column": 26,
               "expression": "useCameraState()"
             }
@@ -7834,7 +7834,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 20,
+              "line": 22,
               "column": 26,
               "expression": "useEditorTool()"
             }
@@ -7859,7 +7859,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 21,
+              "line": 23,
               "column": 17,
               "expression": "useMobilePointSelection()"
             }
@@ -8003,43 +8003,79 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 87,
+              "line": 82,
               "column": 15,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 87,
+              "line": 82,
               "column": 54,
               "expression": "state.playback.playing"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 93,
+              "line": 87,
               "column": 13,
               "expression": "state.desktopCommentDraft"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 94,
+              "line": 88,
               "column": 13,
               "expression": "state.mobilePointSelection"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 95,
+              "line": 89,
               "column": 13,
               "expression": "state.sceneInteraction.selectedTarget?.kind"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 102,
+              "line": 94,
+              "column": 15,
+              "expression": "state.tool.activeTool"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 107,
+              "column": 15,
+              "expression": "state.camera.cameraMode"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 107,
+              "column": 54,
+              "expression": "state.playback.playing"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 113,
+              "column": 13,
+              "expression": "state.desktopCommentDraft"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 114,
+              "column": 13,
+              "expression": "state.mobilePointSelection"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 115,
+              "column": 13,
+              "expression": "state.sceneInteraction.selectedTarget?.kind"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
+              "line": 122,
               "column": 13,
               "expression": "state.tool.activeTool"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
-              "line": 103,
+              "line": 123,
               "column": 27,
               "expression": "state.tool.activeTool"
             }
@@ -8223,6 +8259,7 @@
         "packages/scene-runtime/src/viewport/use-mobile-scene.ts",
         "packages/scene-runtime/src/viewport/use-scene-event.ts",
         "packages/scene-runtime/src/viewport/use-surface-events.ts",
+        "packages/scene-runtime/src/viewport/viewport-canvas-selection.ts",
         "packages/scene-runtime/src/viewport/viewport-frame-capture.ts",
         "packages/scene-runtime/src/viewport/viewport-provider.tsx"
       ],

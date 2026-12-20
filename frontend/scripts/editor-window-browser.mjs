@@ -158,6 +158,14 @@ try {
   const context = await contextFor(renderer === "webgpu");
   await context.addCookies([editorCookie]);
   const page = await context.newPage();
+  const projectWrites = [];
+  page.on("request", (request) => {
+    if (
+      request.url().startsWith(`${projectApi}/`) &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(request.method())
+    )
+      projectWrites.push(new URL(request.url()).pathname);
+  });
   page.on("pageerror", (error) =>
     console.error("editor page error:", error.message),
   );
@@ -185,6 +193,33 @@ try {
     far: 100,
   };
   const first = await verifyLandmark(page, pose, ready.sequence);
+  const cubePoint = {
+    x: (first.x / first.width) * first.frame.sceneView.css_width,
+    y: (first.y / first.height) * first.frame.sceneView.css_height,
+  };
+  const pickedCube = { kind: "selectable", id: landmark };
+  assert.deepEqual(
+    await page.evaluate((point) => window.editor.pick(point), cubePoint),
+    pickedCube,
+  );
+  assert.equal(
+    await page.evaluate(() => window.editor.pick({ x: -1, y: 0 })),
+    null,
+  );
+  const chat = page.getByRole("textbox", {
+    name: "Message to trajectory agent",
+  });
+  assert.equal(await chat.inputValue(), "");
+  assert.deepEqual(
+    await page.evaluate((point) => window.editor.selectAt(point), cubePoint),
+    pickedCube,
+  );
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[aria-label="Message to trajectory agent"]')
+      ?.value?.startsWith("@"),
+  );
+  await page.evaluate(() => window.editor.clearSelection());
   const second = await verifyLandmark(
     page,
     { ...pose, position: [0.85, 0, 5], target: [0.85, 0, 0] },
@@ -256,6 +291,12 @@ try {
   );
   const input = page.getByRole("textbox", { name: "Comment message" });
   await input.fill("Disposable automation comment");
+  await assert.rejects(
+    page.evaluate(() => window.editor.clearSelection()),
+    /close the current comment/i,
+  );
+  assert.equal(await input.inputValue(), "Disposable automation comment");
+  assert.deepEqual(projectWrites, []);
   const response = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -264,6 +305,9 @@ try {
   await page.getByRole("button", { name: "Send comment", exact: true }).click();
   const sent = await response;
   assert.equal(sent.status(), 201);
+  assert.deepEqual(projectWrites, [
+    new URL(`${projectApi}/comment-pins/thread`).pathname,
+  ]);
   assert.equal(sent.request().headers()["if-match"], `"${revision}"`);
   await page.getByRole("heading", { name: "Comment thread" }).waitFor();
 
@@ -281,6 +325,9 @@ try {
     "capture",
     "ready",
     "waitForFrame",
+    "pick",
+    "selectAt",
+    "clearSelection",
     "openCommentDraft",
   ]) {
     await assert.rejects(
