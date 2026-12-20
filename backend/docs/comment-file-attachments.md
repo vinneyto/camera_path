@@ -12,13 +12,30 @@ Reuse the existing Library object store, import journal and private authorizatio
 
 After reading the authorized thread, agents can call `GET /api/v1/library/{asset_id}/files/{file_id}/original` with the IDs on the exact message. The generated `getCommentFileOriginal` agent command streams the bytes and accepts `--thumbnail` for raster previews. Editor catalog access is unchanged; agents do not need private catalog enumeration.
 
-The relational link follows the exact message through suspend/restore; it is not duplicated into a scene snapshot or receipt. Receipts hash normalized file names, content digests and order only when files are present, so prior screenshot/text retries stay valid. Editing text or replacing/removing the separate screenshot leaves originals unchanged. Like screenshot originals, private Library files survive pin deletion/reset; deleting one reply revokes its originals, and deleting the project revokes all its originals (existing Library recovery reaps revoked objects). Schema downgrade to the predecessor works on an empty originals table and refuses to discard existing associations. To roll back application code without discarding data, leave the schema in place; old servers already deny the shared `_comment_annotations/` prefix and will not expose originals.
+The relational link follows the exact message through suspend/restore; it is not duplicated into a scene snapshot or receipt. Receipts hash normalized file names, content digests and order only when files are present, so prior screenshot/text retries stay valid. Editing text or replacing/removing the separate screenshot leaves originals unchanged. Like screenshot originals, private Library files survive pin deletion/reset; deleting one reply revokes its originals, and deleting the project revokes all its originals (existing Library recovery reaps revoked objects). Create/append use the existing editor/self-issued local client policy before reading the JSON body; the streamed 25 MiB cap and authenticated validation still apply.
 
 The standalone branch revises main `20261220_0063` via `20261220_0065`, reserving `20261220_0064` for #368. Before combining, verify the exact #368 commit/revision; put #368 first and reparent the still-unreleased `0065` to `0064` in the integration result (do not amend #368). Verify both feature heads are ancestors of the combined tree, one Alembic head, fresh upgrade, and `0064` → `0065` → `0064` → `0065` on disposable data; rerun both issue suites and regenerate the combined contract. Do not deploy a two-head or out-of-order tree.
 
+## Code rollback with retained originals (SQLite)
+
+Schema downgrade to the predecessor works only with an empty originals table; it refuses to discard existing links. For a **code-only** rollback, stop writers, back up SQLite and Library storage, and **leave the migrated schema and data in place**. Before starting the rollback build, inspect the target database read-only:
+
+```sql
+SELECT version_num FROM alembic_version;
+SELECT sql FROM sqlite_schema
+WHERE type = 'trigger' AND tbl_name = 'comment_messages'
+  AND name = 'revoke_originals_on_comment_message_delete';
+```
+
+Require the final `0065` migration in the database's ancestry and the trigger installed by it. The trigger revokes an individually deleted message's originals while its pin still exists, even if the older writer only deletes the message. A whole-pin deletion/reset cascades after the pin row is gone, so its originals stay private to the project; archive/suspend does not delete the messages at all. The project FK still revokes both attached and retained originals on project deletion. This contract requires SQLite foreign keys enabled on writer connections, as the application does. A `0065` stamp alone is not proof: an earlier draft or a schema made by ORM `create_all()` may lack the trigger. If either preflight fails, do **not** start the older writer against retained data. If legacy reply deletes already happened without the trigger, stop and reconcile before serving originals again: a null message link alone cannot distinguish those rows from intentional whole-pin retention.
+
+Use only a rehearsed predecessor that keeps `_comment_annotations/` private and doesn't require downgrading the database. Disable the originals composer during rollback (the old server cannot accept `file_attachments`). Rehearse on disposable SQLite/Library data with the exact rollback build: save files on replies, switch only code, delete one reply and a different whole pin, then switch forward without migrating down. Require `404` for the deleted reply's original and unchanged bytes for the whole-pin original; after deleting its project both must be unavailable. Rehearse again with the exact integration/rollback pair before release.
+
 ## Verification
 
-From `backend/`, the focused disposable backend run passed 47 tests (two unrelated S3 lifecycle tests deselected):
+On the standalone branch, a loopback code-only rollback to `e542f6d07f68d05e2fc65a72fff75fb409f3bfbf` and roll-forward on the same disposable `0065` SQLite database verified that a reply deleted by the predecessor stayed revoked, originals survived whole-pin deletion and project reset, and project deletion then revoked the retained originals. The same run used both editor sessions and keys from the local issuer to create/append file-bearing messages before rollback. This does not certify the later combined `0064`/`0065` pair.
+
+At the initial implementation checkpoint, the focused disposable backend run from `backend/` passed 47 tests (two unrelated S3 lifecycle tests deselected):
 
 ```bash
 uv run --offline --locked --extra aws pytest -q --tb=short \

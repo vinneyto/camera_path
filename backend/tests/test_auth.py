@@ -2,6 +2,7 @@ import json
 import time
 from copy import deepcopy
 from types import SimpleNamespace
+from uuid import uuid4
 
 import jwt
 import pytest
@@ -17,6 +18,7 @@ from camera_path.routers import (
     anchors,
     auth,
     chat_attachments,
+    comment_pins,
     jobs,
     library,
     profile,
@@ -68,6 +70,68 @@ async def agent_bearer(client, editor, *, allow_destructive=False):
     )
     assert response.status_code == 201, response.text
     return {"Authorization": f"Bearer {response.json()['api_key']}"}
+
+
+def thread_submission_path(pin=""):
+    return f"/api/v1/projects/p/comment-pins{pin}/thread"
+
+
+@pytest.mark.parametrize("pin", ["", "/pin"])
+async def test_comment_submission_denials_do_not_receive_body(auth_app, pin):
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        unbound = await agent_bearer(client, editor, allow_destructive=True)
+
+        async def no_body():
+            pytest.fail("Unauthorized comment request read the body")
+            yield b"{}"
+
+        for credentials in ({}, {"Authorization": "Bearer invalid"}, unbound):
+            response = await client.post(
+                thread_submission_path(pin),
+                headers={"Content-Type": "application/json", **credentials},
+                content=no_body(),
+            )
+            assert response.status_code == 401
+
+
+@pytest.mark.parametrize("pin", ["", "/pin"])
+async def test_comment_submission_stream_limit_and_authenticated_validation(
+    auth_app, monkeypatch, pin
+):
+    async with AsyncClient(transport=ASGITransport(app=auth_app), base_url="http://test") as client:
+        editor = {"Authorization": f"Bearer {await sign_in(client)}"}
+        keys = auth_app.state.api_key_service
+        agent = {"Authorization": f"Bearer {await keys.issue_local_agent(1000)}"}
+        headers = {"If-Match": '"0"', "Content-Type": "application/json"}
+        path = thread_submission_path(pin)
+        for credentials in (editor, agent):
+            bad_json = await client.post(path, headers={**headers, **credentials}, content=b"{")
+            assert bad_json.status_code == 422
+            data = {"text": " ", "client_message_id": str(uuid4())}
+            if not pin:
+                data["position"] = [0, 0, 0]
+            bad_fields = await client.post(path, headers={**headers, **credentials}, json=data)
+            assert bad_fields.status_code == 422
+            assert any(
+                item["location"] == ["body", "text"] for item in bad_fields.json()["field_errors"]
+            )
+
+        # Exercise cumulative ASGI bytes with tiny chunks and no Content-Length.
+        monkeypatch.setattr(comment_pins, "MAX_COMMENT_SUBMISSION_BYTES", 8)
+
+        async def chunks():
+            yield b"{   "
+            yield b"    "
+            yield b"}"
+            pytest.fail("Stream was read beyond the cap")
+
+        capped = await client.post(
+            path,
+            headers={**headers, **agent},
+            content=chunks(),
+        )
+        assert capped.status_code == 413
 
 
 async def test_local_agent_destructive_permission_on_comment_pin_api(auth_app):
