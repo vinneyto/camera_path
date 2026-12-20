@@ -1,8 +1,11 @@
-from camera_path.models import ChatHistoryMessage, ChatSelection, Project
-from camera_path.persistence.records import SceneObjectRecord
+from sqlalchemy import text
+
+from camera_path.models import ChatHistoryMessage, ChatMessage, ChatSelection, Project
+from camera_path.persistence.records import LegacyChatTurnReceipt, ProjectRecord, SceneObjectRecord
 from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.services.base import ServiceBase
 from camera_path.services.chat_attachments import ChatAttachments
+from camera_path.services.revisions import require_project_revision
 
 
 class ChatMessageConflictError(RuntimeError):
@@ -13,6 +16,36 @@ class ChatService(ServiceBase):
     def __init__(self, repository, library=None):
         super().__init__(repository)
         self.attachments = ChatAttachments(repository, library) if library else None
+
+    async def replay_legacy_turn(
+        self, project_id: str, data: ChatMessage, expected_revision: int
+    ) -> tuple[Project, ChatHistoryMessage] | None:
+        """Honor old receipts without ever starting another turn for those IDs."""
+        async with self.repository.session_factory() as session:
+            # Read the receipt, generation and chat messages in the same snapshot.
+            await session.execute(text("BEGIN"))
+            receipt = await session.get(LegacyChatTurnReceipt, (project_id, data.id))
+            if receipt is None:
+                return None
+            record = await session.get(ProjectRecord, project_id)
+            assert record is not None  # The receipt is owned by this project.
+            require_project_revision(expected_revision, record.revision)
+            draft = await self.repository._load(session, project_id)
+            if receipt.generation != record.chat_generation or not any(
+                message.id == data.id for message in draft.chat_history
+            ):
+                raise ChatMessageConflictError("This message belongs to an earlier chat.")
+            reply = next(
+                (message for message in draft.chat_history if message.id == receipt.reply_id), None
+            )
+            if reply is None:
+                raise ChatMessageConflictError(
+                    "This turn was already submitted. Its reply is unavailable."
+                )
+        await self.prepare_user_message(
+            draft, data.id, data.message, data.selected_object_id, data.attachment_ids
+        )
+        return draft, reply
 
     async def selection(self, draft, selected_id):
         if selected_id is None:

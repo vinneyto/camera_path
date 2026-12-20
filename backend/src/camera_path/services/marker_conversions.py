@@ -77,8 +77,12 @@ class MarkerConversions:
         self.sessions = repository.session_factory
 
     async def convert(
-        self, project_id: str, expected: int, data: MarkerConversion,
-        *, actor: str | ApprovedLocalAgent,
+        self,
+        project_id: str,
+        expected: int,
+        data: MarkerConversion,
+        *,
+        actor: str | ApprovedLocalAgent,
     ) -> tuple[MarkerConversionReceipt, int]:
         client_id = str(data.client_conversion_id)
         digest = hashlib.sha256(data.model_dump_json().encode()).hexdigest()
@@ -101,9 +105,7 @@ class MarkerConversions:
                 if isinstance(data, RaiseCommentMarker):
                     await self._raise_comment(session, project_id, data.marker_id, data.lift)
                 else:
-                    await self._collapse_anchor(
-                        session, project_id, data.marker_id, actor=actor
-                    )
+                    await self._collapse_anchor(session, project_id, data.marker_id, actor=actor)
                 session.add(
                     MarkerConversionRecord(
                         project_id=project_id,
@@ -172,15 +174,18 @@ class MarkerConversions:
                 ),
             )
         )
-        # Keep the original rows and their exact foreign-key scoped outbox and binding.
-        # The archive continues to own the inactive thread, including on true deletion.
+        # Keep the original messages and private attachments. The archive owns the
+        # inactive thread, including the cascade on true deletion.
         await session.flush()
         pin.suspended_by_anchor_id = marker_id
-        pin.marker_epoch += 1
 
     async def _collapse_anchor(
-        self, session: AsyncSession, project_id: str, marker_id: str,
-        *, actor: str | ApprovedLocalAgent,
+        self,
+        session: AsyncSession,
+        project_id: str,
+        marker_id: str,
+        *,
+        actor: str | ApprovedLocalAgent,
     ) -> None:
         anchor = await session.get(AnchorRecord, marker_id)
         if anchor is None or anchor.project_id != project_id:
@@ -245,7 +250,6 @@ class MarkerConversions:
         if suspended is not None:
             # Unlink before deleting the archive; this is a restore, not its deletion cascade.
             suspended.suspended_by_anchor_id = None
-            suspended.marker_epoch += 1
             await session.flush()
             await session.delete(anchor)
             await session.flush()

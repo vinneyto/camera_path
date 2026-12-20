@@ -4,101 +4,14 @@ from typing import Literal
 
 from pydantic import (
     AliasChoices,
-    AnyHttpUrl,
-    BaseModel,
-    ConfigDict,
     Field,
     FiniteFloat,
     SecretStr,
-    field_validator,
     model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = f"sqlite+aiosqlite:///{Path.home() / '.camera-path' / 'camera_path.sqlite3'}"
-
-
-def _hermes_bearer_key(key: SecretStr) -> SecretStr:
-    if not re.fullmatch(r"[!-~]+", key.get_secret_value()):
-        raise ValueError("Invalid Hermes API key")
-    return key
-
-
-class HermesProfile(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-    url: AnyHttpUrl
-    api_key: SecretStr = Field(min_length=1)
-    model: str = Field(default="hermes-agent", min_length=1)
-
-    @field_validator("url")
-    @classmethod
-    def private_api_url(cls, url: AnyHttpUrl) -> AnyHttpUrl:
-        if (
-            url.host not in ("127.0.0.1", "[::1]", "localhost")
-            or not (url.path or "").rstrip("/").endswith("/v1")
-            or url.username is not None
-            or url.password is not None
-            or url.query is not None
-            or url.fragment is not None
-        ):
-            raise ValueError("Hermes requires a private loopback API URL ending in /v1")
-        return url
-
-    @field_validator("api_key")
-    @classmethod
-    def bearer_key(cls, key: SecretStr) -> SecretStr:
-        return _hermes_bearer_key(key)
-
-
-class CommentEventSettings(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
-
-    editor_username: str
-    # Runs settings are only for settling already-attempted v3 events.
-    hermes_origin: str | None = None
-    hermes_api_key: SecretStr | None = None
-    gateway_socket: Path | None = None
-    gateway_peer_key: SecretStr | None = None
-
-    @field_validator("editor_username")
-    @classmethod
-    def canonical_editor(cls, value: str) -> str:
-        from camera_path.services.auth_email import normalize_email
-
-        if normalize_email(value) != value:
-            raise ValueError("Set the canonical editor email address")
-        return value
-
-    @field_validator("hermes_origin")
-    @classmethod
-    def private_runs_origin(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        # An origin, not a configurable endpoint: no DNS, path, userinfo, proxy or redirect.
-        match = re.fullmatch(r"https?://(?:127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})", value)
-        if match is None or int(match[1]) > 65535:
-            raise ValueError("Set a literal loopback Hermes origin with an explicit port")
-        return value
-
-    @field_validator("hermes_api_key", "gateway_peer_key")
-    @classmethod
-    def bearer_key(cls, key: SecretStr | None) -> SecretStr | None:
-        return _hermes_bearer_key(key) if key is not None else None
-
-    @model_validator(mode="after")
-    def configured_transports(self) -> "CommentEventSettings":
-        if (self.hermes_origin is None) != (self.hermes_api_key is None):
-            raise ValueError("Set both legacy Runs connection fields, or neither")
-        if (self.gateway_socket is None) != (self.gateway_peer_key is None):
-            raise ValueError("Set both the Gateway peer socket and key, or neither")
-        if self.gateway_socket is not None and not self.gateway_socket.is_absolute():
-            raise ValueError("Set an absolute Gateway peer socket path")
-        if self.gateway_peer_key is not None and self.gateway_peer_key == self.hermes_api_key:
-            raise ValueError("Use a dedicated Gateway peer key")
-        if self.hermes_origin is None and self.gateway_socket is None:
-            raise ValueError("No comment event transport configured")
-        return self
 
 
 class Settings(BaseSettings):
@@ -108,9 +21,6 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     openai_model: str = "gpt-5.6-luna"
-    hermes_chat_enabled: bool = False
-    hermes_profiles: dict[str, HermesProfile] = Field(default_factory=dict)
-    comment_events: CommentEventSettings | None = None
     openai_image_model: str = "gpt-image-1.5"
     image_generation_provider: Literal["openai", "painter", "none"] = "painter"
     painter_model: str = "black-forest-labs/FLUX.2-klein-4B"
@@ -165,51 +75,6 @@ class Settings(BaseSettings):
     auth_telegram_transport: Literal["webhook", "polling"] = "webhook"
     auth_telegram_webhook_secret: SecretStr | None = None
     jwt_ttl_seconds: int = Field(default=28800, ge=60, le=86400)
-
-    @model_validator(mode="after")
-    def validate_comment_events(self) -> "Settings":
-        if self.comment_events is None:
-            return self
-        app_secrets = [
-            self.jwt_secret,
-            self.auth_authentik_client_secret,
-            self.auth_telegram_bot_token,
-            self.auth_telegram_webhook_secret,
-            self.openai_api_key,
-            self.aws_secret_access_key,
-            self.aws_session_token,
-        ]
-        for key in (self.comment_events.hermes_api_key, self.comment_events.gateway_peer_key):
-            if key is not None and key in app_secrets:
-                raise ValueError("Do not reuse another application secret for comment events")
-        legacy = self.comment_events.hermes_api_key
-        origin = self.comment_events.hermes_origin
-        for profile in self.hermes_profiles.values():
-            if self.comment_events.gateway_peer_key == profile.api_key:
-                raise ValueError("Do not reuse another application secret for the Gateway peer")
-            if legacy == profile.api_key and origin is not None:
-                # The stock API listener uses one key for Chat and Runs. Compare its
-                # exact loopback origin without changing the saved Runs destination.
-                expected = AnyHttpUrl(origin)
-                url = profile.url
-                if (url.scheme, url.host, url.port, (url.path or "").rstrip("/")) != (
-                    expected.scheme,
-                    expected.host,
-                    expected.port,
-                    "/v1",
-                ):
-                    raise ValueError("Do not reuse the Runs key at a different Hermes listener")
-        return self
-
-    @model_validator(mode="after")
-    def validate_hermes_profiles(self) -> "Settings":
-        if self.hermes_chat_enabled:
-            profiles = self.hermes_profiles.values()
-            urls = {str(profile.url).rstrip("/") for profile in profiles}
-            keys = {profile.api_key.get_secret_value() for profile in profiles}
-            if not profiles or len(urls) != len(profiles) or len(keys) != len(profiles):
-                raise ValueError("Configure a separate Hermes API URL and key for each project")
-        return self
 
     @model_validator(mode="after")
     def validate_s3(self) -> "Settings":

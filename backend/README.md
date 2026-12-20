@@ -5,9 +5,9 @@ Catmull–Rom and spiral segments, world-space camera targets, a speed graph, a 
 graph and a local orientation track. Every path is compiled to a client-neutral sequence of cubic
 Bézier curves.
 
-MCP is intentionally not part of this version. The model calls narrow in-process tools through
-the OpenAI Responses API. The agent receives saved conversation history and current project state,
-then atomically creates, updates or deletes individual objects.
+Project chat calls narrow in-process tools through the OpenAI Responses API. The agent receives
+saved conversation history and current project state, then atomically creates, updates or deletes
+individual objects.
 
 Projects, anchors, scene points, trajectory segments, timelines, and chat messages are stored in
 separate SQLAlchemy tables. Small polymorphic resource values remain JSON payloads inside their
@@ -59,8 +59,8 @@ its first message; editing the pin edits that same message, without touching any
 Every message has `{id, text, created_at, edited_at, is_solution, annotation}`. Timestamps are Unix milliseconds;
 the original time of a migrated first note is unknown. Replies by an approved local agent have
 `author_kind: "local_agent"`; its solutions and notes created by collapsing standalone anchors
-carry the same attribution. Other messages keep their existing shape. Agent messages do not
-enqueue owner comment events, and the API does not expose a key ID or host UID on messages.
+carry the same attribution. Other messages keep their existing shape. The API does not
+expose a key ID or host UID on messages.
 Extra submission fields are rejected. All writes require the project's `If-Match`, and all routes
 return its `ETag`. To retry a message submission, send the same UUID `client_message_id`,
 the identical normalized payload and the original or current ETag, using the same actor (the
@@ -153,58 +153,34 @@ removes workflow state and the solution marker, not message text.
 Downgrading migration 0046 preserves the pins and their current first-note text, but drops replies
 and submission receipts.
 
-By default a desktop pin message does not trigger a model call, notification, or background work.
+A desktop pin message does not trigger a model call or notification.
 Only an active `agent` key issued to a local UID with the operator's `--allow-destructive` grant
 can use the additional project-data operations. Editor-issued keys (even destructive ones),
 ordinary local agent keys and worker keys cannot use them. Removing the grant, rotating or
 revoking the key, or key expiration removes that access. Existing versioned project and Library
 client permissions, unversioned editor-only compatibility routes, private Library discovery,
-and editor-only account/key management do not change. The grant does not configure model
-execution or enable the comment hook. Migration 0054 refuses downgrade while active or archived
-local-agent attribution would be lost.
+and editor-only account/key management do not change. Migration 0054 refuses downgrade
+while active or archived local-agent attribution would be lost.
 
-#### Opt-in owner comments on one stock Hermes conversation
+### Retired integration and existing data
 
-Leave `CAMERA_PATH_COMMENT_EVENTS` unset to disable both delivery and projection. Migration
-`20261218_0059` adds binding/display identities; `20261219_0060` records in-flight submission fences.
-`20261219_0061` suspends the same thread while its marker is raised into an anchor.
-The opt-in is a private backend JSON object:
+Revision `20261220_0062` removes the retired Hermes comment transport and discards
+its delivery records without replaying them. It does not change project
+revisions, delete visible messages, or touch Library files. Historical projected
+messages keep their IDs, author attribution, timestamps, and display positions;
+ordinary pin edits still target the original note. Existing suspended pins and old
+archives remain restorable. The removed environment settings are no longer read.
 
-- `editor_username`: the canonical Camera Path editor email authorized to send these messages.
-- `gateway_socket` and `gateway_peer_key`: the absolute path and dedicated application key for
-  the Camera Path owner-host peer. They are **not** a Hermes socket, token, or browser credential.
-- Optional `hermes_origin` and `hermes_api_key`, always paired: the previous loopback Runs
-  transport and original key, **only** for settling already-attempted v3 work. This may be the
-  same stock `/v1` listener and API key as project chat; the Gateway peer still needs its own key.
+Project chat always uses the built-in OpenAI agent for new turns. Old chat receipts
+remain read-only: a completed turn can still return its saved answer to an editor,
+and an unresolved or cleared turn cannot run again under the same ID. The stored
+chat generation distinguishes receipts from before and after a chat clear. The
+optional comment display sequence records only historical overrides to posting order.
 
-Each project/pin binds to one stock Hermes local conversation. Only a new ordinary message
-committed by the configured editor through the thread POSTs can enqueue a turn. Save and enqueue
-commit together. Retries reuse one immutable payload and one Gateway submission id; old notes,
-API replays, edits, workflow actions, and projected messages do not submit turns. Resolving a lost
-v3 acknowledgement uses the original frozen input and `camera-path.comment.v3:<event_id>`,
-against the same destination only. Unattempted v3 events and older versions are not replayed.
-A v4 predecessor in backoff still holds its place. Expired and attempt-exhausted predecessors
-without an unresolved submit no longer block later notes. If a submit might still commit, a durable
-fence holds that pin until Camera Path receives its authenticated ACK or proves the same admission
-from stock history. A timeout or API restart alone does not release the fence.
-Raising a comment keeps its private binding, cursor, original messages and outbox in place but
-stops that pin's dispatch and projection until it is restored. The conversion never schedules a turn.
-Text unsupported by the private peer (such as embedded NUL on a store that accepts it) is not
-enqueued for Hermes; the ordinary Camera Path comment validation is unchanged.
-
-The owner can continue that same conversation in the stock Hermes Webapp. The worker projects
-confirmed user and final assistant display text into the bound thread, without reflecting tool
-traces or resubmitting Webapp turns. Camera Path keeps attachment and workflow ownership;
-attachment bytes, tool approval UI, and project grouping are not part of this text integration.
-Mirrored display text is independent of the 2,000-character limit on authored comments and legacy
-replies. See the peer guide for display and transport limits.
-The worker sets `in_progress` only when it observes real execution or completion; it never marks
-`done` or reopens a solved thread. Ordinary project chat remains separate.
-
-The [private peer setup and disposable verification](../scripts/camera_path_comment_gateway/README.md)
-describe the supported Gateway interfaces and the credential boundary. Do not mount the Hermes
-home/control socket into the Camera Path API container, expose the peer over TCP, or copy Webapp
-cookies. This feature does not activate the production trigger.
+A schema downgrade to `20261219_0061` recreates empty transport tables, not queued
+work or remote bindings. Keep the retired integration disabled if using older code.
+Use a pre-upgrade backup if you need the removed transport metadata for archival
+purposes; downgrading the schema cannot reconstruct it.
 
 ### Text comment scene views
 
@@ -626,13 +602,13 @@ uv run alembic upgrade head
 uv run camera-path-mcp serve --socket /run/camera-path-mcp/mcp.sock
 ```
 
-Give the Hermes client and the dedicated Camera Path chat profile separate keys for the project.
+Issue a separate key for each authorized external MCP client.
 The command returns the bearer token and its revocation ID once. Store each token in its client's
 secret store. Keys have read access by default. Pass `--write` to permit changing baseline speed.
 
 ```bash
-uv run camera-path-mcp issue --project-id PROJECT_ID --name hermes-telegram --write
-uv run camera-path-mcp issue --project-id PROJECT_ID --name camera-path-chat
+uv run camera-path-mcp issue --project-id PROJECT_ID --name external-editor --write
+uv run camera-path-mcp issue --project-id PROJECT_ID --name external-reader
 uv run camera-path-mcp revoke KEY_ID
 ```
 
@@ -650,54 +626,6 @@ ssh -N -L 127.0.0.1:8765:/run/camera-path-mcp/mcp.sock OPERATOR@PRIVATE_HOST
 the returned revision as `expected_revision`, and the new `speed` in metres per second.
 The result includes the new revision. To restore the previous speed, read the current revision
 and submit the previous value. A `revision_conflict` requires a fresh read before another edit.
-
-## Hermes chat
-
-Hermes chat is off by default. A configured project uses its own restricted Hermes gateway
-profile and an editor session on the existing chat routes. The adapter targets the
-Hermes Agent v1.0 HTTP API and uses `/v1/toolsets` and `/v1/chat/completions`.
-
-Run each profile under a separate service account or container with its own home and Hermes
-configuration. Give it only its dedicated model credential, API server key and the project-scoped
-MCP key. Disable messaging platforms and memory, and keep its filesystem separate from the
-primary Hermes profile. Bind the API to loopback and use a private tunnel from the backend.
-
-Use an explicit API-server toolset and the single MCP server for this project.
-
-```yaml
-platform_toolsets:
-  api_server: [camera_path]
-memory:
-  memory_enabled: false
-  user_profile_enabled: false
-display:
-  interim_assistant_messages: false
-mcp_servers:
-  camera_path:
-    url: "http://127.0.0.1:8765/mcp"
-    headers:
-      Authorization: "Bearer ${CAMERA_PATH_MCP_TOKEN}"
-    tools:
-      include: [get_project_state, set_default_speed]
-      prompts: false
-      resources: false
-```
-
-Set `API_SERVER_ENABLED=true`, a dedicated `API_SERVER_KEY`, and a private port in the
-profile environment. Verify the native MCP allowlist above in the profile configuration.
-Hermes v1.0's `/v1/toolsets` reports configurable toolsets, and the proxy refuses advertised
-tools outside the Camera Path allowlist.
-
-After applying backend migrations, set `CAMERA_PATH_HERMES_CHAT_ENABLED=true` and provide
-`CAMERA_PATH_HERMES_PROFILES` as a JSON map from project ID to its dedicated gateway. For example,
-`{"PROJECT_ID":{"url":"http://127.0.0.1:8643/v1","api_key":"PROFILE_API_KEY"}}`.
-Set `CAMERA_PATH_HERMES_CHAT_ENABLED=false` to select the built-in agent again.
-
-Camera Path supplies a bounded transcript and a new upstream turn identity on every dispatch.
-The chat supplies text, selection and attachment metadata. Resolving uploaded images requires
-the built-in agent. A successfully saved reply can be retrieved with the same message ID. An
-interrupted turn stays claimed, since its project edits may already have reached MCP. Both
-rules also apply after switching a project back to the built-in agent.
 
 ## Email second factor (M3-10)
 

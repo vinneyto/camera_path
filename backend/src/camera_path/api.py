@@ -15,7 +15,6 @@ from scalar_fastapi import get_scalar_api_reference
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from camera_path.agent.command_executor import CommandExecutor
-from camera_path.agent.hermes_agent import HermesChatAgent
 from camera_path.agent.scene_tools import SceneAgentTools
 from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
@@ -61,10 +60,8 @@ from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
-from camera_path.services.comment_events import CommentEvents
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_threads import CommentThreads
-from camera_path.services.hermes_chat import HermesTurnStore
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
@@ -194,10 +191,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         job_service, default_rotation_deg=configured.generation_default_rotation_deg
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
-    event_settings = configured.comment_events
-    comment_events = CommentEvents(project_repository, event_settings) if event_settings else None
     comment_threads = CommentThreads(
-        project_repository, CommentAnnotations(library_service.import_journal), comment_events
+        project_repository, CommentAnnotations(library_service.import_journal)
     )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(
@@ -234,8 +229,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
             ]
-            if comment_events is not None:
-                tasks.append(asyncio.create_task(comment_events.run()))
             try:
                 yield
             finally:
@@ -289,8 +282,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.project_service = project_service
     application.state.comment_pins = CommentPins(project_repository)
     application.state.comment_threads = comment_threads
-    if comment_events is not None:
-        application.state.comment_events = comment_events
     application.state.marker_conversions = MarkerConversions(project_repository)
     application.state.image_jobs = image_jobs
 
@@ -351,16 +342,6 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.chat_service = chat_service
     application.state.command_executor = command_executor
     application.state.trajectory_agent = agent
-    application.state.hermes_turns = HermesTurnStore(project_repository, chat_service)
-    application.state.hermes_chat_agent = (
-        HermesChatAgent(
-            configured.hermes_profiles,
-            application.state.hermes_turns,
-            trajectory_service,
-        )
-        if configured.hermes_chat_enabled
-        else None
-    )
     application.state.project_mutation_locks: dict[str, asyncio.Lock] = {}
     application.add_middleware(RequestFailureLogging)
     application.add_middleware(

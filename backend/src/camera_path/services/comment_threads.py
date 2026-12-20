@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from camera_path.models import new_id
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
@@ -26,7 +26,6 @@ from camera_path.services.comment_annotations import (
     decode_png,
     to_annotation,
 )
-from camera_path.services.comment_events import CommentEvents
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -129,13 +128,9 @@ def with_attachment(query):
 
 
 class CommentThreads:
-    def __init__(
-        self, repository: ProjectRepository, annotations: CommentAnnotations,
-        events: CommentEvents | None = None,
-    ):
+    def __init__(self, repository: ProjectRepository, annotations: CommentAnnotations):
         self.sessions = repository.session_factory
         self.annotations = annotations
-        self.events = events
 
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
         async with self.sessions() as session:
@@ -153,7 +148,7 @@ class CommentThreads:
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
                     .where(ProjectRecord.id == project_id)
-                    .order_by(Message.sequence)
+                    .order_by(func.coalesce(Message.display_sequence, Message.sequence))
                 )
             ).all()
         if not rows:
@@ -161,22 +156,19 @@ class CommentThreads:
         revision, pin, _, _ = rows[0]
         if pin is None:
             raise KeyError(pin_id)
-        # Async projection can arrive after a later CP commit. Sort mapped messages by
-        # Hermes order without moving legacy notes, manual solutions, or pending rows.
-        pairs = [(m, attachment) for _, _, m, attachment in rows if m is not None]
-        canonical = iter(sorted(
-            (pair for pair in pairs if pair[0].gateway_order is not None),
-            key=lambda pair: (pair[0].gateway_order, pair[0].sequence),
-        ))
-        ordered = [next(canonical) if pair[0].gateway_order is not None else pair for pair in pairs]
         return CommentThread(
             pin=to_pin(pin),
-            messages=[to_message(m, attachment) for m, attachment in ordered],
+            messages=[to_message(m, attachment) for _, _, m, attachment in rows if m is not None],
         ), revision
 
     async def set_workflow(
-        self, project_id: str, pin_id: str, expected: int, data: CommentWorkflow,
-        *, actor: str | ApprovedLocalAgent,
+        self,
+        project_id: str,
+        pin_id: str,
+        expected: int,
+        data: CommentWorkflow,
+        *,
+        actor: str | ApprovedLocalAgent,
     ) -> tuple[CommentPin, int]:
         async with self.sessions.begin() as session:
             revision = await advance_project_revision(session, project_id, expected)
@@ -325,7 +317,9 @@ class CommentThreads:
                 if pin.status == CommentThreadStatus.DONE:
                     pin.status = CommentThreadStatus.NOT_IN_PROGRESS
                 message = append_reply(
-                    session, pin.id, data.text,
+                    session,
+                    pin.id,
+                    data.text,
                     author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
                 )
             owner = None
@@ -344,12 +338,4 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
-            enqueued = False
-            if self.events is not None and isinstance(actor, str):
-                enqueued = await self.events.enqueue(
-                    session, editor=actor, project_id=project_id, pin_id=pin.id,
-                    message=message, revision=revision, has_annotation=owner is not None,
-                )
-        if enqueued and self.events is not None:
-            self.events.signal_commit()
         return to_submission(pin, message, owner), revision

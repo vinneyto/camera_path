@@ -57,11 +57,7 @@ def get_history_service(request: Request) -> HistoryService:
     return request.app.state.history_service
 
 
-async def get_agent(request: Request, auth: AuthServiceDep, credentials: Credentials) -> ChatAgent:
-    hermes = request.app.state.hermes_chat_agent
-    if hermes is not None and request.path_params["project_id"] in hermes.profiles:
-        await require_editor(auth, credentials)
-        return hermes
+def get_agent(request: Request) -> ChatAgent:
     return request.app.state.trajectory_agent
 
 
@@ -119,13 +115,14 @@ async def prepare_chat_request(
     project_id: str,
     data: ChatMessage,
     trajectory: TrajectoryServiceDep,
+    service: ChatServiceDep,
     auth: AuthServiceDep,
     credentials: Credentials,
     _guard: MutationGuard,
 ) -> tuple[ChatMessage, ChatResult | None]:
     try:
-        saved = await request.app.state.hermes_turns.replay(
-            project_id, data, getattr(request.state, "project_write_revision", None)
+        saved = await service.replay_legacy_turn(
+            project_id, data, request.state.project_write_revision
         )
     except ChatMessageConflictError:
         await require_editor(auth, credentials)

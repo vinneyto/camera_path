@@ -104,8 +104,8 @@ class ProjectRecord(Base):
     )
 
 
-class HermesChatTurnRecord(Base):
-    __tablename__ = "hermes_chat_turns"
+class LegacyChatTurnReceipt(Base):
+    __tablename__ = "legacy_chat_turn_receipts"
 
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
@@ -363,8 +363,6 @@ class CommentPinRecord(ProjectChildRecord, Base):
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )
-    # Changes across marker transitions; workers may have observations from a previous lifetime.
-    marker_epoch: Mapped[int] = mapped_column(Integer, server_default="0")
     scene_object_id: Mapped[str | None] = mapped_column(
         ForeignKey("scene_objects.id", ondelete="SET NULL"), index=True
     )
