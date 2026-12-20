@@ -2,7 +2,7 @@
 import { Slot } from "@camera-path/slots";
 
 import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
-import { useSceneModels } from "@camera-path/api/resources";
+import { useDisplayedSceneModels } from "@camera-path/api/resources/use-displayed-scene-models";
 import { useUserSettings } from "@camera-path/store";
 import {
   SceneSurfaceProvider,
@@ -38,13 +38,13 @@ export function SceneContents({
 }) {
   const camera = useThree((s) => s.camera);
   const lighting = selectSceneLighting(dark);
-  const sceneObjects = useSceneModels();
-  const hasCustomLighting = sceneObjects.data?.data.some(
+  const { objects, previewing } = useDisplayedSceneModels();
+  const hasCustomLighting = objects.some(
     (object) => object.visible && object.light,
   );
   const { gaussianDpr } = useUserSettings();
-  const interactive = useCameraState().cameraMode === "orbit";
-  const { canEdit } = useAuth();
+  const interactive = useCameraState().cameraMode === "orbit" && !previewing;
+  const canEdit = useAuth().canEdit && !previewing;
   const query = useCompiledTrajectoryQuery(useProjectId());
   const trajectory = query.data ?? null;
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
@@ -100,8 +100,8 @@ export function SceneContents({
       >
         <TrajectoryPoseProvider trajectory={trajectory}>
           <SceneFrameCapture />
-          <SceneHoverEffect />
-          <SceneSelectEffect />
+          {!previewing && <SceneHoverEffect />}
+          {!previewing && <SceneSelectEffect />}
           <Slot name="project.scene" />
           {!hasCustomLighting && (
             <>

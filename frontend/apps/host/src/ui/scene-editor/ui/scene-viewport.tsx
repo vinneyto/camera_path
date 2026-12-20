@@ -11,6 +11,7 @@ export function SceneViewport(props: SceneViewportProps) {
   return (
     <SceneViewportFrame
       available={available}
+      previewing={props.previewing}
       onScenePointerLeave={props.onScenePointerLeave}
       unavailableMessage="This renderer is unavailable in this browser"
       renderScene={(context) => (

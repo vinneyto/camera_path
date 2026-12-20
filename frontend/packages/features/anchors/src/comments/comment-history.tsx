@@ -8,10 +8,12 @@ export function CommentHistory({
   thread,
   editFirstNote,
   compact,
+  sceneEntry,
 }: {
   thread: CommentThread;
   editFirstNote?: (text: string) => ReactNode;
   compact?: boolean;
+  sceneEntry?: (messageId: string) => ReactNode;
 }) {
   const { userId } = useAuth();
   // A replay can confirm the current status before history contains a new reply.
@@ -72,6 +74,7 @@ export function CommentHistory({
                   className={`mt-2 max-w-full rounded object-contain ${compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"}`}
                 />
               )}
+              {sceneEntry?.(id)}
             </li>
           ),
         )}

@@ -12,6 +12,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useCameraState,
+  useCommentScenePreview,
   useEditorTool,
   usePlaybackState,
 } from "@camera-path/store";
@@ -45,7 +46,8 @@ export function AnchorsScene() {
   const hiddenAnchors = new Set(
     !anchorsNewer && pins?.status === 200 ? pins.data.map(({ id }) => id) : [],
   );
-  const { canEdit } = useAuth();
+  const previewing = Boolean(useCommentScenePreview());
+  const canEdit = useAuth().canEdit && !previewing;
   const { activeTool } = useEditorTool();
   const { referenceChatObject, hoverObject } = useEditorActions();
   const services = useSceneServices();

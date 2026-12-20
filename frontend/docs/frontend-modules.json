@@ -34,6 +34,7 @@
         "packages/actions/src/mutations/chat-agent/use-generation-placement-updates.ts",
         "packages/actions/src/mutations/chat-agent/use-send-chat-message.ts",
         "packages/actions/src/mutations/comment-pins/use-comment-pin-mutation.ts",
+        "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
         "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
         "packages/actions/src/mutations/depth-of-field/use-add-depth-of-field-keyframe.ts",
         "packages/actions/src/mutations/depth-of-field/use-create-depth-of-field-timeline.ts",
@@ -138,7 +139,7 @@
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 104,
+              "line": 112,
               "column": 20,
               "expression": "appendChatReference"
             }
@@ -288,7 +289,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 107,
+            "line": 115,
             "column": 5
           },
           "usages": [
@@ -312,7 +313,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 252,
+            "line": 260,
             "column": 5
           },
           "usages": [
@@ -330,7 +331,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 127,
+            "line": 135,
             "column": 5
           },
           "usages": [
@@ -366,7 +367,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 137,
+            "line": 145,
             "column": 5
           },
           "usages": [
@@ -390,7 +391,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 313,
+            "line": 321,
             "column": 5
           },
           "usages": [
@@ -408,7 +409,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 152,
+            "line": 160,
             "column": 5
           },
           "usages": [
@@ -432,7 +433,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 185,
+            "line": 193,
             "column": 5
           },
           "usages": [
@@ -462,7 +463,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 166,
+            "line": 174,
             "column": 5
           },
           "usages": [
@@ -480,7 +481,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 317,
+            "line": 325,
             "column": 5
           },
           "usages": [
@@ -498,7 +499,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 298,
+            "line": 306,
             "column": 5
           },
           "usages": [
@@ -697,6 +698,24 @@
           ]
         },
         {
+          "name": "refresh",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+            "line": 16,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+              "line": 33,
+              "column": 5,
+              "expression": "refresh"
+            }
+          ]
+        },
+        {
           "name": "release",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -816,31 +835,31 @@
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 149,
+              "line": 157,
               "column": 5,
               "expression": "selectSceneTarget"
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 157,
+              "line": 165,
               "column": 7,
               "expression": "selectSceneTarget"
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 209,
+              "line": 217,
               "column": 9,
               "expression": "selectSceneTarget"
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 243,
+              "line": 251,
               "column": 11,
               "expression": "selectSceneTarget"
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 253,
+              "line": 261,
               "column": 7,
               "expression": "selectSceneTarget"
             }
@@ -1329,6 +1348,12 @@
               "expression": "useProjectId()"
             },
             {
+              "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+              "line": 14,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "packages/actions/src/mutations/comment-pins/use-submit-comment-thread-message.ts",
               "line": 33,
               "column": 21,
@@ -1378,7 +1403,7 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/editor-store.ts",
-            "line": 12,
+            "line": 20,
             "column": 1
           },
           "statePaths": [
@@ -1408,7 +1433,7 @@
             },
             {
               "file": "packages/actions/src/create-editor-actions.ts",
-              "line": 242,
+              "line": 250,
               "column": 13,
               "expression": "store.getState().sceneInteraction.selectedTarget"
             }
@@ -1498,16 +1523,19 @@
         "packages/api/src/project/use-project-updates.ts",
         "packages/api/src/project/use-projects-query.ts",
         "packages/api/src/resources/index.ts",
+        "packages/api/src/resources/load-comment-scene-assets.ts",
         "packages/api/src/resources/parse-comment-event.ts",
         "packages/api/src/resources/subscribe-to-comment-events.ts",
         "packages/api/src/resources/use-aim-timeline.ts",
         "packages/api/src/resources/use-anchors.ts",
         "packages/api/src/resources/use-chat-history.ts",
         "packages/api/src/resources/use-comment-pins.ts",
+        "packages/api/src/resources/use-comment-scene-commits.ts",
         "packages/api/src/resources/use-comment-thread.ts",
         "packages/api/src/resources/use-comment-updates.ts",
         "packages/api/src/resources/use-compiled-trajectory-resource.ts",
         "packages/api/src/resources/use-depth-of-field-timeline.ts",
+        "packages/api/src/resources/use-displayed-scene-models.ts",
         "packages/api/src/resources/use-job-resource.ts",
         "packages/api/src/resources/use-jobs-catalog.ts",
         "packages/api/src/resources/use-library-asset-resource.ts",
@@ -1568,7 +1596,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7881,
+            "line": 7885,
             "column": 1
           },
           "usages": [
@@ -1592,7 +1620,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12106,
+            "line": 12110,
             "column": 1
           },
           "usages": [
@@ -1610,7 +1638,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16218,
+            "line": 16635,
             "column": 1
           },
           "usages": [
@@ -1634,7 +1662,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8250,
+            "line": 8254,
             "column": 1
           },
           "usages": [
@@ -1658,7 +1686,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4369,
+            "line": 4373,
             "column": 1
           },
           "usages": [
@@ -1676,7 +1704,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5957,
+            "line": 5961,
             "column": 1
           },
           "usages": [
@@ -1694,7 +1722,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9366,
+            "line": 9370,
             "column": 1
           },
           "usages": [
@@ -1718,7 +1746,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9735,
+            "line": 9739,
             "column": 1
           },
           "usages": [
@@ -1742,7 +1770,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6874,
+            "line": 6878,
             "column": 1
           },
           "usages": [
@@ -1760,7 +1788,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13826,
+            "line": 14243,
             "column": 1
           },
           "usages": [
@@ -1784,7 +1812,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16087,
+            "line": 16504,
             "column": 1
           },
           "usages": [
@@ -1808,7 +1836,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7124,
+            "line": 7128,
             "column": 1
           },
           "usages": [
@@ -1832,7 +1860,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10829,
+            "line": 10833,
             "column": 1
           },
           "usages": [
@@ -1856,7 +1884,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11322,
+            "line": 11326,
             "column": 1
           },
           "usages": [
@@ -1869,12 +1897,30 @@
           ]
         },
         {
+          "name": "useListCommentSceneCommits",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 12390,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-comment-scene-commits.ts",
+              "line": 12,
+              "column": 10,
+              "expression": "useListCommentSceneCommits<\n    ListCommentSceneCommitsQueryResult,\n    ApiError\n  >(projectId, pinId, {\n    query: {\n      // Private to the editor; also participates in project-revision catch-up.\n      meta: { commentThreadProjectId: projectId },\n      refetchOnMount: \"always\",\n      refetchOnWindowFocus: \"always\",\n      retry: false,\n    },\n  })"
+            }
+          ]
+        },
+        {
           "name": "useListJobs",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3982,
+            "line": 3986,
             "column": 1
           },
           "usages": [
@@ -1892,7 +1938,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5501,
+            "line": 5505,
             "column": 1
           },
           "usages": [
@@ -1910,7 +1956,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 13586,
+            "line": 14003,
             "column": 1
           },
           "usages": [
@@ -1928,7 +1974,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6511,
+            "line": 6515,
             "column": 1
           },
           "usages": [
@@ -1952,7 +1998,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14576,
+            "line": 14993,
             "column": 1
           },
           "usages": [
@@ -1960,7 +2006,7 @@
               "file": "packages/api/src/resources/use-scene-models.ts",
               "line": 5,
               "column": 17,
-              "expression": "useListSceneObjects(useProjectId(id))"
+              "expression": "useListSceneObjects(useProjectId(id), { query: { enabled } })"
             }
           ]
         },
@@ -1970,7 +2016,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15078,
+            "line": 15495,
             "column": 1
           },
           "usages": [
@@ -1985,6 +2031,24 @@
               "line": 6,
               "column": 17,
               "expression": "useListScenePoints(useProjectId(id))"
+            }
+          ]
+        },
+        {
+          "name": "useSceneModels",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-scene-models.ts",
+            "line": 4,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-displayed-scene-models.ts",
+              "line": 11,
+              "column": 17,
+              "expression": "useSceneModels()"
             }
           ]
         },
@@ -2004,6 +2068,25 @@
               "line": 10,
               "column": 19,
               "expression": "useAssetId(id)"
+            }
+          ]
+        },
+        {
+          "name": "useCommentScenePreview",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-comment-scene-preview.ts",
+            "line": 5,
+            "column": 1
+          },
+          "statePaths": ["commentScenePreview"],
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-displayed-scene-models.ts",
+              "line": 12,
+              "column": 19,
+              "expression": "useCommentScenePreview()"
             }
           ]
         },
@@ -2058,6 +2141,12 @@
             {
               "file": "packages/api/src/resources/use-comment-pins.ts",
               "line": 7,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
+              "file": "packages/api/src/resources/use-comment-scene-commits.ts",
+              "line": 11,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -2160,6 +2249,8 @@
         "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
+        "packages/features/anchors/src/comments/preview-comment-scene.ts",
+        "packages/features/anchors/src/comments/scene-comment-history.tsx",
         "packages/features/anchors/src/comments/use-comment-annotation.ts",
         "packages/features/anchors/src/comments/use-comment-submission.ts",
         "packages/features/anchors/src/constants.ts",
@@ -2209,7 +2300,7 @@
             {
               "name": "AnchorsScene",
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 30,
+              "line": 31,
               "column": 1
             }
           ],
@@ -2247,12 +2338,54 @@
       },
       "actions": [
         {
+          "name": "createEditorActions.closeCommentScenePreview",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 95,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 90,
+              "column": 7,
+              "expression": "closeCommentScenePreview"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 92,
+              "column": 6,
+              "expression": "closeCommentScenePreview"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 96,
+              "column": 18,
+              "expression": "closeCommentScenePreview"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 97,
+              "column": 15,
+              "expression": "closeCommentScenePreview"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 103,
+              "column": 5,
+              "expression": "closeCommentScenePreview"
+            }
+          ]
+        },
+        {
           "name": "createEditorActions.closeDeletedDesktopComment",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 252,
+            "line": 260,
             "column": 5
           },
           "usages": [
@@ -2270,7 +2403,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 238,
+            "line": 246,
             "column": 5
           },
           "usages": [
@@ -2300,7 +2433,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 283,
+            "line": 291,
             "column": 5
           },
           "usages": [
@@ -2336,7 +2469,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 257,
+            "line": 265,
             "column": 5
           },
           "usages": [
@@ -2354,7 +2487,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 289,
+            "line": 297,
             "column": 5
           },
           "usages": [
@@ -2372,7 +2505,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 137,
+            "line": 145,
             "column": 5
           },
           "usages": [
@@ -2402,13 +2535,13 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 178,
+              "line": 180,
               "column": 33,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 181,
+              "line": 183,
               "column": 31,
               "expression": "hoverObject"
             }
@@ -2420,13 +2553,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 101,
+            "line": 109,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 170,
+              "line": 172,
               "column": 33,
               "expression": "referenceChatObject"
             }
@@ -2438,7 +2571,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 207,
+            "line": 215,
             "column": 5
           },
           "usages": [
@@ -2456,7 +2589,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 272,
+            "line": 280,
             "column": 5
           },
           "usages": [
@@ -2480,7 +2613,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 185,
+            "line": 193,
             "column": 5
           },
           "usages": [
@@ -2504,7 +2637,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 232,
+            "line": 240,
             "column": 5
           },
           "usages": [
@@ -2517,12 +2650,72 @@
           ]
         },
         {
+          "name": "createEditorActions.showCommentScenePreview",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-editor-actions.ts",
+            "line": 93,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 158,
+              "column": 7,
+              "expression": "showCommentScenePreview"
+            }
+          ]
+        },
+        {
+          "name": "refresh",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+            "line": 33,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 143,
+              "column": 15,
+              "expression": "refresh"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 178,
+              "column": 13,
+              "expression": "refresh"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 190,
+              "column": 15,
+              "expression": "refresh"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 215,
+              "column": 15,
+              "expression": "refresh"
+            },
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 353,
+              "column": 37,
+              "expression": "refresh"
+            }
+          ]
+        },
+        {
           "name": "selectSceneTarget",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 149,
+            "line": 157,
             "column": 5
           },
           "usages": [
@@ -2531,6 +2724,24 @@
               "line": 101,
               "column": 21,
               "expression": "selectSceneTarget"
+            }
+          ]
+        },
+        {
+          "name": "useCommentSceneRestore.restore",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+            "line": 34,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 176,
+              "column": 13,
+              "expression": "restore"
             }
           ]
         },
@@ -2570,9 +2781,27 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 53,
+              "line": 55,
               "column": 19,
               "expression": "useCommentPinMutation"
+            }
+          ]
+        },
+        {
+          "name": "useCommentSceneRestore",
+          "kind": "hook",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/mutations/comment-pins/use-comment-scene-restore.ts",
+            "line": 12,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 52,
+              "column": 32,
+              "expression": "useCommentSceneRestore"
             }
           ]
         },
@@ -2606,7 +2835,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 54,
+              "line": 56,
               "column": 20,
               "expression": "useDeleteAnchorMutation"
             }
@@ -2622,6 +2851,12 @@
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 44,
+              "column": 5,
+              "expression": "useEditorActions"
+            },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
               "line": 39,
@@ -2654,7 +2889,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 50,
+              "line": 52,
               "column": 48,
               "expression": "useEditorActions"
             },
@@ -2696,7 +2931,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 54,
+              "line": 56,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             }
@@ -2752,7 +2987,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 31,
+              "line": 32,
               "column": 17,
               "expression": "useAnchors()"
             },
@@ -2776,7 +3011,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-history.tsx",
-              "line": 16,
+              "line": 18,
               "column": 22,
               "expression": "useAuth()"
             },
@@ -2800,7 +3035,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 46,
+              "line": 47,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -2812,8 +3047,8 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 48,
-              "column": 23,
+              "line": 50,
+              "column": 19,
               "expression": "useAuth()"
             },
             {
@@ -2835,6 +3070,12 @@
           },
           "usages": [
             {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 51,
+              "column": 16,
+              "expression": "useCommentPins(commits.length > 1)"
+            },
+            {
               "file": "packages/features/anchors/src/desktop/desktop-comment-overlay.tsx",
               "line": 60,
               "column": 16,
@@ -2848,7 +3089,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 52,
+              "line": 54,
               "column": 16,
               "expression": "useCommentPins(true)"
             },
@@ -2860,9 +3101,27 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 35,
+              "line": 36,
               "column": 16,
               "expression": "useCommentPins(orbit && !playing)"
+            }
+          ]
+        },
+        {
+          "name": "useCommentSceneCommits",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-comment-scene-commits.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 45,
+              "column": 24,
+              "expression": "useCommentSceneCommits(pin)"
             }
           ]
         },
@@ -2878,13 +3137,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 47,
+              "line": 48,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 65,
+              "line": 67,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             }
@@ -2919,8 +3178,14 @@
           },
           "usages": [
             {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 50,
+              "column": 17,
+              "expression": "useSceneModels(undefined, commits.length > 1)"
+            },
+            {
               "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
-              "line": 51,
+              "line": 53,
               "column": 18,
               "expression": "useSceneModels()"
             }
@@ -2963,7 +3228,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 32,
+              "line": 33,
               "column": 26,
               "expression": "useCameraState()"
             },
@@ -2972,6 +3237,43 @@
               "line": 9,
               "column": 16,
               "expression": "useCameraState()"
+            }
+          ]
+        },
+        {
+          "name": "useCommentScenePreview",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-comment-scene-preview.ts",
+            "line": 5,
+            "column": 1
+          },
+          "statePaths": ["commentScenePreview"],
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 42,
+              "column": 19,
+              "expression": "useCommentScenePreview()"
+            },
+            {
+              "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
+              "line": 49,
+              "column": 30,
+              "expression": "useCommentScenePreview()"
+            },
+            {
+              "file": "packages/features/anchors/src/mobile/mobile-point-sheet.tsx",
+              "line": 48,
+              "column": 30,
+              "expression": "useCommentScenePreview()"
+            },
+            {
+              "file": "packages/features/anchors/src/scene/scene.tsx",
+              "line": 49,
+              "column": 30,
+              "expression": "useCommentScenePreview()"
             }
           ]
         },
@@ -3072,7 +3374,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 49,
+              "line": 51,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -3158,7 +3460,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 33,
+              "line": 34,
               "column": 23,
               "expression": "usePlaybackState()"
             }
@@ -3175,6 +3477,12 @@
           },
           "statePaths": [],
           "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/scene-comment-history.tsx",
+              "line": 41,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
             {
               "file": "packages/features/anchors/src/ports/use-generating-anchors.ts",
               "line": 7,
@@ -3659,7 +3967,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 166,
+            "line": 174,
             "column": 5
           },
           "usages": [
@@ -3911,7 +4219,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 95,
+            "line": 103,
             "column": 5
           },
           "usages": [
@@ -3929,7 +4237,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 93,
+            "line": 101,
             "column": 5
           },
           "usages": [
@@ -3947,7 +4255,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 101,
+            "line": 109,
             "column": 5
           },
           "usages": [
@@ -4644,7 +4952,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1629,
+            "line": 1633,
             "column": 1
           },
           "usages": [
@@ -4662,7 +4970,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 242,
+            "line": 246,
             "column": 1
           },
           "usages": [
@@ -5314,7 +5622,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 313,
+            "line": 321,
             "column": 5
           },
           "usages": [
@@ -5356,7 +5664,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 152,
+            "line": 160,
             "column": 5
           },
           "usages": [
@@ -5380,7 +5688,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 317,
+            "line": 325,
             "column": 5
           },
           "usages": [
@@ -5428,7 +5736,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 327,
+            "line": 335,
             "column": 5
           },
           "usages": [
@@ -5745,7 +6053,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6874,
+            "line": 6878,
             "column": 1
           },
           "usages": [
@@ -6153,7 +6461,7 @@
             {
               "name": "SceneModels",
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 38,
+              "line": 36,
               "column": 1
             },
             {
@@ -6222,7 +6530,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 152,
+            "line": 160,
             "column": 5
           },
           "usages": [
@@ -6240,7 +6548,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 133,
+            "line": 141,
             "column": 5
           },
           "usages": [
@@ -6372,7 +6680,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 59,
+              "line": 60,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             },
@@ -6426,7 +6734,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 60,
+              "line": 61,
               "column": 21,
               "expression": "useSceneObjectTransform"
             }
@@ -6464,7 +6772,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 47,
+              "line": 48,
               "column": 19,
               "expression": "useAuth()"
             },
@@ -6485,6 +6793,30 @@
               "line": 14,
               "column": 23,
               "expression": "useAuth()"
+            }
+          ]
+        },
+        {
+          "name": "useDisplayedSceneModels",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-displayed-scene-models.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/scene-models/src/scene/scene-lights.tsx",
+              "line": 6,
+              "column": 23,
+              "expression": "useDisplayedSceneModels()"
+            },
+            {
+              "file": "packages/features/scene-models/src/scene/scene.tsx",
+              "line": 41,
+              "column": 7,
+              "expression": "useDisplayedSceneModels()"
             }
           ]
         },
@@ -6535,20 +6867,8 @@
               "expression": "useSceneModels(projectId)"
             },
             {
-              "file": "packages/features/scene-models/src/scene/scene-lights.tsx",
-              "line": 6,
-              "column": 17,
-              "expression": "useSceneModels()"
-            },
-            {
               "file": "packages/features/scene-models/src/scene/scene-skybox.tsx",
               "line": 7,
-              "column": 17,
-              "expression": "useSceneModels()"
-            },
-            {
-              "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 39,
               "column": 17,
               "expression": "useSceneModels()"
             },
@@ -6579,7 +6899,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 48,
+              "line": 49,
               "column": 16,
               "expression": "useCameraState()"
             },
@@ -6610,7 +6930,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 49,
+              "line": 50,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -6641,7 +6961,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 51,
+              "line": 52,
               "column": 23,
               "expression": "usePlaybackState()"
             }
@@ -7168,13 +7488,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 137,
+            "line": 145,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
-              "line": 17,
+              "line": 20,
               "column": 34,
               "expression": "actions.hoverObject"
             },
@@ -7192,7 +7512,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 101,
+            "line": 109,
             "column": 5
           },
           "usages": [
@@ -7210,7 +7530,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 152,
+            "line": 160,
             "column": 5
           },
           "usages": [
@@ -7402,7 +7722,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-editor-actions.ts",
-            "line": 149,
+            "line": 157,
             "column": 5
           },
           "usages": [
@@ -7426,7 +7746,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/scene-viewport-container.tsx",
-              "line": 11,
+              "line": 13,
               "column": 19,
               "expression": "useEditorActions"
             },
@@ -7525,7 +7845,7 @@
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
               "line": 47,
-              "column": 23,
+              "column": 19,
               "expression": "useAuth()"
             },
             {
@@ -7548,7 +7868,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 35,
+              "line": 36,
               "column": 3,
               "expression": "useCommentUpdates(\n    project?.id === projectId ? project.id : undefined,\n    commentEventsOrigin,\n  )"
             }
@@ -7566,7 +7886,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 32,
+              "line": 33,
               "column": 27,
               "expression": "useCompiledTrajectoryQuery(projectId)"
             },
@@ -7593,6 +7913,24 @@
               "line": 13,
               "column": 17,
               "expression": "useCompiledTrajectoryResource()"
+            }
+          ]
+        },
+        {
+          "name": "useDisplayedSceneModels",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-displayed-scene-models.ts",
+            "line": 10,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
+              "line": 41,
+              "column": 35,
+              "expression": "useDisplayedSceneModels()"
             }
           ]
         },
@@ -7626,7 +7964,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 31,
+              "line": 32,
               "column": 24,
               "expression": "useProjectQuery(projectId)"
             }
@@ -7644,7 +7982,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 34,
+              "line": 35,
               "column": 3,
               "expression": "useProjectUpdates(projectId, project !== undefined)"
             }
@@ -7660,12 +7998,6 @@
             "column": 1
           },
           "usages": [
-            {
-              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 41,
-              "column": 24,
-              "expression": "useSceneModels()"
-            },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
               "line": 18,
@@ -7702,6 +8034,37 @@
               "line": 19,
               "column": 26,
               "expression": "useCameraState()"
+            }
+          ]
+        },
+        {
+          "name": "useCommentScenePreview",
+          "kind": "store-hook",
+          "package": "@camera-path/store",
+          "definition": {
+            "file": "packages/store/src/use-comment-scene-preview.ts",
+            "line": 5,
+            "column": 1
+          },
+          "statePaths": ["commentScenePreview"],
+          "usages": [
+            {
+              "file": "apps/host/src/ui/commands/workspace-commands.tsx",
+              "line": 12,
+              "column": 7,
+              "expression": "useCommentScenePreview()"
+            },
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/project-scene.tsx",
+              "line": 16,
+              "column": 30,
+              "expression": "useCommentScenePreview()"
+            },
+            {
+              "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
+              "line": 30,
+              "column": 30,
+              "expression": "useCommentScenePreview()"
             }
           ]
         },
@@ -7860,7 +8223,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
-              "line": 30,
+              "line": 31,
               "column": 60,
               "expression": "useUserSettings()"
             },
@@ -8109,7 +8472,7 @@
           "package": "@camera-path/store",
           "definition": {
             "file": "packages/store/src/editor-store.ts",
-            "line": 12,
+            "line": 20,
             "column": 1
           },
           "statePaths": [
@@ -8176,6 +8539,7 @@
         "packages/store/src/store-provider.tsx",
         "packages/store/src/use-camera-state.ts",
         "packages/store/src/use-chat-composer-state.ts",
+        "packages/store/src/use-comment-scene-preview.ts",
         "packages/store/src/use-desktop-comment-panel-side.ts",
         "packages/store/src/use-desktop-comment-selection.ts",
         "packages/store/src/use-editor-tool.ts",
@@ -8220,6 +8584,7 @@
           "statePaths": [
             "camera",
             "chatComposer",
+            "commentScenePreview",
             "desktopCommentDraft",
             "desktopCommentPanelSide",
             "mobilePointSelection",
@@ -8241,6 +8606,12 @@
               "line": 5,
               "column": 10,
               "expression": "useEditorStore((state) => state.chatComposer)"
+            },
+            {
+              "file": "packages/store/src/use-comment-scene-preview.ts",
+              "line": 6,
+              "column": 10,
+              "expression": "useEditorStore((state) => state.commentScenePreview)"
             },
             {
               "file": "packages/store/src/use-desktop-comment-panel-side.ts",

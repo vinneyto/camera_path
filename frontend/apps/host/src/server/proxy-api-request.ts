@@ -140,7 +140,9 @@ export async function proxyApiRequest(
           const url = new URL(value);
           if (
             url.origin === backend.origin &&
-            /^\/api\/v1\/library\/[^/]+\/content$/.test(url.pathname)
+            /^\/api\/v1\/library\/[^/]+(?:\/files\/[^/]+)?\/content$/.test(
+              url.pathname,
+            )
           ) {
             return url.pathname + url.search;
           }

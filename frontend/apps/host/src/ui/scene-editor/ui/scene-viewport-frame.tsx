@@ -11,6 +11,7 @@ const DARK_BACKGROUND = [12 / 255, 16 / 255, 23 / 255, 1] as const;
 const LIGHT_BACKGROUND = [235 / 255, 233 / 255, 229 / 255, 1] as const;
 export function SceneViewportFrame({
   available,
+  previewing,
   renderScene,
   unavailableMessage = "This renderer is unavailable in this browser",
   onScenePointerLeave,
@@ -23,7 +24,7 @@ export function SceneViewportFrame({
     >
       <ViewportProvider>
         {available && (
-          <SceneInputSurface>
+          <SceneInputSurface inert={previewing}>
             {renderScene({
               background: dark ? DARK_BACKGROUND : LIGHT_BACKGROUND,
               dark,
@@ -40,6 +41,7 @@ export function SceneViewportFrame({
           <div
             role="group"
             aria-label="Scene controls"
+            inert={previewing}
             className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col group-has-[[data-scene-annotation]]/viewport:invisible"
             style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
           >

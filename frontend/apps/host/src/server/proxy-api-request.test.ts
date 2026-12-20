@@ -128,6 +128,11 @@ it("routes local content URLs through the proxy and leaves signed S3 URLs direct
       {
         upload_url: `${backend}/api/v1/library/a/content`,
         download_url: "https://bucket.s3.amazonaws.com/a?signature=abc",
+        files: [
+          {
+            download_url: `${backend}/api/v1/library/a/files/secondary/content`,
+          },
+        ],
       },
     ]),
   );
@@ -138,6 +143,7 @@ it("routes local content URLs through the proxy and leaves signed S3 URLs direct
     {
       upload_url: "/api/v1/library/a/content",
       download_url: "https://bucket.s3.amazonaws.com/a?signature=abc",
+      files: [{ download_url: "/api/v1/library/a/files/secondary/content" }],
     },
   ]);
 });

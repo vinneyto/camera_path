@@ -1,8 +1,8 @@
 "use client";
-import { useSceneModels } from "@camera-path/api/resources";
+import { useDisplayedSceneModels } from "@camera-path/api/resources/use-displayed-scene-models";
 import { SceneLightsContent } from "./scene-lights-content";
 
 export function SceneLights() {
-  const scene = useSceneModels();
-  return <SceneLightsContent objects={scene.data?.data ?? []} />;
+  const { objects } = useDisplayedSceneModels();
+  return <SceneLightsContent objects={objects} />;
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useSceneModels } from "@camera-path/api/resources";
+import { useDisplayedSceneModels } from "@camera-path/api/resources/use-displayed-scene-models";
 import {
   useCameraState,
   useEditorTool,
@@ -18,7 +18,6 @@ import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-s
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import {
   Suspense,
@@ -34,17 +33,19 @@ import { SceneClouds } from "./scene-clouds";
 import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
-const EMPTY: SceneObject[] = [];
 export function SceneModels() {
-  const query = useSceneModels();
-  const sceneObjects = query.data?.data ?? EMPTY;
+  const {
+    scene: query,
+    objects: sceneObjects,
+    previewing,
+  } = useDisplayedSceneModels();
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
     () => sceneObjects.filter((object) => !object.light && !object.skybox),
     [sceneObjects],
   );
-  const canEdit = useAuth().canEdit;
+  const canEdit = useAuth().canEdit && !previewing;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
   const mobile = useMobileScene();
@@ -88,6 +89,7 @@ export function SceneModels() {
   const frameInitial = useEffectEvent(() => {
     if (
       !query.isSuccess ||
+      previewing ||
       mode !== "orbit" ||
       interrupted.current ||
       framed.current
@@ -133,7 +135,7 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision],
+    [clouds, mode, previewing, query.isSuccess, revision],
   );
   useEffect(() => {
     const ids = clouds.map((c) => c.id);
@@ -184,16 +186,20 @@ export function SceneModels() {
     <>
       <SceneClouds
         clouds={clouds}
-        transformInteraction={transform}
+        readOnly={previewing}
+        transformInteraction={previewing ? undefined : transform}
         transformEditable={
           canEdit &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
         preview={canEdit && mode === "orbit" ? placement.preview : null}
-        placed={placement.placed}
-        resourceKeyForCloud={placement.resourceKeyForCloud}
+        placed={previewing ? null : placement.placed}
+        resourceKeyForCloud={
+          previewing ? () => undefined : placement.resourceKeyForCloud
+        }
         interactive={
+          !previewing &&
           mode === "orbit" &&
           (canPickMobilePoint ||
             canPickDesktopComment ||
@@ -238,14 +244,15 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
-      {((canEdit && mode === "orbit" && placement.preview) ||
-        placement.placed) && (
-        <Suspense fallback={null}>
-          <SurfaceTargetRing
-            position={(placement.placed ?? placement.preview)!.hit.position}
-          />
-        </Suspense>
-      )}
+      {!previewing &&
+        ((canEdit && mode === "orbit" && placement.preview) ||
+          placement.placed) && (
+          <Suspense fallback={null}>
+            <SurfaceTargetRing
+              position={(placement.placed ?? placement.preview)!.hit.position}
+            />
+          </Suspense>
+        )}
     </>
   );
 }

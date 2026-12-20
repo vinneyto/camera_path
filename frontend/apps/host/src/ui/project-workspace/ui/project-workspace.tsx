@@ -10,7 +10,7 @@ import {
 } from "@camera-path/api/project";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useCommentUpdates } from "@camera-path/api/resources/use-comment-updates";
-import { useUserSettings } from "@camera-path/store";
+import { useCommentScenePreview, useUserSettings } from "@camera-path/store";
 
 import { ProjectHeader } from "@host/ui/project-workspace/ui/project-header";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
@@ -27,6 +27,7 @@ export function ProjectWorkspace({
   commentEventsOrigin,
 }: ProjectWorkspaceProps) {
   useClearSceneSelectionOnEscape();
+  const previewing = Boolean(useCommentScenePreview());
   const { webGpuTileRenderer, loading: settingsLoading } = useUserSettings();
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);
@@ -79,7 +80,7 @@ export function ProjectWorkspace({
           bottomOverlayHeight={bottomOverlayHeight}
         />
       </div>
-      <div data-project-sidebar className="contents">
+      <div data-project-sidebar className="contents" inert={previewing}>
         <Slot name="project.sidebar" />
       </div>
     </main>

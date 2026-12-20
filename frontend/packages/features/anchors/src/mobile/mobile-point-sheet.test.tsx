@@ -77,6 +77,11 @@ vi.mock("@camera-path/api/resources/use-comment-thread", () => ({
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit: state.canEdit }),
 }));
+vi.mock("@camera-path/store", () => ({ useCommentScenePreview: () => null }));
+vi.mock("../comments/scene-comment-history", async () => ({
+  SceneCommentHistory: (await import("../comments/comment-history"))
+    .CommentHistory,
+}));
 vi.mock("@camera-path/api/resources", () => ({
   useSceneModels: () => ({ data: { data: [{ id: "model", name: "Chair" }] } }),
 }));

@@ -1,4 +1,4 @@
-import type { EditorStoreApi } from "@camera-path/store";
+import type { CommentScenePreview, EditorStoreApi } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
@@ -90,6 +90,14 @@ export function createEditorActions(store: EditorStoreApi) {
   }
   return {
     captureDeferredObjectSelection,
+    showCommentScenePreview: (preview: CommentScenePreview) =>
+      store.setState({ commentScenePreview: preview }),
+    closeCommentScenePreview: (owner: string) =>
+      store.setState((state) =>
+        state.commentScenePreview?.owner === owner
+          ? { commentScenePreview: null }
+          : state,
+      ),
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>
