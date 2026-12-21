@@ -82,7 +82,7 @@ export function createCommentSceneApply(
           outcome === "applied"
             ? { kind: "applied", text: "Scene proposal applied." }
             : {
-                kind: "rejected",
+                kind: "not-applied",
                 text: "The proposal was not applied. Start a fresh review.",
               },
         );
@@ -148,6 +148,7 @@ export function createCommentSceneApply(
               kind: "rejected",
               text: `${error.message} The proposal was not applied. Start a fresh review.`,
               conflict: error.status === 409,
+              pair: { etag: pair.etag, revision: pair.revision },
             });
             return;
           }

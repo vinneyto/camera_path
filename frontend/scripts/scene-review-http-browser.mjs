@@ -57,6 +57,7 @@ const mobile = layout === "mobile";
 const holdAsset = Promise.withResolvers();
 const assetRequested = Promise.withResolvers();
 const holdMesh = Promise.withResolvers();
+const holdStaleRefresh = Promise.withResolvers();
 const attempts = [];
 const deletes = [];
 const unexpectedWrites = [];
@@ -116,6 +117,12 @@ try {
       await holdAsset.promise;
     }
     if (path === meshPath) await holdMesh.promise;
+    if (
+      attempts[0]?.status === 409 &&
+      request.method() === "GET" &&
+      path.startsWith(`${projectPath}/`)
+    )
+      await holdStaleRefresh.promise;
     if (request.method() === "GET" && path.endsWith("/scene-diff"))
       proposalReads.push(path);
     const expire =
@@ -197,6 +204,7 @@ try {
   const interact = (locator) => (mobile ? locator.tap() : locator.click());
   const button = (name) => page.getByRole("button", { name, exact: true });
   const primary = button("Open comment: Review this cube");
+  const primaryDot = primary.locator("[data-comment-conflict]");
   const other = button("Open comment: Unrelated pin");
   const conflicted = button("Open comment: Conflicted pin");
   const dot = conflicted.locator("[data-comment-conflict]");
@@ -235,13 +243,95 @@ try {
   }
   await before.waitFor();
   await apply.waitFor();
+  const comparison = page.getByRole("group", { name: "Scene comparison" });
+  const sheet = page.getByRole("dialog", { name: "Comment pin" });
+  const timeline = page.locator("[data-project-timeline]");
+  await page
+    .getByRole("slider", { name: "Playback position" })
+    .waitFor({ state: "attached" });
+  if (mobile) await sheet.waitFor();
+  const checkGeometry = async () => {
+    if (mobile) {
+      // Measure the settled dock, not the sheet sliding in from below the
+      // viewport or the old comparison position before ResizeObserver fires.
+      await page.waitForFunction(() => {
+        const sheet = document.querySelector(".mobile-point-sheet");
+        const controls = document.querySelector(
+          '[aria-label="Scene comparison"]',
+        );
+        const timeline = document.querySelector("[data-project-timeline]");
+        if (!sheet || !controls || !timeline) return false;
+        const dock = sheet.getBoundingClientRect();
+        const gap =
+          Math.min(dock.top, timeline.getBoundingClientRect().top) -
+          controls.getBoundingClientRect().bottom;
+        return (
+          Math.abs(dock.bottom - document.documentElement.clientHeight) < 1 &&
+          Math.abs(gap - 12) < 1
+        );
+      });
+    }
+    assert.equal(await comparison.count(), 1);
+    assert.equal(
+      await comparison.evaluate((el) => !!el.closest("[role=dialog]")),
+      false,
+    );
+    const bounds = await comparison.boundingBox();
+    const track = await timeline.boundingBox();
+    const view = await canvas.boundingBox();
+    const sheetBounds = mobile ? await sheet.boundingBox() : null;
+    assert.ok(track.height > 0);
+    assert.ok(
+      Math.abs(bounds.x + bounds.width / 2 - (view.x + view.width / 2)) <= 1,
+    );
+    assert.ok(
+      bounds.y + bounds.height + 8 <= track.y,
+      JSON.stringify({ bounds, track }),
+    );
+    if (mobile) {
+      assert.ok(sheetBounds);
+      assert.ok(
+        bounds.y + bounds.height + 8 <= sheetBounds.y,
+        JSON.stringify({ bounds, sheetBounds }),
+      );
+    }
+    for (const control of [before, after]) {
+      assert.equal(
+        await control.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return el.contains(
+            document.elementFromPoint(x + width / 2, y + height / 2),
+          );
+        }),
+        true,
+      );
+    }
+    console.log(
+      `${layout}: comparison=${JSON.stringify(bounds)}; timeline=${JSON.stringify(track)}; sheet=${JSON.stringify(sheetBounds)}`,
+    );
+  };
+  await checkGeometry();
+  if (mobile) {
+    await page.setViewportSize({ width: 393, height: 620 });
+    await checkGeometry();
+    await page.setViewportSize({ width: 393, height: 852 });
+    await checkGeometry();
+  }
   assert.equal(await after.getAttribute("aria-pressed"), "true");
   assert.equal(await apply.isDisabled(), true);
   holdMesh.resolve();
   await ready();
   const afterImage = await canvas.screenshot();
   const camera = (await frame()).camera;
-  await interact(before);
+  if (mobile) await interact(before);
+  else {
+    await before.focus();
+    await before.press("Enter");
+    assert.equal(
+      await before.evaluate((el) => el === document.activeElement),
+      true,
+    );
+  }
   await expectFrame(0, true, false);
   assert.equal(await apply.isDisabled(), true);
   assert.deepEqual((await frame()).camera, camera);
@@ -306,15 +396,25 @@ try {
     await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
     assert.equal(proposalReads.length, readsBeforeRetry + 1);
   } else {
-    await page
+    const rejected = page
       .getByRole("alert")
-      .filter({ hasText: /Conflict:.*not applied/i })
-      .waitFor();
+      .filter({ hasText: /Conflict:.*not applied/i });
+    await rejected.waitFor();
+    await primaryDot.waitFor({ state: "attached" });
+    assert.equal(await apply.isDisabled(), true);
     assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
     assert.equal((await (await read(scenePath)).json())[0].position[0], 0);
+    holdStaleRefresh.resolve();
     await page.waitForFunction(
       (tag) => window.readReviewFrame().revision === Number(tag.slice(1, -1)),
       interveningEtag,
+    );
+    await ready();
+    await primaryDot.waitFor({ state: "detached" });
+    assert.equal(await rejected.count(), 0);
+    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+    console.log(
+      "desktop: real 409 prompt and red dot present for the rejected pair, clear on eligible refresh with no additional POST",
     );
     await save();
     await retry.waitFor();
@@ -414,6 +514,7 @@ try {
 } finally {
   holdAsset.resolve();
   holdMesh.resolve();
+  holdStaleRefresh.resolve();
   for (const context of browser?.contexts() ?? []) {
     for (const page of context.pages())
       await page.unrouteAll({ behavior: "ignoreErrors" });

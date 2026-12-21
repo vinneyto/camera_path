@@ -85,11 +85,19 @@ export function MobilePointSheet({
       ? pins.data.data.find((item) => item.id === pinId)
       : undefined;
   const pin = missing ? undefined : (thread?.pin ?? publicPin);
+  const canCompare =
+    canEdit && canReview && !!pin && !drawing && editDraft === null;
+  const comparisonDisabled =
+    busy ||
+    annotation.capturing ||
+    Boolean(annotation.error) ||
+    Boolean(submission.attempt?.pending);
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
     MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT[selection.kind],
     onFrameChange,
+    canCompare ? (comparisonDisabled ? "disabled" : "enabled") : undefined,
   );
   const model = models.data?.data.find((item) => item.id === surface?.modelId);
   const fallback = model?.primitive
@@ -318,13 +326,7 @@ export function MobilePointSheet({
             editDraft === null && (
               <CommentSceneReviewButton
                 selection={selection}
-                layout="mobile"
-                disabled={
-                  busy ||
-                  annotation.capturing ||
-                  Boolean(annotation.error) ||
-                  Boolean(submission.attempt?.pending)
-                }
+                disabled={comparisonDisabled}
               />
             )}
           {canEdit && (

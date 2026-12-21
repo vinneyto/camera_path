@@ -21,6 +21,8 @@ capture = test_comment_annotations.capture
 @pytest.mark.parametrize("layout", ["desktop", "mobile"])
 def test_scene_review_browser_http(editor, layout, capture):
     p = editor.project(f"Review {layout}")
+    anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
+    p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
     model = p.mutate(
         "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube","color":"#ce4841"}'}
     ).json()

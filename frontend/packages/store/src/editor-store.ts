@@ -36,6 +36,7 @@ export type CommentSceneProposalStatus = { revision: number } & (
   | { state: "canonical-conflict" | "preview-conflict"; reason: string }
 );
 export type PendingScenePreview = Readonly<{
+  etag: string;
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
@@ -52,12 +53,19 @@ export type SceneReview = Readonly<{
   /** This presentation reached the renderer after required assets were ready. */
   rendered: boolean;
 }>;
-export type SceneReviewNotice = Readonly<{
-  kind: "pending" | "uncertain" | "applied" | "rejected" | "review";
-  text: string;
-  pinId?: string;
-  conflict?: boolean;
-}>;
+export type SceneReviewNotice = Readonly<
+  {
+    text: string;
+    pinId?: string;
+  } & (
+    | { kind: "pending" | "uncertain" | "applied" | "not-applied" | "review" }
+    | {
+        kind: "rejected";
+        conflict: boolean;
+        pair: { etag: string; revision: number };
+      }
+  )
+>;
 export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;

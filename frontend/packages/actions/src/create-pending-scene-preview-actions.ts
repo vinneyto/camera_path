@@ -84,8 +84,16 @@ export function createPendingScenePreviewActions(
           },
         ).before
       : combined.after;
+    const notice = store.getState().sceneReviewNotice;
+    const staleRejection =
+      notice?.kind === "rejected" &&
+      notice.pinId &&
+      (notice.pair.etag !== base.etag ||
+        status.get(notice.pinId)?.revision !== notice.pair.revision);
     store.setState({
+      ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
+        etag: base.etag,
         presentation: { objects },
         status,
         before: effectiveBefore,

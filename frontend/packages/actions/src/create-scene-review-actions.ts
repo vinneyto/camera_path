@@ -320,13 +320,30 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         () => !!pending.getPendingReviewedPair(presentation, selection),
       );
       const notice = store.getState().sceneReviewNotice;
-      if (access.isCurrent() && notice?.pinId === pair.pinId && notice.conflict)
+      if (
+        access.isCurrent() &&
+        notice?.kind === "rejected" &&
+        notice.conflict &&
+        notice.pinId === pair.pinId &&
+        notice.pair.etag === pair.etag &&
+        notice.pair.revision === pair.revision
+      )
         pending.recordPendingApplyConflict(pair, notice.text);
     },
-    reportPendingApplyCheck(pinId: string, text: string, conflict: boolean) {
+    reportPendingApplyCheck(
+      { pinId, etag, revision }: ReviewedScenePair,
+      text: string,
+      conflict: boolean,
+    ) {
       if (!apply.isBlocked())
         store.setState({
-          sceneReviewNotice: { pinId, conflict, kind: "rejected", text },
+          sceneReviewNotice: {
+            pinId,
+            conflict,
+            kind: "rejected",
+            text,
+            pair: { etag, revision },
+          },
         });
     },
     async dispatchSceneReviewApply(

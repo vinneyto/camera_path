@@ -14,18 +14,15 @@ import {
   ConfirmationDialog,
   CONTEXT_MENU_Z_INDEX,
 } from "@camera-path/ui-kit";
-import { SceneComparison } from "@camera-path/ui-kit/scene-comparison";
 import { useRef, useState } from "react";
 
 type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
 
 export function CommentSceneReviewButton({
   selection,
-  layout,
   disabled,
 }: {
   selection: Selection;
-  layout: "desktop" | "mobile";
   disabled: boolean;
 }) {
   const actions = useEditorActions();
@@ -49,37 +46,45 @@ export function CommentSceneReviewButton({
     notice?.kind === "pending" ||
     notice?.kind === "uncertain";
   const included = status?.state === "included";
-  const ready = included && !!preview?.rendered && !preview.before && !blocked;
   const conflict = status && status.state !== "included" ? status.reason : null;
   const rejection =
-    notice?.kind === "rejected" && notice.pinId === selection.id
+    notice?.kind === "rejected" &&
+    notice.pinId === selection.id &&
+    (!preview ||
+      (notice.pair.etag === preview.etag &&
+        notice.pair.revision === status?.revision))
       ? notice
       : null;
-  if (!status && !rejection && layout !== "mobile") return null;
+  const outcome =
+    notice?.kind === "not-applied" && notice.pinId === selection.id
+      ? notice
+      : null;
+  const ready =
+    included &&
+    !!preview?.rendered &&
+    !preview.before &&
+    !blocked &&
+    !rejection?.conflict;
+  if (!status && !rejection && !outcome) return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
-      {layout === "mobile" && (
-        <div className="flex w-full justify-center">
-          <SceneComparison
-            before={preview?.before === selection}
-            disabled={blocked || !included}
-            onChange={(side) =>
-              actions.setPendingScenePreviewSide(selection, side)
-            }
-          />
-        </div>
-      )}
       {conflict && !rejection?.conflict && (
         <p role="status" className="w-full text-xs text-destructive">
           <strong>Conflict:</strong> {conflict}
         </p>
       )}
-      {rejection && (
+      {(rejection || outcome) && (
         <div className="flex w-full items-center gap-2">
-          <p role="alert" className="text-xs text-destructive">
-            {rejection.conflict ? "Conflict: " : ""}
-            {rejection.text}
-          </p>
+          {rejection ? (
+            <p role="alert" className="text-xs text-destructive">
+              {rejection.conflict ? "Conflict: " : ""}
+              {rejection.text}
+            </p>
+          ) : (
+            <p role="status" className="text-xs text-muted-foreground">
+              {outcome?.text}
+            </p>
+          )}
           <Button
             type="button"
             size="sm"

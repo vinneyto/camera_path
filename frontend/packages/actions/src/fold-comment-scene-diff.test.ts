@@ -246,6 +246,130 @@ const create = (object_id: string): CommentSceneDiff["operations"][number] => ({
 });
 
 describe("combined pending comment scene diffs", () => {
+  it("keeps a later independent write to the same panorama slot", () => {
+    const set = {
+      op: "set_skybox",
+      object_id: skybox,
+      asset: { asset_id: png.id, file_id: "png" },
+    } as const;
+    const result = composeCommentSceneDiffs(
+      "project",
+      [],
+      [
+        draft("a", { ...set, visible: false }),
+        draft("b", { ...set, visible: true }),
+      ],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.after).toMatchObject([
+      { id: skybox, skybox: true, visible: true },
+    ]);
+    expect(result.before).toEqual(result.after);
+  });
+
+  it("does not redirect a later edit or parent link to a previous placement with the same ID", () => {
+    const child = { ...original, id: newModel };
+    const replace = draft(
+      "a",
+      { op: "delete_model", object_id: parent },
+      create(parent),
+    );
+    const attachAndMove = draft(
+      "b",
+      {
+        op: "update_model",
+        object_id: parent,
+        changes: { name: "renamed replacement" },
+      },
+      {
+        op: "update_model",
+        object_id: child.id,
+        changes: { parent_id: parent },
+      },
+      {
+        op: "update_model",
+        object_id: child.id,
+        changes: { position: [9, 0, 0] },
+      },
+    );
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original, child],
+      [replace, attachAndMove],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.after).toMatchObject([
+      { id: child.id, parent_id: parent, position: [9, 0, 0] },
+      { id: parent, name: "renamed replacement" },
+    ]);
+    expect(result.before).toMatchObject([
+      { id: parent, name: "base" },
+      { id: child.id, parent_id: null, position: [9, 0, 0] },
+    ]);
+  });
+
+  it("keeps C's unrelated move in Before when only C's delete depends on B", () => {
+    const child: SceneObject = {
+      ...original,
+      id: newModel,
+      position: [0, 0, 0],
+    };
+    const independent: SceneObject = {
+      ...original,
+      id: light,
+      position: [0, 0, 0],
+    };
+    const saved = [original, child, independent];
+    const attach = draft("a", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { parent_id: parent },
+    });
+    const detach = draft("b", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { parent_id: null },
+    });
+    const removeAndMove = draft(
+      "c",
+      { op: "delete_model", object_id: parent },
+      {
+        op: "update_model",
+        object_id: independent.id,
+        changes: { position: [9, 0, 0] },
+      },
+    );
+    const rejected = draft("d", {
+      op: "update_model",
+      object_id: parent,
+      changes: { name: "must not resurrect" },
+    });
+    const result = composeCommentSceneDiffs(
+      "project",
+      saved,
+      [attach, detach, removeAndMove, rejected],
+      assets,
+      { beforePinId: "b" },
+    );
+    expect([...result.status.values()].map(({ state }) => state)).toEqual([
+      "included",
+      "included",
+      "included",
+      "preview-conflict",
+    ]);
+    expect(result.after).toMatchObject([
+      { id: child.id, parent_id: null },
+      { id: independent.id, position: [9, 0, 0] },
+    ]);
+    expect(result.before).toMatchObject([
+      { id: parent, name: "base" },
+      { id: child.id, parent_id: parent },
+      { id: independent.id, position: [9, 0, 0] },
+    ]);
+  });
+
   it("replays stable pin order; Before removes only the selected accepted proposal", () => {
     const saved = Object.freeze([Object.freeze(original)]);
     const selection = draft("b", create(newModel));

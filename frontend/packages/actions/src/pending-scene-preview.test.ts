@@ -1,8 +1,9 @@
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { createEditorStore } from "@camera-path/store";
 import type { CommentSceneProposal } from "@camera-path/types/api";
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
 
 const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
@@ -23,7 +24,7 @@ const proposal = (
   ],
 });
 
-it("composes before selection, compares just the selected proposal, and rejects retired frames", () => {
+it("composes before selection, compares just the selected proposal, and rejects retired frames", async () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   const client = new QueryClient();
@@ -93,11 +94,27 @@ it("composes before selection, compares just the selected proposal, and rejects 
     selection,
   )!;
   expect(pair.objects.map(({ name }) => name)).toEqual(["a"]);
-  actions.recordPendingApplyConflict(pair, "Rejected by the server");
+  const send = vi.fn(async () => {
+    throw new ApiError("Rejected by the server", 409);
+  });
+  const recover = vi.fn();
+  await actions.dispatchPendingSceneApply(
+    preview().presentation,
+    selection,
+    send,
+    recover,
+    access,
+  );
   publish(compatible);
   expect(preview().status.get("a")).toMatchObject({
     state: "canonical-conflict",
-    reason: "Rejected by the server",
+    reason: expect.stringMatching(/^Rejected by the server/),
+  });
+  expect(store.getState().sceneReviewNotice).toMatchObject({
+    kind: "rejected",
+    conflict: true,
+    pinId: "a",
+    pair: { etag: '"7"', revision: 1 },
   });
   expect(preview().presentation.objects.map(({ name }) => name)).toEqual(["b"]);
   publish(
@@ -109,6 +126,13 @@ it("composes before selection, compares just the selected proposal, and rejects 
     state: "included",
     revision: 2,
   });
+  expect(store.getState().sceneReviewNotice).toBeNull();
+  actions.recordSceneReviewFrame(preview().presentation, true);
+  expect(
+    actions.getPendingReviewedPair(preview().presentation, selection)?.revision,
+  ).toBe(2);
+  expect(send).toHaveBeenCalledOnce();
+  expect(recover).not.toHaveBeenCalled();
   client.setQueryData(editorSessionQueryKey, {
     user_id: "another",
     username: "another",

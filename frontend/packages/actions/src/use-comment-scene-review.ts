@@ -175,7 +175,7 @@ export function useCommentSceneReview() {
     function rejected(text: string, conflict: boolean) {
       if (legacy) actions.setSceneReviewNotice(legacy.intent, text);
       else if (pair) {
-        actions.reportPendingApplyCheck(pair.pinId, text, conflict);
+        actions.reportPendingApplyCheck(pair, text, conflict);
         void refreshPending();
       }
     }

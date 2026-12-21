@@ -29,8 +29,8 @@ Run from the repository root with the locked frontend, backend, and CLI
 dependencies and a Playwright Chromium installed:
 
 ```bash
-CP_TEST_REVIEW_HTTP=1 backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
-CP_TEST_REVIEW_HTTP=1 CP_REVIEW_RENDERER=webgpu backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+CP_TEST_REVIEW_HTTP=1 integration/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+CP_TEST_REVIEW_HTTP=1 CP_REVIEW_RENDERER=webgpu integration/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
 ```
 
 Set `CP_EDITOR_CHROMIUM_PATH` to an installed Chromium executable if the
@@ -48,7 +48,9 @@ the default browser, set `CP_EDITOR_CHROMIUM_PATH` to an explicitly installed
 Chromium executable and record its version with the result.
 
 Desktop tests an intervening real scene write and a `409` on the exact stale
-pair. It then drops the next Apply before forwarding, verifies the unchanged
+pair. It holds the browser refresh to inspect the rejection and red dot, then
+checks both disappear when the new pair becomes eligible without another POST.
+It then drops the next Apply before forwarding, verifies the unchanged
 pair stays fenced, and advances the canonical revision through independent HTTP.
 A GET-only refresh clears the fence, allowing another thread to be reviewed and
 the originating proposal to be explicitly reviewed and applied at the new
@@ -64,6 +66,11 @@ per-pin Before/After on one canvas, held Library metadata and GLB bytes, no
 automatic writes, and header deletion of a pending proposal after Apply. Reload
 and independent scene, pin-list, exact proposal and attachment reads check the
 result. The desktop guest does not fetch or render private draft data.
+
+Both layouts mount a measured, nonzero timeline backed by a saved trajectory.
+The single comparison group stays centered above it, and on touch above the
+portaled sheet (including when the viewport shrinks). The test checks button
+hit targets and exercises touch taps and desktop keyboard focus.
 
 ## Reviewed revision boundary
 

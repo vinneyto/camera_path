@@ -2,8 +2,10 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { usePointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useDesktopCommentSelection,
+  useMobilePointSelection,
   useProjectId,
   useCameraState,
   usePlaybackState,
@@ -14,7 +16,7 @@ import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice
 import type { SceneReview } from "@camera-path/store/editor-store";
 import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { SceneComparison } from "@camera-path/ui-kit/scene-comparison";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export function SceneReviewControls({
   review,
@@ -31,6 +33,8 @@ export function SceneReviewControls({
   const projectId = useProjectId();
   const { canEdit } = useAuth();
   const mobile = useMobileScene();
+  const point = useMobilePointSelection();
+  const pointFrame = usePointFrame();
   const desktop = useDesktopCommentSelection();
   const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
@@ -38,6 +42,32 @@ export function SceneReviewControls({
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const intent = review?.intent;
+  const target = mobile ? point : desktop;
+  const selection = target?.kind === "comment" ? target : null;
+  const pointComparison = mobile ? pointFrame?.comparison : undefined;
+  const canShow =
+    canEdit && (!!review || (!!selection && (!mobile || !!pointComparison)));
+  const sheetTop = mobile ? pointFrame?.bottom : undefined;
+  const controlsRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    const viewport = controls?.parentElement;
+    if (!controls || !viewport || sheetTop === undefined) return;
+    const measure = () => {
+      const { bottom } = viewport.getBoundingClientRect();
+      controls.style.setProperty(
+        "--scene-point-sheet-inset",
+        `${Math.max(0, bottom - sheetTop)}px`,
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    measure();
+    return () => {
+      observer.disconnect();
+      controls.style.removeProperty("--scene-point-sheet-inset");
+    };
+  }, [canShow, sheetTop]);
   useEffect(() => {
     if (!intent) return;
     function escape(event: KeyboardEvent) {
@@ -57,7 +87,6 @@ export function SceneReviewControls({
     return () => document.removeEventListener("keydown", escape);
   }, [intent, endSceneReview]);
   if (!canEdit) return null;
-  const selection = !mobile && desktop?.kind === "comment" ? desktop : null;
   const busy = notice?.kind === "pending" || notice?.kind === "uncertain";
   // Rejections are rendered only on the originating pin. Recovery must still
   // be reachable after a successful but ambiguously acknowledged Apply hides it.
@@ -65,9 +94,10 @@ export function SceneReviewControls({
     notice && (busy || notice.kind === "applied" || !notice.pinId);
   return (
     <>
-      {(selection || review) && (
+      {canShow && (
         <div
-          className="absolute bottom-[calc(var(--project-timeline-inset,0px)+var(--spacing)*3)] left-1/2 flex -translate-x-1/2 items-center gap-1 group-has-[[data-scene-annotation]]/viewport:invisible"
+          ref={controlsRef}
+          className="absolute bottom-[calc(max(var(--project-timeline-inset,0px),var(--scene-point-sheet-inset,0px))+var(--spacing)*3)] left-1/2 flex -translate-x-1/2 items-center gap-1 group-has-[[data-scene-annotation]]/viewport:invisible"
           style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
         >
           {review ? (
@@ -100,6 +130,7 @@ export function SceneReviewControls({
                 before={preview?.before === selection}
                 disabled={
                   busy ||
+                  pointComparison === "disabled" ||
                   playing ||
                   cameraMode !== "orbit" ||
                   activeTool !== null ||

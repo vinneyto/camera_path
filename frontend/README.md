@@ -26,8 +26,12 @@ pin-ID order. This changes rendering, not the saved scene. Each proposal is
 included or skipped as a whole; a skipped proposal shows **Conflict** in its
 thread and a red dot on its pin. Guests never fetch pending proposals.
 
-Open a saved pin to compare just that pin's change. **Before** removes only its
-contribution from the compatible set; closing the thread restores **After**.
+Open a saved pin to compare just that pin's change. **Before** omits its
+contribution from the compatible set. If another accepted operation depends on
+it (for example, deleting a parent after the selected change moves its child),
+Before skips that operation but keeps unrelated edits from the same proposal.
+This never changes After or revives a rejected proposal. Closing the thread
+restores **After**.
 Ordinary geometry tools and comment screenshots use the saved scene. **Apply**
 in the thread saves only that pin's reviewed change and keeps the thread and
 files. It requires fresh matching scene/proposal revisions and a rendered After

@@ -36,13 +36,13 @@ export function composeCommentSceneDiffs(
 
   function tryFold(
     scene: readonly SceneObject[],
-    proposal: CommentSceneProposal,
+    operations: CommentSceneProposal["operations"],
   ) {
     try {
       return foldCommentSceneDiff(
         projectId,
         scene,
-        proposal.operations,
+        operations,
         assets,
         pinLinks,
       );
@@ -53,7 +53,7 @@ export function composeCommentSceneDiffs(
 
   for (const proposal of pending) {
     const { pin_id, revision } = proposal;
-    const standalone = tryFold(canonical, proposal);
+    const standalone = tryFold(canonical, proposal.operations);
     if (typeof standalone === "string") {
       status.set(pin_id, {
         state: "canonical-conflict",
@@ -63,7 +63,7 @@ export function composeCommentSceneDiffs(
       continue;
     }
     const combined =
-      after === canonical ? standalone : tryFold(after, proposal);
+      after === canonical ? standalone : tryFold(after, proposal.operations);
     if (typeof combined === "string") {
       status.set(pin_id, {
         state: "preview-conflict",
@@ -82,14 +82,50 @@ export function composeCommentSceneDiffs(
     beforePinId !== undefined &&
     status.get(beforePinId)?.state === "included"
   ) {
-    // Compare the same accepted set, not a new contest in which a rejected
-    // proposal can replace the selected one. A remaining dependency that no
-    // longer folds is omitted atomically without changing After's statuses.
+    // Replay only operations already admitted to After. In this counterfactual
+    // a dependent operation may no longer fit, but the rest of its draft still
+    // contributes. Track object lifetimes so a skipped delete/create cannot
+    // redirect a later edit or parent link to a different object with that ID.
     before = canonical;
+    const afterIds = new Map(canonical.map(({ id }) => [id, 0]));
+    const beforeIds = new Map(afterIds);
+    let incarnation = 0;
     for (const proposal of accepted) {
-      if (proposal.pin_id === beforePinId) continue;
-      const remaining = tryFold(before, proposal);
-      if (typeof remaining !== "string") before = remaining;
+      for (const operation of proposal.operations) {
+        const id = operation.object_id;
+        const target = afterIds.get(id);
+        const parent =
+          operation.op === "create_model"
+            ? operation.data.parent_id
+            : operation.op === "update_model"
+              ? operation.changes.parent_id
+              : null;
+        // Setting the panorama names the same singleton slot whether or not a
+        // previous proposal created it. The fold still checks its exact ID.
+        const setsSkybox = operation.op === "set_skybox" && !!operation.asset;
+        const creates =
+          operation.op === "create_model" ||
+          operation.op === "create_light" ||
+          (setsSkybox && target === undefined);
+        const removes =
+          operation.op === "delete_model" ||
+          operation.op === "delete_light" ||
+          (operation.op === "set_skybox" && !operation.asset);
+        if (creates) afterIds.set(id, ++incarnation);
+        if (removes) afterIds.delete(id);
+        if (
+          proposal.pin_id === beforePinId ||
+          (!setsSkybox && beforeIds.get(id) !== target) ||
+          (parent && beforeIds.get(parent) !== afterIds.get(parent))
+        )
+          continue;
+        const remaining = tryFold(before, [operation]);
+        if (typeof remaining === "string") continue;
+        before = remaining;
+        if (creates) beforeIds.set(id, incarnation);
+        else if (setsSkybox && target !== undefined) beforeIds.set(id, target);
+        if (removes) beforeIds.delete(id);
+      }
     }
   }
   return { before, after, status };
