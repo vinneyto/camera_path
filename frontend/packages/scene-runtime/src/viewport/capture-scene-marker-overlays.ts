@@ -8,11 +8,17 @@ export function captureSceneMarkerOverlays(
   const view = canvas.ownerDocument.defaultView;
   const bounds = canvas.getBoundingClientRect();
   if (!scope || !view || bounds.width <= 0 || bounds.height <= 0) return [];
+  const desktopLayer = scope.parentElement?.querySelector(
+    ":scope > [data-desktop-marker-layer]",
+  );
 
   const entries: { overlay: CapturedMarkerOverlay; order: number }[] = [];
-  for (const marker of scope.querySelectorAll<HTMLElement>(
-    "[data-scene-marker]",
-  )) {
+  const markers = [
+    ...scope.querySelectorAll<HTMLElement>("[data-scene-marker]"),
+    ...(desktopLayer?.querySelectorAll<HTMLElement>("[data-scene-marker]") ??
+      []),
+  ];
+  for (const marker of markers) {
     if (
       marker.getClientRects().length === 0 ||
       view.getComputedStyle(marker).visibility !== "visible" ||
@@ -66,7 +72,7 @@ export function captureSceneMarkerOverlays(
     let order = 0;
     for (
       let ancestor = marker.parentElement;
-      ancestor && ancestor !== scope;
+      ancestor && ancestor !== scope && ancestor !== desktopLayer;
       ancestor = ancestor.parentElement
     ) {
       const z = Number.parseInt(view.getComputedStyle(ancestor).zIndex, 10);

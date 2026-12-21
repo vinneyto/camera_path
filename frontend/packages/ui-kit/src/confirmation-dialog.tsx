@@ -14,6 +14,7 @@ interface ConfirmationDialogProps {
   confirmLabel?: string;
   confirmVariant?: "destructive-outline";
   pending?: boolean;
+  pendingLabel?: string;
   error?: string;
   onConfirm: () => void;
   returnFocusRef?: RefObject<HTMLElement | null>;
@@ -29,6 +30,7 @@ export function ConfirmationDialog({
   confirmLabel = "Confirm",
   confirmVariant,
   pending = false,
+  pendingLabel = "Deleting…",
   error,
   onConfirm,
   returnFocusRef,
@@ -88,7 +90,7 @@ export function ConfirmationDialog({
               onClick={onConfirm}
               type="button"
             >
-              {pending ? "Deleting…" : confirmLabel}
+              {pending ? pendingLabel : confirmLabel}
             </Button>
           </div>
         </AlertDialog.Content>

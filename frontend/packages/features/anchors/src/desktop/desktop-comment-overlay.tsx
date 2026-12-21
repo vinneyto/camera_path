@@ -9,6 +9,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import {
+  useCommentScenePreview,
   useDesktopCommentPanelSide,
   useDesktopCommentSelection,
 } from "@camera-path/store";
@@ -28,6 +29,7 @@ export function DesktopCommentOverlay() {
   const { canEdit, userId } = useAuth();
   const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
+  const restoring = useCommentScenePreview()?.restoring;
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
     selection?.kind === "comment" ? selection.id : undefined,
@@ -38,6 +40,7 @@ export function DesktopCommentOverlay() {
     completeDesktopComment,
     selectDesktopComment,
     setDesktopCommentPanelSide,
+    isCommentScenePreviewActive,
   } = useEditorActions();
   const committedSelection = useRef(selection);
   const completedDraftPin = useRef<string | undefined>(undefined);
@@ -60,7 +63,8 @@ export function DesktopCommentOverlay() {
   });
   const deleting = useRef(false);
   const pins = useCommentPins(!mobile && selection?.kind === "comment");
-  const available = !mobile && (selection?.kind !== "surface" || canEdit);
+  const available =
+    (!mobile || restoring) && (selection?.kind !== "surface" || canEdit);
   useEffect(() => {
     if (!available && selection) closeDesktopComment(selection);
   }, [available, closeDesktopComment, selection]);
@@ -101,7 +105,8 @@ export function DesktopCommentOverlay() {
       ? pins.data.data.find((item) => item.id === selection.id)
       : undefined;
   function deletePin() {
-    if (!canEdit || !pin || deleting.current) return;
+    if (!canEdit || !pin || deleting.current || isCommentScenePreviewActive())
+      return;
     // Guard even clicks delivered before the disabled state has rendered.
     deleting.current = true;
     deletion.mutate(

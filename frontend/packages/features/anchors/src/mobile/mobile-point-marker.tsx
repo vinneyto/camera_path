@@ -4,7 +4,13 @@ import { useEditorActions } from "@camera-path/actions";
 import { useSceneInteraction } from "@camera-path/store";
 import { Html } from "@react-three/drei";
 import { MapPin } from "lucide-react";
-import { useEffect, useId, type PointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  type ComponentProps,
+  type PointerEvent,
+  type RefObject,
+} from "react";
 import type { CommentThreadStatus } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
@@ -25,6 +31,7 @@ export function MobilePointMarker({
   onOpen,
   commentId,
   buttonId,
+  portal,
   selected,
   workflowStatus,
   dragPointer,
@@ -35,6 +42,7 @@ export function MobilePointMarker({
   onOpen?: () => void;
   commentId?: string;
   buttonId?: string;
+  portal?: RefObject<HTMLElement | null>;
   selected?: boolean;
   workflowStatus?: CommentThreadStatus;
   dragPointer?: MarkerPointerProps;
@@ -66,6 +74,8 @@ export function MobilePointMarker({
   return (
     <Html
       position={position}
+      // Drei's implementation accepts an unmounted ref and falls back to the canvas.
+      portal={portal as ComponentProps<typeof Html>["portal"]}
       center
       zIndexRange={ANCHOR_ICON_Z_INDEX_RANGE}
       style={{ pointerEvents: onOpen ? "auto" : "none" }}

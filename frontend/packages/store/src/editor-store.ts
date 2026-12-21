@@ -9,6 +9,15 @@ import type {
   SceneSelectionTarget,
 } from "@camera-path/types/editor-state";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { SceneObject } from "@camera-path/types/api";
+
+export interface CommentScenePreview {
+  restoring?: boolean;
+  owner: string;
+  etag: string;
+  objects: SceneObject[];
+}
+
 export interface EditorState {
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
@@ -20,6 +29,7 @@ export interface EditorState {
   > | null;
   desktopCommentPanelSide: DesktopCommentPanelSide;
   chatComposer: { message: string };
+  commentScenePreview: CommentScenePreview | null;
   sceneInteraction: {
     hoveredObjectId: string | null;
     selectedTarget: SceneSelectionTarget | null;
@@ -37,6 +47,7 @@ export function createEditorStore(): EditorStoreApi {
     desktopCommentDraft: null,
     desktopCommentPanelSide: "left",
     chatComposer: { message: "" },
+    commentScenePreview: null,
     sceneInteraction: {
       hoveredObjectId: null,
       selectedTarget: null,

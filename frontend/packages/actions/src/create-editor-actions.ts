@@ -1,4 +1,4 @@
-import type { EditorStoreApi } from "@camera-path/store";
+import type { CommentScenePreview, EditorStoreApi } from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
@@ -24,6 +24,7 @@ export function createEditorActions(store: EditorStoreApi) {
   }) {
     store.setState((state) => {
       const current = state.sceneInteraction.selectedTarget;
+      if (state.commentScenePreview?.restoring) return state;
       if (
         ifCurrentTarget &&
         (current?.kind !== ifCurrentTarget.kind ||
@@ -32,7 +33,8 @@ export function createEditorActions(store: EditorStoreApi) {
         return state;
       if (
         target?.kind === "comment" &&
-        ((state.tool.activeTool !== null &&
+        ((!state.commentScenePreview &&
+          state.tool.activeTool !== null &&
           state.tool.activeTool !== "comment") ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing)
@@ -42,6 +44,9 @@ export function createEditorActions(store: EditorStoreApi) {
       if (same && (!target || !state.desktopCommentDraft)) return state;
       return {
         sceneInteraction: { ...state.sceneInteraction, selectedTarget: target },
+        ...(!same && state.commentScenePreview && current?.kind === "comment"
+          ? { commentScenePreview: null }
+          : {}),
         ...(target ? { desktopCommentDraft: null } : {}),
         ...(!same && target?.kind === "object" && name
           ? {
@@ -90,6 +95,29 @@ export function createEditorActions(store: EditorStoreApi) {
   }
   return {
     captureDeferredObjectSelection,
+    isCommentScenePreviewActive: () =>
+      Boolean(store.getState().commentScenePreview),
+    showCommentScenePreview: (preview: CommentScenePreview) =>
+      store.setState(({ tool }) => ({
+        commentScenePreview: preview,
+        ...(tool.activeTool === "comment" || tool.activeTool === "anchor-height"
+          ? { tool: { ...tool, activeTool: null } }
+          : {}),
+      })),
+    setCommentSceneRestoring: (owner: string, restoring: boolean) => {
+      const { commentScenePreview } = store.getState();
+      if (commentScenePreview?.owner !== owner) return false;
+      store.setState({
+        commentScenePreview: { ...commentScenePreview, restoring },
+      });
+      return true;
+    },
+    closeCommentScenePreview: (owner: string) =>
+      store.setState((state) =>
+        state.commentScenePreview?.owner === owner
+          ? { commentScenePreview: null }
+          : state,
+      ),
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>
@@ -183,27 +211,33 @@ export function createEditorActions(store: EditorStoreApi) {
           : {}),
       })),
     setActiveTool: (activeTool: EditorTool | null) =>
-      store.setState((state) => ({
-        tool: {
-          activeTool,
-          pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
-        },
-        mobilePointSelection: null,
-        ...(activeTool &&
-        activeTool !== "comment" &&
-        activeTool !== "anchor-height"
-          ? {
-              desktopCommentDraft: null,
-              sceneInteraction: {
-                ...state.sceneInteraction,
-                selectedTarget:
-                  state.sceneInteraction.selectedTarget?.kind === "comment"
-                    ? null
-                    : state.sceneInteraction.selectedTarget,
-              },
-            }
-          : {}),
-      })),
+      store.setState((state) => {
+        // The placement shortcut clears its tool on unmount; that must not
+        // dismiss the mobile sheet that just entered preview.
+        if (state.commentScenePreview) return state;
+        return {
+          tool: {
+            activeTool,
+            pendingCloud:
+              activeTool === "cloud" ? state.tool.pendingCloud : null,
+          },
+          mobilePointSelection: null,
+          ...(activeTool &&
+          activeTool !== "comment" &&
+          activeTool !== "anchor-height"
+            ? {
+                desktopCommentDraft: null,
+                sceneInteraction: {
+                  ...state.sceneInteraction,
+                  selectedTarget:
+                    state.sceneInteraction.selectedTarget?.kind === "comment"
+                      ? null
+                      : state.sceneInteraction.selectedTarget,
+                },
+              }
+            : {}),
+        };
+      }),
     selectDesktopComment: (selection: DesktopCommentSelection) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
@@ -211,6 +245,7 @@ export function createEditorActions(store: EditorStoreApi) {
       }
       store.setState((state) => {
         if (
+          state.commentScenePreview ||
           state.tool.activeTool !== "comment" ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
@@ -272,6 +307,7 @@ export function createEditorActions(store: EditorStoreApi) {
     selectMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) => {
         if (
+          state.commentScenePreview ||
           state.tool.activeTool !== null ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
@@ -282,8 +318,9 @@ export function createEditorActions(store: EditorStoreApi) {
       }),
     closeMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) =>
-        state.mobilePointSelection === selection
-          ? { mobilePointSelection: null }
+        state.mobilePointSelection === selection &&
+        !state.commentScenePreview?.restoring
+          ? { mobilePointSelection: null, commentScenePreview: null }
           : state,
       ),
     completeMobileComment: (

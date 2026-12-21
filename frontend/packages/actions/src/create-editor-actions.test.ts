@@ -27,6 +27,28 @@ it("isolates two projects and guards against stale pointer-out clearing another 
     widget: "position",
   });
 });
+it("keeps the mobile sheet selected while preview disables the placement shortcut", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const pin = { kind: "comment", id: "pin" } as const;
+  const other = { kind: "comment", id: "other" } as const;
+  actions.selectMobilePoint(pin);
+  actions.showCommentScenePreview({
+    owner: "thread",
+    etag: '"4"',
+    objects: [],
+  });
+  actions.setActiveTool(null); // The shortcut's unmount cleanup.
+  actions.setActiveTool("comment"); // A stale shortcut before cleanup.
+  actions.selectMobilePoint(other);
+  expect(store.getState().tool.activeTool).toBeNull();
+  expect(store.getState().mobilePointSelection).toBe(pin);
+  actions.closeMobilePoint(pin);
+  expect(store.getState().commentScenePreview).toBeNull();
+  actions.selectMobilePoint(other);
+  expect(store.getState().mobilePointSelection).toBe(other);
+});
+
 it("cancels pending placement when entering trajectory camera mode", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);

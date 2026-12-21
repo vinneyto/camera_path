@@ -5,8 +5,10 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useDesktopMarkerLayer } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useCameraState,
+  useCommentScenePreview,
   useDesktopCommentSelection,
   useEditorTool,
   usePlaybackState,
@@ -25,6 +27,8 @@ export function DesktopCommentsScene({
 }) {
   const mobile = useMobileScene();
   const { canEdit } = useAuth();
+  const scenePreview = useCommentScenePreview();
+  const markerLayer = useDesktopMarkerLayer();
   const { cameraMode } = useCameraState();
   const { playing } = usePlaybackState();
   const { activeTool } = useEditorTool();
@@ -35,6 +39,7 @@ export function DesktopCommentsScene({
   const preview = useDesktopCommentPlacement(
     show &&
       canEdit &&
+      !scenePreview &&
       activeTool === "comment" &&
       selection?.kind !== "surface",
     selectDesktopComment,
@@ -47,9 +52,11 @@ export function DesktopCommentsScene({
     ? [...savedPins.filter(({ id }) => id !== pendingPin.id), pendingPin]
     : savedPins;
   const canOpenPin =
-    activeTool === null ||
-    activeTool === "comment" ||
-    activeTool === "anchor-height";
+    !scenePreview?.restoring &&
+    (Boolean(scenePreview) ||
+      activeTool === null ||
+      activeTool === "comment" ||
+      activeTool === "anchor-height");
   return (
     <>
       {preview && (
@@ -71,6 +78,7 @@ export function DesktopCommentsScene({
             key={pin.id}
             commentId={pin.id}
             buttonId={`desktop-comment-pin-${pin.id}`}
+            portal={markerLayer}
             position={
               drag?.preview?.id === pin.id
                 ? drag.preview.position
@@ -80,7 +88,7 @@ export function DesktopCommentsScene({
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              canEdit
+              canEdit && !scenePreview
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

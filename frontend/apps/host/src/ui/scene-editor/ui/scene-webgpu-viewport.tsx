@@ -9,6 +9,7 @@ export function SceneWebGpuViewport(props: SceneViewportProps) {
   return (
     <SceneViewportFrame
       available={available}
+      previewing={props.previewing}
       onScenePointerLeave={props.onScenePointerLeave}
       unavailableMessage="WebGPU is unavailable in this browser"
       renderScene={(context) => (

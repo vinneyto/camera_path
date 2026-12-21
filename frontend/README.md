@@ -73,6 +73,39 @@ passed through by image Compose). The frontend setting is one exact origin,
 with no trailing slash. Vercel and ordinary Next dev do not tunnel that upgrade;
 leave it unset there. Comment REST and project SSE keep their existing routes.
 
+### Scene commit history
+
+In an editor's open comment thread, a scene commit is shown next to the exact
+result message returned by the API. Existing plain replies are unchanged. The
+latest retained commit is marked **Current**; earlier retained commits are
+**Applied** and can be previewed. Use **Previous**, **Next**, or an inline
+**Preview** button. **Return to current**, closing the thread, or selecting a
+different saved pin on desktop ends preview. On mobile, close the sheet first.
+
+Preview uses a private copy of the canonical scene object list at the same
+project ETag as the active thread's history and pin snapshot. It applies only
+that thread's newer commits' inverses (newest commit first, using each inverse
+array in its original order). Both directions start from the canonical scene.
+The regular model and lighting renderers display that copy; scene editing,
+commands, and capturing a comment screenshot are disabled until preview ends.
+Only current models can complete the editor’s initial camera framing.
+Library references resolve by asset **and** file ID, never by the primary file
+default. A changed project revision invalidates the preview.
+
+**Restore this commit** lists the exact newer same-thread commits it will
+discards. It sends one restore request with the reviewed ETag, then checks the
+canonical scene, thread, and history at the restored revision or newer. The
+snapshot stays read-only until those reads agree with a valid restore receipt.
+If a later restore has already removed the selected commit, the editor shows
+the newer saved scene and says that the original restore was superseded. If the
+server acknowledges the restore but a read fails, **Retry refresh** only repeats
+the reads. Restore does not delete messages or attachments. A stale restore
+requires a new preview and confirmation. Preview can check objects, hierarchy,
+the public pin list, and Library files; the server additionally checks archived
+or suspended comment links invisible to the browser. A preview is not a guarantee
+that restore will succeed. If an older backend returns `404` to the optional
+history read, the ordinary transcript and composer still work.
+
 ## LiDAR data path
 
 Both viewport renderers capture six floating-point depth faces at the trajectory sensor pose.

@@ -20,8 +20,10 @@ const fixtures = vi.hoisted(() => ({
   pins: [] as CommentPin[],
   revision: 1,
   mobile: false,
+  previewing: false,
   state: {} as Record<string, unknown>,
   mutateAsync: vi.fn(),
+  deleteAnchor: vi.fn(),
   setActiveTool: vi.fn(),
   closeDeletedDesktopComment: vi.fn(),
   activate: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock("@react-three/drei", () => ({
 }));
 vi.mock("@camera-path/actions", () => ({
   useEditorActions: () => ({
+    isCommentScenePreviewActive: () => fixtures.previewing,
     setActiveTool: fixtures.setActiveTool,
     closeDeletedDesktopComment: fixtures.closeDeletedDesktopComment,
     selectSceneTarget: fixtures.activate,
@@ -51,13 +54,14 @@ vi.mock("@camera-path/actions", () => ({
     hoverObject: fixtures.hoverObject,
   }),
   useConvertSceneMarker: () => ({ mutateAsync: fixtures.mutateAsync }),
-  useDeleteAnchorMutation: () => ({ mutate: vi.fn() }),
+  useDeleteAnchorMutation: () => ({ mutate: fixtures.deleteAnchor }),
 }));
 vi.mock("@camera-path/store", () => ({
   useCameraState: () => ({ cameraMode: "orbit" }),
   usePlaybackState: () => ({ playing: false }),
   useEditorTool: () => ({ activeTool: null }),
   useDesktopCommentSelection: () => null,
+  useCommentScenePreview: () => (fixtures.previewing ? {} : null),
   useMobilePointSelection: () => null,
   useSceneInteraction: () => ({ hoveredObjectId: null }),
 }));
@@ -87,6 +91,7 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 }));
 vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", () => ({
   useViewportServices: () => fixtures.viewport,
+  useDesktopMarkerLayer: () => undefined,
 }));
 vi.mock("@camera-path/scene-runtime/viewport/scene-services-provider", () => ({
   useSceneServices: () => fixtures.services,
@@ -142,6 +147,7 @@ afterEach(() => {
 });
 
 function setup(source: "comment" | "anchor", mobile: boolean) {
+  fixtures.previewing = false;
   fixtures.anchors = source === "anchor" ? [anchor] : [];
   fixtures.pins = source === "comment" ? [pin] : [];
   fixtures.mobile = mobile;
@@ -187,6 +193,30 @@ function setup(source: "comment" | "anchor", mobile: boolean) {
   const glyphs = () => scene.container.querySelectorAll("[data-marker-glyph]");
   return { button, scene, send, glyphs, confirmation };
 }
+
+it("rejects a stale anchor menu callback during preview and allows a new menu on exit", () => {
+  const { button, scene } = setup("anchor", false);
+  fireEvent.contextMenu(button);
+  const [item] = fixtures.viewport.openMenu.mock.lastCall![0];
+  // Test the callback even before the separate scene root redraws.
+  fixtures.previewing = true;
+  item.onSelect();
+  expect(fixtures.deleteAnchor).not.toHaveBeenCalled();
+  fixtures.previewing = false;
+  scene.rerender(<AnchorsScene />);
+  fireEvent.contextMenu(screen.getByRole("button", { name: "Anchor: Marker" }));
+  fixtures.viewport.openMenu.mock.lastCall![0][0].onSelect();
+  expect(fixtures.deleteAnchor).toHaveBeenCalledExactlyOnceWith(anchor.id);
+});
+
+it("does not commit an in-progress drag released after preview starts", () => {
+  const { send } = setup("comment", false);
+  send("pointerdown", 0);
+  send("pointermove", 1);
+  fixtures.previewing = true;
+  send("pointerup", 1);
+  expect(fixtures.mutateAsync).not.toHaveBeenCalled();
+});
 
 it.each([
   ["comment", false],

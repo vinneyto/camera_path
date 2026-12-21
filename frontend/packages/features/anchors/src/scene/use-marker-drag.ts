@@ -35,7 +35,7 @@ export function useMarkerDrag(enabled: boolean) {
   // may start a drag that would dismiss the sheet and its unsaved text.
   const mobileSelection = useMobilePointSelection();
   const canDrag = enabled && mobileSelection === null;
-  const { setActiveTool } = useEditorActions();
+  const { setActiveTool, isCommentScenePreviewActive } = useEditorActions();
   const mutation = useConvertSceneMarker();
   const [preview, setPreview] = useState<
     (MarkerDragSample & { id: string }) | null
@@ -70,7 +70,13 @@ export function useMarkerDrag(enabled: boolean) {
         event.stopPropagation();
         if (!event.isPrimary || event.button !== 0 || gesture.current) return;
         suppressed.current = null;
-        if (!revision || !canDrag || busy.current || activeTool !== null)
+        if (
+          !revision ||
+          !canDrag ||
+          busy.current ||
+          activeTool !== null ||
+          isCommentScenePreviewActive()
+        )
           return;
         viewport.events.emit("stopOrbitInertia", undefined);
         camera.updateMatrixWorld();
@@ -101,7 +107,7 @@ export function useMarkerDrag(enabled: boolean) {
             gesture.current = null;
             if (suppressClick) suppressed.current = id;
             if (current.locked) setActiveTool(null);
-            if (!commit) {
+            if (!commit || isCommentScenePreviewActive()) {
               setPreview(null);
               return;
             }

@@ -160,6 +160,32 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("lets an existing desktop marker replace a previewed thread without a write", async () => {
+  const { actions, store, reads } = setup();
+  await screen.findByRole("button", { name: "Open comment: Waiting note" });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open comment: Waiting note" }),
+  );
+  act(() =>
+    actions.showCommentScenePreview({
+      owner: "thread",
+      etag: '"4"',
+      objects: [],
+    }),
+  );
+  const other = screen.getByRole("button", {
+    name: "Open comment: Working note",
+  });
+  expect(other.tabIndex).toBe(0);
+  fireEvent.click(other, { detail: 0 });
+  expect(readDesktopCommentSelection(store.getState())).toEqual({
+    kind: "comment",
+    id: "working",
+  });
+  expect(store.getState().commentScenePreview).toBeNull();
+  expect(reads).toEqual([pinsPath]);
+});
+
 it("updates only the changed desktop marker while all threads are closed", async () => {
   const { reads, setWaitingPinStatus } = setup();
   const waiting = await screen.findByRole("button", {

@@ -1,6 +1,6 @@
 "use client";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useSceneModels } from "@camera-path/api/resources";
+import { useDisplayedSceneModels } from "@camera-path/api/resources/use-displayed-scene-models";
 import {
   useCameraState,
   useEditorTool,
@@ -18,7 +18,6 @@ import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-s
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
 import {
   Suspense,
@@ -30,21 +29,24 @@ import {
   useState,
 } from "react";
 import { resolveInitialSceneBounds } from "../lib/resolve-initial-scene-bounds";
+import { HistoricalSceneModels } from "./historical-scene-models";
 import { SceneClouds } from "./scene-clouds";
 import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
-const EMPTY: SceneObject[] = [];
 export function SceneModels() {
-  const query = useSceneModels();
-  const sceneObjects = query.data?.data ?? EMPTY;
+  const {
+    scene: query,
+    objects: sceneObjects,
+    previewing,
+  } = useDisplayedSceneModels();
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
     () => sceneObjects.filter((object) => !object.light && !object.skybox),
     [sceneObjects],
   );
-  const canEdit = useAuth().canEdit;
+  const canEdit = useAuth().canEdit && !previewing;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
   const mobile = useMobileScene();
@@ -82,12 +84,31 @@ export function SceneModels() {
   const errors = useRef(new Set<string>());
   const errorMessages = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
+  const report = services.reportBounds;
+  // Only callbacks from the mounted live renderer can register canonical bounds.
+  const renderer = useMemo(() => ({ previewing }), [previewing]);
+  const liveRenderer = useRef<typeof renderer | null>(null);
+  useLayoutEffect(() => {
+    if (renderer.previewing) return;
+    liveRenderer.current = renderer;
+    const resources = ready.current;
+    const failures = errors.current;
+    const messages = errorMessages.current;
+    return () => {
+      liveRenderer.current = null;
+      for (const id of resources.keys()) report(id, null);
+      resources.clear();
+      failures.clear();
+      messages.clear();
+    };
+  }, [renderer, report]);
   useSceneEvent("controlsStart", () => {
     interrupted.current = true;
   });
   const frameInitial = useEffectEvent(() => {
     if (
       !query.isSuccess ||
+      previewing ||
       mode !== "orbit" ||
       interrupted.current ||
       framed.current
@@ -133,9 +154,10 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision],
+    [clouds, mode, previewing, query.isSuccess, revision],
   );
   useEffect(() => {
+    if (previewing) return;
     const ids = clouds.map((c) => c.id);
     for (const cloud of clouds) {
       if (ready.current.has(cloud.id)) continue;
@@ -149,16 +171,9 @@ export function SceneModels() {
     return () => {
       for (const id of ids) viewport.setMessage(`scene-models.${id}`, null);
     };
-  }, [clouds, viewport]);
-  const report = services.reportBounds;
+  }, [clouds, previewing, viewport]);
   useEffect(() => {
-    const resources = ready.current;
-    for (const [id, bounds] of resources) report(id, bounds);
-    return () => {
-      for (const id of resources.keys()) report(id, null);
-    };
-  }, [report]);
-  useEffect(() => {
+    if (previewing) return;
     const current = new Set(clouds.map((c) => c.id));
     for (const id of errors.current) {
       if (!current.has(id)) {
@@ -171,7 +186,7 @@ export function SceneModels() {
         ready.current.delete(id);
         report(id, null);
       }
-  }, [clouds, report]);
+  }, [clouds, previewing, report]);
   const error = transform.error ?? action.error ?? query.error;
   useEffect(() => {
     viewport.setMessage(
@@ -180,6 +195,8 @@ export function SceneModels() {
     );
     return () => viewport.setMessage("scene-models.error", null);
   }, [viewport, error]);
+  if (previewing)
+    return <HistoricalSceneModels clouds={clouds} objects={sceneObjects} />;
   return (
     <>
       <SceneClouds
@@ -207,6 +224,7 @@ export function SceneModels() {
             : {}
         }
         onReady={(id, surface) => {
+          if (liveRenderer.current !== renderer) return;
           placement.finishPlacement(id);
           ready.current.set(id, surface.bounds);
           errors.current.delete(id);
@@ -216,6 +234,7 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
         onLoading={(id) => {
+          if (liveRenderer.current !== renderer) return;
           ready.current.delete(id);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -227,6 +246,7 @@ export function SceneModels() {
           });
         }}
         onError={(id, error) => {
+          if (liveRenderer.current !== renderer) return;
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);

@@ -23,19 +23,22 @@ afterEach(() => {
 });
 
 it("captures all visible comment and anchor HTML at normalized projected positions, not hidden markers or controls", () => {
-  const scope = document.body.appendChild(document.createElement("div"));
+  const viewport = document.body.appendChild(document.createElement("div"));
+  const scope = viewport.appendChild(document.createElement("div"));
   scope.dataset.sceneInputSurface = "";
   scope.innerHTML = `
     <canvas></canvas>
     <div style="z-index:100"><button data-scene-marker aria-expanded="true" id="a"><span>A</span></button></div>
-    <div style="z-index:200"><button data-scene-marker id="b"><span>B</span></button></div>
     <div data-scene-marker id="anchor"><span>Anchor label</span><button aria-label="Anchor">hit</button></div>
     <div data-scene-marker id="hidden" style="visibility:hidden">Hidden</div>
     <div data-scene-marker id="outside">Outside</div>
     <button id="control">Control</button>`;
+  const desktopLayer = viewport.appendChild(document.createElement("div"));
+  desktopLayer.dataset.desktopMarkerLayer = "";
+  desktopLayer.innerHTML = `<div style="z-index:200"><button data-scene-marker id="b"><span>B</span></button></div>`;
   const canvas = scope.querySelector("canvas")!;
   setRect(canvas, 100, 50, 400, 200);
-  const marker = (id: string) => scope.querySelector<HTMLElement>("#" + id)!;
+  const marker = (id: string) => viewport.querySelector<HTMLElement>("#" + id)!;
   setRect(marker("a"), 178, 78, 44, 44);
   setRect(marker("b"), 378, 128, 44, 44);
   setRect(marker("anchor"), 300, 150, 0, 0);

@@ -313,6 +313,8 @@ function setup({
     "fetch",
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
+        // This fixture represents an API predating scene history.
+        if (input.endsWith("/thread/commits")) return json({}, 404);
         reads.push(input);
         if (input === pinsUrl) {
           if (delayedPinRefresh) await delayedPinRefresh;
