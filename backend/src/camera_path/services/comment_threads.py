@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from contextlib import AsyncExitStack
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -31,6 +32,17 @@ from camera_path.services.comment_annotations import (
     to_attachment,
 )
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
+from camera_path.services.comment_files import (
+    MAX_COMMENT_FILES,
+    CommentFileAttachment,
+    CommentFiles,
+    CommentFileUpload,
+    StagedFiles,
+    decode_comment_files,
+    descriptor_columns,
+    file_descriptor,
+    ready_comment_files,
+)
 from camera_path.services.comment_pins import (
     CommentPin,
     CommentPinCreate,
@@ -61,6 +73,12 @@ class CommentThreadMessageCreate(BaseModel):
     attachments: list[CommentAnnotationCreate] = Field(
         default_factory=list, max_length=1, description="Optional private screenshot."
     )
+    file_attachments: list[CommentFileUpload] = Field(
+        default_factory=list,
+        max_length=MAX_COMMENT_FILES,
+        description="Private original raster/PDF files, independent of the optional screenshot. "
+        "Maximum 12 MiB combined decoded size. Published only with the message.",
+    )
 
     @model_validator(mode="after")
     def check_attachment(self):
@@ -88,6 +106,9 @@ class CommentThreadMessage(BaseModel):
     is_solution: bool
     author_id: str | None = Field(description="Verified user ID; null for unknown authors.")
     attachments: list[CommentAttachment] = Field(max_length=1)
+    file_attachments: list[CommentFileAttachment] = Field(
+        default_factory=list, max_length=MAX_COMMENT_FILES, exclude_if=lambda value: not value
+    )
     annotation: CommentAnnotation | None = None
     scene_view: CommentSceneView | None = Field(
         default=None,
@@ -129,7 +150,11 @@ CommentWorkflow = Annotated[
 ]
 
 
-def to_message(message: Message, annotation: Attachment | None) -> CommentThreadMessage:
+def to_message(
+    message: Message,
+    annotation: Attachment | None,
+    files: list[CommentFileAttachment],
+) -> CommentThreadMessage:
     attachment = to_attachment(annotation) if annotation is not None else None
     return CommentThreadMessage(
         id=message.id,
@@ -141,14 +166,21 @@ def to_message(message: Message, annotation: Attachment | None) -> CommentThread
         author_kind=message.author_kind,
         scene_view=message.scene_view,
         attachments=[attachment] if attachment is not None else [],
+        file_attachments=files,
         annotation=attachment,
     )
 
 
 def to_submission(
-    pin: Pin, message: Message, annotation: Attachment | None, text: str
+    pin: Pin,
+    message: Message,
+    annotation: Attachment | None,
+    text: str,
+    files: list[CommentFileAttachment],
 ) -> CommentThreadSubmission:
-    return CommentThreadSubmission(pin=to_pin(pin, text), message=to_message(message, annotation))
+    return CommentThreadSubmission(
+        pin=to_pin(pin, text), message=to_message(message, annotation, files)
+    )
 
 
 def with_attachment(query):
@@ -172,7 +204,13 @@ class CommentThreads:
         self.annotations = annotations
         self.events = events or CommentEventHub()
 
+    @property
+    def files(self) -> CommentFiles:
+        return CommentFiles(self.annotations.journal)
+
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
+        originals = ready_comment_files()
+        original = originals.c
         async with self.sessions() as session:
             # Keep the thread, pin and revision in one read snapshot.
             rows = (
@@ -184,6 +222,7 @@ class CommentThreads:
                             Message,
                             Attachment,
                             initial_text_projection(),
+                            *descriptor_columns(original),
                         )
                         .outerjoin(
                             Pin,
@@ -193,21 +232,33 @@ class CommentThreads:
                         )
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
+                    .outerjoin(
+                        originals,
+                        (original.project_id == Pin.project_id)
+                        & (original.message_id == Message.id),
+                    )
                     .where(ProjectRecord.id == project_id)
-                    .order_by(func.coalesce(Message.display_sequence, Message.sequence))
+                    .order_by(
+                        func.coalesce(Message.display_sequence, Message.sequence),
+                        Message.sequence,
+                        original.position,
+                    )
                 )
             ).all()
         if not rows:
             raise ProjectNotFoundError(project_id)
-        revision, pin, _, _, text = rows[0]
+        revision, pin, _, _, text, *_ = rows[0]
         if pin is None:
             raise KeyError(pin_id)
-        return CommentThread(
-            pin=to_pin(pin, text),
-            messages=[
-                to_message(m, attachment) for _, _, m, attachment, _ in rows if m is not None
-            ],
-        ), revision
+        messages = {}
+        for _, _, message, screenshot, _, *original_metadata in rows:
+            if message is None:
+                continue
+            if message.id not in messages:
+                messages[message.id] = to_message(message, screenshot, [])
+            if original_metadata[0] is not None:
+                messages[message.id].file_attachments.append(file_descriptor(*original_metadata))
+        return CommentThread(pin=to_pin(pin, text), messages=list(messages.values())), revision
 
     async def set_workflow(
         self,
@@ -251,7 +302,9 @@ class CommentThreads:
         *,
         actor: CommentActor,
     ) -> tuple[CommentThreadSubmission, int]:
-        fields = data.model_dump(mode="json", exclude={"annotation", "attachments"})
+        fields = data.model_dump(
+            mode="json", exclude={"annotation", "attachments", "file_attachments"}
+        )
         # Omitted and explicit null both use the digest from before these optional fields.
         for optional in ("scene_object_id", "scene_view"):
             if fields.get(optional) is None:
@@ -261,6 +314,10 @@ class CommentThreads:
             raw, image_digest = await blocking_io(lambda: decode_png(annotation.png_base64))
             fields["annotation"] = annotation.model_dump(mode="json", exclude={"png_base64"})
             fields["annotation"]["png_sha256"] = image_digest
+        decoded = []
+        if data.file_attachments:
+            decoded = await blocking_io(lambda: decode_comment_files(data.file_attachments))
+            fields["file_attachments"] = [[file.filename, file.digest] for file in decoded]
         receipt_payload: list = [pin_id, fields]
         if isinstance(actor, ApprovedLocalAgent):
             # Keep all existing editor receipt hashes. A grant on a different key (or
@@ -269,17 +326,34 @@ class CommentThreads:
         payload = json.dumps(receipt_payload, sort_keys=True)
         digest = hashlib.sha256(payload.encode()).hexdigest()
 
-        if annotation is None or await self._preflight(project_id, pin_id, expected, data):
+        if (annotation is None and not decoded) or await self._preflight(
+            project_id, pin_id, expected, data
+        ):
             return await self._commit_submission(
                 project_id, pin_id, expected, data, digest, actor=actor
             )
         try:
-            async with self.annotations.stage(annotation, raw, image_digest) as staged:
+            async with AsyncExitStack() as assets:
+                screenshot = None
+                if annotation is not None:
+                    screenshot = await assets.enter_async_context(
+                        self.annotations.stage(annotation, raw, image_digest)
+                    )
+                originals = (
+                    await assets.enter_async_context(self.files.stage(decoded)) if decoded else None
+                )
                 return await self._commit_submission(
-                    project_id, pin_id, expected, data, digest, staged, actor=actor
+                    project_id,
+                    pin_id,
+                    expected,
+                    data,
+                    digest,
+                    staged=screenshot,
+                    originals=originals,
+                    actor=actor,
                 )
         except OSError as error:
-            raise LibraryStorageError("Comment annotation storage unavailable") from error
+            raise LibraryStorageError("Comment attachment storage unavailable") from error
 
     async def _preflight(self, project_id, pin_id, expected, data) -> bool:
         # Avoid storage for a known replay/stale revision. The writer transaction
@@ -312,8 +386,9 @@ class CommentThreads:
         expected: int,
         data: CommentThreadMessageCreate | CommentThreadCreate,
         digest: str,
-        staged: StagedAnnotation | None = None,
         *,
+        staged: StagedAnnotation | None = None,
+        originals: StagedFiles | None = None,
         actor: CommentActor,
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
@@ -352,11 +427,14 @@ class CommentThreads:
                 ).one_or_none()
                 if saved is None:
                     raise KeyError(receipt.message_id)
-                return to_submission(*saved), current
+                files = await self.files.for_message(session, project_id, receipt.message_id)
+                return to_submission(*saved, files), current
 
             revision = await advance_project_revision(session, project_id, expected)
-            if data.screenshot is not None and staged is None:
-                raise ReferenceConflictError("Annotation submission must be retried in full")
+            if (data.screenshot is not None and staged is None) or (
+                data.file_attachments and originals is None
+            ):
+                raise ReferenceConflictError("Attachment submission must be retried in full")
             if isinstance(data, CommentThreadCreate):
                 pin, message = await insert_pin(
                     session,
@@ -391,6 +469,11 @@ class CommentThreads:
                 owner = await self.annotations.publish(
                     session, staged, project_id, pin.id, message.id
                 )
+            files = (
+                await self.files.publish(session, originals, project_id, message.id)
+                if originals is not None
+                else []
+            )
             session.add(
                 Receipt(
                     project_id=project_id,
@@ -402,4 +485,4 @@ class CommentThreads:
             )
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
         self.events.publish_committed(*events)
-        return to_submission(pin, message, owner, text), revision
+        return to_submission(pin, message, owner, text, files), revision

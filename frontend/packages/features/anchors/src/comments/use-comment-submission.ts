@@ -12,6 +12,7 @@ import {
 import { useProjectId } from "@camera-path/store";
 import type {
   CommentAnnotationCreate,
+  CommentFileUpload,
   CommentPin,
 } from "@camera-path/types/api";
 import {
@@ -21,6 +22,7 @@ import {
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { MAX_COMMENT_REQUEST_BYTES } from "./comment-file-limits";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
@@ -51,6 +53,7 @@ export function useCommentSubmission<T extends Target>(
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there. Retired attempts retain only recovery text, not a replayable draft.
   const [attempt, setAttempt] = useState<CommentAttempt<T>>();
+  const [review, setReview] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
   const [recoveryCopies, setRecoveryCopies] = useState<
     { id: string; text: string }[]
@@ -89,6 +92,7 @@ export function useCommentSubmission<T extends Target>(
   ) {
     setScope({ owner, projectId, commentComposer });
     setAttempt(undefined);
+    setReview(undefined);
     setDeletedPin(false);
     setRecoveryCopies([]);
   }
@@ -197,15 +201,32 @@ export function useCommentSubmission<T extends Target>(
           error.status < 500 &&
           error.status !== 408 &&
           error.status !== 499);
-      if (!replay && rejected) {
+      const revisionConflict =
+        error instanceof ApiError &&
+        error.payload?.code === "revision_conflict";
+      // For file submissions the wire ETag is fixed, and the backend checks a
+      // matching receipt before evaluating staleness. A revision conflict on
+      // that exact replay means it did not commit. A fresh explicit send can
+      // review the new revision; transport failures remain ambiguous.
+      if (
+        rejected &&
+        (!replay ||
+          (revisionConflict && submission.body.file_attachments?.length))
+      ) {
         track(undefined);
-        if (
-          error instanceof ApiError &&
-          error.payload?.code === "revision_conflict"
-        ) {
-          conflict.current = { selection, submission, pending: false };
+        if (revisionConflict) {
+          const stale = { selection, submission, pending: false };
+          if (replay && selection.kind === "comment") setReview(stale);
+          else conflict.current = stale;
           return "conflict";
         }
+        if (error instanceof ApiError && error.status === 413)
+          return "too-large";
+        if (
+          error instanceof ApiError &&
+          error.payload?.code === "invalid_comment_file"
+        )
+          return "invalid-files";
         return "rejected";
       }
       track(unresolved(pending));
@@ -226,6 +247,7 @@ export function useCommentSubmission<T extends Target>(
     selection: T,
     text: string,
     annotation?: CommentAnnotationCreate,
+    files?: CommentFileUpload[],
   ) {
     const previous = current.current;
     if (
@@ -235,11 +257,16 @@ export function useCommentSubmission<T extends Target>(
       retiredDrafts.current.has(selection) ||
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
-      previous?.pending
+      previous?.pending ||
+      review
     )
       return "blocked";
     if (previous) {
-      if (!matches(previous, selection, text)) return "blocked";
+      if (
+        !matches(previous, selection, text) ||
+        previous.submission.body.file_attachments !== files
+      )
+        return "blocked";
       return send(previous.selection, previous.submission, true);
     }
     const stale = conflict.current;
@@ -247,9 +274,12 @@ export function useCommentSubmission<T extends Target>(
     if (
       stale &&
       matches(stale, selection, text) &&
-      stale.submission.body.annotation === annotation
+      stale.submission.body.annotation === annotation &&
+      stale.submission.body.file_attachments === files
     ) {
-      return send(stale.selection, stale.submission, false);
+      // New review, same immutable content and UUID. Use a new wrapper so
+      // the mutation reads the current ETag rather than the old wire ETag.
+      return send(stale.selection, { ...stale.submission }, false);
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
@@ -259,6 +289,7 @@ export function useCommentSubmission<T extends Target>(
       client_message_id: crypto.randomUUID(),
       ...(annotation && { annotation }),
       ...(sceneView && { scene_view: sceneView }),
+      ...(files?.length && { file_attachments: files }),
     };
     const submission: Submission =
       selection.kind === "surface"
@@ -274,16 +305,17 @@ export function useCommentSubmission<T extends Target>(
             },
           }
         : { kind: "append", pinId: selection.id, body };
-    // Both the request and original PNG response must fit the hosted proxy.
-    // Check UTF-8 including non-ASCII text and the full create/append envelope.
-    if (
-      annotation &&
-      new TextEncoder().encode(JSON.stringify(submission.body)).byteLength >
-        4_000_000
-    ) {
-      throw new Error(
-        "This annotation is too large to send with this message.",
-      );
+    if (annotation || files?.length) {
+      // Measure the exact UTF-8 body and keep that same string for any replay.
+      const serializedBody = JSON.stringify(submission.body);
+      if (
+        new TextEncoder().encode(serializedBody).byteLength >
+        MAX_COMMENT_REQUEST_BYTES
+      ) {
+        return "too-large";
+      }
+      if (files?.length)
+        return send(selection, { ...submission, serializedBody }, false);
     }
     return send(selection, submission, false);
   }
@@ -321,8 +353,39 @@ export function useCommentSubmission<T extends Target>(
     onRetire(attempt.selection);
   }
 
+  async function sendReviewedReply(selection: T) {
+    if (
+      !review ||
+      owner === null ||
+      current.current ||
+      !targets(review, selection) ||
+      review.submission.kind !== "append"
+    )
+      return;
+    // The exact receipt replay proved there was no write. Only this explicit
+    // review can start a fresh submission, with a new UUID and a fresh ETag.
+    const body = {
+      ...review.submission.body,
+      client_message_id: crypto.randomUUID(),
+    };
+    setReview(undefined);
+    const result = await send(
+      review.selection,
+      { ...review.submission, body, serializedBody: JSON.stringify(body) },
+      false,
+    );
+    if (
+      ["conflict", "rejected", "invalid-files", "too-large"].includes(result)
+    ) {
+      conflict.current = undefined;
+      setReview(review);
+    }
+    return result;
+  }
+
   return {
     attempt,
+    review,
     deletedPin,
     recoveryCopies,
     retireAttempt,
@@ -334,14 +397,21 @@ export function useCommentSubmission<T extends Target>(
         setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
     },
     dismissDeletedPin: () => setDeletedPin(false),
+    discardReview: () => setReview(undefined),
+    isReviewTarget: (selection: T) =>
+      review !== undefined && targets(review, selection),
+    sendReviewedReply,
     submit,
     retry,
     isSubmitting: (selection: T) =>
       attempt?.pending === true && targets(attempt, selection),
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
-    blocks: (selection: T, text: string) =>
-      attempt !== undefined &&
-      (attempt.retired === true || !matches(attempt, selection, text)),
+    blocks: (selection: T, text: string, files?: CommentFileUpload[]) =>
+      review !== undefined ||
+      (attempt !== undefined &&
+        (attempt.retired === true ||
+          !matches(attempt, selection, text) ||
+          attempt.submission.body.file_attachments !== files)),
   };
 }

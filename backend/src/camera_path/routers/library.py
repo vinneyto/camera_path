@@ -1,4 +1,5 @@
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
@@ -6,9 +7,11 @@ from camera_path.routers.auth import (
     AuthenticatedRoute,
     bearer,
     client_authenticated,
+    comment_client_authenticated,
     destructive_client_operation,
     require_editor,
 )
+from camera_path.services.comment_files import COMMENT_FILE_ORIGINAL_PATH
 from camera_path.services.library import (
     LibraryAsset,
     LibraryAssetDefaultsUpdate,
@@ -63,7 +66,7 @@ async def delete_library_assets(data: LibraryAssetsDelete, service: Library) -> 
     "",
     response_model=list[LibraryAsset],
     operation_id="listLibraryAssets",
-    description="List ready Library files; a valid editor session also sees private annotations.",
+    description="List ready Library files; editors also see private screenshots and originals.",
 )
 async def list_library_assets(
     request: Request, service: Library, editor: OptionalLibraryEditor
@@ -75,7 +78,7 @@ async def list_library_assets(
     "/{asset_id}",
     response_model=LibraryAsset,
     operation_id="getLibraryAsset",
-    description="Get one ready Library asset. Private annotations require a valid editor session.",
+    description="Get one ready Library asset. Private comment media requires an editor session.",
 )
 async def get_library_asset(
     asset_id: str, request: Request, service: Library, editor: OptionalLibraryEditor
@@ -90,6 +93,47 @@ async def get_library_asset(
             "Vary": "Authorization",
         }
         raise
+
+
+@router.get(
+    COMMENT_FILE_ORIGINAL_PATH,
+    operation_id="getCommentFileOriginal",
+    summary="Download a private comment original or its safe thumbnail",
+    description="Resolve the exact asset and file IDs saved with a comment. "
+    "Requires an editor session or self-issued local client key. Originals are downloads, "
+    "never inline PDFs; thumbnail=true serves a re-encoded PNG for raster images only.",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+            }
+        },
+        404: {"description": "The private original or thumbnail is missing or revoked."},
+        502: {"description": "Private Library storage is unavailable."},
+    },
+)
+@comment_client_authenticated
+async def get_comment_file_original(
+    asset_id: str,
+    file_id: str,
+    service: Library,
+    thumbnail: bool = False,
+) -> Response:
+    raw, filename = await service.comment_files.read(asset_id, file_id, thumbnail=thumbnail)
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if not thumbnail:
+        suffix = filename.rsplit(".", 1)[1].lower()
+        headers["Content-Disposition"] = (
+            f'attachment; filename="download.{suffix}"; '
+            f"filename*=UTF-8''{quote(filename, safe='')}"
+        )
+    return Response(
+        raw,
+        media_type="image/png" if thumbnail else "application/octet-stream",
+        headers=headers,
+    )
 
 
 @router.delete(

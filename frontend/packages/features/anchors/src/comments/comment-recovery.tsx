@@ -56,6 +56,14 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
           >
             “{attempt.submission.body.text}”
           </p>
+          {attempt.submission.body.file_attachments?.length ? (
+            <p className="line-clamp-2 wrap-anywhere">
+              Files in original send:{" "}
+              {attempt.submission.body.file_attachments
+                .map(({ filename }) => filename)
+                .join(", ")}
+            </p>
+          ) : null}
           {!attempt.retired && (
             <Button
               type="button"

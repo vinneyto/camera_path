@@ -215,7 +215,52 @@ it("overlays the workspace with only a header and the shared message composer", 
   expect(field.closest("form")).toBe(send.closest("form"));
   expect(field.getAttribute("rows")).toBe("1");
   expect(screen.queryByRole("log")).toBeNull();
-  expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Attach file" }).closest("form"),
+  ).toBe(field.closest("form"));
+});
+
+it("queues supported originals on the mobile placement sheet and only sends remaining files on Send", async () => {
+  const close = open();
+  const picker = screen.getByLabelText("Choose comment files");
+  const attach = screen.getByRole("button", { name: "Attach file" });
+  expect(picker.getAttribute("accept")).toContain("application/pdf");
+  const selected = [
+    new File(["PNG"], "frame.png", { type: "image/png" }),
+    new File(["PDF"], "map.pdf", { type: "application/pdf" }),
+  ];
+  fireEvent.change(picker, { target: { files: selected } });
+  const remove = await screen.findByRole("button", {
+    name: "Remove frame.png",
+  });
+  expect(state.submit).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(attach);
+
+  const send = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Send comment",
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Maps" },
+  });
+  fireEvent.change(picker, {
+    target: {
+      files: [new File(["GIF"], "animated.gif", { type: "image/gif" })],
+    },
+  });
+  await screen.findByText(/No new files were attached/);
+  expect(send.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss file error" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.submit).toHaveBeenCalledOnce();
+  const [submitted] = state.submit.mock.calls[0];
+  expect(submitted.kind).toBe("create");
+  expect(submitted.body).toMatchObject({
+    text: "Maps",
+    file_attachments: [{ filename: "map.pdf", content_base64: "UERG" }],
+  });
+  expect(JSON.parse(submitted.serializedBody)).toEqual(submitted.body);
 });
 
 it("docks to the visual viewport as the keyboard resizes and pans it without setting a fixed height", () => {

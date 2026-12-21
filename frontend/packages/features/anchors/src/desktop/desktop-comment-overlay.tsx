@@ -20,6 +20,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentReplyReview } from "../comments/comment-reply-review";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 
@@ -37,6 +38,7 @@ export function DesktopCommentOverlay() {
     closeDesktopComment,
     closeDeletedDesktopComment,
     completeDesktopComment,
+    selectDesktopComment,
     setDesktopCommentPanelSide,
   } = useEditorActions();
   const committedSelection = useRef(selection);
@@ -70,6 +72,7 @@ export function DesktopCommentOverlay() {
     return canEdit &&
       (submission.attempt ||
         submission.deletedPin ||
+        submission.review ||
         submission.recoveryCopies.length > 0) ? (
       <div
         className={cn(
@@ -82,6 +85,16 @@ export function DesktopCommentOverlay() {
           submission={submission}
           onRetry={() => void submission.retry()}
         />
+        {submission.review && (
+          <CommentReplyReview
+            review={submission.review}
+            onReopen={() => {
+              if (submission.review)
+                selectDesktopComment(submission.review.selection);
+            }}
+            onDiscard={submission.discardReview}
+          />
+        )}
       </div>
     ) : null;
   }

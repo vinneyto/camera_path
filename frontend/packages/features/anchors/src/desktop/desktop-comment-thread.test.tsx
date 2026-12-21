@@ -27,6 +27,7 @@ import type {
   CommentPin,
   CommentSceneView,
   CommentAnnotationCreate,
+  CommentFileUpload,
   CommentThread,
   CommentThreadMessage,
   CommentThreadSubmission,
@@ -253,7 +254,13 @@ function setup({
   let poseX = 2;
   let revision = 4;
   let nextError:
-    "unsent" | "network" | "server" | "stale" | "missing" | undefined;
+    | "unsent"
+    | "network"
+    | "server"
+    | "stale"
+    | "missing"
+    | "too-large"
+    | undefined;
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -280,6 +287,7 @@ function setup({
     string,
     { saved: CommentThreadSubmission; precondition: string | null }
   >();
+  const wireBodies: string[] = [];
   const writes: {
     url: string;
     revision: string | null;
@@ -289,6 +297,7 @@ function setup({
       scene_object_id?: string | null;
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
+      file_attachments?: CommentFileUpload[];
       scene_view?: CommentSceneView;
     };
   }[] = [];
@@ -369,6 +378,7 @@ function setup({
         return receipt;
       }
       if (options.method === "POST") {
+        wireBodies.push(String(options.body));
         const body = JSON.parse(
           String(options.body),
         ) as (typeof writes)[number]["body"];
@@ -393,6 +403,8 @@ function setup({
         if (error === "missing") {
           return json({ code: "not_found", detail: "Not Found" }, 404);
         }
+        if (error === "too-large")
+          return new Response("Payload too large", { status: 413 });
         if (error === "unsent")
           throw new TypeError("Request did not reach server");
         const precondition = new Headers(options.headers).get("If-Match");
@@ -417,6 +429,17 @@ function setup({
           author_id: identity.userId,
         };
         if (body.scene_view) saved.scene_view = body.scene_view;
+        if (body.file_attachments) {
+          saved.file_attachments = body.file_attachments.map((file, i) => ({
+            filename: file.filename,
+            library_asset_id: `saved-file-${i}`,
+            library_file_id: "main",
+            media_type: "application/pdf",
+            size_bytes: 3,
+            download_url: `/api/v1/library/saved-file-${i}/files/main/original`,
+            thumbnail_url: null,
+          }));
+        }
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         const pin: CommentPin = pinId
           ? threads.get(pinId)!.pin
@@ -498,6 +521,7 @@ function setup({
     store,
     threads,
     writes,
+    wireBodies,
     captureDeferredObjectSelection: actions.captureDeferredObjectSelection,
     moveCamera(x: number) {
       poseX = x;
@@ -659,6 +683,208 @@ const closeComment = () =>
   screen.getByRole("button", { name: "Close comment" });
 const commentFrame = () => screen.getByTestId("comment-frame").textContent;
 const waiting = "Waiting for an agent.";
+
+it("keeps a rejected draft and replays its reduced file set with exact bytes and reviewed ETag", async () => {
+  const test = setup();
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  type("Files to review");
+  fireEvent.change(screen.getByLabelText("Choose comment files"), {
+    target: {
+      files: [
+        new File(["one"], "one.pdf", { type: "application/pdf" }),
+        new File(["two"], "two.pdf", { type: "application/pdf" }),
+      ],
+    },
+  });
+  const remove = await screen.findByRole("button", { name: "Remove two.pdf" });
+  expect(test.writes).toHaveLength(0);
+  test.fail("too-large");
+  fireEvent.click(send());
+  await screen.findByText(/exceeds the attachment upload limit/i);
+  expect(field().value).toBe("Files to review");
+  expect(
+    test.writes[0].body.file_attachments?.map((file) => file.filename),
+  ).toEqual(["one.pdf", "two.pdf"]);
+  fireEvent.click(remove);
+  expect(screen.queryByRole("button", { name: "Remove two.pdf" })).toBeNull();
+  test.fail("network");
+  fireEvent.click(send());
+  const retry = await screen.findByRole("button", {
+    name: "Retry original comment",
+  });
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Remove one.pdf" })
+      .disabled,
+  ).toBe(true);
+  test.replyFromAnotherEditor(pinA.id, "Newer revision");
+  await screen.findByText("Newer revision");
+  fireEvent.click(retry);
+  await waitFor(() => expect(field().value).toBe(""));
+  expect(test.writes).toHaveLength(3);
+  expect(test.writes[1].revision).toBe('"4"');
+  expect(test.writes[2].revision).toBe(test.writes[1].revision);
+  expect(test.wireBodies[2]).toBe(test.wireBodies[1]);
+  expect(test.writes[1].body.client_message_id).not.toBe(
+    test.writes[0].body.client_message_id,
+  );
+  expect(test.writes[1].body.file_attachments).toEqual([
+    { filename: "one.pdf", content_base64: "b25l" },
+  ]);
+  expect(screen.queryByRole("list", { name: "Pending files" })).toBeNull();
+  expect(
+    test.threads
+      .get(pinA.id)
+      ?.messages.filter(({ text }) => text === "Files to review"),
+  ).toHaveLength(1);
+  expect(
+    (
+      await screen.findByRole("link", { name: "Download one.pdf" })
+    ).hasAttribute("download"),
+  ).toBe(true);
+});
+
+it("keeps an unsent stale reply on its original pin with its files and screenshot until explicit review", async () => {
+  const test = setup({ capture: true });
+  const noop = () => undefined;
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        canvas: this,
+        clearRect: noop,
+        drawImage: noop,
+        save: noop,
+        restore: noop,
+        setTransform: noop,
+        beginPath: noop,
+        arc: noop,
+        fill: noop,
+      } as unknown as CanvasRenderingContext2D;
+    });
+  const png = vi
+    .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+    .mockReturnValue("data:image/png;base64,AAAA");
+  try {
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("An annotated reply for pin A");
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [new File(["one"], "original.pdf", { type: "application/pdf" })],
+      },
+    });
+    await screen.findByRole("button", { name: "Remove original.pdf" });
+    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    const canvas = await screen.findByLabelText("Annotation canvas");
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, 20, 500, 300),
+    );
+    canvas.setPointerCapture = vi.fn();
+    const stroke = {
+      isPrimary: true,
+      button: 0,
+      pointerId: 1,
+      clientX: 260,
+      clientY: 95,
+    };
+    fireEvent.pointerDown(canvas, stroke);
+    fireEvent.pointerUp(canvas, stroke);
+    test.fail("unsent");
+    fireEvent.click(send());
+    await screen.findByRole("button", { name: "Retry original comment" });
+    expect(test.writes[0].body.annotation?.png_base64).toBe("AAAA");
+    expect(test.writes[0].body.file_attachments).toEqual([
+      { filename: "original.pdf", content_base64: "b25l" },
+    ]);
+
+    test.open(pinB.id);
+    await screen.findByText("Editor reply B");
+    type("Unrelated pin B draft");
+    test.replyFromAnotherEditor(pinB.id, "B advanced the revision");
+    await screen.findByText("B advanced the revision");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry original comment" }),
+    );
+    await screen.findByText(/Close this comment, then reopen the original/);
+    expect(field().value).toBe("Unrelated pin B draft");
+    expect(
+      screen.queryByRole("button", { name: "Send recovered reply" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(2);
+    expect(test.writes[1]).toEqual(test.writes[0]);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+
+    fireEvent.click(closeComment());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reopen original comment" }),
+    );
+    await screen.findByText("Editor reply A");
+    const preview = screen.getByRole("img", {
+      name: "Recovered annotated screenshot",
+    });
+    expect(preview.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(
+      screen.getByRole("list", { name: "Recovered files" }).textContent,
+    ).toBe("original.pdf");
+    expect(screen.getByText("An annotated reply for pin A")).toBeTruthy();
+    expect(test.writes).toHaveLength(2);
+    const confirm = screen.getByRole("button", {
+      name: "Send recovered reply",
+    });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await screen.findByRole("link", { name: "Download original.pdf" });
+    expect(test.writes).toHaveLength(3);
+    const expected = test.writes[0];
+    const confirmed = test.writes[2];
+    expect(confirmed.url).toBe(expected.url);
+    expect(confirmed.revision).toBe('"5"');
+    expect(confirmed.body.client_message_id).not.toBe(
+      expected.body.client_message_id,
+    );
+    expect({
+      ...confirmed.body,
+      client_message_id: expected.body.client_message_id,
+    }).toEqual(expected.body);
+    expect(
+      test.threads
+        .get(pinA.id)
+        ?.messages.filter(({ text }) => text === expected.body.text),
+    ).toHaveLength(1);
+    expect(
+      test.threads
+        .get(pinB.id)
+        ?.messages.some(({ text }) => text === expected.body.text),
+    ).toBe(false);
+  } finally {
+    png.mockRestore();
+    context.mockRestore();
+  }
+});
+
+it("counts the complete UTF-8 envelope, rejects oversize without a POST, and resets files on selection change", async () => {
+  const test = setup();
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  const file = new File([new Uint8Array(2_999_250)], "large.pdf", {
+    type: "application/pdf",
+  });
+  fireEvent.change(screen.getByLabelText("Choose comment files"), {
+    target: { files: [file] },
+  });
+  await screen.findByRole("button", { name: "Remove large.pdf" });
+  type("界".repeat(500));
+  fireEvent.click(send());
+  await screen.findByText(/exceeds the attachment upload limit/i);
+  expect(test.writes).toHaveLength(0);
+  expect(field().value).toBe("界".repeat(500));
+  expect(screen.getByRole("button", { name: "Remove large.pdf" })).toBeTruthy();
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  expect(field().value).toBe("");
+  expect(screen.queryByRole("list", { name: "Pending files" })).toBeNull();
+});
 
 it.each([false, true])(
   "keeps the projected raised marker framed through the receipt and held refetch (switch thread=%s)",

@@ -46,6 +46,23 @@ or encode does not send text alone; the sender must retry or explicitly cancel
 the attachment. The public pin still contains only its ordinary first-note text.
 The private PNG and thumbnail use the editor session, not the image optimizer.
 
+Desktop and mobile comment composers can also attach up to four PNG, JPEG,
+WebP or PDF originals to the first message or a reply. The chooser does not
+upload anything: file bytes, text and the optional screenshot are sent together.
+The **4,000,000-byte** limit applies to the complete UTF-8 JSON request, including
+base64, so the browser can send less than 3 MB of raw originals and less again
+with a screenshot. This is the existing conservative budget for the Vercel-hosted
+`www` editor ([4.5 MB request limit by default](https://vercel.com/docs/functions/limitations#request-body-size));
+the Scene Caddy configuration routes comment POSTs directly to the Next editor,
+not through the Library URL-issuing sidecar. A rejected upload keeps the draft;
+an uncertain result offers an exact replay, never a text-only retry.
+
+Deploy the [comment-file API](../backend/docs/comment-file-attachments.md) before
+exposing this composer to editors. Older APIs reject the new field; previous
+messages without originals remain readable. Original images use the authenticated,
+re-encoded thumbnail for inline previews, with a separate authorized download.
+PDFs are download-only.
+
 For browser automation on the normal project viewport, see the typed
 [`window.editor` contract](docs/editor-window.md). The separate agent viewer
 remains read-only.
