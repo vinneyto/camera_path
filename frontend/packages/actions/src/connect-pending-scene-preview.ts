@@ -8,6 +8,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { SceneApplyAccess } from "./create-comment-scene-apply";
 import type { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
 import { readPendingSceneAssets } from "./read-pending-scene-assets";
+import { pendingSceneAssetIdentity } from "./pending-scene-asset-identity";
+import { samePendingSceneBase } from "./same-pending-scene-base";
 
 export function connectPendingScenePreview(
   projectId: string,
@@ -17,9 +19,12 @@ export function connectPendingScenePreview(
   {
     providePendingScenePreview,
     clearPendingScenePreview,
+    hasFailedPendingSceneAssets,
   }: Pick<
     ReturnType<typeof createPendingScenePreviewActions>,
-    "providePendingScenePreview" | "clearPendingScenePreview"
+    | "providePendingScenePreview"
+    | "clearPendingScenePreview"
+    | "hasFailedPendingSceneAssets"
   >,
 ) {
   const key = getListSceneObjectsQueryKey(projectId);
@@ -28,7 +33,18 @@ export function connectPendingScenePreview(
   let disposed = false;
   let queued = false;
   let published:
-    { objects: SceneReviewBase["objects"]; fingerprint: string } | undefined;
+    | {
+        base: SceneReviewBase;
+        discovery: string;
+        assets: string;
+      }
+    | undefined;
+  let retryFailedAssets = false;
+
+  function retire() {
+    published = undefined;
+    clearPendingScenePreview();
+  }
 
   function refresh() {
     if (disposed || queued || !access.isCurrent()) return;
@@ -57,8 +73,16 @@ export function connectPendingScenePreview(
         throw new Error("Pending proposals are unavailable.");
       return response.data;
     }
+    function retireIfChanged(identity: string) {
+      // Another thread's new revision can invalidate the selected thread's
+      // combined frame even when its own Apply pair has not changed.
+      if (published && published.discovery !== identity) retire();
+    }
     try {
       const discovery = await discover();
+      if (signal.aborted || !access.isCurrent()) return;
+      const identity = JSON.stringify(discovery);
+      retireIfChanged(identity);
       let base = readBase();
       if (!base || base.etag !== `"${discovery.scene_revision}"`) {
         await client.invalidateQueries({ queryKey: key, exact: true });
@@ -66,38 +90,42 @@ export function connectPendingScenePreview(
         base = readBase();
       }
       if (!base || base.etag !== `"${discovery.scene_revision}"`) {
-        clearPendingScenePreview();
-        published = undefined;
+        retire();
         return;
       }
       const assets = await readPendingSceneAssets(discovery, signal);
+      signal.throwIfAborted();
       // Proposal updates do not advance the scene revision. A held asset read
       // must not publish the earlier proposal revision after a replacement.
-      if (
-        discovery.proposals.length &&
-        JSON.stringify(await discover()) !== JSON.stringify(discovery)
-      ) {
-        clearPendingScenePreview();
-        published = undefined;
+      const confirmed = discovery.proposals.length
+        ? JSON.stringify(await discover())
+        : identity;
+      if (signal.aborted || !access.isCurrent()) return;
+      if (confirmed !== identity) {
+        retireIfChanged(confirmed);
         refresh();
         return;
       }
-      if (signal.aborted || !access.isCurrent()) return;
-      const fingerprint = JSON.stringify([
-        discovery,
-        [...assets].sort(([a], [b]) => a.localeCompare(b)),
-      ]);
+      const fingerprint = pendingSceneAssetIdentity(discovery, assets);
       if (
-        published?.objects === base.objects &&
-        published.fingerprint === fingerprint
+        published &&
+        samePendingSceneBase(published.base, base) &&
+        published.discovery === identity &&
+        published.assets === fingerprint &&
+        !(retryFailedAssets && hasFailedPendingSceneAssets())
       )
         return;
-      if (providePendingScenePreview(base, discovery, assets, access))
-        published = { objects: base.objects, fingerprint };
+      if (providePendingScenePreview(base, discovery, assets, access)) {
+        published = {
+          base,
+          discovery: identity,
+          assets: fingerprint,
+        };
+        retryFailedAssets = false;
+      }
     } catch {
       if (signal.aborted || !access.isCurrent()) return;
-      clearPendingScenePreview();
-      published = undefined;
+      retire();
     }
   }
 
@@ -105,6 +133,7 @@ export function connectPendingScenePreview(
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const next = readBase();
+    if (published && !samePendingSceneBase(published.base, next)) retire();
     // Pin invalidation is also the existing comment-event/reconnect path.
     if (
       next?.etag !== canonical?.etag ||
@@ -113,14 +142,13 @@ export function connectPendingScenePreview(
         event.action.type === "invalidate")
     ) {
       canonical = next;
-      published = undefined;
       refresh();
     }
   });
   function recheck() {
-    // Let an explicit visit/reconnect retry a file that failed to decode for
-    // this same proposal revision, even if its metadata has not changed.
-    published = undefined;
+    // A real decode failure may need a fresh lease. Mere URL renewal must not
+    // replace a successfully rendered presentation or close its confirmation.
+    retryFailedAssets = hasFailedPendingSceneAssets();
     refresh();
   }
   window.addEventListener("focus", recheck);

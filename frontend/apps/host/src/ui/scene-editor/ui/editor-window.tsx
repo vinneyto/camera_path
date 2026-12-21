@@ -69,6 +69,7 @@ export function EditorWindow({
       const next = readEditorUserId(client);
       if (owner === next) return;
       owner = next;
+      frameCapture.retireSession();
       const { desktopCommentDraft, mobilePointSelection } = store.getState();
       commentComposer.retireOwner();
       if (desktopCommentDraft?.browserDraft)
@@ -79,7 +80,7 @@ export function EditorWindow({
       )
         actions.closeMobilePoint(mobilePointSelection);
     });
-  }, [actions, client, commentComposer, store]);
+  }, [actions, client, commentComposer, frameCapture, store]);
 
   useLayoutEffect(
     () =>

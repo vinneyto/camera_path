@@ -4,6 +4,7 @@ import { useLayoutEffect, type CSSProperties } from "react";
 import { useThree } from "@react-three/fiber";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { slots as anchors } from "@camera-path/feature-anchors";
@@ -14,7 +15,9 @@ import { SceneLights } from "@camera-path/feature-scene-models/scene/scene-light
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { SlotProvider } from "@camera-path/slots";
+import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
@@ -36,17 +39,26 @@ Object.assign(window, {
 
 function FrameProbe() {
   const { scene, camera } = useThree();
+  const { frameCapture } = useViewportServices();
+  const { selectObject } = useEditorActions();
+  const store = useEditorStoreApi();
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const { orbitTarget } = useSceneServices();
   useLayoutEffect(() => {
     const read = () => {
       let x: number | undefined;
+      let meshReady = false;
       const ids = new Set<string>();
       scene.traverse((object) => {
         if (typeof object.userData.sceneObjectID === "string")
           ids.add(object.userData.sceneObjectID);
         if (object.userData.sceneObjectID === model)
           x = object.matrixWorld.elements[12];
+        // The GLB owner and empty group exist before it attaches its meshes.
+        if (object.userData.sceneObjectID === params.get("mesh"))
+          object.traverseVisible((child) => {
+            if (child.type === "Mesh") meshReady = true;
+          });
       });
       return {
         x,
@@ -58,11 +70,17 @@ function FrameProbe() {
           : "webgl",
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
         target: orbitTarget,
+        viewMatrix: frameCapture.readView()?.view_matrix,
+        meshReady,
         revision: getProjectRevision(projectId),
       };
     };
-    Object.assign(window, { readReviewFrame: read });
-  }, [scene, camera, orbitTarget, backend]);
+    Object.assign(window, {
+      readReviewFrame: read,
+      readReviewMobilePoint: () => store.getState().mobilePointSelection,
+      selectReviewObject: (id: string | null) => selectObject({ id }),
+    });
+  }, [scene, camera, orbitTarget, backend, frameCapture, selectObject, store]);
   return null;
 }
 

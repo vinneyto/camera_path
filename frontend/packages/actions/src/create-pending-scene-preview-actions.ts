@@ -16,6 +16,7 @@ import {
   type CommentSceneComposition,
 } from "./compose-comment-scene-diffs";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { samePendingSceneBase } from "./same-pending-scene-base";
 import type {
   ReviewedScenePair,
   SceneApplyAccess,
@@ -34,6 +35,7 @@ export function createPendingScenePreviewActions(
         assets: ReadonlyMap<string, LibraryAsset>;
         access: SceneApplyAccess;
         combined: CommentSceneComposition;
+        failedAsset: boolean;
       }
     | undefined;
   const rejected = new Map<
@@ -49,12 +51,16 @@ export function createPendingScenePreviewActions(
 
   function current() {
     const base = readBase();
-    return snapshot &&
-      editor(snapshot.access.projectId) === snapshot.access &&
-      base?.etag === snapshot.base.etag &&
-      base.objects === snapshot.base.objects
-      ? snapshot
-      : undefined;
+    if (
+      !snapshot ||
+      !base ||
+      editor(snapshot.access.projectId) !== snapshot.access ||
+      !samePendingSceneBase(snapshot.base, base)
+    )
+      return undefined;
+    // Keep the latest equivalent transport URLs without a new presentation.
+    snapshot.base = base;
+    return snapshot;
   }
 
   function isSelected(state: EditorState, selection: SavedReviewSelection) {
@@ -70,7 +76,7 @@ export function createPendingScenePreviewActions(
     const status = combined.status;
     const effectiveBefore =
       before && status.get(before.id)?.state === "included" ? before : null;
-    const objects = effectiveBefore
+    const counterfactual = effectiveBefore
       ? composeCommentSceneDiffs(
           access.projectId,
           base.objects,
@@ -82,8 +88,8 @@ export function createPendingScenePreviewActions(
             beforePinId: effectiveBefore.id,
             pinLinks: new Set(discovery.protected_object_ids),
           },
-        ).before
-      : combined.after;
+        )
+      : null;
     const notice = store.getState().sceneReviewNotice;
     const staleRejection =
       notice?.kind === "rejected" &&
@@ -94,7 +100,11 @@ export function createPendingScenePreviewActions(
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
-        presentation: { objects },
+        presentation: {
+          objects: counterfactual?.before ?? combined.after,
+          recreatedIds:
+            counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+        },
         status,
         before: effectiveBefore,
         rendered: false,
@@ -148,12 +158,12 @@ export function createPendingScenePreviewActions(
     discovery: PendingCommentSceneDiffs,
     assets: ReadonlyMap<string, LibraryAsset>,
     access: SceneApplyAccess,
+    failedAsset = false,
   ) {
     const canonical = readBase();
     if (
       editor(access.projectId) !== access ||
-      canonical?.etag !== base.etag ||
-      canonical.objects !== base.objects ||
+      !samePendingSceneBase(base, canonical) ||
       !/^"\d+"$/.test(base.etag) ||
       Number(base.etag.slice(1, -1)) !== discovery.scene_revision
     )
@@ -190,6 +200,7 @@ export function createPendingScenePreviewActions(
       assets,
       access,
       combined: { ...combined, status },
+      failedAsset,
     };
     publish(before);
     return true;
@@ -197,30 +208,39 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    hasFailedPendingSceneAssets: () => current()?.failedAsset === true,
     clearPendingApplyConflicts() {
       rejected.clear();
     },
     recordPendingApplyConflict(pair: ReviewedScenePair, reason: string) {
+      if (!editor(pair.projectId)) return;
       const draft = current();
       if (
-        !draft ||
-        draft.base.etag !== pair.etag ||
-        !draft.discovery.proposals.some(
-          ({ pin_id, revision }) =>
-            pin_id === pair.pinId && revision === pair.revision,
-        )
-      )
+        draft &&
+        (draft.base.etag !== pair.etag ||
+          !draft.discovery.proposals.some(
+            ({ pin_id, revision }) =>
+              pin_id === pair.pinId && revision === pair.revision,
+          ))
+      ) {
+        // Discovery already presented a different pair while Apply was in flight.
+        store.setState({ sceneReviewNotice: null });
         return;
+      }
       rejected.set(pair.pinId, {
         etag: pair.etag,
         revision: pair.revision,
         reason,
       });
+      // The connector may have retired the presentation during the POST.
+      // Keep the rejection for this exact pair even during that read gap.
+      if (!draft) return;
       providePendingScenePreview(
         draft.base,
         draft.discovery,
         draft.assets,
         draft.access,
+        draft.failedAsset,
       );
     },
     checkPendingScenePreview(state = store.getState()) {
@@ -316,6 +336,7 @@ export function createPendingScenePreviewActions(
         draft.discovery,
         assets,
         draft.access,
+        true,
       );
     },
     getPendingReviewedPair,

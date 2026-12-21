@@ -23,6 +23,8 @@ def test_scene_review_browser_http(editor, layout, capture):
     p = editor.project(f"Review {layout}")
     anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
     p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
+    removed = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
+    p.mutate("PATCH", f"/scene-objects/{removed['id']}", 200, json={"visible": False})
     model = p.mutate(
         "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube","color":"#ce4841"}'}
     ).json()
@@ -45,11 +47,30 @@ def test_scene_review_browser_http(editor, layout, capture):
     skybox = upload(editor, _png(), fmt="png")
     bad_skybox = upload(editor, _png(width=16, height=16), fmt="png")
     mesh = upload(editor, glb_triangle(), fmt="glb")
+    original_mesh = upload(editor, glb_triangle(), fmt="glb")
+    assert mesh["id"] != original_mesh["id"]
+    mesh_id = p.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={
+            "library_asset_id": original_mesh["id"],
+            "library_asset_file_id": original_mesh["primary_file_id"],
+            "position": [-2, 0, 0],
+            "scale": [0.2, 0.2, 0.2],
+        },
+    ).json()["id"]
+    untouched = p.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={"primitive": '{"type":"cube","color":"#55aa66"}', "position": [3, 0, 0]},
+    ).json()["id"]
     skybox_id = str(uuid4())
-    mesh_id = str(uuid4())
     other_model = str(uuid4())
     prefix_model = str(uuid4())
     plan = [
+        {"op": "delete_model", "object_id": removed["id"]},
         {
             "op": "update_model",
             "object_id": model["id"],
@@ -75,13 +96,10 @@ def test_scene_review_browser_http(editor, layout, capture):
             "asset": {"asset_id": skybox["id"], "file_id": skybox["primary_file_id"]},
         },
         {
-            "op": "create_model",
+            "op": "update_model",
             "object_id": mesh_id,
-            "data": {
-                "name": "Review mesh",
+            "changes": {
                 "asset": {"asset_id": mesh["id"], "file_id": mesh["primary_file_id"]},
-                "position": [-2, 0, 0],
-                "scale": [0.2, 0.2, 0.2],
             },
         },
     ]
@@ -159,6 +177,10 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "model": model["id"],
                 "asset": skybox["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
+                "originalMeshPath": urlsplit(original_mesh["files"][0]["download_url"]).path,
+                "meshId": mesh_id,
+                "removed": removed["id"],
+                "untouched": untouched,
                 "etag": tag,
                 "revision": draft["revision"],
                 "layout": layout,
@@ -173,13 +195,14 @@ def test_scene_review_browser_http(editor, layout, capture):
         timeout=160,
     )
     final = p.get("/scene-objects")
-    assert final.json()[0]["position"] == [1.4, 0, 0]
-    assert final.json()[0]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
-    assert final.json()[1]["light"]["cast_shadow"]
-    assert final.json()[2]["id"] == skybox_id
-    assert final.json()[2]["library_asset_file_id"] == skybox["primary_file_id"]
-    assert final.json()[3]["id"] == mesh_id
-    assert final.json()[3]["library_asset_file_id"] == mesh["primary_file_id"]
+    objects = {obj["id"]: obj for obj in final.json()}
+    assert objects[model["id"]]["position"] == [1.4, 0, 0]
+    assert objects[model["id"]]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
+    assert objects[plan[2]["object_id"]]["light"]["cast_shadow"]
+    assert objects[skybox_id]["library_asset_file_id"] == skybox["primary_file_id"]
+    assert objects[mesh_id]["library_asset_file_id"] == mesh["primary_file_id"]
+    assert objects[untouched]["position"] == [3, 0, 0]
+    assert removed["id"] not in objects
     exact = p.get(diff_path).json()
     assert exact["state"] == "applied" and exact["operations"] == []
     receipt = exact["receipt"]

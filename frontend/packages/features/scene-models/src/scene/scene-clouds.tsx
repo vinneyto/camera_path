@@ -11,6 +11,7 @@ import type { SceneObject } from "@camera-path/types/api";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
+import { sceneModelSourceKey } from "./scene-model-source-key";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
@@ -59,7 +60,11 @@ export function SceneClouds({
   onError,
   onLoading,
 }: SceneCloudsProps) {
-  const draft = transformInteraction?.preview;
+  const candidate = transformInteraction?.preview;
+  const draft =
+    candidate && (canonicalGeometry?.(candidate.id) ?? true)
+      ? candidate
+      : undefined;
   const displayClouds = useMemo(
     () =>
       draft
@@ -103,7 +108,14 @@ export function SceneClouds({
   return entries
     .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
     .map(({ cloud, resourceKey, preview }) => {
-      const live = !preview && (canonicalGeometry?.(cloud.id) ?? true);
+      const owner = JSON.stringify([
+        resourceKey ?? cloud.id,
+        sceneModelSourceKey(cloud),
+      ]);
+      const live =
+        !preview &&
+        !interactionDisabled &&
+        (canonicalGeometry?.(cloud.id) ?? true);
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -111,7 +123,7 @@ export function SceneClouds({
           : CloudSceneObject;
       return (
         <Component
-          key={resourceKey ?? cloud.id}
+          key={owner}
           cloud={cloud}
           worldMatrix={transforms.get(cloud.id)!.matrix}
           parentMatrix={
@@ -127,10 +139,10 @@ export function SceneClouds({
           transformInteraction={live ? transformInteraction : undefined}
           transformEditable={live && transformEditable}
           effectiveVisible={transforms.get(cloud.id)!.visible}
-          hoverable={live && !readOnly && !interactionDisabled}
-          selectable={live && !readOnly && !interactionDisabled}
+          hoverable={live && !readOnly}
+          selectable={live && !readOnly}
           boundsSource={boundsSource}
-          resourceKey={resourceKey}
+          resourceKey={resourceKey === undefined ? undefined : owner}
           raycastable={live && transforms.get(cloud.id)!.visible && interactive}
           onReady={
             preview ? undefined : (surface) => onReady(cloud.id, surface)

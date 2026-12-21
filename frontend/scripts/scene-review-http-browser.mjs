@@ -18,6 +18,10 @@ const {
   model,
   asset,
   meshPath,
+  originalMeshPath,
+  meshId,
+  removed,
+  untouched,
   backend,
   etag,
   revision,
@@ -68,6 +72,8 @@ let dropRequest = !mobile;
 let dropResponse = mobile;
 let failReadback = false;
 let interveningEtag = etag;
+let captureHold;
+let captureRequested;
 let browser;
 
 function send(method, path, body, tag) {
@@ -117,6 +123,10 @@ try {
       await holdAsset.promise;
     }
     if (path === meshPath) await holdMesh.promise;
+    if (path === originalMeshPath && captureHold) {
+      captureRequested.resolve();
+      await captureHold.promise;
+    }
     if (
       attempts[0]?.status === 409 &&
       request.method() === "GET" &&
@@ -186,7 +196,7 @@ try {
     return route.fulfill({ response });
   };
   await page.route(`${origin}/api/v1/**`, (route) => proxy(route, true));
-  const query = new URLSearchParams({ project, model, renderer });
+  const query = new URLSearchParams({ project, model, mesh: meshId, renderer });
   const url = `${origin}/scripts/scene-review-fixture/http.html?${query}`;
   const frame = () => page.evaluate(() => window.readReviewFrame());
   const expectFrame = (x, other, conflict) =>
@@ -225,6 +235,7 @@ try {
   await page.goto(url, { waitUntil: "commit", timeout: 90000 });
   await page.bringToFront();
   await expectFrame(0, false, false);
+  await page.waitForFunction(() => window.readReviewFrame().meshReady);
   const canvas = await page.locator("canvas").elementHandle();
   assert.equal((await frame()).backend, renderer);
   // Discovery starts without any thread being opened. The held bytes prevent Apply, not normal panel use.
@@ -235,6 +246,223 @@ try {
   await expectFrame(1.4, true, false);
   await dot.waitFor();
   assert.equal(await before.count(), 0);
+
+  // Keep the regressions independent so a stale pose cannot mask an early
+  // pixel copy or a missing surface handler.
+  const problems = [];
+  async function check(name, run) {
+    try {
+      await run();
+      console.log(`${layout}: ${name} passed`);
+    } catch (error) {
+      problems.push(`${name}: ${error.message}`);
+    }
+  }
+  if (!mobile) {
+    const requestPixels = () =>
+      page.evaluate(() => {
+        window.captureOutcome = null;
+        window.copiedScene = null;
+        const prototype = CanvasRenderingContext2D.prototype;
+        const draw = prototype.drawImage;
+        prototype.drawImage = function (source, ...args) {
+          if (source === document.querySelector("canvas"))
+            window.copiedScene = window.readReviewFrame();
+          return draw.apply(this, [source, ...args]);
+        };
+        void window.editor
+          .capture()
+          .then(
+            ({ png }) => {
+              window.captureOutcome = png.startsWith("data:image/png;base64,")
+                ? "png"
+                : "invalid";
+            },
+            ({ message }) => {
+              window.captureOutcome = message;
+            },
+          )
+          .finally(() => {
+            prototype.drawImage = draw;
+          });
+      });
+    await check("default After advances viewport metadata", async () => {
+      const observed = await page.evaluate(async () => {
+        const editor = window.editor;
+        const start = await editor.ready();
+        const saved = editor.getCamera();
+        try {
+          editor.setCamera({
+            ...saved,
+            position: [1, 2, 5],
+            target: [0, 0, 0],
+          });
+          const next = await editor.waitForFrame();
+          return { start, next, visible: window.readReviewFrame() };
+        } finally {
+          editor.setCamera(saved);
+        }
+      });
+      assert.equal(observed.visible.x, 1.4);
+      assert.ok(observed.next.sequence > observed.start.sequence);
+      assert.notDeepEqual(
+        observed.next.sceneView.view_matrix,
+        observed.start.sceneView.view_matrix,
+      );
+      assert.deepEqual(
+        observed.next.sceneView.view_matrix,
+        observed.visible.viewMatrix,
+      );
+    });
+    await check("canonical capture waits for its own GLB", async () => {
+      holdMesh.resolve();
+      await page.waitForFunction(() => window.readReviewFrame().meshReady);
+      captureHold = Promise.withResolvers();
+      captureRequested = Promise.withResolvers();
+      try {
+        await requestPixels();
+        await Promise.race([
+          captureRequested.promise,
+          page.waitForFunction(() => window.captureOutcome !== null),
+        ]);
+        await page.evaluate(async () => {
+          for (let frame = 0; frame < 5; frame++)
+            await new Promise(requestAnimationFrame);
+        });
+        assert.deepEqual(
+          await page.evaluate(() => ({
+            outcome: window.captureOutcome,
+            x: window.readReviewFrame().x,
+            meshReady: window.readReviewFrame().meshReady,
+          })),
+          { outcome: null, x: 0, meshReady: false },
+          "must not copy the unloaded canonical frame",
+        );
+      } finally {
+        captureHold.resolve();
+        captureHold = undefined;
+      }
+      await page.waitForFunction(() => window.captureOutcome !== null);
+      assert.equal(await page.evaluate(() => window.captureOutcome), "png");
+      const copied = await page.evaluate(() => window.copiedScene);
+      assert.equal(copied.x, 0);
+      assert.equal(copied.meshReady, true);
+      assert.equal(copied.ids.includes(otherModel), false);
+      await expectFrame(1.4, true, false);
+    });
+    await check(
+      "a missing canonical frame times out and restores After",
+      async () => {
+        captureHold = Promise.withResolvers();
+        captureRequested = Promise.withResolvers();
+        try {
+          await requestPixels();
+          await Promise.race([
+            captureRequested.promise,
+            page.waitForFunction(() => window.captureOutcome !== null),
+          ]);
+          await page.waitForFunction(
+            () => window.captureOutcome !== null,
+            undefined,
+            { timeout: 8000 },
+          );
+          assert.deepEqual(
+            await page.evaluate(() => ({
+              outcome: window.captureOutcome,
+              copied: window.copiedScene,
+            })),
+            { outcome: "Could not capture the scene frame.", copied: null },
+          );
+          await expectFrame(1.4, true, false);
+        } finally {
+          captureHold.resolve();
+          captureHold = undefined;
+        }
+      },
+    );
+    await check(
+      "untouched placement remains transformable; replaced placement is fenced",
+      async () => {
+        await page.evaluate(
+          ({ untouched, meshId }) => {
+            const editor = window.editor;
+            let unsafe;
+            window.selectReviewObject(meshId);
+            try {
+              unsafe = editor.beginTransform(meshId);
+            } catch (error) {
+              if (!String(error).includes("visible, loaded geometry"))
+                throw error;
+            }
+            if (unsafe) {
+              unsafe.cancel();
+              throw new Error("Replacement geometry entered a canonical edit");
+            }
+            window.selectReviewObject(untouched);
+            try {
+              const draft = editor.beginTransform(untouched);
+              draft.preview({ position: [3.2, 0, 0] });
+              draft.cancel();
+            } finally {
+              window.selectReviewObject(null);
+            }
+          },
+          { untouched, meshId },
+        );
+        await expectFrame(1.4, true, false);
+      },
+    );
+  } else {
+    await check(
+      "touch long-press still picks the reindexed untouched cube",
+      async () => {
+        const saved = await page.evaluate(async () => {
+          const editor = window.editor;
+          const saved = editor.getCamera();
+          editor.setCamera({
+            ...saved,
+            position: [3, 0, 6],
+            target: [3, 0, 0],
+          });
+          await editor.waitForFrame();
+          return saved;
+        });
+        const viewport = await canvas.boundingBox();
+        const session = await page.context().newCDPSession(page);
+        try {
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [
+              {
+                x: viewport.x + viewport.width / 2,
+                y: viewport.y + viewport.height / 2,
+              },
+            ],
+          });
+          await page
+            .getByRole("dialog")
+            .getByRole("textbox")
+            .waitFor({ timeout: 2500 });
+          assert.deepEqual(
+            await page.evaluate(() => {
+              const point = window.readReviewMobilePoint();
+              return [point?.kind, point?.modelId];
+            }),
+            ["surface", untouched],
+          );
+        } finally {
+          await session.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+          await session.detach();
+          if (await close.count()) await interact(close);
+          await page.evaluate((pose) => window.editor.setCamera(pose), saved);
+        }
+      },
+    );
+  }
+  assert.deepEqual(problems, []);
 
   if (mobile) await interact(primary);
   else {
@@ -318,7 +546,7 @@ try {
     await checkGeometry();
   }
   assert.equal(await after.getAttribute("aria-pressed"), "true");
-  assert.equal(await apply.isDisabled(), true);
+  if (mobile) assert.equal(await apply.isDisabled(), true);
   holdMesh.resolve();
   await ready();
   const afterImage = await canvas.screenshot();
@@ -363,7 +591,12 @@ try {
   assert.equal(canonical.headers.get("etag"), etag);
   assert.deepEqual(
     (await canonical.json()).map(({ id, position }) => [id, position]),
-    [[model, [0, 0, 0]]],
+    [
+      [removed, [0, 0, 0]],
+      [model, [0, 0, 0]],
+      [meshId, [-2, 0, 0]],
+      [untouched, [3, 0, 0]],
+    ],
   );
   assert.equal((await (await read(diffPath(pin))).json()).state, "draft");
 
@@ -403,7 +636,11 @@ try {
     await primaryDot.waitFor({ state: "attached" });
     assert.equal(await apply.isDisabled(), true);
     assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
-    assert.equal((await (await read(scenePath)).json())[0].position[0], 0);
+    assert.equal(
+      (await (await read(scenePath)).json()).find(({ id }) => id === model)
+        .position[0],
+      0,
+    );
     holdStaleRefresh.resolve();
     await page.waitForFunction(
       (tag) => window.readReviewFrame().revision === Number(tag.slice(1, -1)),

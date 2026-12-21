@@ -51,7 +51,9 @@ export class ViewportFrameCapture {
     return this.failure;
   }
 
-  hasPixelRequest = () => this.pending !== undefined;
+  // Cancellation followed by another request in the same turn must not
+  // inherit the previous request's canonical readiness.
+  readPixelRequest = (): object | undefined => this.pending;
 
   observePixelRequest = (listener: () => void) => {
     this.captureObservers.add(listener);
@@ -59,6 +61,17 @@ export class ViewportFrameCapture {
       this.captureObservers.delete(listener);
     };
   };
+
+  private cancelRequests() {
+    this.waiters.forEach((finish) => finish());
+    this.pending?.finish();
+  }
+
+  /** A change of editor retires pending reads and retained editor handles. */
+  retireSession() {
+    this.cancelRequests();
+    this.notifyRendererSession();
+  }
 
   restore() {
     if (this.failure === undefined) return;
@@ -93,8 +106,7 @@ export class ViewportFrameCapture {
         this.connection = undefined;
         this.renderedFrame = undefined;
         this.notifyRendererSession();
-        this.waiters.forEach((finish) => finish());
-        this.pending?.finish();
+        this.cancelRequests();
       },
     };
     this.connection = connection;
@@ -125,8 +137,7 @@ export class ViewportFrameCapture {
     if (this.failure !== undefined) return;
     this.failure = error;
     this.renderedFrame = undefined;
-    this.waiters.forEach((finish) => finish());
-    this.pending?.finish();
+    this.cancelRequests();
     this.notifyRendererSession();
   }
 

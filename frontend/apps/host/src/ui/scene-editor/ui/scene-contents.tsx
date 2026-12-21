@@ -24,13 +24,19 @@ import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/traj
 import { useCameraState, useProjectId } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { frameSurface } from "./frame-surface";
 import { SceneHoverEffect } from "./scene-hover-effect";
 import { SceneSelectEffect } from "./scene-select-effect";
 import { SCENE_DIRECTIONAL_LIGHT_POSITION } from "../constants";
 import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
+import { areSceneAssetsReady } from "./are-scene-assets-ready";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
 export function SceneContents({
@@ -51,17 +57,17 @@ export function SceneContents({
   const review = useSceneReview();
   const pending = usePendingScenePreview();
   const { activeTool } = useEditorTool();
-  const capturing = useSyncExternalStore(
+  const pixelRequest = useSyncExternalStore(
     frameCapture.observePixelRequest,
-    frameCapture.hasPixelRequest,
-    () => false,
+    frameCapture.readPixelRequest,
+    () => undefined,
   );
   const { canEdit, userId } = useAuth();
   const virtual =
     canEdit &&
     !review &&
     !activeTool &&
-    !capturing &&
+    !pixelRequest &&
     pending &&
     pending.presentation.objects !== sceneObjects.data?.data
       ? pending.presentation
@@ -69,6 +75,17 @@ export function SceneContents({
   const after = review?.after ?? virtual;
   const renderObjects =
     after?.objects ?? review?.snapshot?.base.objects ?? sceneObjects.data?.data;
+  // Readiness belongs to this exact request and committed canonical snapshot,
+  // never to retained framing bounds or the replaced preview asset's ID.
+  const canonicalObjects = sceneObjects.data?.data;
+  const capture = useMemo<ScenePresentation | undefined>(
+    () =>
+      pixelRequest && !review && canonicalObjects
+        ? { objects: canonicalObjects }
+        : undefined,
+    [pixelRequest, review, canonicalObjects],
+  );
+  const presented = after ?? capture;
   const hasCustomLighting = renderObjects?.some(
     (object) => object.visible && object.light,
   );
@@ -82,8 +99,9 @@ export function SceneContents({
     failPendingSceneAsset,
   } = useEditorActions();
   useLayoutEffect(() => {
-    if (capturing && pending) invalidateSceneReviewFrame(pending.presentation);
-  }, [capturing, pending, invalidateSceneReviewFrame]);
+    if (pixelRequest && pending)
+      invalidateSceneReviewFrame(pending.presentation);
+  }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
   const query = useCompiledTrajectoryQuery(useProjectId());
   const trajectory = query.data ?? null;
@@ -91,29 +109,32 @@ export function SceneContents({
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
   >({});
-  const [reviewBounds, setReviewBounds] = useState<{
+  const [assetBounds, setAssetBounds] = useState<{
     stamp: ScenePresentation;
     values: typeof bounds;
   }>();
-  if (reviewBounds && reviewBounds.stamp !== after) setReviewBounds(undefined);
+  if (assetBounds && assetBounds.stamp !== presented) setAssetBounds(undefined);
   const [panoramaReady, setPanoramaReady] = useState<ScenePresentation>();
-  if (panoramaReady && panoramaReady !== after) setPanoramaReady(undefined);
+  if (panoramaReady && panoramaReady !== presented) setPanoramaReady(undefined);
   const presentedBounds =
-    reviewBounds?.stamp === after
-      ? (reviewBounds?.values ?? EMPTY_BOUNDS)
+    assetBounds?.stamp === presented
+      ? (assetBounds?.values ?? EMPTY_BOUNDS)
       : EMPTY_BOUNDS;
-  const afterAssetsReady =
-    after &&
-    after.objects.every((object) => {
-      if (!object.visible || object.light) return true;
-      if (object.skybox) return panoramaReady === after;
-      for (let id = object.parent_id; id !== null;) {
-        const parent = after.objects.find((candidate) => candidate.id === id);
-        if (!parent?.visible) return true;
-        id = parent.parent_id;
-      }
-      return Object.hasOwn(presentedBounds, object.id);
-    });
+  const assetsReady =
+    !!presented &&
+    areSceneAssetsReady(
+      presented,
+      presentedBounds,
+      panoramaReady === presented,
+    );
+
+  function ownsPresentation(stamp: ScenePresentation) {
+    const state = store.getState();
+    return stamp === capture
+      ? pixelRequest === frameCapture.readPixelRequest() && !state.sceneReview
+      : (state.sceneReview?.after ??
+          state.pendingScenePreview?.presentation) === stamp;
+  }
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
     {},
   );
@@ -156,16 +177,12 @@ export function SceneContents({
           surfaceBounds: bounds,
           renderObjects,
           reviewAfter: after,
+          capturePresentation: capture,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
-          reportReviewBounds: (stamp, id, value) => {
-            const state = store.getState();
-            if (
-              (state.sceneReview?.after ??
-                state.pendingScenePreview?.presentation) !== stamp
-            )
-              return;
-            if (!value) invalidateSceneReviewFrame(stamp);
-            setReviewBounds((previous) => {
+          reportPresentationBounds: (stamp, id, value) => {
+            if (!ownsPresentation(stamp)) return;
+            if (!value && stamp === after) invalidateSceneReviewFrame(stamp);
+            setAssetBounds((previous) => {
               const values =
                 previous?.stamp === stamp ? { ...previous.values } : {};
               if (value) values[id] = value;
@@ -179,13 +196,8 @@ export function SceneContents({
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);
           },
-          reportReviewPanorama: (stamp) => {
-            const state = store.getState();
-            if (
-              (state.sceneReview?.after ??
-                state.pendingScenePreview?.presentation) === stamp
-            )
-              setPanoramaReady(stamp);
+          reportPresentationPanorama: (stamp) => {
+            if (ownsPresentation(stamp)) setPanoramaReady(stamp);
           },
           orbitTarget,
           setOrbitTarget,
@@ -202,11 +214,10 @@ export function SceneContents({
         <TrajectoryPoseProvider trajectory={trajectory}>
           <SceneFrameCapture
             after={after}
+            readOnlyReview={!!review}
+            pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
             onReviewFrame={(stamp) =>
-              recordSceneReviewFrame(
-                stamp,
-                stamp === after && !!afterAssetsReady,
-              )
+              recordSceneReviewFrame(stamp, stamp === after && assetsReady)
             }
           />
           <SceneHoverEffect />

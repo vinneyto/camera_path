@@ -94,17 +94,22 @@ it("composes before selection, compares just the selected proposal, and rejects 
     selection,
   )!;
   expect(pair.objects.map(({ name }) => name)).toEqual(["a"]);
-  const send = vi.fn(async () => {
-    throw new ApiError("Rejected by the server", 409);
-  });
+  const response = Promise.withResolvers<never>();
+  const send = vi.fn(() => response.promise);
   const recover = vi.fn();
-  await actions.dispatchPendingSceneApply(
+  const dispatch = actions.dispatchPendingSceneApply(
     preview().presentation,
     selection,
     send,
     recover,
     access,
   );
+  // Discovery can retire the whole presentation while an already-dispatched
+  // POST is in flight. A 409 must still fence this exact pair on republish.
+  expect(send).toHaveBeenCalledOnce();
+  actions.clearPendingScenePreview();
+  response.reject(new ApiError("Rejected by the server", 409));
+  await dispatch;
   publish(compatible);
   expect(preview().status.get("a")).toMatchObject({
     state: "canonical-conflict",

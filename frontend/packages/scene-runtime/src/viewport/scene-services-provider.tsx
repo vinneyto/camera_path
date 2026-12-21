@@ -8,9 +8,10 @@ export interface SceneServices {
   backend: GaussianRenderingBackend;
   renderObjects?: readonly SceneObject[];
   reviewAfter?: ScenePresentation;
+  capturePresentation?: ScenePresentation;
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
-  reportReviewBounds?: (
-    after: ScenePresentation,
+  reportPresentationBounds?: (
+    presentation: ScenePresentation,
     id: string,
     bounds: SceneSurfaceReady["bounds"] | null,
   ) => void;
@@ -19,7 +20,7 @@ export interface SceneServices {
     error: Error,
     object?: SceneObject,
   ) => void;
-  reportReviewPanorama?: (after: ScenePresentation) => void;
+  reportPresentationPanorama?: (presentation: ScenePresentation) => void;
   viewer?: {
     objects: SceneObject[];
     expectAssets: (ids: string[]) => void;

@@ -26,7 +26,10 @@ export type SceneReviewBase = Readonly<{
   etag: string;
 }>;
 // Object identity is the presentation generation, including each After toggle.
-export type ScenePresentation = Readonly<{ objects: readonly SceneObject[] }>;
+export type ScenePresentation = Readonly<{
+  objects: readonly SceneObject[];
+  recreatedIds?: ReadonlySet<string>;
+}>;
 export type SceneReviewAfter = ScenePresentation &
   Readonly<{
     intent: SceneReviewIntent;
