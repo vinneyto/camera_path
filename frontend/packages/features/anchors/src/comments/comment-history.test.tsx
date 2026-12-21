@@ -69,12 +69,20 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
   };
   // Match a legacy screenshot response rather than constructing replay metadata.
   const [message] = thread.messages;
-  Object.assign(message, { attachments: [{ thumbnail_url: "/annotation" }] });
+  Object.assign(message, {
+    attachments: [{ thumbnail_url: "/thumbnail", image_url: "/annotation" }],
+  });
   render(<CommentHistory thread={thread} />);
   expect(screen.getByRole("img", { name: "Scene annotation" })).toBeTruthy();
   const preview = screen.getByRole("img", { name: "asset.png preview" });
   expect(preview.getAttribute("src")).toBe(`${image}?thumbnail=true`);
   expect(screen.getAllByRole("img")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "Open asset.png" }));
+  const original = document.querySelector("dialog img");
+  expect(original?.getAttribute("src")).toBe(image);
+  fireEvent.click(screen.getByRole("button", { name: "Close image" }));
+  expect(screen.queryByRole("button", { name: "Open notes.pdf" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Open foreign.png" })).toBeNull();
   const download = screen.getByRole("link", { name: "Download notes.pdf" });
   expect(download.getAttribute("href")).toBe(pdf);
   expect(download.hasAttribute("download")).toBe(true);
@@ -106,7 +114,10 @@ it("renders comments and their screenshots when the deployed API omits attachmen
         created_at: null,
         edited_at: null,
         is_solution: false,
-        annotation: { thumbnail_url: "/api/legacy-thumbnail" },
+        annotation: {
+          thumbnail_url: "/api/legacy-thumbnail",
+          image_url: "/api/legacy-annotation",
+        },
       },
       { id: "reply", text: "Old reply", is_solution: false },
     ],

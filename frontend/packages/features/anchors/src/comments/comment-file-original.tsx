@@ -3,6 +3,7 @@
 import type { CommentFileAttachment } from "@camera-path/types/api";
 import { Download, FileText } from "lucide-react";
 import { useState } from "react";
+import { CommentImageLightbox } from "./comment-image-lightbox";
 
 export function CommentFileOriginal({ file }: { file: CommentFileAttachment }) {
   const [failedPreview, setFailedPreview] = useState<string>();
@@ -33,15 +34,25 @@ export function CommentFileOriginal({ file }: { file: CommentFileAttachment }) {
 
   return (
     <li className="min-w-0 rounded-md border p-1.5">
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element -- private PNG uses same-origin cookies.
-        <img
-          src={preview}
-          alt={`${filename} preview`}
-          className="mb-1 max-h-24 max-w-full rounded object-contain"
-          onError={() => setFailedPreview(preview)}
-        />
-      )}
+      {preview &&
+        (download ? (
+          <CommentImageLightbox
+            thumbnailSrc={preview}
+            originalSrc={download}
+            alt={`${filename} preview`}
+            openLabel={`Open ${filename}`}
+            thumbnailClassName="mb-1 max-h-24"
+            onThumbnailError={() => setFailedPreview(preview)}
+          />
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element -- private PNG uses same-origin cookies.
+          <img
+            src={preview}
+            alt={`${filename} preview`}
+            className="mb-1 max-h-24 max-w-full rounded object-contain"
+            onError={() => setFailedPreview(preview)}
+          />
+        ))}
       {download ? (
         <a
           href={download}

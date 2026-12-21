@@ -2162,6 +2162,7 @@
         "packages/features/anchors/src/comments/comment-file-limits.ts",
         "packages/features/anchors/src/comments/comment-file-original.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
+        "packages/features/anchors/src/comments/comment-image-lightbox.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
         "packages/features/anchors/src/comments/comment-reply-review.tsx",
         "packages/features/anchors/src/comments/read-comment-file.ts",
@@ -2794,7 +2795,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-history.tsx",
-              "line": 17,
+              "line": 18,
               "column": 22,
               "expression": "useAuth()"
             },
