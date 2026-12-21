@@ -113,6 +113,27 @@ it("shares one selected target for persisted pins and scene objects without cros
   expect(store.getState().desktopCommentDraft).toBeNull();
 });
 
+it("opens a coordinate draft without arming the pointer tool or overriding a current draft", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const draft: DesktopCommentSelection = {
+    kind: "surface",
+    hit: { position: [1, 2, 3], normal: null, sceneObjectId: null },
+  };
+  actions.selectDesktopComment(draft);
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  actions.setActiveTool("object-transform");
+  actions.selectDesktopComment(draft, { fromCoordinates: true });
+  expect(store.getState().tool.activeTool).toBe("object-transform");
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  actions.setActiveTool(null);
+  actions.selectDesktopComment(draft, { fromCoordinates: true });
+  expect(store.getState().tool.activeTool).toBeNull();
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  actions.selectDesktopComment({ ...draft }, { fromCoordinates: true });
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+});
+
 it("does not replace an in-progress surface draft or mobile point interaction with a delayed selection", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);

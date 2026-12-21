@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { PerspectiveCamera, Vector3, WebGPUCoordinateSystem } from "three";
 import { expect, it, vi } from "vitest";
+import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
@@ -53,6 +54,55 @@ it.each([false, true])(
     expect(
       isUsableSceneView({ ...view, projection_matrix: Array(16).fill(0) }),
     ).toBe(false);
-    expect(isUsableSceneView({ ...view, raster_width: 8192 })).toBe(false);
+    expect(isUsableSceneView({ ...view, raster_width: 8192 })).toBe(true);
+    expect(isUsableSceneView({ ...view, raster_width: 0 })).toBe(false);
+  },
+);
+
+it.each([false, true])(
+  "fits an oversized source for annotation while preserving its source framing (WebGPU=%s)",
+  async (webgpu) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 4800;
+    canvas.height = 3600;
+    canvas.getBoundingClientRect = () => new DOMRect(14, 27, 2400, 1800);
+    const camera = new PerspectiveCamera(50, 4 / 3, 0.1, 200);
+    if (webgpu) camera.coordinateSystem = WebGPUCoordinateSystem;
+    camera.position.set(1, 2, 4);
+    camera.updateMatrixWorld();
+    camera.setViewOffset(2400, 1800, -123, 32, 2400, 1800);
+    const capture = new ViewportFrameCapture();
+    const detach = capture.connect(vi.fn());
+    const pending = capture.request(new AbortController().signal);
+    const drawImage = vi.fn();
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+    spy.mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    try {
+      const source = readSceneFrameMetadata(canvas, camera);
+      capture.recordView(isUsableSceneView(source) ? source : undefined);
+      capture.accept(() => copySceneFrame(canvas, source));
+      const annotation = await pending;
+      expect(capture.readFrame()?.sceneView).toEqual(source);
+      expect(capture.readView()).toBeUndefined(); // not a legal text-only wire view
+      expect(annotation).toMatchObject({
+        css_width: 2400,
+        css_height: 1800,
+        view_matrix: source.view_matrix,
+        projection_matrix: source.projection_matrix,
+        ndc_depth: source.ndc_depth,
+      });
+      expect(annotation.pixels.width).toBe(4000);
+      expect(annotation.pixels.height).toBe(3000);
+      expect(drawImage).toHaveBeenCalledExactlyOnceWith(
+        canvas,
+        0,
+        0,
+        4000,
+        3000,
+      );
+    } finally {
+      spy.mockRestore();
+      detach();
+    }
   },
 );

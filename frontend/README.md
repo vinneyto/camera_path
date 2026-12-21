@@ -46,6 +46,10 @@ or encode does not send text alone; the sender must retry or explicitly cancel
 the attachment. The public pin still contains only its ordinary first-note text.
 The private PNG and thumbnail use the editor session, not the image optimizer.
 
+For browser automation on the normal project viewport, see the typed
+[`window.editor` contract](docs/editor-window.md). The separate agent viewer
+remains read-only.
+
 The comment WebSocket is off by default. Enable it only after the
 [Scene Caddy upgrade route and API allowlist](../backend/docs/comment-events.md#opt-in-ingress-camera-path-vps-caddy)
 are configured. For Scene, the API's `CAMERA_PATH_COMMENT_EVENT_BROWSER_ORIGINS`

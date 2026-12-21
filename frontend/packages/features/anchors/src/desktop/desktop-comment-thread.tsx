@@ -1,5 +1,7 @@
 "use client";
 
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
 import {
@@ -7,7 +9,10 @@ import {
   useSceneReviewAvailable,
 } from "@camera-path/store";
 import type { CommentPin } from "@camera-path/types/api";
-import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type DesktopCommentSelection,
+} from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Camera, X } from "lucide-react";
@@ -27,6 +32,7 @@ import {
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
@@ -57,7 +63,9 @@ export function DesktopCommentThread({
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() =>
+    selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
+  );
   const [sendError, setSendError] = useState<"conflict" | "rejected">();
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
@@ -109,7 +117,17 @@ export function DesktopCommentThread({
     setMessage(value);
   }
 
+  const allowed = useSceneWriteGuard();
   async function send() {
+    if (
+      !allowed() ||
+      !canEdit ||
+      review ||
+      disabled ||
+      blocksSend ||
+      incompleteAnnotation
+    )
+      return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
     try {
@@ -126,19 +144,24 @@ export function DesktopCommentThread({
       } else if (result === "conflict" || result === "rejected") {
         setSendError(result);
       }
+      return result;
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) throw error;
       annotation.setError(
         error instanceof Error
           ? error.message
           : "Could not prepare the screenshot.",
       );
+      return "rejected";
     }
   }
+  useBrowserCommentSubmit(selection, canEdit, send);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canEdit && !review && !disabled && !blocksSend && !incompleteAnnotation)
-      void send();
+    void send().catch(() => {
+      /* Retired draft; preserve the authored input. */
+    });
   }
 
   function closeAnnotation() {
@@ -266,7 +289,7 @@ export function DesktopCommentThread({
           }
           sendLabel="Send comment"
           submitOnEnter
-          maxLength={2000}
+          maxLength={MAX_COMMENT_TEXT_LENGTH}
           content={
             <>
               {pinId === undefined && (
@@ -290,21 +313,20 @@ export function DesktopCommentThread({
                   {annotation.error} Your draft is still here.
                 </p>
               )}
-              {attempt || deletedPin ? (
+              {(attempt ||
+                deletedPin ||
+                submission.recoveryCopies.length > 0) && (
                 <CommentRecovery
-                  attempt={attempt}
-                  deletedPin={deletedPin}
-                  onDismiss={submission.dismissDeletedPin}
+                  submission={submission}
                   onRetry={() => void retryOriginal()}
                 />
-              ) : (
-                sendError && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {sendError === "conflict"
-                      ? "The project changed. Review the latest data, then send again."
-                      : "The comment was not saved. Your draft is still here."}
-                  </p>
-                )
+              )}
+              {!attempt && !deletedPin && sendError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {sendError === "conflict"
+                    ? "The project changed. Review the latest data, then send again."
+                    : "The comment was not saved. Your draft is still here."}
+                </p>
               )}
             </>
           }

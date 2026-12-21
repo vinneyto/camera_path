@@ -1,11 +1,17 @@
 "use client";
 
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type MobilePointSelection,
+} from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Camera, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 
@@ -25,7 +31,9 @@ export function MobileCommentComposer({
   hidden: boolean;
 }) {
   const { events } = useViewportServices();
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() =>
+    selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
+  );
   const [sendError, setSendError] = useState<string>();
   const { attempt, deletedPin } = submission;
   const text = message.trim();
@@ -37,8 +45,9 @@ export function MobileCommentComposer({
     (Boolean(annotation.frame) || !annotation.error);
   const first = selection.kind === "surface";
 
+  const allowed = useSceneWriteGuard();
   async function send() {
-    if (!text || !canSend) return;
+    if (!allowed() || !text || !canSend) return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
     try {
@@ -54,14 +63,18 @@ export function MobileCommentComposer({
             : "The comment was not saved. Your draft is still here.",
         );
       }
+      return result;
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) throw error;
       annotation.setError(
         error instanceof Error
           ? error.message
           : "Could not prepare the screenshot.",
       );
+      return "rejected";
     }
   }
+  useBrowserCommentSubmit(selection, !hidden, send);
 
   async function retryOriginal() {
     const sameThread = submission.ownsAttempt(selection);
@@ -82,14 +95,16 @@ export function MobileCommentComposer({
         inputRef={inputRef}
         disabled={false}
         sendDisabled={!canSend}
-        maxLength={2000}
+        maxLength={MAX_COMMENT_TEXT_LENGTH}
         onChange={(value) => {
           setSendError(undefined);
           setMessage(value);
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          void send().catch(() => {
+            /* Retired draft; preserve the authored input. */
+          });
         }}
         actions={[
           {
@@ -135,19 +150,18 @@ export function MobileCommentComposer({
                 {annotation.error} Your draft is still here.
               </p>
             )}
-            {attempt || deletedPin ? (
+            {(attempt ||
+              deletedPin ||
+              submission.recoveryCopies.length > 0) && (
               <CommentRecovery
-                attempt={attempt}
-                deletedPin={deletedPin}
-                onDismiss={submission.dismissDeletedPin}
+                submission={submission}
                 onRetry={() => void retryOriginal()}
               />
-            ) : (
-              sendError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {sendError}
-                </p>
-              )
+            )}
+            {!attempt && !deletedPin && sendError && (
+              <p role="alert" className="text-xs text-destructive">
+                {sendError}
+              </p>
             )}
           </>
         }

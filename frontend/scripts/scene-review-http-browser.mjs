@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { setTimeout as deadline } from "node:timers/promises";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -55,12 +56,27 @@ const meshRead = Promise.withResolvers();
 const releaseMesh = Promise.withResolvers();
 let holdAsset = true;
 const attempts = [];
+const unexpectedWrites = [];
 let dropReceipt = layout === "mobile";
 let injectStale = layout === "desktop";
 let interveningEtag;
 let failReadback = false;
 let proposalReads = 0;
 const mobile = layout === "mobile";
+
+async function waitForRead(read, label) {
+  const timer = new AbortController();
+  try {
+    await Promise.race([
+      read.promise,
+      deadline(25_000, undefined, { signal: timer.signal }).then(() => {
+        throw new Error(`Browser never requested ${label}`);
+      }),
+    ]);
+  } finally {
+    timer.abort();
+  }
+}
 
 try {
   await server.listen();
@@ -108,7 +124,10 @@ try {
       editorHeaders = {};
     }
     if (request.method() !== "GET") {
-      assert.equal(path, `${diffPath}/apply`);
+      if (path !== `${diffPath}/apply`) {
+        unexpectedWrites.push([request.method(), path]);
+        return route.abort("failed");
+      }
       attempts.push({
         etag: request.headers()["if-match"],
         body: request.postDataJSON(),
@@ -195,17 +214,80 @@ try {
   await launch.waitFor();
   await page.waitForFunction(() => window.readReviewFrame?.().x === 0);
   assert.equal((await frame()).backend, renderer);
+  if (!mobile) {
+    await page.waitForFunction(
+      () => window.editor?.getStatus().state === "ready",
+    );
+    const composer = page.getByRole("textbox", { name: "Comment message" });
+    await composer.fill("Keep this ordinary reply");
+    const reviewButton = await launch.elementHandle();
+    const queued = await composer.evaluate(async (input, button) => {
+      const editor = window.editor;
+      const waiter = editor.waitForFrame().then(
+        () => false,
+        () => true,
+      );
+      input.form.requestSubmit();
+      button.click();
+      const goneAtIntent = window.editor === undefined;
+      window.finishReviewInSameTurn();
+      return {
+        goneAtIntent,
+        freshHandle: window.editor !== editor,
+        retiredWaiter: await waiter,
+      };
+    }, reviewButton);
+    assert.deepEqual(queued, {
+      goneAtIntent: true,
+      freshHandle: true,
+      retiredWaiter: true,
+    });
+    assert.equal(await composer.inputValue(), "Keep this ordinary reply");
+    await page.evaluate(() => {
+      window.retainedEditor = window.editor;
+    });
+  }
   const baseline = await frame();
   const beforeImage = await canvas.screenshot();
   await interact(launch);
-  await assetRead.promise;
+  await waitForRead(assetRead, "review asset metadata");
   await page.getByText("Preparing review…").waitFor();
   assert.equal(await apply.count(), 0);
   assert.equal((await frame()).x, 0);
   assert.deepEqual(attempts, []);
+  if (!mobile) {
+    const composer = page.getByRole("textbox", { name: "Comment message" });
+    const results = await composer.evaluate(async (input) => {
+      const editor = window.retainedEditor;
+      input.form.requestSubmit();
+      const outcomes = await Promise.allSettled(
+        [
+          () => editor.resetCamera(),
+          () => editor.pick({ x: 0, y: 0 }),
+          () => editor.selectAt({ x: 0, y: 0 }),
+          () => editor.clearSelection(),
+          () => editor.openCommentDraft({ position: [0, 0, 0] }),
+          () => editor.beginPlacement("unused"),
+          () => editor.beginTransform("unused"),
+          () => editor.beginAnchorPlacement("unused"),
+          () => editor.capture(),
+        ].map((call) => Promise.resolve().then(call)),
+      );
+      return [
+        window.editor === undefined,
+        outcomes.every(
+          (result) =>
+            result.status === "rejected" &&
+            /no longer active/.test(result.reason.message),
+        ),
+      ];
+    });
+    assert.deepEqual(results, [true, true]);
+    assert.equal(await composer.inputValue(), "Keep this ordinary reply");
+  }
   holdAsset = false;
   hold.resolve();
-  await meshRead.promise;
+  await waitForRead(meshRead, "review mesh bytes");
   await apply.waitFor();
   assert.equal(await apply.isDisabled(), true);
   assert.deepEqual(attempts, []);
@@ -361,6 +443,7 @@ try {
     await launch.waitFor();
     assert.equal(await launch.isEnabled(), true);
   }
+  assert.deepEqual(unexpectedWrites, []);
   assert.deepEqual(errors, []);
   if (!mobile) {
     await page.unrouteAll({ behavior: "wait" });

@@ -9,7 +9,11 @@ import {
   useViewportServices,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { SceneEvents } from "@camera-path/scene-runtime/viewport/scene-events";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  ResourceScopeProvider,
+} from "@camera-path/store";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   act,
@@ -101,11 +105,11 @@ function ConnectEvents() {
   return null;
 }
 
-const point: Extract<MobilePointSelection, { kind: "surface" }> = {
+const point = {
   kind: "surface",
   modelId: "model",
   hit: { position: [1, 2, 3], normal: [0, 1, 0] },
-};
+} satisfies Extract<MobilePointSelection, { kind: "surface" }>;
 
 afterEach(() => {
   cleanup();
@@ -151,15 +155,17 @@ it("opens directly, closes without writing, and allows repeated placement after 
     vi.useRealTimers();
   }
   render(
-    <EditorStoreProvider store={store}>
-      <EditorActionsProvider actions={actions}>
-        <ViewportProvider>
-          <MobilePointsScene />
-          <MobilePointOverlay />
-          <ConnectEvents />
-        </ViewportProvider>
-      </EditorActionsProvider>
-    </EditorStoreProvider>,
+    <ResourceScopeProvider projectId="mobile-point-flow">
+      <EditorStoreProvider store={store}>
+        <EditorActionsProvider actions={actions}>
+          <ViewportProvider>
+            <MobilePointsScene />
+            <MobilePointOverlay />
+            <ConnectEvents />
+          </ViewportProvider>
+        </EditorActionsProvider>
+      </EditorStoreProvider>
+    </ResourceScopeProvider>,
   );
 
   expect(store.getState().tool.activeTool).toBeNull();

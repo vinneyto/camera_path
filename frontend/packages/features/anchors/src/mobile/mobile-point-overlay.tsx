@@ -35,6 +35,7 @@ export function MobilePointOverlay() {
       if (annotated) completeMobileComment(draft, pin.id);
       else closeMobilePoint(draft);
     },
+    closeMobilePoint,
   );
   const input = useRef<HTMLTextAreaElement>(null);
   useSceneEvent("focusMobilePoint", (point) => {
@@ -52,15 +53,16 @@ export function MobilePointOverlay() {
 
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt ||
+        submission.deletedPin ||
+        submission.recoveryCopies.length > 0) ? (
       <div
         className="absolute top-16 left-3 right-3 rounded-xl border bg-background p-3"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <CommentRecovery
-          attempt={submission.attempt}
-          deletedPin={submission.deletedPin}
-          onDismiss={submission.dismissDeletedPin}
+          submission={submission}
           onRetry={() => void submission.retry()}
         />
       </div>
@@ -73,7 +75,10 @@ export function MobilePointOverlay() {
         selection.kind,
         selection.kind === "comment"
           ? selection.id
-          : [selection.modelId, selection.hit.position],
+          : (selection.browserDraft?.id ?? [
+              selection.modelId,
+              selection.hit.position,
+            ]),
       ])}
       selection={selection}
       submission={submission}

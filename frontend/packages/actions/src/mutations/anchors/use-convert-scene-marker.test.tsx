@@ -80,3 +80,40 @@ it.each([200, 409, "lost"] as const)(
     client.clear();
   },
 );
+
+it("rechecks a reviewed conversion before sending its fixed revision", async () => {
+  const client = new QueryClient();
+  const fetch = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  const actions = createEditorActions(createEditorStore());
+  const { result } = renderHook(useConvertSceneMarker, {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>
+        <ResourceScopeProvider projectId={project}>
+          <EditorActionsProvider actions={actions}>
+            {children}
+          </EditorActionsProvider>
+        </ResourceScopeProvider>
+      </QueryClientProvider>
+    ),
+  });
+  await act(async () => {
+    await expect(
+      result.current.mutateAsync({
+        request: {
+          marker_id: "m",
+          destination: "anchor",
+          client_conversion_id: "id",
+          lift: 1.25,
+        },
+        sourcePosition: [1, 2, 3],
+        revision: '"2"',
+        assertCurrent() {
+          throw new Error("Review expired before dispatch");
+        },
+      }),
+    ).rejects.toThrow("Review expired before dispatch");
+  });
+  expect(fetch).not.toHaveBeenCalled();
+  client.clear();
+});

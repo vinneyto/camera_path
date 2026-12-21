@@ -1,5 +1,6 @@
 "use client";
 import { useUserSettings } from "@camera-path/store";
+import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
 import {
   MeshSelectionOutline,
   registerMeshOutlineDepth,
@@ -101,6 +102,9 @@ export function PrimitiveSurface({
         mesh.material.dispose();
     };
   }, [parameters, name]);
+  useLayoutEffect(() => {
+    if (resource) setMeshPlacementTargets(resource, raycastable === true);
+  }, [raycastable, resource]);
   useLayoutEffect(() => {
     const mesh = resource;
     if (!(mesh?.material instanceof MeshLambertMaterial)) return;

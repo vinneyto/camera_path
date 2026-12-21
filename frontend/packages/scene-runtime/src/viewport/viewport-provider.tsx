@@ -13,7 +13,12 @@ import {
 import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { SceneEvents } from "./scene-events";
+import { ViewportAnchorPlacement } from "./viewport-anchor-placement";
+import { ViewportOrbitCamera } from "./orbit-camera-port";
+import { ViewportCanvasSelection } from "./viewport-canvas-selection";
+import { ViewportCommentComposer } from "./viewport-comment-composer";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
+import { ViewportSceneEdits } from "./viewport-scene-edits";
 type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
 interface ViewportMessage {
   text: string;
@@ -25,6 +30,11 @@ interface ViewportMessage {
 interface ViewportServices {
   events: SceneEvents;
   frameCapture: ViewportFrameCapture;
+  orbitCamera: ViewportOrbitCamera;
+  canvasSelection: ViewportCanvasSelection;
+  commentComposer: ViewportCommentComposer;
+  sceneEdits: ViewportSceneEdits;
+  anchorPlacement: ViewportAnchorPlacement;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -88,6 +98,11 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   const [services] = useState<ViewportServices>(() => ({
     events,
     frameCapture: new ViewportFrameCapture(),
+    orbitCamera: new ViewportOrbitCamera(),
+    canvasSelection: new ViewportCanvasSelection(),
+    commentComposer: new ViewportCommentComposer(),
+    sceneEdits: new ViewportSceneEdits(),
+    anchorPlacement: new ViewportAnchorPlacement(),
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => {

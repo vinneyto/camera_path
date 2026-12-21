@@ -15,6 +15,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneObject } from "./scene-object";
 import { SceneSelect } from "./scene-select";
+import { ViewportCanvasSelection } from "../viewport/viewport-canvas-selection";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,6 +26,10 @@ async function createScene() {
   document.body.append(canvas);
   canvas.getBoundingClientRect = () => new DOMRect(10, 20, 100, 100);
   const scene = new Scene();
+  const selection = new ViewportCanvasSelection();
+  const hitTest = vi
+    .spyOn(document, "elementFromPoint")
+    .mockReturnValue(canvas);
   const store = createEditorStore();
   const onSelect = vi.fn((id: string | null) =>
     store.setState((state) => ({
@@ -54,6 +59,8 @@ async function createScene() {
     store,
     onSelect,
     onActivate,
+    selection,
+    hitTest,
     async render(children: ReactNode, enabled = true) {
       await act(async () => {
         root.render(
@@ -63,6 +70,7 @@ async function createScene() {
                 enabled={enabled}
                 onSelect={onSelect}
                 onActivate={onActivate}
+                connect={selection.connect}
               />
               {children}
             </EditorStoreProvider>
@@ -97,9 +105,49 @@ async function createScene() {
     async unmount() {
       await act(async () => root.unmount());
       canvas.remove();
+      hitTest.mockRestore();
     },
   };
 }
+
+it("picks and selects using the native hit path without falling through DOM overlays", async () => {
+  const test = await createScene();
+  try {
+    await test.render(
+      <SceneObject sceneObjectID="model">
+        {() => (
+          <mesh>
+            <boxGeometry />
+            <meshBasicMaterial />
+          </mesh>
+        )}
+      </SceneObject>,
+    );
+    const port = test.selection.current!;
+    const center = { x: 50, y: 50 };
+    const picked = { kind: "selectable", id: "model" };
+    expect(port.pick(center)).toEqual(picked);
+    expect(test.hitTest).toHaveBeenLastCalledWith(60, 70);
+    expect(test.onSelect).not.toHaveBeenCalled();
+    const authorize = vi.fn();
+    expect(port.selectAt(center, authorize)).toEqual(picked);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(test.selected()).toBe("model");
+    test.hitTest.mockReturnValue(document.createElement("button"));
+    expect(port.selectAt(center, authorize)).toBeNull();
+    expect(test.selected()).toBe("model");
+    test.hitTest.mockReturnValue(test.canvas);
+    expect(port.selectAt({ x: -1, y: 50 }, authorize)).toBeNull();
+    expect(test.selected()).toBe("model");
+    expect(port.selectAt({ x: 4, y: 4 }, authorize)).toBeNull();
+    expect(test.selected()).toBeNull();
+    await test.render(null, false);
+    expect(test.selection.current).toBeNull();
+    expect(() => port.clear()).toThrow(/no longer active/);
+  } finally {
+    await test.unmount();
+  }
+});
 
 it("selects the nearest marked ancestor of only the first actual hit, independent of hover", async () => {
   const test = await createScene();
@@ -211,6 +259,19 @@ it("activates a clickable ancestor without selecting it or falling through an oc
     expect(test.onActivate).toHaveBeenCalledExactlyOnceWith("anchor:a");
     expect(test.onSelect).not.toHaveBeenCalled();
     test.onActivate.mockClear();
+    const port = test.selection.current!;
+    const center = { x: 50, y: 50 };
+    const hit = { kind: "clickable", id: "anchor:a" };
+    expect(port.pick(center)).toEqual(hit);
+    expect(() =>
+      port.selectAt(center, () => {
+        throw Error("Denied");
+      }),
+    ).toThrow("Denied");
+    expect(test.onActivate).not.toHaveBeenCalled();
+    expect(port.selectAt(center, () => {})).toEqual(hit);
+    expect(test.onActivate).toHaveBeenCalledExactlyOnceWith("anchor:a");
+    test.onActivate.mockClear();
     await test.pointer("pointerdown");
     await test.pointer("pointermove", { clientX: 85 });
     await test.pointer("pointerup", { clientX: 85 });
@@ -218,6 +279,7 @@ it("activates a clickable ancestor without selecting it or falling through an oc
     const blocker = new Mesh(new BoxGeometry(), new MeshBasicMaterial());
     blocker.position.z = 2;
     test.scene.add(blocker);
+    expect(port.pick(center)).toBeNull();
     await test.pointer("pointerdown");
     await test.pointer("pointerup");
     expect(test.onActivate).not.toHaveBeenCalled();
@@ -317,8 +379,10 @@ it("retires an ordinary canvas tap across same-turn review and blocks taps durin
   const review = { intent, snapshot: null, after: null, rendered: false };
   try {
     await test.render(null);
+    const oldPicker = test.selection.current!;
     await test.pointer("pointerdown");
     test.store.setState({ sceneReview: review, sceneWriteEpoch: 1 });
+    expect(test.selection.current).toBeNull();
     test.store.setState({ sceneReview: null, sceneWriteEpoch: 2 });
     await test.pointer("pointerup");
     test.store.setState({ sceneReview: review, sceneWriteEpoch: 3 });
@@ -326,6 +390,8 @@ it("retires an ordinary canvas tap across same-turn review and blocks taps durin
     await test.pointer("pointerup");
     expect(test.onSelect).not.toHaveBeenCalled();
     test.store.setState({ sceneReview: null, sceneWriteEpoch: 4 });
+    expect(test.selection.current).not.toBe(oldPicker);
+    expect(() => oldPicker.clear()).toThrow(/no longer active/);
     await test.pointer("pointerdown");
     await test.pointer("pointerup");
     expect(test.onSelect).toHaveBeenCalledExactlyOnceWith(null);

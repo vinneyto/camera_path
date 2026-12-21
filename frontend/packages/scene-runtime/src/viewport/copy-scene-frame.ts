@@ -1,11 +1,14 @@
-import type { Camera } from "three";
-import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
+import type { CommentSceneView } from "@camera-path/types/api";
 import { captureSceneMarkerOverlays } from "./capture-scene-marker-overlays";
+import {
+  MAX_COMMENT_RASTER_PIXELS,
+  MAX_COMMENT_RASTER_SIDE,
+} from "./comment-raster-limits";
 import type { CapturedSceneFrame } from "./viewport-frame-capture";
 
 export function copySceneFrame(
   canvas: HTMLCanvasElement,
-  camera: Camera,
+  view: CommentSceneView,
 ): CapturedSceneFrame {
   const {
     css_width,
@@ -15,12 +18,12 @@ export function copySceneFrame(
     view_matrix,
     projection_matrix,
     ndc_depth,
-  } = readSceneFrameMetadata(canvas, camera);
+  } = view;
   const scale = Math.min(
     1,
-    4096 / rasterWidth,
-    4096 / rasterHeight,
-    Math.sqrt(12_000_000 / (rasterWidth * rasterHeight)),
+    MAX_COMMENT_RASTER_SIDE / rasterWidth,
+    MAX_COMMENT_RASTER_SIDE / rasterHeight,
+    Math.sqrt(MAX_COMMENT_RASTER_PIXELS / (rasterWidth * rasterHeight)),
   );
   const pixels = canvas.ownerDocument.createElement("canvas");
   pixels.width = Math.max(1, Math.floor(rasterWidth * scale));

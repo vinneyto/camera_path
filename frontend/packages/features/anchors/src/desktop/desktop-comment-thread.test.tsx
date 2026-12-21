@@ -21,6 +21,7 @@ import {
   createEditorStore,
   EditorStoreProvider,
   ResourceScopeProvider,
+  useDesktopCommentSelection,
 } from "@camera-path/store";
 import type {
   CommentPin,
@@ -125,7 +126,12 @@ function Scene({
 }) {
   useProjectUpdates(projectId, true);
   const frame = useDesktopCommentFrame();
-  const { frameCapture } = useViewportServices();
+  const { frameCapture, commentComposer } = useViewportServices();
+  const selection = useDesktopCommentSelection();
+  useLayoutEffect(() => {
+    if (selection?.kind === "surface" && selection.browserDraft)
+      commentComposer.bindDraft(selection, () => {});
+  }, [commentComposer, selection]);
   const pins = useCommentPins(observePins);
   const conversion = useConvertSceneMarker();
   const camera = new PerspectiveCamera(55, 800 / 600, 0.1, 100);
@@ -545,11 +551,12 @@ function setup({
     selectObject(id: string) {
       act(() => actions.selectObject({ id }));
     },
-    create() {
+    create(browserDraft?: string) {
       act(() => {
         actions.setActiveTool("comment");
         actions.selectDesktopComment({
           kind: "surface",
+          ...(browserDraft && { browserDraft: { id: browserDraft, text: "" } }),
           hit: {
             position: [3, 4, 5],
             normal: [0, 1, 0],
@@ -562,6 +569,10 @@ function setup({
     },
     readOnly() {
       identity.canEdit = false;
+      mounted.rerender(view());
+    },
+    switchEditor(id: string) {
+      identity.userId = id;
       mounted.rerender(view());
     },
     failDeletion(detail: string) {
@@ -638,6 +649,7 @@ afterEach(() => {
   forgetProjectRevision(projectId);
   identity.canEdit = true;
   identity.mobile = false;
+  identity.userId = "editor-id";
   vi.unstubAllGlobals();
 });
 
@@ -1450,6 +1462,43 @@ it("keeps the unsent draft and retries an ambiguously committed save with the sa
   expect(test.writes).toHaveLength(2);
   expect(test.writes[1].body).toEqual(test.writes[0].body);
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+});
+
+it("keeps a retired browser draft as recovery text without writing it again or blocking a new comment", async () => {
+  const test = setup();
+  test.create("original-browser-draft");
+  type("Original browser note");
+  test.fail("network");
+  const release = test.delayWrite();
+  fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
+  fireEvent.click(closeComment());
+  await release();
+
+  await screen.findByText(/check the thread.*saved/i);
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  test.create("replacement-browser-draft");
+  type("Different browser note");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(field().value).toBe("Different browser note");
+  expect(screen.getByText("Original browser note")).toBeTruthy();
+  expect(send().disabled).toBe(false);
+  expect(test.writes).toHaveLength(1);
+  fireEvent.click(send());
+  await screen.findByText("Different browser note");
+  expect(test.writes.map(({ body }) => body.text)).toEqual([
+    "Original browser note",
+    "Different browser note",
+  ]);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  expect(screen.getByText("Original browser note")).toBeTruthy();
+  test.switchEditor("different-editor");
+  expect(screen.queryByText("Original browser note")).toBeNull();
 });
 
 it("replays a committed reply to its original pin after switching pins", async () => {

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import type { CommentSceneView } from "@camera-path/types/api";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import { ResourceScopeProvider } from "@camera-path/store";
 import {
   ViewportProvider,
   useViewportServices,
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => ({
   text: "<b>Note</b>",
   comment: vi.fn(),
   submit: vi.fn(),
+  assertDraft: vi.fn(),
   encode: vi.fn(),
   readThread: vi.fn(),
   object: vi.fn(),
@@ -136,9 +138,16 @@ function FrameSource() {
 function TestSheetBody(
   props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
 ) {
+  const { commentComposer } = useViewportServices();
+  const { selection } = props;
+  useLayoutEffect(() => {
+    if (selection.kind === "surface" && selection.browserDraft)
+      commentComposer.bindDraft(selection, state.assertDraft);
+  }, [commentComposer, selection]);
   const submission = useCommentSubmission<MobilePointSelection>(
     state.canEdit ? "editor" : null,
     () => props.onClose(),
+    props.onClose,
   );
   return (
     <>
@@ -148,13 +157,18 @@ function TestSheetBody(
   );
 }
 
-function TestSheet(
-  props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
-) {
+function TestSheet({
+  projectId = "touch-project",
+  ...props
+}: Omit<ComponentProps<typeof MobilePointSheet>, "submission"> & {
+  projectId?: string;
+}) {
   return (
-    <ViewportProvider>
-      <TestSheetBody {...props} />
-    </ViewportProvider>
+    <ResourceScopeProvider projectId={projectId}>
+      <ViewportProvider>
+        <TestSheetBody {...props} />
+      </ViewportProvider>
+    </ResourceScopeProvider>
   );
 }
 
@@ -170,6 +184,7 @@ beforeEach(() => {
   state.view = undefined;
   state.text = "<b>Note</b>";
   state.submit.mockReset().mockResolvedValue({ pin: { id: "pin" } });
+  state.assertDraft.mockReset();
   state.encode.mockReset().mockReturnValue({ png_base64: "saved-png" });
 });
 afterEach(() => {
@@ -310,6 +325,56 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
   });
   unmount();
   expect(onFrameChange).toHaveBeenLastCalledWith(null);
+});
+
+it("keeps a touch browser draft's text when its dispatch guard retires after a lost response", async () => {
+  const onClose = vi.fn();
+  const oldDraft: MobilePointSelection = {
+    ...surface,
+    browserDraft: { id: "touch-old", text: "Unconfirmed touch note" },
+  };
+  state.submit.mockRejectedValueOnce(new TypeError("Lost response"));
+  const mounted = render(<TestSheet selection={oldDraft} onClose={onClose} />);
+  const send = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" });
+  fireEvent.click(send());
+  await screen.findByText(/check the thread.*saved/i);
+  state.assertDraft.mockImplementationOnce(() => {
+    throw new Error("Renderer retired");
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(onClose).toHaveBeenCalledWith(oldDraft);
+  expect(
+    screen.getByText("Unconfirmed touch note", { selector: "p" }),
+  ).toBeTruthy();
+  fireEvent.submit(send().form!);
+  expect(state.submit).toHaveBeenCalledTimes(1);
+
+  const newDraft: MobilePointSelection = { ...surface };
+  mounted.rerender(<TestSheet selection={newDraft} onClose={onClose} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "New touch note" },
+  });
+  fireEvent.click(send());
+  await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(2));
+  expect(state.submit.mock.calls[1][0].body.text).toBe("New touch note");
+  expect(screen.getByText("Unconfirmed touch note")).toBeTruthy();
+  mounted.rerender(
+    <TestSheet
+      projectId="other-project"
+      selection={newDraft}
+      onClose={onClose}
+    />,
+  );
+  expect(screen.queryByText("Unconfirmed touch note")).toBeNull();
 });
 
 it("discards an unsaved draft on close", () => {

@@ -25,6 +25,7 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useRef } from "react";
+import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
 
 type Submission =
   | { kind: "create"; body: CommentThreadCreate }
@@ -46,10 +47,22 @@ export function useSubmitCommentThreadMessage() {
     mutationFn: async ({
       projectId,
       submission,
+      assertDispatch,
     }: {
       projectId: string;
       submission: Submission;
+      assertDispatch?: () => void;
     }) => {
+      try {
+        assertDispatch?.();
+      } catch (cause) {
+        throw new CommentDispatchBlockedError(
+          cause instanceof Error
+            ? cause.message
+            : "This comment draft is no longer active.",
+          { cause },
+        );
+      }
       // Reconcile an ambiguous annotation against the revision actually sent.
       // Plain notes keep the existing retry with the most recently read ETag.
       const expectedRevision =
@@ -150,7 +163,8 @@ export function useSubmitCommentThreadMessage() {
         },
       );
     },
-    onSettled: (result, _error, { projectId, submission }) => {
+    onSettled: (result, error, { projectId, submission }) => {
+      if (error instanceof CommentDispatchBlockedError) return;
       if (result?.response.data.message.attachments.length) {
         void client.invalidateQueries({
           queryKey: getListLibraryAssetsQueryKey(),
@@ -177,12 +191,13 @@ export function useSubmitCommentThreadMessage() {
     },
   });
   return {
-    submit: async (submission: Submission) => {
+    submit: async (submission: Submission, assertDispatch?: () => void) => {
       const {
         response: { data, headers },
       } = await mutation.mutateAsync({
         projectId,
         submission,
+        assertDispatch,
       });
       const pins = client.getQueryData<listCommentPinsResponseSuccess>(
         projectKeys.commentPins(projectId),

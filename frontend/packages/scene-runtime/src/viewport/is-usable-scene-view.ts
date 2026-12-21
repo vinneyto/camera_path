@@ -11,9 +11,8 @@ export function isUsableSceneView(view: CommentSceneView): boolean {
       (size) => Number.isFinite(size) && size > 0 && size <= 8192,
     ) &&
     [view.raster_width, view.raster_height].every(
-      (size) => Number.isInteger(size) && size > 0 && size <= 4096,
+      (size) => Number.isSafeInteger(size) && size > 0,
     ) &&
-    view.raster_width * view.raster_height <= 12_000_000 &&
     [view.view_matrix, view.projection_matrix].every((values) => {
       if (values.length !== 16 || !values.every(Number.isFinite)) return false;
       const matrix = new Matrix4().fromArray(values);

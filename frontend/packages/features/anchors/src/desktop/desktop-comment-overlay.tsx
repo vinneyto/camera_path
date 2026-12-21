@@ -49,6 +49,7 @@ export function DesktopCommentOverlay() {
         completedDraftPin.current = pin.id;
       completeDesktopComment(draft, pin.id);
     },
+    closeDesktopComment,
   );
   useLayoutEffect(() => {
     committedSelection.current = selection;
@@ -66,7 +67,10 @@ export function DesktopCommentOverlay() {
   }, [available, closeDesktopComment, selection]);
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt ||
+        submission.deletedPin ||
+        submission.recoveryCopies.length > 0) ? (
       <div
         className={cn(
           "absolute top-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3",
@@ -75,9 +79,7 @@ export function DesktopCommentOverlay() {
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <CommentRecovery
-          attempt={submission.attempt}
-          deletedPin={submission.deletedPin}
-          onDismiss={submission.dismissDeletedPin}
+          submission={submission}
           onRetry={() => void submission.retry()}
         />
       </div>
@@ -115,7 +117,11 @@ export function DesktopCommentOverlay() {
       key={
         selection.kind === "comment"
           ? JSON.stringify(["pin", selection.id, owner])
-          : JSON.stringify(["draft", selection.hit.position, owner])
+          : JSON.stringify([
+              "draft",
+              selection.browserDraft?.id ?? selection.hit.position,
+              owner,
+            ])
       }
       selection={selection}
       pin={pin}

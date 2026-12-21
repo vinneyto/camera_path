@@ -4,6 +4,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useLibraryCatalog } from "@camera-path/api/resources";
 import { Command } from "@camera-path/commands";
 import type { LibraryAsset } from "@camera-path/types/api";
+import { isPlaceableLibraryAsset } from "../lib/is-placeable-library-asset";
 
 export function AddCloudCommand() {
   const canEdit = useAuth().canEdit;
@@ -11,7 +12,7 @@ export function AddCloudCommand() {
   const placement = useCloudPlacement();
   const assets = ((library.data?.data ?? []) as LibraryAsset[]).filter(
     (asset) =>
-      asset.status === "ready" &&
+      isPlaceableLibraryAsset(asset) &&
       (asset.format === "ply" || asset.format === "sog"),
   );
   if (!canEdit) return null;

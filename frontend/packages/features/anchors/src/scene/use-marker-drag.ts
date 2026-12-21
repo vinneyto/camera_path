@@ -17,7 +17,7 @@ import {
   type MarkerDragSource,
 } from "../lib/create-marker-drag";
 
-type MarkerSource = MarkerDragSource &
+export type MarkerSource = MarkerDragSource &
   (
     { kind: "comment"; marker: CommentPin } | { kind: "anchor"; marker: Anchor }
   );
@@ -50,6 +50,35 @@ export function useMarkerDrag(enabled: boolean) {
   const suppressed = useRef<string | null>(null);
   const busy = useRef(false);
   useOnSceneWriteRetirement(() => gesture.current?.cancel());
+
+  async function persist(
+    source: MarkerSource,
+    commit: MarkerDragSample,
+    revision: string,
+    assertCurrent?: () => void,
+  ) {
+    const id = source.marker.id;
+    setPreview({ ...commit, id });
+    setPending(source);
+    busy.current = true;
+    viewport.setMessage("marker.conversion", null);
+    const token = { marker_id: id, client_conversion_id: crypto.randomUUID() };
+    try {
+      return await mutation.mutateAsync({
+        revision,
+        sourcePosition: source.base,
+        ...(assertCurrent ? { assertCurrent } : {}),
+        request:
+          source.kind === "anchor"
+            ? { ...token, destination: "comment" }
+            : { ...token, destination: "anchor", lift: commit.lift },
+      });
+    } finally {
+      busy.current = false;
+      setPending(null);
+      setPreview(null);
+    }
+  }
 
   useEffect(() => {
     if (
@@ -115,38 +144,16 @@ export function useMarkerDrag(enabled: boolean) {
               setPreview(null);
               return;
             }
-            setPreview({ ...commit, id });
-            setPending(source);
-            busy.current = true;
-            viewport.setMessage("marker.conversion", null);
-            const token = {
-              marker_id: id,
-              client_conversion_id: crypto.randomUUID(),
-            };
-            void mutation
-              .mutateAsync({
-                revision,
-                sourcePosition: source.base,
-                request:
-                  source.kind === "anchor"
-                    ? { ...token, destination: "comment" }
-                    : { ...token, destination: "anchor", lift: commit.lift },
-              })
-              .catch((error: unknown) => {
-                viewport.setMessage("marker.conversion", {
-                  text:
-                    error instanceof ApiError
-                      ? error.message
-                      : "Could not confirm conversion. Marker lists were refreshed; reload if needed.",
-                  error: true,
-                  aboveTimeline: true,
-                });
-              })
-              .finally(() => {
-                busy.current = false;
-                setPending(null);
-                setPreview(null);
+            void persist(source, commit, revision).catch((error: unknown) => {
+              viewport.setMessage("marker.conversion", {
+                text:
+                  error instanceof ApiError
+                    ? error.message
+                    : "Could not confirm conversion. Marker lists were refreshed; reload if needed.",
+                error: true,
+                aboveTimeline: true,
               });
+            });
           },
         );
       },
@@ -160,5 +167,12 @@ export function useMarkerDrag(enabled: boolean) {
     };
   }
 
-  return { preview, pending, interaction };
+  return {
+    preview,
+    pending,
+    interaction,
+    isBusy: () => busy.current || gesture.current !== null,
+    setPreview,
+    persist,
+  };
 }
