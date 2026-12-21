@@ -1,7 +1,8 @@
 "use client";
 import { useProjectId } from "@camera-path/store";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useEditorActions } from "../../actions-provider";
 
 import { projectApi } from "@camera-path/api/project";
@@ -13,7 +14,7 @@ export function useClearTrajectory(explicitProjectId?: string) {
   const queryClient = useQueryClient();
   const actions = useEditorActions();
 
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: () => projectApi.clearTrajectory(projectId),
     onSuccess: () => {
       actions.selectObject({ id: null, ifCurrentId: trajectoryObjectId });

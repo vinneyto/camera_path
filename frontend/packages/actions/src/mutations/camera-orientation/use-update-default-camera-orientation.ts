@@ -1,6 +1,7 @@
 "use client";
 import { useProjectId } from "@camera-path/store";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 import { projectApi, type CameraOrientation } from "@camera-path/api/project";
 
@@ -9,7 +10,7 @@ import { invalidateProjectResource } from "@camera-path/api/project/invalidate-p
 export function useUpdateDefaultCameraOrientation(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: (orientation: CameraOrientation) =>
       projectApi.updateDefaultCameraOrientation(projectId, orientation),
     onSuccess: () =>

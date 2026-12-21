@@ -22,7 +22,8 @@ import type {
   CommentThreadCreate,
   CommentThreadMessageCreate,
 } from "@camera-path/types/api";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useRef } from "react";
 
 type Submission =
@@ -40,7 +41,7 @@ export function useSubmitCommentThreadMessage() {
     return Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1] ?? -1);
   }
 
-  const mutation = useMutation({
+  const mutation = useSceneWriteMutation({
     retry: false,
     mutationFn: async ({
       projectId,

@@ -11,6 +11,7 @@ import type {
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
 import { appendChatReference } from "./append-chat-reference";
+import { createSceneReviewActions } from "./create-scene-review-actions";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
   function selectSceneTarget({
@@ -70,7 +71,8 @@ export function createEditorActions(store: EditorStoreApi) {
         state.sceneInteraction.selectedTarget !==
           previous.sceneInteraction.selectedTarget ||
         state.desktopCommentDraft !== previous.desktopCommentDraft ||
-        state.mobilePointSelection !== previous.mobilePointSelection
+        state.mobilePointSelection !== previous.mobilePointSelection ||
+        state.sceneWriteEpoch !== previous.sceneWriteEpoch
       )
         changed = true;
     });
@@ -89,6 +91,7 @@ export function createEditorActions(store: EditorStoreApi) {
     };
   }
   return {
+    ...createSceneReviewActions(store),
     captureDeferredObjectSelection,
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
@@ -131,9 +134,13 @@ export function createEditorActions(store: EditorStoreApi) {
           : state,
       ),
     setSceneWidget: (widget: SceneWidgetMode) =>
-      store.setState((state) => ({
-        sceneInteraction: { ...state.sceneInteraction, widget },
-      })),
+      store.setState((state) =>
+        state.sceneReview
+          ? state
+          : {
+              sceneInteraction: { ...state.sceneInteraction, widget },
+            },
+      ),
     hoverObject: ({ id, ifCurrentId }: SceneObjectUpdate) =>
       store.setState((state) => {
         const current = state.sceneInteraction.hoveredObjectId;
@@ -164,46 +171,57 @@ export function createEditorActions(store: EditorStoreApi) {
       });
     },
     setCameraMode: (cameraMode: CameraMode) =>
-      store.setState((state) => ({
-        camera: { cameraMode },
-        ...(cameraMode === "trajectory"
-          ? {
-              tool: { activeTool: null, pendingCloud: null },
-              mobilePointSelection: null,
-              desktopCommentDraft: null,
-              sceneInteraction: {
-                ...state.sceneInteraction,
-                hoveredObjectId: null,
-                selectedTarget:
-                  state.sceneInteraction.selectedTarget?.kind === "comment"
-                    ? null
-                    : state.sceneInteraction.selectedTarget,
-              },
-            }
-          : {}),
-      })),
+      store.setState((state) =>
+        state.sceneReview
+          ? state
+          : {
+              camera: { cameraMode },
+              ...(cameraMode === "trajectory"
+                ? {
+                    tool: { activeTool: null, pendingCloud: null },
+                    mobilePointSelection: null,
+                    desktopCommentDraft: null,
+                    sceneInteraction: {
+                      ...state.sceneInteraction,
+                      hoveredObjectId: null,
+                      selectedTarget:
+                        state.sceneInteraction.selectedTarget?.kind ===
+                        "comment"
+                          ? null
+                          : state.sceneInteraction.selectedTarget,
+                    },
+                  }
+                : {}),
+            },
+      ),
     setActiveTool: (activeTool: EditorTool | null) =>
-      store.setState((state) => ({
-        tool: {
-          activeTool,
-          pendingCloud: activeTool === "cloud" ? state.tool.pendingCloud : null,
-        },
-        mobilePointSelection: null,
-        ...(activeTool &&
-        activeTool !== "comment" &&
-        activeTool !== "anchor-height"
-          ? {
-              desktopCommentDraft: null,
-              sceneInteraction: {
-                ...state.sceneInteraction,
-                selectedTarget:
-                  state.sceneInteraction.selectedTarget?.kind === "comment"
-                    ? null
-                    : state.sceneInteraction.selectedTarget,
+      store.setState((state) =>
+        state.sceneReview
+          ? state
+          : {
+              tool: {
+                activeTool,
+                pendingCloud:
+                  activeTool === "cloud" ? state.tool.pendingCloud : null,
               },
-            }
-          : {}),
-      })),
+              mobilePointSelection: null,
+              ...(activeTool &&
+              activeTool !== "comment" &&
+              activeTool !== "anchor-height"
+                ? {
+                    desktopCommentDraft: null,
+                    sceneInteraction: {
+                      ...state.sceneInteraction,
+                      selectedTarget:
+                        state.sceneInteraction.selectedTarget?.kind ===
+                        "comment"
+                          ? null
+                          : state.sceneInteraction.selectedTarget,
+                    },
+                  }
+                : {}),
+            },
+      ),
     selectDesktopComment: (selection: DesktopCommentSelection) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
@@ -211,6 +229,7 @@ export function createEditorActions(store: EditorStoreApi) {
       }
       store.setState((state) => {
         if (
+          state.sceneReview ||
           state.tool.activeTool !== "comment" ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
@@ -275,7 +294,8 @@ export function createEditorActions(store: EditorStoreApi) {
           state.tool.activeTool !== null ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
-          (selection.kind === "surface" && state.mobilePointSelection)
+          (selection.kind === "surface" &&
+            (state.sceneReview || state.mobilePointSelection))
         )
           return state;
         return { mobilePointSelection: selection };
@@ -296,20 +316,24 @@ export function createEditorActions(store: EditorStoreApi) {
           : state,
       ),
     startCloudPlacement: (asset: LibraryAsset) =>
-      store.setState((state) => ({
-        camera: { cameraMode: "orbit" },
-        tool: { activeTool: "cloud", pendingCloud: { ...asset } },
-        mobilePointSelection: null,
-        desktopCommentDraft: null,
-        sceneInteraction: {
-          ...state.sceneInteraction,
-          hoveredObjectId: null,
-          selectedTarget:
-            state.sceneInteraction.selectedTarget?.kind === "comment"
-              ? null
-              : state.sceneInteraction.selectedTarget,
-        },
-      })),
+      store.setState((state) =>
+        state.sceneReview
+          ? state
+          : {
+              camera: { cameraMode: "orbit" },
+              tool: { activeTool: "cloud", pendingCloud: { ...asset } },
+              mobilePointSelection: null,
+              desktopCommentDraft: null,
+              sceneInteraction: {
+                ...state.sceneInteraction,
+                hoveredObjectId: null,
+                selectedTarget:
+                  state.sceneInteraction.selectedTarget?.kind === "comment"
+                    ? null
+                    : state.sceneInteraction.selectedTarget,
+              },
+            },
+      ),
     resetPlayback: () =>
       store.setState({
         playback: { elapsed: 0, pathPosition: 0, playing: false },
@@ -325,25 +349,30 @@ export function createEditorActions(store: EditorStoreApi) {
         playback: { ...state.playback, pathPosition, elapsed },
       })),
     setPlaying: (playing: boolean) =>
-      store.setState((state) => ({
-        playback: { ...state.playback, playing },
-        ...(playing
-          ? {
-              mobilePointSelection: null,
-              desktopCommentDraft: null,
-              sceneInteraction: {
-                ...state.sceneInteraction,
-                selectedTarget:
-                  state.sceneInteraction.selectedTarget?.kind === "comment"
-                    ? null
-                    : state.sceneInteraction.selectedTarget,
-              },
-              ...(state.tool.activeTool === "comment"
-                ? { tool: { ...state.tool, activeTool: null } }
+      store.setState((state) =>
+        state.sceneReview
+          ? state
+          : {
+              playback: { ...state.playback, playing },
+              ...(playing
+                ? {
+                    mobilePointSelection: null,
+                    desktopCommentDraft: null,
+                    sceneInteraction: {
+                      ...state.sceneInteraction,
+                      selectedTarget:
+                        state.sceneInteraction.selectedTarget?.kind ===
+                        "comment"
+                          ? null
+                          : state.sceneInteraction.selectedTarget,
+                    },
+                    ...(state.tool.activeTool === "comment"
+                      ? { tool: { ...state.tool, activeTool: null } }
+                      : {}),
+                  }
                 : {}),
-            }
-          : {}),
-      })),
+            },
+      ),
   };
 }
 export type EditorActions = ReturnType<typeof createEditorActions>;

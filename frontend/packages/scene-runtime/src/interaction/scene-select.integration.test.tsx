@@ -306,6 +306,34 @@ it("retains selection through drags, cancellation, secondary clicks, multiple to
   }
 });
 
+it("retires an ordinary canvas tap across same-turn review and blocks taps during review", async () => {
+  const test = await createScene();
+  const intent = {
+    projectId: "p",
+    layout: "desktop",
+    selection: { kind: "comment", id: "pin" },
+    signal: new AbortController().signal,
+  } as const;
+  const review = { intent, snapshot: null, after: null, rendered: false };
+  try {
+    await test.render(null);
+    await test.pointer("pointerdown");
+    test.store.setState({ sceneReview: review, sceneWriteEpoch: 1 });
+    test.store.setState({ sceneReview: null, sceneWriteEpoch: 2 });
+    await test.pointer("pointerup");
+    test.store.setState({ sceneReview: review, sceneWriteEpoch: 3 });
+    await test.pointer("pointerdown");
+    await test.pointer("pointerup");
+    expect(test.onSelect).not.toHaveBeenCalled();
+    test.store.setState({ sceneReview: null, sceneWriteEpoch: 4 });
+    await test.pointer("pointerdown");
+    await test.pointer("pointerup");
+    expect(test.onSelect).toHaveBeenCalledExactlyOnceWith(null);
+  } finally {
+    await test.unmount();
+  }
+});
+
 it("retains logical selection when the Three.js object is recreated", async () => {
   const test = await createScene();
   const state = vi.fn();

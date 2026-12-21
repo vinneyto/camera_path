@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.persistence.records import LibraryAssetRecord, SceneObjectRecord
@@ -30,6 +31,21 @@ Quaternion = Annotated[
     tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat],
     AfterValidator(normalize_quaternion),
 ]
+
+
+async def require_scene_model_file(session: AsyncSession, asset_id: str, file_id: str | None):
+    asset = await session.get(LibraryAssetRecord, asset_id, with_for_update=True)
+    if asset is None or is_comment_annotation(asset.object_key) or asset.status != "ready":
+        raise KeyError("Library asset not found or not ready")
+    file = next(
+        (f for f in asset.files if (f.id == file_id if file_id is not None else f.is_primary)),
+        None,
+    )
+    if file is None:
+        raise KeyError("Library asset file not found in this asset")
+    if file.format not in {"ply", "sog", "glb"}:
+        raise ValueError("Only PLY, SOG and GLB assets can be placed in a scene")
+    return asset, file
 
 
 class SceneObject(BaseModel):
@@ -236,31 +252,9 @@ class SceneObjectService:
                     quaternion = data.quaternion or (0, 0, 0, 1)
                     scale = data.scale or (1, 1, 1)
                 else:
-                    asset = await session.get(
-                        LibraryAssetRecord, data.library_asset_id, with_for_update=True
+                    asset, file = await require_scene_model_file(
+                        session, data.library_asset_id, data.library_asset_file_id
                     )
-                    if (
-                        asset is None
-                        or is_comment_annotation(asset.object_key)
-                        or asset.status != "ready"
-                    ):
-                        raise KeyError("Library asset not found or not ready")
-                    file = next(
-                        (
-                            f
-                            for f in asset.files
-                            if (
-                                f.id == data.library_asset_file_id
-                                if data.library_asset_file_id is not None
-                                else f.is_primary
-                            )
-                        ),
-                        None,
-                    )
-                    if file is None:
-                        raise KeyError("Library asset file not found in this asset")
-                    if file.format not in {"ply", "sog", "glb"}:
-                        raise ValueError("Only PLY, SOG and GLB assets can be placed in a scene")
                     quaternion = data.quaternion or quaternion_from_euler_xyz(
                         tuple(getattr(asset, f"default_rotation_{axis}_deg") for axis in "xyz")
                     )

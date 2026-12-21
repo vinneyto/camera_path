@@ -5,6 +5,12 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
+import {
+  useSceneReviewActive,
+  useSceneReviewAvailable,
+} from "@camera-path/store";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
 import type { PointFrame } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -20,6 +26,7 @@ import { Ellipsis, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
@@ -44,6 +51,9 @@ export function MobilePointSheet({
   onFrameChange?: (frame: PointFrame | null) => void;
 }) {
   const { canEdit } = useAuth();
+  const review = useSceneReviewActive();
+  const canReview = useSceneReviewAvailable();
+  const allowed = useSceneWriteGuard();
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -54,6 +64,7 @@ export function MobilePointSheet({
   const object = useSceneObjectActionMutation();
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useOnSceneWriteRetirement(() => setConfirmDelete(false));
   const annotation = useCommentAnnotation();
   const drawing = canEdit && Boolean(annotation.frame);
   const mutating = comment.isPending || object.isPending;
@@ -94,7 +105,7 @@ export function MobilePointSheet({
 
   async function saveEdit() {
     const text = editDraft?.trim();
-    if (!canEdit || !text || busy || !pin) return;
+    if (!allowed() || !canEdit || !text || busy || !pin) return;
     await comment.mutateAsync({ kind: "update", id: pin.id, text });
     endEdit();
   }
@@ -109,7 +120,7 @@ export function MobilePointSheet({
       <button
         type="button"
         className="block min-h-10 w-full whitespace-pre-wrap rounded-xl border border-input px-2.5 py-2 text-left text-base wrap-anywhere shadow-xs focus-visible:outline-2 focus-visible:outline-ring"
-        disabled={busy}
+        disabled={busy || !!review}
         onClick={() => {
           // Mount the prefilled editor and focus in the same gesture for iOS.
           flushSync(() => setEditDraft(text));
@@ -123,7 +134,7 @@ export function MobilePointSheet({
   }
 
   async function remove() {
-    if (busy || !canEdit) return;
+    if (!allowed() || busy || !canEdit) return;
     if (surface && model) {
       await object.mutateAsync({ type: "remove", cloudId: model.id });
     } else if (pin) {
@@ -154,7 +165,8 @@ export function MobilePointSheet({
           role="dialog"
           aria-label={name}
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || busy || confirmDelete) return;
+            if (event.key !== "Escape" || review || busy || confirmDelete)
+              return;
             event.stopPropagation();
             if (drawing || annotation.capturing || annotation.error)
               annotation.cancel();
@@ -180,7 +192,7 @@ export function MobilePointSheet({
                 {name}
               </h2>
               <div className="flex shrink-0 items-center gap-1">
-                {canEdit && (pin || model) && (
+                {canEdit && !review && (pin || model) && (
                   <DropdownMenu
                     zIndex={SHEET_Z_INDEX + 1}
                     trigger={
@@ -201,6 +213,7 @@ export function MobilePointSheet({
                         label: removeLabel,
                         destructive: true,
                         onSelect: () => {
+                          if (!allowed()) return;
                           comment.reset();
                           object.reset();
                           setConfirmDelete(true);
@@ -276,13 +289,32 @@ export function MobilePointSheet({
               )}
             </div>
           )}
+          {canEdit &&
+            canReview &&
+            selection.kind === "comment" &&
+            thread &&
+            !drawing &&
+            editDraft === null && (
+              <CommentSceneReviewButton
+                selection={selection}
+                layout="mobile"
+                disabled={
+                  busy ||
+                  annotation.capturing ||
+                  Boolean(annotation.error) ||
+                  Boolean(submission.attempt?.pending)
+                }
+              />
+            )}
           {canEdit && (
             <MobileCommentComposer
               selection={selection}
               submission={submission}
               annotation={annotation}
               inputRef={inputRef}
-              blocked={Boolean(mutating || (pinId !== undefined && !thread))}
+              blocked={Boolean(
+                review || mutating || (pinId !== undefined && !thread),
+              )}
               hidden={editDraft !== null}
             />
           )}
@@ -294,6 +326,7 @@ export function MobilePointSheet({
               sendLabel="Save edit"
               inputRef={savedCommentInput}
               disabled={Boolean(busy)}
+              sendDisabled={!!review}
               maxLength={2000}
               onChange={setEditDraft}
               actions={[
@@ -316,7 +349,7 @@ export function MobilePointSheet({
             </p>
           )}
           <ConfirmationDialog
-            open={confirmDelete}
+            open={confirmDelete && !review}
             zIndex={SHEET_Z_INDEX + 3}
             title={`${removeLabel}?`}
             description={

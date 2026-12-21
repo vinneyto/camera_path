@@ -1,6 +1,8 @@
 "use client";
 
 import { type MobilePointSelection } from "@camera-path/types/editor-state";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useThree } from "@react-three/fiber";
@@ -17,7 +19,9 @@ export function useMobilePointGesture(
   const canvas = useThree((state) => state.gl.domElement);
   const { events } = useViewportServices();
   const gesture = useRef<ReturnType<typeof createPointLongPress> | null>(null);
-  const canStartHold = useEffectEvent(() => canStart);
+  const allowed = useSceneWriteGuard();
+  useOnSceneWriteRetirement(() => gesture.current?.reset());
+  const canStartHold = useEffectEvent(() => canStart && allowed());
   const open = useEffectEvent(select);
 
   useEffect(() => {

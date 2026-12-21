@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@camera-path/ui-kit";
+import { useSceneReviewActive } from "@camera-path/store";
 import type { CommentAttempt } from "./use-comment-submission";
 
 interface CommentRecoveryProps {
@@ -16,6 +17,7 @@ export function CommentRecovery({
   onDismiss,
   onRetry,
 }: CommentRecoveryProps) {
+  const review = useSceneReviewActive();
   if (deletedPin) {
     return (
       <div className="space-y-1 text-xs">
@@ -46,7 +48,13 @@ export function CommentRecovery({
       <p className="line-clamp-2 wrap-anywhere" title={text}>
         “{text}”
       </p>
-      <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={!!review}
+        onClick={onRetry}
+      >
         Retry original comment
       </Button>
     </div>

@@ -78,6 +78,10 @@ class SceneObjectRepository:
         *,
         light: dict | None = None,
         skybox: bool = False,
+        placement_id: str | None = None,
+        name: str | None = None,
+        visible: bool = True,
+        refresh_bounds: bool = True,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
         if skybox and any(item.is_skybox for item in objects):
@@ -92,8 +96,8 @@ class SceneObjectRepository:
         if number is None:
             raise ProjectNotFoundError(project_id)
         record = SceneObjectRecord(
-            id=str(uuid4()),
-            name=f"{asset_name} {number:02d}",
+            id=placement_id or str(uuid4()),
+            name=name if name is not None else f"{asset_name} {number:02d}",
             project_id=project_id,
             library_asset_id=asset_id,
             library_asset_file_id=file_id,
@@ -101,12 +105,12 @@ class SceneObjectRepository:
             light=light,
             parent_id=parent_id,
             sort_order=len(objects),
-            visible=True,
+            visible=visible,
         )
         self._validate_parent(objects, record.id, parent_id)
         self._set_transform(record, transform)
         session.add(record)
-        if light is None:
+        if refresh_bounds and light is None:
             await refresh_project_bbox(session, project_id)
         else:
             await session.flush()
@@ -120,6 +124,8 @@ class SceneObjectRepository:
         values: dict,
         *,
         replacement: tuple[str, str] | None = None,
+        replace_model_asset: bool = False,
+        refresh_bounds: bool = True,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
@@ -155,16 +161,16 @@ class SceneObjectRepository:
         if "light" in values:
             record.light = values["light"]
         if replacement is not None:
-            if not record.is_skybox:
-                raise ValueError("Only skyboxes can replace their Library asset")
+            if record.library_asset_id is None:
+                raise ValueError("Only Library placements can replace their Library asset")
+            if bool(record.is_skybox) == replace_model_asset:
+                raise ValueError("Replacement must match the existing Library placement kind")
             record.library_asset_id, record.library_asset_file_id = replacement
         self._set_transform(record, values)
-        if record.light is None and values.keys() & {
-            "parent_id",
-            "position",
-            "quaternion",
-            "scale",
-        }:
+        if refresh_bounds and record.light is None and (
+            values.keys() & {"parent_id", "position", "quaternion", "scale"}
+            or (replacement is not None and not record.is_skybox)
+        ):
             await refresh_project_bbox(session, project_id)
         return record
 
@@ -184,7 +190,9 @@ class SceneObjectRepository:
             )
         )
 
-    async def remove(self, session: AsyncSession, project_id: str, object_id: str) -> list[str]:
+    async def remove(
+        self, session: AsyncSession, project_id: str, object_id: str, *, refresh_bounds: bool = True
+    ) -> list[str]:
         objects = await self._list(session, project_id)
         record = next((item for item in objects if item.id == object_id), None)
         if record is None:
@@ -196,7 +204,7 @@ class SceneObjectRepository:
         await session.delete(record)
         await session.flush()
         await self._reorder(session, project_id, [item for item in objects if item.id != object_id])
-        if record.light is None:
+        if refresh_bounds and record.light is None:
             await refresh_project_bbox(session, project_id)
         return comments
 

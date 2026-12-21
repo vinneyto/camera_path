@@ -1,6 +1,7 @@
 "use client";
 import { useProjectId } from "@camera-path/store";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 import { projectApi } from "@camera-path/api/project";
 
@@ -15,7 +16,7 @@ export function useUpdateAnchor(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
 
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: ({ anchorId, lift }: UpdateAnchorLiftVariables) =>
       projectApi.updateAnchor(projectId, anchorId, { lift }),
     onSuccess: () =>

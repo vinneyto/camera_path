@@ -483,6 +483,24 @@
         "title": "ApiKeySummary",
         "type": "object"
       },
+      "ApplyCommentSceneDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "description": "The exact reviewed proposal revision.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ApplyCommentSceneDiff",
+        "type": "object"
+      },
       "ArcLengthSample": {
         "properties": {
           "distance": {
@@ -1765,6 +1783,116 @@
           }
         },
         "title": "CommentPinUpdate",
+        "type": "object"
+      },
+      "CommentSceneDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create_light": "#/components/schemas/SceneDiffCreateLight",
+                  "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "delete_light": "#/components/schemas/SceneDiffDeleteLight",
+                  "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "update_light": "#/components/schemas/SceneDiffUpdateLight",
+                  "update_model": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                }
+              ]
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSceneDiffReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "draft",
+              "applied"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "revision",
+          "operations",
+          "receipt"
+        ],
+        "title": "CommentSceneDiff",
+        "type": "object"
+      },
+      "CommentSceneDiffReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "applied_scene_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Applied Scene Revision",
+            "type": "integer"
+          },
+          "reviewed_scene_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Reviewed Scene Revision",
+            "type": "integer"
+          },
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "reviewed_scene_revision",
+          "applied_scene_revision"
+        ],
+        "title": "CommentSceneDiffReceipt",
         "type": "object"
       },
       "CommentSceneView": {
@@ -5379,6 +5507,67 @@
           }
         }
       },
+      "ReplaceCommentSceneDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create_light": "#/components/schemas/SceneDiffCreateLight",
+                  "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "delete_light": "#/components/schemas/SceneDiffDeleteLight",
+                  "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "update_light": "#/components/schemas/SceneDiffUpdateLight",
+                  "update_model": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                }
+              ]
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Expected proposal revision, or 0 to create the first draft.",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "operations"
+        ],
+        "title": "ReplaceCommentSceneDiff",
+        "type": "object"
+      },
       "ResolvedLookAtPointAim": {
         "properties": {
           "kind": {
@@ -5451,6 +5640,562 @@
           "position"
         ],
         "title": "ResolvedScenePointDepthOfFieldFocus",
+        "type": "object"
+      },
+      "SceneDiffAsset": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "file_id"
+        ],
+        "title": "SceneDiffAsset",
+        "type": "object"
+      },
+      "SceneDiffCreateLight": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SceneDiffLightData"
+          },
+          "object_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "create_light",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "data"
+        ],
+        "title": "SceneDiffCreateLight",
+        "type": "object"
+      },
+      "SceneDiffCreateModel": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SceneDiffModelData"
+          },
+          "object_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "create_model",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "data"
+        ],
+        "title": "SceneDiffCreateModel",
+        "type": "object"
+      },
+      "SceneDiffDeleteLight": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete_light",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id"
+        ],
+        "title": "SceneDiffDeleteLight",
+        "type": "object"
+      },
+      "SceneDiffDeleteModel": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "delete_model",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id"
+        ],
+        "title": "SceneDiffDeleteModel",
+        "type": "object"
+      },
+      "SceneDiffLightChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "light": {
+            "discriminator": {
+              "mapping": {
+                "ambient": "#/components/schemas/AmbientSceneLight",
+                "directional": "#/components/schemas/DirectionalSceneLight",
+                "point": "#/components/schemas/PointSceneLight"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmbientSceneLight"
+              },
+              {
+                "$ref": "#/components/schemas/PointSceneLight"
+              },
+              {
+                "$ref": "#/components/schemas/DirectionalSceneLight"
+              }
+            ],
+            "title": "Light"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "title": "SceneDiffLightChanges",
+        "type": "object"
+      },
+      "SceneDiffLightData": {
+        "additionalProperties": false,
+        "properties": {
+          "light": {
+            "discriminator": {
+              "mapping": {
+                "ambient": "#/components/schemas/AmbientSceneLight",
+                "directional": "#/components/schemas/DirectionalSceneLight",
+                "point": "#/components/schemas/PointSceneLight"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AmbientSceneLight"
+              },
+              {
+                "$ref": "#/components/schemas/PointSceneLight"
+              },
+              {
+                "$ref": "#/components/schemas/DirectionalSceneLight"
+              }
+            ],
+            "title": "Light"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "visible": {
+            "default": true,
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "light"
+        ],
+        "title": "SceneDiffLightData",
+        "type": "object"
+      },
+      "SceneDiffModelChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/SceneDiffAsset"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "quaternion": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion",
+            "type": "array"
+          },
+          "scale": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              }
+            ],
+            "title": "Scale",
+            "type": "array"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "title": "SceneDiffModelChanges",
+        "type": "object"
+      },
+      "SceneDiffModelData": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneDiffAsset"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "default": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "primitive": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScenePrimitive"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quaternion": {
+            "default": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion",
+            "type": "array"
+          },
+          "scale": {
+            "default": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              }
+            ],
+            "title": "Scale",
+            "type": "array"
+          },
+          "visible": {
+            "default": true,
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SceneDiffModelData",
+        "type": "object"
+      },
+      "SceneDiffSetSkybox": {
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneDiffAsset"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Primary Library panorama file; null removes the skybox."
+          },
+          "object_id": {
+            "description": "Existing skybox ID, or a fresh UUIDv4 when adding one.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "set_skybox",
+            "title": "Op",
+            "type": "string"
+          },
+          "visible": {
+            "default": true,
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "asset"
+        ],
+        "title": "SceneDiffSetSkybox",
+        "type": "object"
+      },
+      "SceneDiffUpdateLight": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/SceneDiffLightChanges"
+          },
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "update_light",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "changes"
+        ],
+        "title": "SceneDiffUpdateLight",
+        "type": "object"
+      },
+      "SceneDiffUpdateModel": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/SceneDiffModelChanges"
+          },
+          "object_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "update_model",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "changes"
+        ],
+        "title": "SceneDiffUpdateModel",
         "type": "object"
       },
       "SceneObject": {
@@ -6140,6 +6885,31 @@
           }
         },
         "title": "ScenePointUpdate",
+        "type": "object"
+      },
+      "ScenePrimitive": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "default": "#60a5fa",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "cube",
+              "sphere",
+              "cone"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "ScenePrimitive",
         "type": "object"
       },
       "SessionResponse": {
@@ -13297,7 +14067,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins": {
       "get": {
-        "description": "List the project's world-space comment pins, first public notes and workflow status.",
+        "description": "List the project's world-space comment pins, first public notes and workflow status. Applied scene-diff markers are omitted without removing their private threads.",
         "operationId": "listCommentPins",
         "parameters": [
           {
@@ -14717,6 +15487,307 @@
           "Comment pins"
         ],
         "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff": {
+      "get": {
+        "description": "Read the thread's one private draft or its terminal Apply receipt. A pin without a proposal returns state none and revision 0. No project ETag is returned.",
+        "operationId": "getCommentSceneDiff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read a comment thread's scene diff",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      },
+      "put": {
+        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Commands are type-checked here; their scene and Library references are checked at Apply. An applied draft cannot be replaced.",
+        "operationId": "replaceCommentSceneDiff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceCommentSceneDiff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneDiff"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor session or self-issued local client API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "413": {
+            "description": "The request exceeds 64 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replace a comment thread's scene diff",
+        "tags": [
+          "Comment pins"
+        ],
+        "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff/apply": {
+      "post": {
+        "description": "Explicit editor-session-only Apply using the ETag of the reviewed canonical scene and exact proposal revision in the body. The ordered operations and terminal marker commit together. An identical retry returns the original receipt and applied ETag without a write. Refetch canonical state separately; it can advance after the receipt.",
+        "operationId": "applyCommentSceneDiff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCommentSceneDiff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentSceneDiffReceipt"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Canonical project revision at Apply, including on an identical retry.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "413": {
+            "description": "The request exceeds 1 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          },
+          "503": {
+            "description": "Panorama storage is unavailable; nothing is applied."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply the reviewed comment scene diff as an editor",
+        "tags": [
+          "Comment pins"
+        ]
       }
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/workflow": {
