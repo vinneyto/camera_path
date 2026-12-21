@@ -177,15 +177,36 @@ export function useCommentSceneReview() {
         return response.data;
       },
       async (pair, acknowledged) => {
-        if (!permission()) return false;
-        const [canonical, exact] = await Promise.all([
-          readSceneReviewCanonical(client, pair.projectId, pair.pinId, {
-            permission,
-          }),
-          getProposal(pair.pinId),
-        ]);
+        if (!permission()) return "uncertain";
         const reviewed = Number(pair.etag.slice(1, -1));
+        const canonical = await readSceneReviewCanonical(
+          client,
+          pair.projectId,
+          pair.pinId,
+          { permission },
+        );
+        // A draft read before the canonical observation could miss an Apply
+        // that committed in between. Read the exact thread after the scene.
+        const exact = await getProposal(pair.pinId);
+        const pinVisible = canonical.pins.some(({ id }) => id === pair.pinId);
         const receipt = exact.receipt;
+        if (
+          acknowledged === undefined &&
+          exact.state === "draft" &&
+          receipt === null &&
+          Array.isArray(exact.operations) &&
+          exact.operations.length > 0 &&
+          Number.isSafeInteger(exact.revision) &&
+          exact.revision >= pair.revision &&
+          canonical.revision >= reviewed &&
+          pinVisible &&
+          (exact.revision > pair.revision || canonical.revision > reviewed)
+        ) {
+          // Both revisions are checked under the writer lock. Applied rows
+          // cannot return to draft, and a newer draft cannot accept the old pair.
+          await canonical.publish();
+          return "not-applied";
+        }
         if (
           exact.state !== "applied" ||
           exact.revision !== pair.revision ||
@@ -193,19 +214,19 @@ export function useCommentSceneReview() {
           receipt.revision !== pair.revision ||
           receipt.reviewed_scene_revision !== reviewed ||
           receipt.applied_scene_revision !== reviewed + 1 ||
-          (acknowledged &&
+          (acknowledged !== undefined &&
             (acknowledged.revision !== receipt.revision ||
               acknowledged.reviewed_scene_revision !== reviewed ||
               acknowledged.applied_scene_revision !==
                 receipt.applied_scene_revision)) ||
           canonical.revision < receipt.applied_scene_revision ||
-          canonical.pins.some(({ id }) => id === pair.pinId) ||
+          pinVisible ||
           (canonical.revision === receipt.applied_scene_revision &&
             !matchesReviewedScene(pair.objects, canonical.objects))
         )
-          return false;
+          return "uncertain";
         await canonical.publish();
-        return true;
+        return "applied";
       },
     );
   }

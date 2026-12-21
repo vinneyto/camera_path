@@ -38,13 +38,18 @@ Playwright-pinned binary is not installed. These cases mount the actual shared
 host viewport, both saved-comment surfaces, their marker slots, and application
 CSS. Each fixture starts a disposable FastAPI server and migrated SQLite DB
 with local Library files, real editor authentication and saved annotation bytes.
-The fixture proxy only forwards to that loopback server and can hold a real GET
-or discard a committed Apply response. This is not a Next proxy or physical
-mobile device test.
+The fixture proxy only forwards to that loopback server and can hold a real GET,
+drop a request before forwarding, or discard a committed Apply response. This is
+not a Next proxy or physical mobile device test.
 
 Desktop tests an intervening real scene write and a `409` on the exact stale
-pair before an explicit fresh review. Touch emulation tests a lost Apply
-response and interrupted receipt readback followed by a GET-only refresh.
+pair. It then drops the next Apply before forwarding, verifies the unchanged
+pair stays fenced, and advances the canonical revision through independent HTTP.
+A GET-only refresh clears the fence, allowing another thread to be reviewed and
+the originating proposal to be explicitly reviewed and applied at the new
+revision. Touch emulation tests a lost Apply response and interrupted receipt
+readback followed by a GET-only refresh.
+
 Both verify live Before/After pixels on one canvas, a held Library read and GLB
 decode, untouched canonical data before confirmation, and independent scene,
 pin-list, exact proposal and attachment readback. Desktop also verifies that a
@@ -64,4 +69,5 @@ ready but square PNG cannot be applied, and the guest sees only the normal pin.
   normal list, which can close the viewport intent before readback completes.
   The exact thread and its durable receipt remain readable, and a receipt's
   original ETag need not be the latest canonical ETag. On ambiguity refresh
-  reads, not Apply.
+  reads, not Apply. Read the proposal after observing the canonical scene: an
+  earlier draft read cannot rule out a commit between the two observations.

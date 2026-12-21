@@ -16,19 +16,28 @@ export type ReviewedScenePair = Readonly<{
 type Refresh = (
   pair: ReviewedScenePair,
   acknowledged?: CommentSceneDiffReceipt,
-) => Promise<boolean>;
+) => Promise<"applied" | "not-applied" | "uncertain">;
 
 export function createCommentSceneApply(
   publish: (notice: SceneReviewNotice) => void,
 ) {
-  let attempt: (() => Promise<boolean>) | undefined;
+  let attempt: (() => ReturnType<Refresh>) | undefined;
   let pending = false;
 
   async function reconcile() {
     try {
-      if (await attempt?.()) {
+      const outcome = await attempt?.();
+      if (outcome === "applied") {
         attempt = undefined;
         publish({ kind: "applied", text: "Scene proposal applied." });
+        return;
+      }
+      if (outcome === "not-applied") {
+        attempt = undefined;
+        publish({
+          kind: "rejected",
+          text: "The proposal was not applied. Start a fresh review.",
+        });
         return;
       }
     } catch {
@@ -36,7 +45,7 @@ export function createCommentSceneApply(
     }
     publish({
       kind: "uncertain",
-      text: "Apply could not be verified. Refresh its receipt without applying again.",
+      text: "Apply could not be verified. Refresh its status without applying again.",
     });
   }
 
@@ -75,7 +84,7 @@ export function createCommentSceneApply(
     async retryRefresh() {
       if (pending || !attempt) return;
       pending = true;
-      publish({ kind: "pending", text: "Refreshing the Apply receipt…" });
+      publish({ kind: "pending", text: "Refreshing Apply status…" });
       try {
         await reconcile();
       } finally {

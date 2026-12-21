@@ -125,6 +125,9 @@ try {
         });
         assert.equal(changed.status, 200);
         interveningEtag = changed.headers.get("ETag");
+      } else if (!mobile && attempts.length === 2) {
+        // The browser loses the request itself, not a committed response.
+        return route.abort("failed");
       }
     }
     const response = await route.fetch({
@@ -237,6 +240,63 @@ try {
     await waitUntilApplicable();
     await interact(apply);
     await interact(confirm);
+    await page.getByText(/Apply could not be verified/).waitFor();
+    assert.deepEqual(attempts.at(-1), {
+      etag: interveningEtag,
+      body: { revision },
+    });
+    assert.equal(await launch.isDisabled(), true);
+
+    const changed = await fetch(`${backend}${scenePath}/${model}`, {
+      method: "PATCH",
+      headers: {
+        ...headers,
+        "If-Match": interveningEtag,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Renamed after the dropped request" }),
+    });
+    assert.equal(changed.status, 200);
+    const newerEtag = changed.headers.get("ETag");
+    assert.ok(+newerEtag.slice(1, -1) > +interveningEtag.slice(1, -1));
+    interveningEtag = newerEtag;
+    assert.equal((await read(scenePath)).headers.get("ETag"), interveningEtag);
+    assert.equal((await (await read(scenePath)).json())[0].position[0], 0);
+    const draft = await (await read(diffPath)).json();
+    assert.equal(draft.state, "draft");
+    assert.equal(draft.revision, revision);
+    assert.equal(draft.receipt, null);
+
+    const retry = page.getByRole("button", { name: "Retry refresh" });
+    const reads = Promise.all(
+      [scenePath, diffPath].map((path) =>
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === path &&
+            response.request().method() === "GET" &&
+            response.status() === 200,
+        ),
+      ),
+    );
+    await retry.click();
+    await reads;
+    await page.getByText(/not applied.*fresh review/i).waitFor();
+    assert.equal(await retry.count(), 0);
+    assert.equal(attempts.length, 2);
+    assert.equal(await launch.isEnabled(), true);
+    await page.getByRole("button", { name: "Close comment" }).click();
+    await interact(other);
+    await interact(launch);
+    await page.getByText(/opaque RGB 2:1 panorama PNG/).waitFor();
+    await page.getByRole("button", { name: "Close comment" }).click();
+
+    await interact(open);
+    await interact(launch);
+    await waitUntilApplicable();
+    assert.equal((await frame()).revision, +interveningEtag.slice(1, -1));
+    await interact(apply);
+    assert.equal(attempts.length, 2);
+    await interact(confirm);
   } else {
     await page.getByText(/Apply could not be verified/).waitFor();
     assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
@@ -245,7 +305,7 @@ try {
     await interact(page.getByRole("button", { name: "Retry refresh" }));
   }
   await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
-  assert.equal(attempts.length, mobile ? 1 : 2);
+  assert.equal(attempts.length, mobile ? 1 : 3);
   assert.deepEqual(attempts.at(-1), {
     etag: mobile ? etag : interveningEtag,
     body: { revision },
@@ -284,7 +344,7 @@ try {
     assert.deepEqual(privateReads, []);
   }
   console.log(
-    `${layout}/${renderer}: same rendered canvas Before/After, exact confirmation pair, ${mobile ? "lost response recovered by GET only" : "real stale 409, then fresh review"}, and one committed Apply`,
+    `${layout}/${renderer}: same rendered canvas Before/After, exact confirmation pair, ${mobile ? "lost response recovered by GET only" : "stale 409 and dropped request resolved by GET-only refresh before explicit fresh Apply"}, and one committed Apply`,
   );
 } finally {
   hold.resolve();

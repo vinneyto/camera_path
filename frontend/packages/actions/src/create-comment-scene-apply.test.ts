@@ -14,10 +14,13 @@ const receipt = {
   reviewed_scene_revision: 7,
   applied_scene_revision: 8,
 };
+type Refresh = Parameters<
+  ReturnType<typeof createCommentSceneApply>["dispatch"]
+>[2];
 
 function fixture(
   send = vi.fn(async () => receipt),
-  refresh = vi.fn(async () => true),
+  refresh = vi.fn<Refresh>(async () => "applied"),
 ) {
   const events: string[] = [];
   const flow = createCommentSceneApply((status) => events.push(status.kind));
@@ -58,9 +61,9 @@ describe("explicit comment scene Apply", () => {
       throw new TypeError("network response lost");
     });
     const refresh = vi
-      .fn(async () => false)
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
+      .fn<Refresh>()
+      .mockResolvedValueOnce("uncertain")
+      .mockResolvedValueOnce("applied");
     const { dispatch, flow, events } = fixture(send, refresh);
     await dispatch();
     await dispatch();
