@@ -23,11 +23,34 @@ stamps, a paused mutation and independently settling dispatched writes are
 covered separately by the action tests. A rendered After frame is **not** an
 asset-readiness receipt or permission to apply anything.
 
-The generated proposal identity, authorized dependency resolver, full GPU asset
-readiness, application and reconciliation, and an end-to-end pass against the
-real backend on both layouts belong to the contract integration.
+## Real HTTP and Chromium integration
 
-## Adapter handoff for backend `1803f9a0cca2b5dc84a55236f87bcfbedde32d43`
+Run from the repository root with the locked frontend, backend, and CLI
+dependencies and a Playwright Chromium installed:
+
+```bash
+CP_TEST_REVIEW_HTTP=1 backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+CP_TEST_REVIEW_HTTP=1 CP_REVIEW_RENDERER=webgpu backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+```
+
+Set `CP_EDITOR_CHROMIUM_PATH` to an installed Chromium executable if the
+Playwright-pinned binary is not installed. These cases mount the actual shared
+host viewport, both saved-comment surfaces, their marker slots, and application
+CSS. Each fixture starts a disposable FastAPI server and migrated SQLite DB
+with local Library files, real editor authentication and saved annotation bytes.
+The fixture proxy only forwards to that loopback server and can hold a real GET
+or discard a committed Apply response. This is not a Next proxy or physical
+mobile device test.
+
+Desktop tests an intervening real scene write and a `409` on the exact stale
+pair before an explicit fresh review. Touch emulation tests a lost Apply
+response and interrupted receipt readback followed by a GET-only refresh.
+Both verify live Before/After pixels on one canvas, a held Library read and GLB
+decode, untouched canonical data before confirmation, and independent scene,
+pin-list, exact proposal and attachment readback. Desktop also verifies that a
+ready but square PNG cannot be applied, and the guest sees only the normal pin.
+
+## Reviewed revision boundary
 
 - Start the intent before reads, then provide the already-derived scene with
   the exact canonical scene array and quoted project ETag. Cancel on a changed
