@@ -1034,7 +1034,7 @@
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 158,
+              "line": 159,
               "column": 7,
               "expression": "actions.setSceneReviewNotice"
             }
@@ -1276,6 +1276,18 @@
               "file": "packages/actions/src/use-comment-scene-review.ts",
               "line": 141,
               "column": 18,
+              "expression": "actions.getReviewedScenePair"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 148,
+              "column": 11,
+              "expression": "actions.getReviewedScenePair"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 157,
+              "column": 27,
               "expression": "actions.getReviewedScenePair"
             }
           ]
@@ -1562,7 +1574,7 @@
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 164,
+              "line": 157,
               "column": 10,
               "expression": "permission"
             },
