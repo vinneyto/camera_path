@@ -42,9 +42,10 @@ The fixture proxy only forwards to that loopback server and can hold a real GET,
 drop a request before forwarding, or discard a committed Apply response. This is
 not a Next proxy or physical mobile device test.
 
-The browser runner uses Playwright 1.58.2 and Chromium revision 1217 from the
-frontend lockfile. Install frontend dependencies with `npm ci`; use `uv sync
---locked` for the Python projects (or the worktree's already locked environments).
+The frontend lockfile pins Playwright 1.58.2 (default Chromium revision 1208).
+Use `npm ci` and `uv sync --locked` for the test dependencies. On a host lacking
+the default browser, set `CP_EDITOR_CHROMIUM_PATH` to an explicitly installed
+Chromium executable and record its version with the result.
 
 Desktop tests an intervening real scene write and a `409` on the exact stale
 pair. It then drops the next Apply before forwarding, verifies the unchanged

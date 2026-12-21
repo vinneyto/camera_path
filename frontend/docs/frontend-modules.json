@@ -12254,7 +12254,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 100,
+              "line": 108,
               "column": 37,
               "expression": "setPendingScenePreviewSide"
             }
@@ -12314,7 +12314,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 128,
+              "line": 136,
               "column": 26,
               "expression": "dismissSceneReviewNotice"
             }
@@ -12380,7 +12380,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 118,
+              "line": 126,
               "column": 35,
               "expression": "retrySceneReviewRefresh"
             }
@@ -12416,7 +12416,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 78,
+              "line": 86,
               "column": 37,
               "expression": "setSceneReviewSide"
             }
@@ -12560,7 +12560,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 84,
+              "line": 92,
               "column": 32,
               "expression": "endSceneReview"
             }

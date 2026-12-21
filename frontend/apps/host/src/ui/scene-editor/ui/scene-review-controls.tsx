@@ -72,6 +72,14 @@ export function SceneReviewControls({
         >
           {review ? (
             <>
+              {!review.snapshot && (
+                <span
+                  role="status"
+                  className="rounded-lg bg-background/80 px-2 py-1 text-xs"
+                >
+                  Preparing review…
+                </span>
+              )}
               <SceneComparison
                 before={!review.after}
                 disabled={!review.snapshot}
