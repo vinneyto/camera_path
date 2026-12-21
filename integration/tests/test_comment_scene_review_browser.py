@@ -35,6 +35,9 @@ def test_scene_review_browser_http(editor, layout, capture):
     other = p.mutate("POST", CREATE, 201, json=note("Unrelated pin", position=[-0.8, 0, 0])).json()[
         "pin"
     ]
+    conflicted = p.mutate(
+        "POST", CREATE, 201, json=note("Conflicted pin", position=[0.8, 0, 0])
+    ).json()["pin"]
     path = pin_thread(pin["id"])
     other_path = pin_thread(other["id"])
     skybox = upload(editor, _png(), fmt="png")
@@ -42,6 +45,8 @@ def test_scene_review_browser_http(editor, layout, capture):
     mesh = upload(editor, glb_triangle(), fmt="glb")
     skybox_id = str(uuid4())
     mesh_id = str(uuid4())
+    other_model = str(uuid4())
+    prefix_model = str(uuid4())
     plan = [
         {
             "op": "update_model",
@@ -89,6 +94,27 @@ def test_scene_review_browser_http(editor, layout, capture):
             "revision": 0,
             "operations": [
                 {
+                    "op": "create_model",
+                    "object_id": other_model,
+                    "data": {"name": "Other cube", "primitive": {"type": "cube"}, "position": [-1, 0, 0]},
+                },
+            ],
+        },
+    ).json()
+    conflict_path = pin_thread(conflicted["id"]) + "/scene-diff"
+    prefix = {
+        "op": "create_model",
+        "object_id": prefix_model,
+        "data": {"name": "Conflict prefix", "primitive": {"type": "cube"}, "position": [0, -0.5, 0]},
+    }
+    conflict_draft = editor.request(
+        "PUT",
+        p.path + conflict_path,
+        json={
+            "revision": 0,
+            "operations": [
+                prefix,
+                {
                     "op": "set_skybox",
                     "object_id": str(uuid4()),
                     "asset": {
@@ -115,6 +141,11 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "project": p.id,
                 "pin": pin["id"],
                 "otherPin": other["id"],
+                "otherModel": other_model,
+                "conflictPin": conflicted["id"],
+                "conflictModel": prefix_model,
+                "conflictDraft": conflict_draft["revision"],
+                "prefix": prefix,
                 "model": model["id"],
                 "asset": skybox["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
@@ -143,10 +174,12 @@ def test_scene_review_browser_http(editor, layout, capture):
     assert exact["state"] == "applied" and exact["operations"] == []
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
-    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"]}"'
+    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + 1}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread
     assert p.get(other_path + "/scene-diff").json() == other_draft
+    editor.request("GET", p.path + conflict_path, 404)
+    assert {obj["id"] for obj in final.json()}.isdisjoint({other_model, prefix_model})
     image = original["message"]["annotation"]["image_url"]
     assert editor.request("GET", image).content == raw_annotation
     editor.request("GET", image, 401, auth=False)

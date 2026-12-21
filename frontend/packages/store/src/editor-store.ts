@@ -26,9 +26,20 @@ export type SceneReviewBase = Readonly<{
   etag: string;
 }>;
 // Object identity is the presentation generation, including each After toggle.
-export type SceneReviewAfter = Readonly<{
-  intent: SceneReviewIntent;
-  objects: readonly SceneObject[];
+export type ScenePresentation = Readonly<{ objects: readonly SceneObject[] }>;
+export type SceneReviewAfter = ScenePresentation &
+  Readonly<{
+    intent: SceneReviewIntent;
+  }>;
+export type CommentSceneProposalStatus = { revision: number } & (
+  | { state: "included" }
+  | { state: "canonical-conflict" | "preview-conflict"; reason: string }
+);
+export type PendingScenePreview = Readonly<{
+  presentation: ScenePresentation;
+  status: ReadonlyMap<string, CommentSceneProposalStatus>;
+  before: SavedReviewSelection | null;
+  rendered: boolean;
 }>;
 export type SceneReview = Readonly<{
   intent: SceneReviewIntent;
@@ -44,10 +55,13 @@ export type SceneReview = Readonly<{
 export type SceneReviewNotice = Readonly<{
   kind: "pending" | "uncertain" | "applied" | "rejected" | "review";
   text: string;
+  pinId?: string;
+  conflict?: boolean;
 }>;
 export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
+  pendingScenePreview: PendingScenePreview | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
@@ -72,6 +86,7 @@ export function createEditorStore(): EditorStoreApi {
   return createStore<EditorState>(() => ({
     sceneReviewAvailable: false,
     sceneReview: null,
+    pendingScenePreview: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },

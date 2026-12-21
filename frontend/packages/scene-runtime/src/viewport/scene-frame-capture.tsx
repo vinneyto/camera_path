@@ -11,14 +11,14 @@ import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
-import type { SceneReviewAfter } from "@camera-path/store/editor-store";
+import type { ScenePresentation } from "@camera-path/store/editor-store";
 
 export function SceneFrameCapture({
   after,
   onReviewFrame,
 }: {
-  after?: SceneReviewAfter;
-  onReviewFrame?: (after: SceneReviewAfter) => void;
+  after?: ScenePresentation;
+  onReviewFrame?: (after: ScenePresentation) => void;
 } = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
@@ -27,8 +27,8 @@ export function SceneFrameCapture({
   const registerAfterRender = pipeline?.registerAfterRender;
   const webGpuRenderer = pipeline?.renderer;
   const rendered = useRef(false);
-  const reviewFrame = useRef<SceneReviewAfter | undefined>(undefined);
-  const reportReviewFrame = useEffectEvent((stamp: SceneReviewAfter) =>
+  const reviewFrame = useRef<ScenePresentation | undefined>(undefined);
+  const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReviewFrame?.(stamp),
   );
   useFrame(() => {

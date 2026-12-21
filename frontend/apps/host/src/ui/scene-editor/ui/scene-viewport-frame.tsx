@@ -10,6 +10,7 @@ import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice";
+import { useSceneReviewAvailable } from "@camera-path/store/use-scene-review-available";
 import { SceneReviewControls } from "./scene-review-controls";
 const DARK_BACKGROUND = [12 / 255, 16 / 255, 23 / 255, 1] as const;
 const LIGHT_BACKGROUND = [235 / 255, 233 / 255, 229 / 255, 1] as const;
@@ -23,6 +24,7 @@ export function SceneViewportFrame({
   const dark = useTheme().theme === "dark";
   const review = useSceneReview();
   const notice = useSceneReviewNotice();
+  const canCompare = useSceneReviewAvailable();
   return (
     <div
       className="group/viewport relative h-full w-full"
@@ -60,7 +62,9 @@ export function SceneViewportFrame({
             <Slot name="project.toolbar" />
           </div>
         )}
-        {(review || notice) && <SceneReviewControls review={review} />}
+        {(canCompare || review || notice) && (
+          <SceneReviewControls review={review} />
+        )}
         {available && <Slot name="project.sceneOverlay" />}
       </ViewportProvider>
     </div>

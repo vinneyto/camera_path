@@ -1,0 +1,259 @@
+import { readDesktopCommentSelection } from "@camera-path/store";
+import type {
+  EditorState,
+  EditorStoreApi,
+  SavedReviewSelection,
+  ScenePresentation,
+  SceneReviewBase,
+} from "@camera-path/store/editor-store";
+import type {
+  LibraryAsset,
+  PendingCommentSceneDiffs,
+  SceneObject,
+} from "@camera-path/types/api";
+import {
+  composeCommentSceneDiffs,
+  type CommentSceneComposition,
+} from "./compose-comment-scene-diffs";
+import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import type {
+  ReviewedScenePair,
+  SceneApplyAccess,
+} from "./create-comment-scene-apply";
+
+export function createPendingScenePreviewActions(
+  store: EditorStoreApi,
+  readBase: () => SceneReviewBase | null | undefined,
+  isPinCurrent: (id: string) => boolean,
+  editor: (projectId: string) => SceneApplyAccess | undefined,
+) {
+  let snapshot:
+    | {
+        base: SceneReviewBase;
+        discovery: PendingCommentSceneDiffs;
+        assets: ReadonlyMap<string, LibraryAsset>;
+        access: SceneApplyAccess;
+        combined: CommentSceneComposition;
+      }
+    | undefined;
+
+  function clearPendingScenePreview() {
+    snapshot = undefined;
+    if (store.getState().pendingScenePreview)
+      store.setState({ pendingScenePreview: null });
+  }
+
+  function current() {
+    const base = readBase();
+    return snapshot &&
+      editor(snapshot.access.projectId) === snapshot.access &&
+      base?.etag === snapshot.base.etag &&
+      base.objects === snapshot.base.objects
+      ? snapshot
+      : undefined;
+  }
+
+  function isSelected(state: EditorState, selection: SavedReviewSelection) {
+    return (
+      state.mobilePointSelection === selection ||
+      readDesktopCommentSelection(state) === selection
+    );
+  }
+
+  function publish(before: SavedReviewSelection | null) {
+    if (!snapshot) return;
+    const { access, base, discovery, assets, combined } = snapshot;
+    const status = combined.status;
+    const effectiveBefore =
+      before && status.get(before.id)?.state === "included" ? before : null;
+    const objects = effectiveBefore
+      ? composeCommentSceneDiffs(
+          access.projectId,
+          base.objects,
+          discovery.proposals,
+          assets,
+          {
+            beforePinId: effectiveBefore.id,
+            pinLinks: new Set(discovery.protected_object_ids),
+          },
+        ).before
+      : combined.after;
+    store.setState({
+      pendingScenePreview: {
+        presentation: { objects },
+        status,
+        before: effectiveBefore,
+        rendered: false,
+      },
+    });
+  }
+
+  function getPendingReviewedPair(
+    presentation: ScenePresentation,
+    selection: SavedReviewSelection,
+  ): ReviewedScenePair | null {
+    const state = store.getState();
+    const draft = current();
+    const preview = state.pendingScenePreview;
+    const proposal = draft?.discovery.proposals.find(
+      ({ pin_id }) => pin_id === selection.id,
+    );
+    if (
+      !draft ||
+      !proposal ||
+      preview?.presentation !== presentation ||
+      preview.before ||
+      !preview.rendered ||
+      preview.status.get(selection.id)?.state !== "included" ||
+      !isSelected(state, selection) ||
+      !isPinCurrent(selection.id) ||
+      state.sceneReview ||
+      state.camera.cameraMode !== "orbit" ||
+      state.playback.playing ||
+      state.tool.activeTool !== null
+    )
+      return null;
+    return {
+      projectId: draft.access.projectId,
+      pinId: selection.id,
+      etag: draft.base.etag,
+      revision: proposal.revision,
+      // Receipt readback must match only the applied draft, never the overlay.
+      objects: foldCommentSceneDiff(
+        draft.access.projectId,
+        draft.base.objects,
+        proposal.operations,
+        draft.assets,
+        new Set(draft.discovery.protected_object_ids),
+      ),
+    };
+  }
+
+  function providePendingScenePreview(
+    base: SceneReviewBase,
+    discovery: PendingCommentSceneDiffs,
+    assets: ReadonlyMap<string, LibraryAsset>,
+    access: SceneApplyAccess,
+  ) {
+    const canonical = readBase();
+    if (
+      editor(access.projectId) !== access ||
+      canonical?.etag !== base.etag ||
+      canonical.objects !== base.objects ||
+      !/^"\d+"$/.test(base.etag) ||
+      Number(base.etag.slice(1, -1)) !== discovery.scene_revision
+    )
+      return false;
+    const before = store.getState().pendingScenePreview?.before ?? null;
+    const combined = composeCommentSceneDiffs(
+      access.projectId,
+      base.objects,
+      discovery.proposals,
+      assets,
+      { pinLinks: new Set(discovery.protected_object_ids) },
+    );
+    snapshot = { base, discovery, assets, access, combined };
+    publish(before);
+    return true;
+  }
+
+  return {
+    clearPendingScenePreview,
+    checkPendingScenePreview(state = store.getState()) {
+      const preview = state.pendingScenePreview;
+      if (!preview) return;
+      if (!current()) clearPendingScenePreview();
+      else if (preview.before && !isSelected(state, preview.before))
+        publish(null);
+      else if (
+        preview.rendered &&
+        (state.sceneReview ||
+          state.tool.activeTool !== null ||
+          state.playback.playing ||
+          state.camera.cameraMode !== "orbit")
+      )
+        store.setState({
+          pendingScenePreview: { ...preview, rendered: false },
+        });
+    },
+    providePendingScenePreview,
+    setPendingScenePreviewSide(
+      selection: SavedReviewSelection,
+      side: "before" | "after",
+    ) {
+      const state = store.getState();
+      const preview = state.pendingScenePreview;
+      if (
+        !current() ||
+        !isSelected(state, selection) ||
+        !isPinCurrent(selection.id) ||
+        preview?.status.get(selection.id)?.state !== "included" ||
+        (side === "before" ? preview.before === selection : !preview.before)
+      )
+        return;
+      publish(side === "before" ? selection : null);
+    },
+    recordPendingSceneFrame(
+      presentation: ScenePresentation,
+      assetsReady: boolean,
+    ) {
+      const state = store.getState();
+      const preview = state.pendingScenePreview;
+      if (
+        !assetsReady ||
+        !current() ||
+        preview?.presentation !== presentation ||
+        preview.rendered ||
+        preview.before ||
+        state.sceneReview ||
+        state.tool.activeTool !== null ||
+        state.playback.playing ||
+        state.camera.cameraMode !== "orbit"
+      )
+        return;
+      store.setState({ pendingScenePreview: { ...preview, rendered: true } });
+    },
+    invalidatePendingSceneFrame(presentation: ScenePresentation) {
+      const preview = store.getState().pendingScenePreview;
+      if (preview?.presentation === presentation && preview.rendered)
+        store.setState({
+          pendingScenePreview: { ...preview, rendered: false },
+        });
+    },
+    failPendingSceneAsset(
+      presentation: ScenePresentation,
+      object: SceneObject,
+    ) {
+      const draft = current();
+      const preview = store.getState().pendingScenePreview;
+      const asset =
+        object.library_asset_id && draft?.assets.get(object.library_asset_id);
+      if (
+        !draft ||
+        preview?.presentation !== presentation ||
+        !asset ||
+        !asset.files.some(({ id }) => id === object.library_asset_file_id) ||
+        draft.base.objects.some(
+          ({ id, library_asset_file_id }) =>
+            id === object.id &&
+            library_asset_file_id === object.library_asset_file_id,
+        )
+      )
+        return;
+      const assets = new Map(draft.assets);
+      assets.set(asset.id, {
+        ...asset,
+        files: asset.files.filter(
+          ({ id }) => id !== object.library_asset_file_id,
+        ),
+      });
+      providePendingScenePreview(
+        draft.base,
+        draft.discovery,
+        assets,
+        draft.access,
+      );
+    },
+    getPendingReviewedPair,
+  };
+}

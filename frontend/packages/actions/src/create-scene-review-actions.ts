@@ -5,6 +5,7 @@ import type {
   SceneReviewAfter,
   SceneReviewBase,
   SceneReviewIntent,
+  ScenePresentation,
 } from "@camera-path/store/editor-store";
 import type { SceneObject, SessionResponse } from "@camera-path/types/api";
 import { readDesktopCommentSelection } from "@camera-path/store";
@@ -15,6 +16,7 @@ import {
   type ReviewedScenePair,
   type SceneApplyAccess,
 } from "./create-comment-scene-apply";
+import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
 
 export function createSceneReviewActions(store: EditorStoreApi) {
   let scope:
@@ -34,6 +36,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     | undefined;
   const apply = createCommentSceneApply((notice) =>
     store.setState({ sceneReviewNotice: notice }),
+  );
+  const pending = createPendingScenePreviewActions(
+    store,
+    () => scope?.readBase(),
+    (pinId) => scope?.isCurrent(pinId) ?? false,
+    getSceneReviewEditor,
   );
 
   function failSceneReview(intent: SceneReviewIntent, text: string) {
@@ -96,6 +104,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
   }
 
   return {
+    ...pending,
     connectSceneReviewAuthority(projectId: string, client: QueryClient) {
       authority?.disconnect();
       let session: SessionResponse | undefined;
@@ -108,6 +117,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           stamp?.abort();
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
+          pending.clearPendingScenePreview();
           apply.setEditor(undefined);
         },
       };
@@ -119,6 +129,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         stamp?.abort();
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
+        pending.clearPendingScenePreview();
         stamp = next ? new AbortController() : undefined;
         const signal = stamp?.signal;
         lease.access =
@@ -147,10 +158,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       isCurrent: (pinId: string) => boolean = () => true,
     ) {
       scope?.disconnect();
-      const unsubscribe = store.subscribe((state) => {
+      const unsubscribe = store.subscribe((state, previous) => {
         const intent = state.sceneReview?.intent;
         if (intent && selected(state, intent.layout) !== intent.selection)
           endSceneReview(intent);
+        if (state.pendingScenePreview === previous.pendingScenePreview)
+          pending.checkPendingScenePreview(state);
       });
       const lease = {
         projectId,
@@ -162,6 +175,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           unsubscribe();
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
+          pending.clearPendingScenePreview();
           store.setState({ sceneReviewAvailable: false });
         },
       };
@@ -170,6 +184,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       return {
         disconnect: lease.disconnect,
         checkCanonical() {
+          if (scope === lease) pending.checkPendingScenePreview();
           const review = store.getState().sceneReview;
           if (
             scope === lease &&
@@ -266,24 +281,49 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         },
       });
     },
-    recordSceneReviewFrame(after: SceneReviewAfter, assetsReady = true) {
+    recordSceneReviewFrame(after: ScenePresentation, assetsReady = true) {
+      pending.recordPendingSceneFrame(after, assetsReady);
       const review = store.getState().sceneReview;
       if (
         review?.after !== after ||
         !assetsReady ||
         review.rendered ||
         !review.snapshot ||
-        !baseMatches(after.intent, review.snapshot.base)
+        !baseMatches(review.after.intent, review.snapshot.base)
       )
         return;
       store.setState({ sceneReview: { ...review, rendered: true } });
     },
-    invalidateSceneReviewFrame(after: SceneReviewAfter) {
+    invalidateSceneReviewFrame(after: ScenePresentation) {
+      pending.invalidatePendingSceneFrame(after);
       const review = store.getState().sceneReview;
       if (review?.after === after && review.rendered)
         store.setState({ sceneReview: { ...review, rendered: false } });
     },
     getReviewedScenePair,
+    async dispatchPendingSceneApply(
+      presentation: ScenePresentation,
+      selection: SavedReviewSelection,
+      send: Parameters<typeof apply.dispatch>[1],
+      refresh: Parameters<typeof apply.dispatch>[2],
+      access: SceneApplyAccess,
+    ) {
+      const pair = pending.getPendingReviewedPair(presentation, selection);
+      if (!pair || apply.isBlocked() || !access.isCurrent()) return;
+      await apply.dispatch(
+        pair,
+        send,
+        refresh,
+        access,
+        () => !!pending.getPendingReviewedPair(presentation, selection),
+      );
+    },
+    reportPendingApplyCheck(pinId: string, text: string, conflict: boolean) {
+      if (!apply.isBlocked())
+        store.setState({
+          sceneReviewNotice: { pinId, conflict, kind: "rejected", text },
+        });
+    },
     async dispatchSceneReviewApply(
       after: SceneReviewAfter,
       send: Parameters<typeof apply.dispatch>[1],

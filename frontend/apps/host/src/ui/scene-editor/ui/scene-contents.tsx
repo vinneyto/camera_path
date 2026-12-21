@@ -4,10 +4,11 @@ import { Slot } from "@camera-path/slots";
 import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
 import { useSceneModels } from "@camera-path/api/resources";
 import { useEditorActions } from "@camera-path/actions";
-import { useUserSettings } from "@camera-path/store";
+import { useEditorTool, useUserSettings } from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
+import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
-import type { SceneReviewAfter } from "@camera-path/store/editor-store";
+import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
   SceneSurfaceProvider,
   useGaussianRenderingBackend,
@@ -23,7 +24,7 @@ import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/traj
 import { useCameraState, useProjectId } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
-import { useState } from "react";
+import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { frameSurface } from "./frame-surface";
 import { SceneHoverEffect } from "./scene-hover-effect";
 import { SceneSelectEffect } from "./scene-select-effect";
@@ -44,11 +45,28 @@ export function SceneContents({
   depthSupported?: boolean;
 }) {
   const camera = useThree((s) => s.camera);
-  const { orbitCamera } = useViewportServices();
+  const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
   const sceneObjects = useSceneModels();
   const review = useSceneReview();
-  const after = review?.after ?? undefined;
+  const pending = usePendingScenePreview();
+  const { activeTool } = useEditorTool();
+  const capturing = useSyncExternalStore(
+    frameCapture.observePixelRequest,
+    frameCapture.hasPixelRequest,
+    () => false,
+  );
+  const { canEdit, userId } = useAuth();
+  const virtual =
+    canEdit &&
+    !review &&
+    !activeTool &&
+    !capturing &&
+    pending &&
+    pending.presentation.objects !== sceneObjects.data?.data
+      ? pending.presentation
+      : undefined;
+  const after = review?.after ?? virtual;
   const renderObjects =
     after?.objects ?? review?.snapshot?.base.objects ?? sceneObjects.data?.data;
   const hasCustomLighting = renderObjects?.some(
@@ -56,13 +74,16 @@ export function SceneContents({
   );
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
-  const { canEdit, userId } = useAuth();
   useSceneReviewLifetime(canEdit, userId, depthSupported);
   const {
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
+    failPendingSceneAsset,
   } = useEditorActions();
+  useLayoutEffect(() => {
+    if (capturing && pending) invalidateSceneReviewFrame(pending.presentation);
+  }, [capturing, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
   const query = useCompiledTrajectoryQuery(useProjectId());
   const trajectory = query.data ?? null;
@@ -71,11 +92,11 @@ export function SceneContents({
     Record<string, SceneSurfaceReady["bounds"]>
   >({});
   const [reviewBounds, setReviewBounds] = useState<{
-    stamp: SceneReviewAfter;
+    stamp: ScenePresentation;
     values: typeof bounds;
   }>();
   if (reviewBounds && reviewBounds.stamp !== after) setReviewBounds(undefined);
-  const [panoramaReady, setPanoramaReady] = useState<SceneReviewAfter>();
+  const [panoramaReady, setPanoramaReady] = useState<ScenePresentation>();
   if (panoramaReady && panoramaReady !== after) setPanoramaReady(undefined);
   const presentedBounds =
     reviewBounds?.stamp === after
@@ -137,7 +158,12 @@ export function SceneContents({
           reviewAfter: after,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
           reportReviewBounds: (stamp, id, value) => {
-            if (store.getState().sceneReview?.after !== stamp) return;
+            const state = store.getState();
+            if (
+              (state.sceneReview?.after ??
+                state.pendingScenePreview?.presentation) !== stamp
+            )
+              return;
             if (!value) invalidateSceneReviewFrame(stamp);
             setReviewBounds((previous) => {
               const values =
@@ -147,12 +173,18 @@ export function SceneContents({
               return { stamp, values };
             });
           },
-          failReview: (stamp, error) => {
-            if (store.getState().sceneReview?.after !== stamp) return;
-            setSceneReviewNotice(stamp.intent, error.message);
+          failReview: (stamp, error, object) => {
+            const active = store.getState().sceneReview?.after;
+            if (active && active === stamp)
+              setSceneReviewNotice(active.intent, error.message);
+            else if (object) failPendingSceneAsset(stamp, object);
           },
           reportReviewPanorama: (stamp) => {
-            if (store.getState().sceneReview?.after === stamp)
+            const state = store.getState();
+            if (
+              (state.sceneReview?.after ??
+                state.pendingScenePreview?.presentation) === stamp
+            )
               setPanoramaReady(stamp);
           },
           orbitTarget,

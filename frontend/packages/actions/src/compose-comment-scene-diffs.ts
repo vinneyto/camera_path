@@ -4,11 +4,7 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
-
-export type CommentSceneProposalStatus = { revision: number } & (
-  | { state: "included" }
-  | { state: "canonical-conflict" | "preview-conflict"; reason: string }
-);
+import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store";
 
 export type CommentSceneComposition = {
   after: readonly SceneObject[];

@@ -4,8 +4,6 @@ import { useLayoutEffect } from "react";
 import { useThree } from "@react-three/fiber";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
-import { useEditorActions } from "@camera-path/actions";
-import { useEditorStoreApi } from "@camera-path/store";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { slots as anchors } from "@camera-path/feature-anchors";
@@ -42,12 +40,16 @@ function FrameProbe() {
   useLayoutEffect(() => {
     const read = () => {
       let x: number | undefined;
+      const ids = new Set<string>();
       scene.traverse((object) => {
+        if (typeof object.userData.sceneObjectID === "string")
+          ids.add(object.userData.sceneObjectID);
         if (object.userData.sceneObjectID === model)
           x = object.matrixWorld.elements[12];
       });
       return {
         x,
+        ids: [...ids],
         backend: backend
           ? "isWebGPUBackend" in backend && backend.isWebGPUBackend
             ? "webgpu"
@@ -60,24 +62,6 @@ function FrameProbe() {
     };
     Object.assign(window, { readReviewFrame: read });
   }, [scene, camera, orbitTarget, backend]);
-  return null;
-}
-
-function ReviewFenceProbe() {
-  const store = useEditorStoreApi();
-  const actions = useEditorActions();
-  useLayoutEffect(() => {
-    Object.assign(window, {
-      finishReviewInSameTurn() {
-        const intent = store.getState().sceneReview?.intent;
-        if (!intent) throw new Error("Review did not start synchronously");
-        actions.endSceneReview(intent);
-      },
-    });
-    return () => {
-      Reflect.deleteProperty(window, "finishReviewInSameTurn");
-    };
-  }, [store, actions]);
   return null;
 }
 
@@ -106,7 +90,6 @@ createRoot(document.getElementById("fixture")!).render(
                 },
               ]}
             >
-              <ReviewFenceProbe />
               <Viewport bottomOverlayHeight={0} />
             </SlotProvider>
           </ProjectProviders>

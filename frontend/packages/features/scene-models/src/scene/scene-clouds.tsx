@@ -15,6 +15,7 @@ import { GlbSceneObject } from "./glb-scene-object";
 interface SceneCloudsProps {
   readOnly?: boolean;
   interactionDisabled?: boolean;
+  canonicalGeometry?: (id: string) => boolean;
   boundsSource?: object;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
@@ -45,6 +46,7 @@ export function SceneClouds({
   clouds,
   readOnly = false,
   interactionDisabled = false,
+  canonicalGeometry,
   boundsSource,
   transformInteraction,
   transformEditable = false,
@@ -101,6 +103,7 @@ export function SceneClouds({
   return entries
     .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
     .map(({ cloud, resourceKey, preview }) => {
+      const live = !preview && (canonicalGeometry?.(cloud.id) ?? true);
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -121,16 +124,14 @@ export function SceneClouds({
               ? transforms.get(cloud.parent_id)!.rotation
               : ROOT_ROTATION
           }
-          transformInteraction={transformInteraction}
-          transformEditable={!preview && transformEditable}
+          transformInteraction={live ? transformInteraction : undefined}
+          transformEditable={live && transformEditable}
           effectiveVisible={transforms.get(cloud.id)!.visible}
-          hoverable={!preview && !readOnly && !interactionDisabled}
-          selectable={!preview && !readOnly && !interactionDisabled}
+          hoverable={live && !readOnly && !interactionDisabled}
+          selectable={live && !readOnly && !interactionDisabled}
           boundsSource={boundsSource}
           resourceKey={resourceKey}
-          raycastable={
-            !preview && transforms.get(cloud.id)!.visible && interactive
-          }
+          raycastable={live && transforms.get(cloud.id)!.visible && interactive}
           onReady={
             preview ? undefined : (surface) => onReady(cloud.id, surface)
           }
@@ -140,7 +141,7 @@ export function SceneClouds({
               ? undefined
               : (error) => onError(cloud.id, error)
           }
-          {...(preview ? {} : surfaceEvents)}
+          {...(live ? surfaceEvents : {})}
         />
       );
     });

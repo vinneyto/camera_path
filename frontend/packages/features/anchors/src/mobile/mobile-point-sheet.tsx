@@ -22,7 +22,7 @@ import {
   DropdownMenu,
 } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Ellipsis, X } from "lucide-react";
+import { Ellipsis, Trash2, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
@@ -194,7 +194,27 @@ export function MobilePointSheet({
                 {name}
               </h2>
               <div className="flex shrink-0 items-center gap-1">
-                {canEdit && !review && (pin || model) && (
+                {canEdit && pin && (
+                  <Button
+                    ref={moreButton}
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-10 text-destructive hover:text-destructive"
+                    aria-label="Delete comment pin"
+                    disabled={
+                      busy || review || submission.ownsAttempt(selection)
+                    }
+                    onClick={() => {
+                      if (!allowed()) return;
+                      comment.reset();
+                      setConfirmDelete(true);
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" className="size-4" />
+                  </Button>
+                )}
+                {canEdit && !review && surface && model && (
                   <DropdownMenu
                     zIndex={SHEET_Z_INDEX + 1}
                     trigger={
@@ -294,7 +314,6 @@ export function MobilePointSheet({
           {canEdit &&
             canReview &&
             selection.kind === "comment" &&
-            thread &&
             !drawing &&
             editDraft === null && (
               <CommentSceneReviewButton
@@ -357,7 +376,7 @@ export function MobilePointSheet({
             description={
               surface
                 ? "Remove this object from the project scene?"
-                : "Remove this comment pin from the project?"
+                : "Delete this thread and its pending proposal? Saved scene changes are kept."
             }
             confirmLabel={removeLabel}
             confirmVariant="destructive-outline"

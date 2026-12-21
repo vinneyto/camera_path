@@ -166,8 +166,8 @@ export function DesktopCommentOverlay() {
             ? `desktop-comment-pin-${selection.id}`
             : undefined,
         onClose: () => closeDesktopComment(selection),
-        onDelete: canEdit && pin && !review ? deletePin : undefined,
-        deleting: deletion.isPending,
+        onDelete: canEdit && pin ? deletePin : undefined,
+        deleting: deletion.isPending || review,
       }}
     />
   );

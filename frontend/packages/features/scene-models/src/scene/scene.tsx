@@ -61,6 +61,19 @@ export function SceneModels() {
     () => new Map(clouds.map((cloud) => [cloud.id, cloud])),
     [clouds],
   );
+  const displayedById = useMemo(
+    () => new Map(displayedClouds.map((cloud) => [cloud.id, cloud])),
+    [displayedClouds],
+  );
+  function canonicalGeometry(id: string) {
+    if (review) return false;
+    for (let cursor: string | null = id; cursor !== null;) {
+      const item: SceneObject | undefined = displayedById.get(cursor);
+      if (!item || canonicalById.get(cursor) !== item) return false;
+      cursor = item.parent_id;
+    }
+    return true;
+  }
   const canEdit = useAuth().canEdit && !review;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
@@ -103,7 +116,7 @@ export function SceneModels() {
     placement,
     raycast,
     transform,
-    isReady: (id) => ready.current.has(id),
+    isReady: (id) => canonicalGeometry(id) && ready.current.has(id),
     isBusy: action.isPending,
     writable: services.canEdit && services.interactive && !services.viewer,
   });
@@ -214,6 +227,7 @@ export function SceneModels() {
         clouds={displayedClouds}
         boundsSource={after}
         interactionDisabled={!!review}
+        canonicalGeometry={canonicalGeometry}
         transformInteraction={review ? undefined : transform}
         transformEditable={
           canEdit &&
@@ -257,8 +271,8 @@ export function SceneModels() {
             : {}
         }
         onReady={(id, surface) => {
-          if (after)
-            return services.reportReviewBounds?.(after, id, surface.bounds);
+          if (after) services.reportReviewBounds?.(after, id, surface.bounds);
+          if (!canonicalGeometry(id)) return;
           if (!review) placement.finishPlacement(id);
           ready.current.set(id, surface.bounds);
           errors.current.delete(id);
@@ -268,7 +282,8 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
         onLoading={(id) => {
-          if (after) return services.reportReviewBounds?.(after, id, null);
+          if (after) services.reportReviewBounds?.(after, id, null);
+          if (!canonicalGeometry(id)) return;
           ready.current.delete(id);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -280,7 +295,8 @@ export function SceneModels() {
           });
         }}
         onError={(id, error) => {
-          if (after) return services.failReview?.(after, error);
+          if (after && !canonicalGeometry(id))
+            return services.failReview?.(after, error, displayedById.get(id));
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);

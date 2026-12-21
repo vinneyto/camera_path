@@ -41,6 +41,7 @@ export class ViewportFrameCapture {
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
+  private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -49,6 +50,15 @@ export class ViewportFrameCapture {
   get error() {
     return this.failure;
   }
+
+  hasPixelRequest = () => this.pending !== undefined;
+
+  observePixelRequest = (listener: () => void) => {
+    this.captureObservers.add(listener);
+    return () => {
+      this.captureObservers.delete(listener);
+    };
+  };
 
   restore() {
     if (this.failure === undefined) return;
@@ -187,6 +197,7 @@ export class ViewportFrameCapture {
       const timer = setTimeout(abort, 4000);
       const finish = (capture?: Capture, frame?: PresentedSceneFrame) => {
         this.pending = undefined;
+        this.captureObservers.forEach((notify) => notify());
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
         try {
@@ -198,6 +209,7 @@ export class ViewportFrameCapture {
         }
       };
       this.pending = { finish, requiresPresentation };
+      this.captureObservers.forEach((notify) => notify());
       signal.addEventListener("abort", abort, { once: true });
       this.connection.invalidate();
     });

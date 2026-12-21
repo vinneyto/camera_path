@@ -14,7 +14,9 @@ export function SceneSkybox() {
       url={skybox.download_url}
       presentation={reviewAfter}
       onReady={reviewAfter && (() => reportReviewPanorama?.(reviewAfter))}
-      onError={reviewAfter && ((error) => failReview?.(reviewAfter, error))}
+      onError={
+        reviewAfter && ((error) => failReview?.(reviewAfter, error, skybox))
+      }
     />
   ) : null;
 }
