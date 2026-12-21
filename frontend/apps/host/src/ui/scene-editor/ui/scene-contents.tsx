@@ -13,6 +13,7 @@ import {
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState, useProjectId } from "@camera-path/store";
@@ -37,6 +38,7 @@ export function SceneContents({
   depthSupported?: boolean;
 }) {
   const camera = useThree((s) => s.camera);
+  const { orbitCamera } = useViewportServices();
   const lighting = selectSceneLighting(dark);
   const { objects, previewing } = useDisplayedSceneModels();
   const hasCustomLighting = objects.some(
@@ -95,7 +97,12 @@ export function SceneContents({
           setOrbitTarget,
           reportBounds,
           requestDepth,
-          frame: (bounds) => frameSurface(camera, bounds, setOrbitTarget),
+          frame: (bounds) => {
+            // Like starting an orbit gesture, an explicit programmatic pose
+            // takes precedence over late arrival of initial asset bounds.
+            if (!orbitCamera.manuallyPositioned)
+              frameSurface(camera, bounds, setOrbitTarget);
+          },
         }}
       >
         <TrajectoryPoseProvider trajectory={trajectory}>

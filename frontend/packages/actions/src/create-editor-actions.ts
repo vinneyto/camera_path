@@ -98,8 +98,16 @@ export function createEditorActions(store: EditorStoreApi) {
     isCommentScenePreviewActive: () =>
       Boolean(store.getState().commentScenePreview),
     showCommentScenePreview: (preview: CommentScenePreview) =>
-      store.setState(({ tool }) => ({
+      store.setState(({ tool, desktopCommentDraft, mobilePointSelection }) => ({
         commentScenePreview: preview,
+        ...(desktopCommentDraft?.kind === "surface" &&
+        desktopCommentDraft.browserDraft
+          ? { desktopCommentDraft: null }
+          : {}),
+        ...(mobilePointSelection?.kind === "surface" &&
+        mobilePointSelection.browserDraft
+          ? { mobilePointSelection: null }
+          : {}),
         ...(tool.activeTool === "comment" || tool.activeTool === "anchor-height"
           ? { tool: { ...tool, activeTool: null } }
           : {}),
@@ -151,6 +159,43 @@ export function createEditorActions(store: EditorStoreApi) {
           },
         };
       });
+    },
+    assertSceneEditContext: (tool: EditorTool | null, selectedId?: string) => {
+      const state = store.getState();
+      if (state.commentScenePreview)
+        throw new Error("Comment scene history is read-only.");
+      if (state.camera.cameraMode !== "orbit" || state.playback.playing)
+        throw new Error("Scene edits require stopped Orbit view.");
+      const target = state.sceneInteraction.selectedTarget;
+      if (
+        state.desktopCommentDraft ||
+        state.mobilePointSelection ||
+        target?.kind === "comment"
+      )
+        throw new Error("Close the current comment before editing the scene.");
+      if (
+        state.tool.activeTool !== tool ||
+        (selectedId !== undefined &&
+          (target?.kind !== "object" || target.id !== selectedId))
+      )
+        throw new Error(
+          "The required scene tool or selection is no longer active.",
+        );
+    },
+    captureSceneEditTool: () => {
+      const tool = store.getState().tool;
+      return () => store.getState().tool === tool;
+    },
+    watchSceneEditContext: (check: () => void) => store.subscribe(check),
+    canPointerPlaceCloud: (asset: LibraryAsset) => {
+      const { tool, camera, playback } = store.getState();
+      return (
+        tool.activeTool === "cloud" &&
+        tool.pendingCloud === asset &&
+        !tool.explicitPlacementConfirmation &&
+        camera.cameraMode === "orbit" &&
+        !playback.playing
+      );
     },
     finishObjectTransform: () =>
       store.setState((state) =>
@@ -220,6 +265,10 @@ export function createEditorActions(store: EditorStoreApi) {
             activeTool,
             pendingCloud:
               activeTool === "cloud" ? state.tool.pendingCloud : null,
+            ...(activeTool === "cloud" &&
+            state.tool.explicitPlacementConfirmation
+              ? { explicitPlacementConfirmation: true as const }
+              : {}),
           },
           mobilePointSelection: null,
           ...(activeTool &&
@@ -238,7 +287,10 @@ export function createEditorActions(store: EditorStoreApi) {
             : {}),
         };
       }),
-    selectDesktopComment: (selection: DesktopCommentSelection) => {
+    selectDesktopComment: (
+      selection: DesktopCommentSelection,
+      { fromCoordinates = false }: { fromCoordinates?: boolean } = {},
+    ) => {
       if (selection.kind === "comment") {
         selectSceneTarget({ target: selection });
         return;
@@ -246,7 +298,8 @@ export function createEditorActions(store: EditorStoreApi) {
       store.setState((state) => {
         if (
           state.commentScenePreview ||
-          state.tool.activeTool !== "comment" ||
+          (state.tool.activeTool !== "comment" &&
+            !(fromCoordinates && state.tool.activeTool === null)) ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
           state.desktopCommentDraft
@@ -332,10 +385,20 @@ export function createEditorActions(store: EditorStoreApi) {
           ? { mobilePointSelection: { kind: "comment", id } }
           : state,
       ),
-    startCloudPlacement: (asset: LibraryAsset) =>
+    startCloudPlacement: (
+      asset: LibraryAsset,
+      { explicitConfirmation = false } = {},
+    ) => {
+      const pendingCloud = { ...asset };
       store.setState((state) => ({
         camera: { cameraMode: "orbit" },
-        tool: { activeTool: "cloud", pendingCloud: { ...asset } },
+        tool: {
+          activeTool: "cloud",
+          pendingCloud,
+          ...(explicitConfirmation
+            ? { explicitPlacementConfirmation: true as const }
+            : {}),
+        },
         mobilePointSelection: null,
         desktopCommentDraft: null,
         sceneInteraction: {
@@ -346,7 +409,16 @@ export function createEditorActions(store: EditorStoreApi) {
               ? null
               : state.sceneInteraction.selectedTarget,
         },
-      })),
+      }));
+      return pendingCloud;
+    },
+    cancelCloudPlacement: (asset?: LibraryAsset) =>
+      store.setState((state) =>
+        state.tool.activeTool === "cloud" &&
+        (asset === undefined || state.tool.pendingCloud === asset)
+          ? { tool: { activeTool: null, pendingCloud: null } }
+          : state,
+      ),
     resetPlayback: () =>
       store.setState({
         playback: { elapsed: 0, pathPosition: 0, playing: false },

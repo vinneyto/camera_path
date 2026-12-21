@@ -1,7 +1,11 @@
 "use client";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useCloudPlacement } from "@camera-path/actions";
+import {
+  useCloudPlacement,
+  useEditorActions,
+  type SceneObjectReview,
+} from "@camera-path/actions";
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import type { LibraryAsset, SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
@@ -26,43 +30,84 @@ export function useCloudPlacementInteraction({
   onPlace,
   clouds,
 }: {
-  onPlace: (assetId: string, position: Vec3) => Promise<boolean>;
+  onPlace: (
+    assetId: string,
+    position: Vec3,
+    review?: SceneObjectReview,
+  ) => Promise<boolean | SceneObject>;
   clouds: SceneObject[];
 }) {
   const { pendingCloud, cancel } = useCloudPlacement();
+  const { canPointerPlaceCloud, captureSceneEditTool } = useEditorActions();
+  const pointerAllowed = () =>
+    pendingCloud !== null && canPointerPlaceCloud(pendingCloud);
   const [preview, setPreview] = useState<PlacementPreview | null>(null);
-  // One identity per placement attempt, even across rapid pointer events.
   const placementIdentity = useRef<{
     asset: LibraryAsset;
     resourceKey: string;
   } | null>(null);
   const [placed, setPlaced] = useState<
-    (PlacementPreview & { previousIds: Set<string> }) | null
+    (PlacementPreview & { previousIds: Set<string>; savedId?: string }) | null
   >(null);
   const [transferred, setTransferred] = useState<Record<string, string>>({});
   const placedCloud =
     placed &&
-    clouds.find(
-      (cloud) =>
-        !placed.previousIds.has(cloud.id) &&
-        cloud.library_asset_id === placed.asset.id &&
-        cloud.position.every(
-          (value, axis) =>
-            Math.abs(
-              value -
-                createLibraryObjectTransform(placed.asset, placed.hit.position)
-                  .position[axis],
-            ) < 0.0002,
-        ),
+    clouds.find((cloud) =>
+      placed.savedId !== undefined
+        ? cloud.id === placed.savedId
+        : !placed.previousIds.has(cloud.id) &&
+          cloud.library_asset_id === placed.asset.id &&
+          cloud.position.every(
+            (value, axis) =>
+              Math.abs(
+                value -
+                  createLibraryObjectTransform(
+                    placed.asset,
+                    placed.hit.position,
+                  ).position[axis],
+              ) < 0.0002,
+          ),
     );
   function resourceKeyForAsset(asset: LibraryAsset): string {
-    if (placementIdentity.current?.asset !== asset) {
+    if (placementIdentity.current?.asset !== asset)
       placementIdentity.current = {
         asset,
         resourceKey: `placement-${++nextPlacementKey}`,
       };
-    }
     return placementIdentity.current.resourceKey;
+  }
+  async function confirm(
+    asset: LibraryAsset,
+    hit: SceneSurfaceHit,
+    reviewed?: Omit<SceneObjectReview, "expected">,
+  ) {
+    const committed = { asset, hit, resourceKey: resourceKeyForAsset(asset) };
+    const expected = createLibraryObjectTransform(asset, hit.position);
+    expected.position = expected.position.map((v) =>
+      Number(v.toFixed(4)),
+    ) as Vec3;
+    const previousIds = new Set(clouds.map((cloud) => cloud.id));
+    const ownsTool = reviewed ? captureSceneEditTool() : null;
+    // Reviewed placement transfers the preview to the exact returned ID.
+    if (!reviewed) setPlaced({ ...committed, previousIds });
+    let created: boolean | SceneObject = false;
+    try {
+      created = await (reviewed
+        ? onPlace(asset.id, expected.position, {
+            ...reviewed,
+            expected,
+            assetFileId: asset.primary_file_id,
+          })
+        : onPlace(asset.id, expected.position));
+      if (ownsTool?.() && typeof created === "object")
+        setPlaced({ ...committed, previousIds, savedId: created.id });
+      return created;
+    } finally {
+      if (!created)
+        setPlaced((current) =>
+          current?.resourceKey === committed.resourceKey ? null : current,
+        );
+    }
   }
   const {
     cancel: cancelTap,
@@ -72,68 +117,48 @@ export function useCloudPlacementInteraction({
   } = usePointerTap({
     movementThreshold: 5,
     onTap: (hit: SceneSurfaceHit) => {
-      if (pendingCloud === null) return;
-      const committed: PlacementPreview = {
-        asset: pendingCloud,
-        hit,
-        resourceKey: resourceKeyForAsset(pendingCloud),
-      };
-      setPlaced({
-        ...committed,
-        previousIds: new Set(clouds.map((cloud) => cloud.id)),
-      });
-      void onPlace(
-        pendingCloud.id,
-        createLibraryObjectTransform(pendingCloud, hit.position).position,
-      )
-        .then((created) => {
-          if (!created)
-            setPlaced((current) =>
-              current?.resourceKey === committed.resourceKey ? null : current,
-            );
-        })
-        .catch(() => {
-          setPlaced((current) =>
-            current?.resourceKey === committed.resourceKey ? null : current,
-          );
-        });
-      cancel();
+      if (pendingCloud === null || !canPointerPlaceCloud(pendingCloud)) return;
+      void confirm(pendingCloud, hit).catch(() => {});
+      cancel(pendingCloud);
       setPreview(null);
       placementIdentity.current = null;
     },
   });
-
   const resetPreview = useEffectEvent(() => {
     cancelTap();
-    placementIdentity.current = null;
-    setPreview(
-      pendingCloud
-        ? {
-            asset: pendingCloud,
-            hit: ORIGIN_HIT,
-            resourceKey: resourceKeyForAsset(pendingCloud),
-          }
-        : null,
+    if (!pendingCloud) placementIdentity.current = null;
+    const next = pendingCloud
+      ? {
+          asset: pendingCloud,
+          hit: ORIGIN_HIT,
+          resourceKey: resourceKeyForAsset(pendingCloud),
+        }
+      : null;
+    setPreview((current) =>
+      next && current?.asset === pendingCloud ? current : next,
     );
   });
   useEffect(() => {
     resetPreview();
   }, [pendingCloud]);
-
-  function updatePreview(hit: SceneSurfaceHit | null) {
-    if (!pendingCloud) return;
+  function showPreview(asset: LibraryAsset, hit: SceneSurfaceHit | null) {
     const resolved = hit ?? ORIGIN_HIT;
-    const resourceKey = resourceKeyForAsset(pendingCloud);
+    const resourceKey = resourceKeyForAsset(asset);
     setPreview((current) =>
-      current?.asset === pendingCloud &&
+      current?.asset === asset &&
       current.hit.position.every((v, i) => v === resolved.position[i]) &&
       current.hit.normal.every((v, i) => v === resolved.normal[i])
         ? current
-        : { asset: pendingCloud, hit: resolved, resourceKey },
+        : { asset, hit: resolved, resourceKey },
     );
+    return resolved;
   }
-
+  function updatePreview(hit: SceneSurfaceHit | null) {
+    if (pendingCloud && pointerAllowed()) showPreview(pendingCloud, hit);
+  }
   return {
+    showPreview,
+    confirm,
     preview: preview?.asset === pendingCloud ? preview : null,
     placed,
     resourceKeyForCloud: (cloudId: string) =>
@@ -158,6 +183,7 @@ export function useCloudPlacementInteraction({
         hit: SceneSurfaceHit | null,
         event: PlacementPointerEvent,
       ) => {
+        if (!pointerAllowed()) return;
         handlePointerDown(hit ?? ORIGIN_HIT, event);
         updatePreview(hit);
       },
@@ -165,6 +191,7 @@ export function useCloudPlacementInteraction({
         hit: SceneSurfaceHit | null,
         event: PlacementPointerEvent,
       ) => {
+        if (!pointerAllowed()) return;
         updatePreview(hit);
         handlePointerMove(hit ?? ORIGIN_HIT, event);
       },
@@ -172,6 +199,7 @@ export function useCloudPlacementInteraction({
         hit: SceneSurfaceHit | null,
         event: PlacementPointerEvent,
       ) => {
+        if (!pointerAllowed()) return;
         handlePointerMove(hit ?? ORIGIN_HIT, event);
         handlePointerUp(event);
       },

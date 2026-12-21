@@ -61,8 +61,12 @@ Deploy the [comment-file API](../backend/docs/comment-file-attachments.md) befor
 exposing this composer to editors. Older APIs reject the new field; previous
 messages without originals remain readable. Original images use the authenticated,
 re-encoded thumbnail for inline previews, with a separate authorized download.
-PDFs are download-only. A later image lightbox (#375) can wrap the raster preview
-without changing original downloads or the PDF path.
+PDFs are download-only; saved image attachments and screenshots can be opened in
+a lightbox without changing the original downloads or the PDF path.
+
+For browser automation on the normal project viewport, see the typed
+[`window.editor` contract](docs/editor-window.md). The separate agent viewer
+remains read-only.
 
 The comment WebSocket is off by default. Enable it only after the
 [Scene Caddy upgrade route and API allowlist](../backend/docs/comment-events.md#opt-in-ingress-camera-path-vps-caddy)

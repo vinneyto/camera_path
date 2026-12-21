@@ -1,5 +1,6 @@
 import { Matrix4, Vector4, type Camera } from "three";
 import type { Vec3 } from "@camera-path/types/project";
+import { raisedMarkerPosition } from "./raised-marker-position";
 
 export type MarkerDragSource = { base: Vec3 } & (
   | { kind: "comment" }
@@ -82,15 +83,15 @@ export function createMarkerDrag(
       const denominator = span - offset * base.w * axis.w;
       if (!snap && denominator <= 0) return null;
       const lift = snap ? 0 : (offset * base.w * base.w) / denominator;
-      if (!Number.isFinite(lift) || !Number.isFinite(source.base[1] + lift))
-        return null;
+      const position = raisedMarkerPosition(source.base, lift);
+      if (!position) return null;
       const inside =
         point.x >= bounds.left &&
         point.y >= bounds.top &&
         point.x < bounds.left + bounds.width &&
         point.y < bounds.top + bounds.height;
       return {
-        position: [source.base[0], source.base[1] + lift, source.base[2]],
+        position,
         icon: lift === 0 ? "comment" : "anchor",
         lift,
         commit: inside && (collapsing ? snap : along >= RAISE_THRESHOLD),

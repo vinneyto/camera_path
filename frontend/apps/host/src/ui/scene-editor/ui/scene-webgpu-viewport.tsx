@@ -1,5 +1,6 @@
 "use client";
 import { RenderPipelineCanvas } from "@camera-path/render-pipeline";
+import { DEFAULT_EDITOR_CAMERA_PROPS } from "../default-editor-camera";
 import { SceneContents } from "./scene-contents";
 import { SceneViewportFrame } from "./scene-viewport-frame";
 import type { SceneViewportProps } from "./scene-viewport-types";
@@ -10,11 +11,12 @@ export function SceneWebGpuViewport(props: SceneViewportProps) {
     <SceneViewportFrame
       available={available}
       previewing={props.previewing}
+      editorRenderer="webgpu"
       onScenePointerLeave={props.onScenePointerLeave}
       unavailableMessage="WebGPU is unavailable in this browser"
       renderScene={(context) => (
         <RenderPipelineCanvas
-          camera={{ far: 100, fov: 42, near: 0.01, position: [4, 3, 6] }}
+          camera={DEFAULT_EDITOR_CAMERA_PROPS}
           dpr={[1, 2]}
           flat
           shadows

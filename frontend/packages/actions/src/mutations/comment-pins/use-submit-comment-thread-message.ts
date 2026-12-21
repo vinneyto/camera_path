@@ -24,6 +24,8 @@ import type {
 } from "@camera-path/types/api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
+import { useEditorActions } from "../../actions-provider";
+import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
 
 type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
@@ -32,6 +34,7 @@ type Submission = (
 
 export function useSubmitCommentThreadMessage() {
   const projectId = useProjectId();
+  const { isCommentScenePreviewActive } = useEditorActions();
   const client = useQueryClient();
   // Recovery resubmits the same immutable submission, even after changing pins.
   const originalRevisions = useRef(new WeakMap<Submission, number>());
@@ -46,10 +49,24 @@ export function useSubmitCommentThreadMessage() {
     mutationFn: async ({
       projectId,
       submission,
+      assertDispatch,
     }: {
       projectId: string;
       submission: Submission;
+      assertDispatch?: () => void;
     }) => {
+      try {
+        if (isCommentScenePreviewActive())
+          throw new Error("Comment scene history is read-only.");
+        assertDispatch?.();
+      } catch (cause) {
+        throw new CommentDispatchBlockedError(
+          cause instanceof Error
+            ? cause.message
+            : "This comment draft is no longer active.",
+          { cause },
+        );
+      }
       // Reconcile ambiguous attachments against the revision actually sent.
       // Plain notes keep the existing retry with the most recently read ETag.
       const hasFiles = Boolean(submission.body.file_attachments?.length);
@@ -164,7 +181,8 @@ export function useSubmitCommentThreadMessage() {
         },
       );
     },
-    onSettled: (result, _error, { projectId, submission }) => {
+    onSettled: (result, error, { projectId, submission }) => {
+      if (error instanceof CommentDispatchBlockedError) return;
       if (
         result?.response.data.message.attachments?.length ||
         result?.response.data.message.file_attachments?.length
@@ -194,12 +212,13 @@ export function useSubmitCommentThreadMessage() {
     },
   });
   return {
-    submit: async (submission: Submission) => {
+    submit: async (submission: Submission, assertDispatch?: () => void) => {
       const {
         response: { data, headers },
       } = await mutation.mutateAsync({
         projectId,
         submission,
+        assertDispatch,
       });
       const pins = client.getQueryData<listCommentPinsResponseSuccess>(
         projectKeys.commentPins(projectId),

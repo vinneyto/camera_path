@@ -7,6 +7,6 @@ export function useCloudPlacement() {
   return {
     ...state,
     start: actions.startCloudPlacement,
-    cancel: () => actions.setActiveTool(null),
+    cancel: actions.cancelCloudPlacement,
   };
 }

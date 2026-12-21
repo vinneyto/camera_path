@@ -50,6 +50,9 @@ vi.mock("@camera-path/scene-runtime/viewport/use-scene-event", () => ({
 vi.mock("./use-cloud-placement-raycast", () => ({
   useCloudPlacementRaycast: () => undefined,
 }));
+// Scene edit ownership is exercised by the browser fixture; this fixture
+// isolates canonical versus historical renderer callbacks.
+vi.mock("./use-scene-edits", () => ({ useSceneEdits: () => undefined }));
 vi.mock("./use-cloud-placement-interaction", () => ({
   useCloudPlacementInteraction: () => ({
     preview: null,

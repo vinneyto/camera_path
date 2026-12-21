@@ -765,7 +765,7 @@ it("keeps an unsent stale reply on its original pin with its files and screensho
       },
     });
     await screen.findByRole("button", { name: "Remove original.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),

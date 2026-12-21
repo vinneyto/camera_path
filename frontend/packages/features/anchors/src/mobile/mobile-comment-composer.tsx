@@ -1,13 +1,18 @@
 "use client";
 
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type MobilePointSelection,
+} from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Camera, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentReplyReview } from "../comments/comment-reply-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
+import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
 import type { CommentSubmission } from "../comments/use-comment-submission";
@@ -28,7 +33,9 @@ export function MobileCommentComposer({
   hidden: boolean;
 }) {
   const { events } = useViewportServices();
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(() =>
+    selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
+  );
   const [sendError, setSendError] = useState<string>();
   const { attempt, deletedPin, review } = submission;
   const reviewingThisPin = submission.isReviewTarget(selection);
@@ -47,8 +54,8 @@ export function MobileCommentComposer({
     (Boolean(annotation.frame) || !annotation.error);
   const first = selection.kind === "surface";
 
-  async function send() {
-    if (!text || !canSend) return;
+  async function send(assertDispatch?: () => void) {
+    if (!text || !canSend) return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
     try {
@@ -58,6 +65,7 @@ export function MobileCommentComposer({
         text,
         attachment,
         files.uploads,
+        assertDispatch,
       );
       if (result === "saved") {
         setMessage((current) => (current.trim() === text ? "" : current));
@@ -68,14 +76,18 @@ export function MobileCommentComposer({
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
       }
+      return result;
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) throw error;
       annotation.setError(
         error instanceof Error
           ? error.message
           : "Could not prepare the screenshot.",
       );
+      return "rejected";
     }
   }
+  useBrowserCommentSubmit(selection, !hidden, send);
 
   async function retryOriginal() {
     const sameThread = submission.ownsAttempt(selection);
@@ -120,7 +132,7 @@ export function MobileCommentComposer({
         inputRef={inputRef}
         disabled={false}
         sendDisabled={!canSend}
-        maxLength={2000}
+        maxLength={MAX_COMMENT_TEXT_LENGTH}
         onChange={(value) => {
           setSendError(undefined);
           setMessage(value);

@@ -1,5 +1,7 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import {
   ApiError,
@@ -10,9 +12,10 @@ import type {
   CommentFileUpload,
   CommentPin,
 } from "@camera-path/types/api";
-import type {
-  DesktopCommentSelection,
-  MobilePointSelection,
+import {
+  MAX_COMMENT_TEXT_LENGTH,
+  type DesktopCommentSelection,
+  type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -38,6 +41,7 @@ export function useCommentSubmission<T extends Target>(
   onCreate: (selection: T, pin: CommentPin, annotated: boolean) => void,
 ) {
   const mutation = useSubmitCommentThreadMessage();
+  const { isCommentScenePreviewActive } = useEditorActions();
   const { frameCapture } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
@@ -78,12 +82,20 @@ export function useCommentSubmission<T extends Target>(
     );
   }
 
-  async function send(selection: T, submission: Submission, replay: boolean) {
+  async function send(
+    selection: T,
+    submission: Submission,
+    replay: boolean,
+    assertDispatch?: () => void,
+  ) {
+    const previous = current.current;
     setDeletedPin(false);
     const pending = { selection, submission, pending: true };
     track(pending);
     try {
-      const saved = await mutation.submit(submission);
+      const saved = await (assertDispatch
+        ? mutation.submit(submission, assertDispatch)
+        : mutation.submit(submission));
       if (current.current !== pending) return "blocked";
       track(undefined);
       if (!saved) {
@@ -95,6 +107,11 @@ export function useCommentSubmission<T extends Target>(
       }
       return "saved";
     } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) {
+        if (current.current === pending) track(previous);
+        if (assertDispatch) throw error;
+        return "blocked";
+      }
       if (current.current !== pending) return "blocked";
       // The backend retains the receipt after deleting the pin. This particular
       // 404 ends recovery without issuing another ID or recreating the pin.
@@ -154,9 +171,17 @@ export function useCommentSubmission<T extends Target>(
     text: string,
     annotation?: CommentAnnotationCreate,
     files?: CommentFileUpload[],
+    assertDispatch?: () => void,
   ) {
     const previous = current.current;
-    if (owner === null || !text || previous?.pending || review)
+    if (
+      owner === null ||
+      !text ||
+      text.length > MAX_COMMENT_TEXT_LENGTH ||
+      isCommentScenePreviewActive() ||
+      previous?.pending ||
+      review
+    )
       return "blocked";
     if (previous) {
       if (
@@ -164,7 +189,12 @@ export function useCommentSubmission<T extends Target>(
         previous.submission.body.file_attachments !== files
       )
         return "blocked";
-      return send(previous.selection, previous.submission, true);
+      return send(
+        previous.selection,
+        previous.submission,
+        true,
+        assertDispatch,
+      );
     }
     const stale = conflict.current;
     conflict.current = undefined;
@@ -176,7 +206,12 @@ export function useCommentSubmission<T extends Target>(
     ) {
       // New review, same immutable content and UUID. Use a new wrapper so
       // the mutation reads the current ETag rather than the old wire ETag.
-      return send(stale.selection, { ...stale.submission }, false);
+      return send(
+        stale.selection,
+        { ...stale.submission },
+        false,
+        assertDispatch,
+      );
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
@@ -212,14 +247,24 @@ export function useCommentSubmission<T extends Target>(
         return "too-large";
       }
       if (files?.length)
-        return send(selection, { ...submission, serializedBody }, false);
+        return send(
+          selection,
+          { ...submission, serializedBody },
+          false,
+          assertDispatch,
+        );
     }
-    return send(selection, submission, false);
+    return send(selection, submission, false, assertDispatch);
   }
 
   function retry() {
     const previous = current.current;
-    if (owner !== null && previous && !previous.pending) {
+    if (
+      owner !== null &&
+      !isCommentScenePreviewActive() &&
+      previous &&
+      !previous.pending
+    ) {
       return send(previous.selection, previous.submission, true);
     }
   }
@@ -228,6 +273,7 @@ export function useCommentSubmission<T extends Target>(
     if (
       !review ||
       owner === null ||
+      isCommentScenePreviewActive() ||
       current.current ||
       !targets(review, selection) ||
       review.submission.kind !== "append"
@@ -246,7 +292,13 @@ export function useCommentSubmission<T extends Target>(
       false,
     );
     if (
-      ["conflict", "rejected", "invalid-files", "too-large"].includes(result)
+      [
+        "blocked",
+        "conflict",
+        "rejected",
+        "invalid-files",
+        "too-large",
+      ].includes(result)
     ) {
       conflict.current = undefined;
       setReview(review);

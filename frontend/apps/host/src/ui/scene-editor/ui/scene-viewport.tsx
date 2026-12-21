@@ -1,6 +1,7 @@
 "use client";
 import { Canvas } from "@react-three/fiber";
 import { createRenderPipelineEvents } from "@camera-path/render-pipeline";
+import { DEFAULT_EDITOR_CAMERA_PROPS } from "../default-editor-camera";
 import { configureWebGlViewport } from "./configure-webgl-viewport";
 import { SceneContents } from "./scene-contents";
 import { SceneViewportFrame } from "./scene-viewport-frame";
@@ -12,13 +13,14 @@ export function SceneViewport(props: SceneViewportProps) {
     <SceneViewportFrame
       available={available}
       previewing={props.previewing}
+      editorRenderer="webgl"
       onScenePointerLeave={props.onScenePointerLeave}
       unavailableMessage="This renderer is unavailable in this browser"
       renderScene={(context) => (
         <Canvas
           events={createRenderPipelineEvents}
           onCreated={configureWebGlViewport}
-          camera={{ far: 100, fov: 42, near: 0.01, position: [4, 3, 6] }}
+          camera={DEFAULT_EDITOR_CAMERA_PROPS}
           dpr={[1, 2]}
           gl={{ antialias: false }}
           shadows="percentage"

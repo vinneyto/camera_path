@@ -1,4 +1,5 @@
 export { RenderPipelineCanvas } from "./render-pipeline-canvas";
+export { observeWebGpuDeviceLoss } from "./observe-webgpu-device-loss";
 export {
   RenderPipelineProvider,
   useRenderPipeline,

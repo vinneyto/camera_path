@@ -94,6 +94,7 @@ vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
   }),
 }));
 vi.mock("@camera-path/actions", () => ({
+  useEditorActions: () => ({ isCommentScenePreviewActive: () => false }),
   useSceneObjectActionMutation: () => ({
     mutateAsync: state.object,
     reset: state.reset,

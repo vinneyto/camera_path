@@ -88,7 +88,10 @@ export function MobilePointOverlay() {
         selection.kind,
         selection.kind === "comment"
           ? selection.id
-          : [selection.modelId, selection.hit.position],
+          : (selection.browserDraft?.id ?? [
+              selection.modelId,
+              selection.hit.position,
+            ]),
       ])}
       selection={selection}
       submission={submission}

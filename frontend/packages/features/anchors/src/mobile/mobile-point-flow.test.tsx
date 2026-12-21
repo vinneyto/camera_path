@@ -101,11 +101,11 @@ function ConnectEvents() {
   return null;
 }
 
-const point: Extract<MobilePointSelection, { kind: "surface" }> = {
+const point = {
   kind: "surface",
   modelId: "model",
   hit: { position: [1, 2, 3], normal: [0, 1, 0] },
-};
+} satisfies Extract<MobilePointSelection, { kind: "surface" }>;
 
 afterEach(() => {
   cleanup();

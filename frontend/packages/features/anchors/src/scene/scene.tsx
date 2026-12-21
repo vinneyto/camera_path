@@ -24,6 +24,7 @@ import { MobilePointsScene } from "../mobile/mobile-points-scene";
 import { useGeneratingAnchors } from "../ports/use-generating-anchors";
 import { AnchorToolShortcut } from "../ui/anchor-tool-shortcut";
 import { AnchorMarker } from "./anchor-marker";
+import { AnchorPlacementOwner } from "./anchor-placement-owner";
 import { useMarkerDrag } from "./use-marker-drag";
 
 const EMPTY: Anchor[] = [];
@@ -46,8 +47,9 @@ export function AnchorsScene() {
   const hiddenAnchors = new Set(
     !anchorsNewer && pins?.status === 200 ? pins.data.map(({ id }) => id) : [],
   );
+  const { canEdit: authorized, userId, pending: authPending } = useAuth();
   const previewing = Boolean(useCommentScenePreview());
-  const canEdit = useAuth().canEdit && !previewing;
+  const canEdit = authorized && !previewing;
   const { activeTool } = useEditorTool();
   const { referenceChatObject, hoverObject, isCommentScenePreviewActive } =
     useEditorActions();
@@ -86,6 +88,20 @@ export function AnchorsScene() {
   return (
     <>
       {canEdit && <AnchorToolShortcut />}
+      {canEdit &&
+        userId &&
+        !authPending &&
+        orbit &&
+        !playing &&
+        !services.viewer && (
+          <AnchorPlacementOwner
+            key={userId}
+            pins={pins}
+            hiddenIds={hiddenPins}
+            drag={drag}
+            deletionPending={deletion.isPending}
+          />
+        )}
       <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
       <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
       {orbit &&
