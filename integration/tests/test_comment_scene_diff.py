@@ -212,12 +212,17 @@ def test_scene_diff_light_subtype_conflict_rolls_back_scene_and_draft(editor):
 
     invalid = {**update, "changes": {"light": {**point, "intensity": -1}}}
     editor.request(
-        "PUT", p.path + diff, 422,
+        "PUT",
+        p.path + diff,
+        422,
         json={"revision": draft["revision"], "operations": [create, invalid]},
     )
     conflict = editor.request(
-        "POST", p.path + diff + "/apply", 409,
-        headers={"If-Match": before.headers["etag"]}, json={"revision": draft["revision"]},
+        "POST",
+        p.path + diff + "/apply",
+        409,
+        headers={"If-Match": before.headers["etag"]},
+        json={"revision": draft["revision"]},
     )
     assert conflict.json()["detail"] == (
         "Operation 2: Light settings must match the existing scene light type"
