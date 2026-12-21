@@ -300,25 +300,29 @@ describe("combined pending comment scene diffs", () => {
       changes: { name: "updated" },
     });
     const independent = draft("c", ops[3]!);
+    const sameId = draft("d", create(newModel));
     const result = composeCommentSceneDiffs(
       "project",
       [original],
-      [deletion, conflicted, independent],
+      [deletion, conflicted, independent, sameId],
       assets,
     );
-    expect(result.after.map(({ id }) => id)).toEqual([light]);
+    expect(result.after.map(({ id }) => id)).toEqual([light, newModel]);
     expect(result.status.get("b")).toMatchObject({
       state: "preview-conflict",
       reason: expect.stringMatching(/Operation 2/),
     });
     expect(result.status.get("c")?.state).toBe("included");
+    // The failed prefix must leave neither an object nor a claimed placement ID.
+    expect(result.status.get("d")?.state).toBe("included");
     const latest = composeCommentSceneDiffs(
       "project",
       [original],
-      [conflicted, independent],
+      [conflicted, independent, sameId],
       assets,
     );
     expect(latest.status.get("b")).toEqual({ state: "included", revision: 1 });
+    expect(latest.status.get("d")?.state).toBe("preview-conflict");
     expect(latest.after.map(({ id }) => id)).toEqual([parent, newModel, light]);
     const protectedResult = composeCommentSceneDiffs(
       "project",
