@@ -84,11 +84,22 @@ ProjectDataActor = Annotated[
 async def require_comment_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
 ) -> EditorPrincipal | ApprovedLocalAgent:
+    # The large comment submission routes authenticate before FastAPI reads the
+    # body. Reuse that request-local principal for DI and message attribution.
+    preauthenticated = getattr(request.state, "_preauthenticated_comment_client", None)
+    if preauthenticated is not None:
+        return preauthenticated
     return await authenticate_comment_client(
         request,
         service,
         credentials.credentials if credentials else None,
         destructive=request.method == "DELETE",
+    )
+
+
+async def authenticate_comment_client_before_body(request: Request) -> None:
+    request.state._preauthenticated_comment_client = await require_comment_client(
+        request, get_auth_service(request), await bearer(request)
     )
 
 

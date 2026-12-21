@@ -58,12 +58,14 @@ reads or reversible mutations. Other agent keys and worker keys cannot use the p
 
 See [Comment events](docs/comment-events.md) for the receive-only WebSocket, client recovery
 rules and opt-in same-origin ingress.
+See [private original files](docs/comment-file-attachments.md) for the `file_attachments` field,
+private Library access and the distinction from the existing annotated screenshot.
 
 | Route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?, file_attachments?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?, file_attachments?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 | `PATCH /{pin_id}/thread/messages/{message_id}` | `{text}` | `200 {pin, message}` |
 | `DELETE /{pin_id}/thread/messages/{message_id}` | — | `204`; delete the pin to remove the first note |

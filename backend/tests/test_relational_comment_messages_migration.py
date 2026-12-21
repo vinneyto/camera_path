@@ -156,7 +156,9 @@ def test_populated_relational_upgrade_roundtrip_and_restore(tmp_path, monkeypatc
                 assert db.execute(f"SELECT * FROM {table} ORDER BY 1").fetchall() == rows
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
-    command.upgrade(config, RELATIONAL)
+    # Current services require the current schema; the migration-specific round
+    # trip above remains pinned to the historical revision it actually tests.
+    command.upgrade(config, "head")
     with closing(sqlite3.connect(path)) as db:
         (user_id,) = db.execute("SELECT user_id FROM editors").fetchone()
 

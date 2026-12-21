@@ -12,6 +12,8 @@ from test_api_keys import issue
 from test_approved_local_agent import as_key, provision  # noqa: F401 - register local key fixture
 from test_cli_inference import WORKERS, attempt_path, pair, worker_request
 from test_comment_annotations import capture  # noqa: F401 - register screenshot fixture
+from test_comment_files import PDF
+from test_comment_files import upload as upload_original
 from test_library import gaussian_ply, upload
 from test_marker_conversions import CONVERT, conversion
 from test_pass_inference import manifest, register_pass_worker, stage
@@ -110,7 +112,10 @@ def test_publish_ordered_scene_commit_and_scoped_restore_preserves_assets_and_me
     asset = {"asset_id": first["id"], "file_id": "alternate"}
     replacement = {"asset_id": second["id"], "file_id": "main"}
     p = editor.project()
-    a, b = thread(p, attachments=[attachment]), thread(p)
+    a = thread(
+        p, attachments=[attachment], file_attachments=[upload_original("reference.pdf", PDF)]
+    )
+    b = thread(p)
     model, mover, distractor, parent = [str(uuid4()) for _ in range(4)]
     base = publish(p, a, create(model, asset=asset), primitive(mover)).json()["commit"]
     tail = publish(
@@ -126,6 +131,7 @@ def test_publish_ordered_scene_commit_and_scoped_restore_preserves_assets_and_me
     assert result["text"] == "Replaced and moved"
     assert result["author_id"] == editor.request("GET", "/api/v1/auth/session").json()["user_id"]
     assert "author_kind" not in result
+    assert "file_attachments" not in result
     assert tail_commit["inverse"] == [
         update(mover, position=[2, 0, 0]),
         update(mover, position=[0, 0, 0]),
@@ -151,6 +157,8 @@ def test_publish_ordered_scene_commit_and_scoped_restore_preserves_assets_and_me
     ]
     p.mutate("POST", a + f"/messages/{result['id']}/annotation", 201, json=attachment)
     before_a, before_b = p.get(a).json(), p.get(b).json()
+    (original,) = before_a["messages"][0]["file_attachments"]
+    assert editor.request("GET", original["download_url"]).content == PDF
     images = [att["image_url"] for msg in before_a["messages"] for att in msg["attachments"]]
     assert len(images) == 2
     for image in images:
@@ -173,6 +181,7 @@ def test_publish_ordered_scene_commit_and_scoped_restore_preserves_assets_and_me
     assert p.get(a + "/commits").json() == [base]
     assert p.get(b + "/commits").json() == [outside]
     assert p.get(a).json() == before_a and p.get(b).json() == before_b
+    assert editor.request("GET", original["download_url"]).content == PDF
     for image in images:
         assert editor.request("GET", image).content == raw
     for a_saved in (first, second):

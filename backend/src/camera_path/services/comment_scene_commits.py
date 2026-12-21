@@ -138,7 +138,7 @@ class CommentSceneCommits:
             )
             session.add(Commit(pin_id=pin_id, **commit.model_dump(mode="json", exclude_unset=True)))
             response = CommentSceneCommitPublication(
-                commit=commit, message=to_message(message, None)
+                commit=commit, message=to_message(message, None, files=[])
             )
         self.events.publish_committed(
             CommentEvent.message("created", project_id, pin_id, message.id)

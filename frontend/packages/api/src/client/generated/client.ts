@@ -82,6 +82,7 @@ import type {
   ErrorResponse,
   FailureRequest,
   GetCommentAnnotationImageParams,
+  GetCommentFileOriginalParams,
   GetInferenceSourceImageParams,
   HTTPValidationError,
   Job,
@@ -5455,7 +5456,7 @@ export const getListLibraryAssetsUrl = () => {
 }
 
 /**
- * List ready Library files; a valid editor session also sees private annotations.
+ * List ready Library files; editors also see private screenshots and originals.
  * @summary List Library Assets
  */
 export const listLibraryAssets = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listLibraryAssetsResponse> => {
@@ -5911,7 +5912,7 @@ export const getGetLibraryAssetUrl = (assetId: string,) => {
 }
 
 /**
- * Get one ready Library asset. Private annotations require a valid editor session.
+ * Get one ready Library asset. Private comment media requires an editor session.
  * @summary Get Library Asset
  */
 export const getLibraryAsset = async (assetId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getLibraryAssetResponse> => {
@@ -6216,6 +6217,170 @@ export const useUpdateLibraryAssetDefaults = <TError = void | HTTPValidationErro
       > => {
       return useMutation(getUpdateLibraryAssetDefaultsMutationOptions(options), queryClient);
     }
+
+export type getCommentFileOriginalResponse200ApplicationOctetStream = {
+  data: Blob
+  status: 200
+}
+
+export type getCommentFileOriginalResponse200ImagePng = {
+  data: Blob
+  status: 200
+}
+
+export type getCommentFileOriginalResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentFileOriginalResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getCommentFileOriginalResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCommentFileOriginalResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getCommentFileOriginalResponseSuccess = (getCommentFileOriginalResponse200ApplicationOctetStream | getCommentFileOriginalResponse200ImagePng) & {
+  headers: Headers;
+};
+export type getCommentFileOriginalResponseError = (getCommentFileOriginalResponse401 | getCommentFileOriginalResponse404 | getCommentFileOriginalResponse422 | getCommentFileOriginalResponse502) & {
+  headers: Headers;
+};
+
+export type getCommentFileOriginalResponse = (getCommentFileOriginalResponseSuccess | getCommentFileOriginalResponseError)
+
+export const getGetCommentFileOriginalUrl = (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/library/${assetId}/files/${fileId}/original?${stringifiedParams}` : `/api/v1/library/${assetId}/files/${fileId}/original`
+}
+
+/**
+ * Resolve the exact asset and file IDs saved with a comment. Requires an editor session or self-issued local client key. Originals are downloads, never inline PDFs; thumbnail=true serves a re-encoded PNG for raster images only.
+ * @summary Download a private comment original or its safe thumbnail
+ */
+export const getCommentFileOriginal = async (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentFileOriginalResponse> => {
+
+  return orvalFetch<getCommentFileOriginalResponse>(getGetCommentFileOriginalUrl(assetId,fileId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentFileOriginalQueryKey = (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams,) => {
+    return [
+    `/api/v1/library/${assetId}/files/${fileId}/original`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCommentFileOriginalQueryOptions = <TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentFileOriginalQueryKey(assetId,fileId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentFileOriginal>>> = ({ signal }) => getCommentFileOriginal(assetId,fileId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: assetId !== null && assetId !== undefined && fileId !== null && fileId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentFileOriginalQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentFileOriginal>>>
+export type GetCommentFileOriginalQueryError = void | HTTPValidationError
+
+
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params: undefined |  GetCommentFileOriginalParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentFileOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentFileOriginal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentFileOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentFileOriginal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Download a private comment original or its safe thumbnail
+ */
+
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentFileOriginalQueryOptions(assetId,fileId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type getUserSettingsResponse200 = {
   data: UserSettings
@@ -11685,7 +11850,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Create a pin, its first message and optional private screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Create a pin, its first message, optional private original files, and optional screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
@@ -12216,7 +12381,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message and optional private screenshot to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
+ * Append a message with optional private original files and an optional screenshot atomically to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,

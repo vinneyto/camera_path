@@ -143,7 +143,9 @@ export function MobilePointSheet({
           frame={annotation.frame}
           strokes={annotation.strokes}
           setStrokes={annotation.setStrokes}
-          locked={Boolean(submission.attempt)}
+          locked={
+            Boolean(submission.attempt) || submission.isReviewTarget(selection)
+          }
           sheet={ref}
           onClose={annotation.cancel}
           sending={sending}

@@ -36,7 +36,7 @@ export function CommentRecovery({
       </p>
     );
   }
-  const { text } = attempt.submission.body;
+  const { text, file_attachments } = attempt.submission.body;
   return (
     <div className="space-y-1 text-xs">
       <p role="alert" className="text-destructive">
@@ -46,6 +46,12 @@ export function CommentRecovery({
       <p className="line-clamp-2 wrap-anywhere" title={text}>
         “{text}”
       </p>
+      {file_attachments?.length ? (
+        <p className="line-clamp-2 wrap-anywhere">
+          Files in original send:{" "}
+          {file_attachments.map(({ filename }) => filename).join(", ")}
+        </p>
+      ) : null}
       <Button type="button" size="sm" variant="outline" onClick={onRetry}>
         Retry original comment
       </Button>

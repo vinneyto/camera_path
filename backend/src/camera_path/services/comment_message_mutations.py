@@ -1,10 +1,11 @@
 """Revision-checked mutations of existing messages and their private screenshots."""
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
 from camera_path.persistence.comment_annotations import CommentMessageAttachmentRecord
+from camera_path.persistence.comment_files import CommentFileOriginalRecord
 from camera_path.persistence.comment_scene_commits import CommentSceneCommitRecord
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.enums import CommentThreadStatus
@@ -30,6 +31,7 @@ class CommentMessageMutations:
     def __init__(self, threads: CommentThreads):
         self.sessions = threads.sessions
         self.annotations = threads.annotations
+        self.files = threads.files
         self.events = threads.events
 
     @staticmethod
@@ -49,12 +51,12 @@ class CommentMessageMutations:
         message, attachment = target
         return pin, message, attachment
 
-    @staticmethod
     async def _submission(
-        session: AsyncSession, pin: Pin, message: Message, attachment: Attachment | None
+        self, session: AsyncSession, pin: Pin, message: Message, attachment: Attachment | None
     ) -> CommentThreadSubmission:
         first = message if message.id == pin.id else await initial_message(session, pin.id)
-        return to_submission(pin, message, attachment, first.text)
+        files = await self.files.for_message(session, pin.project_id, message.id)
+        return to_submission(pin, message, attachment, first.text, files)
 
     @staticmethod
     async def _revoke(session: AsyncSession, attachment: Attachment) -> None:
@@ -115,6 +117,14 @@ class CommentMessageMutations:
                     events.append(CommentEvent.comment("updated", project_id, pin.id))
             if attachment is not None:
                 await self._revoke(session, attachment)
+            await session.execute(
+                update(CommentFileOriginalRecord)
+                .where(
+                    CommentFileOriginalRecord.project_id == project_id,
+                    CommentFileOriginalRecord.message_id == message.id,
+                )
+                .values(project_id=None)
+            )
             # Leave the submission receipt: an old create/append retry must not resurrect this row.
             await session.delete(message)
             events.append(CommentEvent.message("deleted", project_id, pin.id, message.id))

@@ -15,6 +15,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentReplyReview } from "../comments/comment-reply-review";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -27,7 +28,8 @@ export function MobilePointOverlay() {
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
   const { setPointFrame } = useViewportServices();
-  const { closeMobilePoint, completeMobileComment } = useEditorActions();
+  const { closeMobilePoint, completeMobileComment, selectMobilePoint } =
+    useEditorActions();
   const submission = useCommentSubmission<MobilePointSelection>(
     owner,
     (draft, pin, annotated) => {
@@ -52,7 +54,8 @@ export function MobilePointOverlay() {
 
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt || submission.deletedPin || submission.review) ? (
       <div
         className="absolute top-16 left-3 right-3 rounded-xl border bg-background p-3"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
@@ -63,6 +66,16 @@ export function MobilePointOverlay() {
           onDismiss={submission.dismissDeletedPin}
           onRetry={() => void submission.retry()}
         />
+        {submission.review && (
+          <CommentReplyReview
+            review={submission.review}
+            onReopen={() => {
+              if (submission.review)
+                selectMobilePoint(submission.review.selection);
+            }}
+            onDiscard={submission.discardReview}
+          />
+        )}
       </div>
     ) : null;
   }

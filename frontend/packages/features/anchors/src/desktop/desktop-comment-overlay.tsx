@@ -19,6 +19,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentReplyReview } from "../comments/comment-reply-review";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 
@@ -35,6 +36,7 @@ export function DesktopCommentOverlay() {
     closeDesktopComment,
     closeDeletedDesktopComment,
     completeDesktopComment,
+    selectDesktopComment,
     setDesktopCommentPanelSide,
   } = useEditorActions();
   const committedSelection = useRef(selection);
@@ -64,7 +66,8 @@ export function DesktopCommentOverlay() {
   }, [available, closeDesktopComment, selection]);
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt || submission.deletedPin || submission.review) ? (
       <div
         className={cn(
           "absolute top-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3",
@@ -78,6 +81,16 @@ export function DesktopCommentOverlay() {
           onDismiss={submission.dismissDeletedPin}
           onRetry={() => void submission.retry()}
         />
+        {submission.review && (
+          <CommentReplyReview
+            review={submission.review}
+            onReopen={() => {
+              if (submission.review)
+                selectDesktopComment(submission.review.selection);
+            }}
+            onDiscard={submission.discardReview}
+          />
+        )}
       </div>
     ) : null;
   }

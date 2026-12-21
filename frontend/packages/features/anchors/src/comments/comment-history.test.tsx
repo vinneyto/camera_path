@@ -3,7 +3,13 @@ import type {
   CommentThread,
   CommentThreadMessage,
 } from "@camera-path/types/api";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CommentHistory } from "./comment-history";
 
@@ -16,6 +22,73 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
 }));
 
 afterEach(cleanup);
+
+it("keeps originals beside the screenshot, with only authorized raster thumbnails", () => {
+  const image = "/api/v1/library/asset/files/main/original";
+  const pdf = "/api/v1/library/pdf/files/main/original";
+  const file = (id: string, url: string) => ({
+    library_asset_id: id,
+    library_file_id: "main",
+    filename: `${id}.png`,
+    media_type: "image/png" as const,
+    size_bytes: 10,
+    download_url: url,
+    thumbnail_url: `${url}?thumbnail=true`,
+  });
+  const thread: CommentThread = {
+    pin: {
+      id: "first",
+      position: [0, 0, 0],
+      text: "Note",
+      scene_object_id: null,
+      status: "done",
+    },
+    messages: [
+      {
+        id: "first",
+        text: "Note",
+        created_at: null,
+        edited_at: null,
+        author_id: null,
+        is_solution: false,
+        attachments: [],
+        file_attachments: [
+          file("asset", image),
+          {
+            ...file("pdf", pdf),
+            filename: "notes.pdf",
+            media_type: "application/pdf",
+          },
+          file(
+            "foreign",
+            "//elsewhere.example/api/v1/library/foreign/files/main/original",
+          ),
+        ],
+      },
+    ],
+  };
+  // Match a legacy screenshot response rather than constructing replay metadata.
+  const [message] = thread.messages;
+  Object.assign(message, { attachments: [{ thumbnail_url: "/annotation" }] });
+  render(<CommentHistory thread={thread} />);
+  expect(screen.getByRole("img", { name: "Scene annotation" })).toBeTruthy();
+  const preview = screen.getByRole("img", { name: "asset.png preview" });
+  expect(preview.getAttribute("src")).toBe(`${image}?thumbnail=true`);
+  expect(screen.getAllByRole("img")).toHaveLength(2);
+  const download = screen.getByRole("link", { name: "Download notes.pdf" });
+  expect(download.getAttribute("href")).toBe(pdf);
+  expect(download.hasAttribute("download")).toBe(true);
+  expect(
+    screen.queryByRole("link", { name: "Download foreign.png" }),
+  ).toBeNull();
+  fireEvent.error(preview);
+  expect(screen.queryByRole("img", { name: "asset.png preview" })).toBeNull();
+  expect(
+    screen
+      .getByRole("link", { name: "Download asset.png" })
+      .getAttribute("href"),
+  ).toBe(image);
+});
 
 it("renders comments and their screenshots when the deployed API omits attachments", () => {
   const legacyThread = {
