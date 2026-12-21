@@ -21,6 +21,7 @@ import {
   createEditorStore,
   EditorStoreProvider,
   ResourceScopeProvider,
+  useDesktopCommentSelection,
 } from "@camera-path/store";
 import type {
   CommentPin,
@@ -125,7 +126,12 @@ function Scene({
 }) {
   useProjectUpdates(projectId, true);
   const frame = useDesktopCommentFrame();
-  const { frameCapture } = useViewportServices();
+  const { frameCapture, commentComposer } = useViewportServices();
+  const selection = useDesktopCommentSelection();
+  useLayoutEffect(() => {
+    if (selection?.kind === "surface" && selection.browserDraft)
+      commentComposer.bindDraft(selection, () => {});
+  }, [commentComposer, selection]);
   const pins = useCommentPins(observePins);
   const conversion = useConvertSceneMarker();
   const camera = new PerspectiveCamera(55, 800 / 600, 0.1, 100);
@@ -545,11 +551,12 @@ function setup({
     selectObject(id: string) {
       act(() => actions.selectObject({ id }));
     },
-    create() {
+    create(browserDraft?: string) {
       act(() => {
         actions.setActiveTool("comment");
         actions.selectDesktopComment({
           kind: "surface",
+          ...(browserDraft && { browserDraft: { id: browserDraft, text: "" } }),
           hit: {
             position: [3, 4, 5],
             normal: [0, 1, 0],
@@ -562,6 +569,10 @@ function setup({
     },
     readOnly() {
       identity.canEdit = false;
+      mounted.rerender(view());
+    },
+    switchEditor(id: string) {
+      identity.userId = id;
       mounted.rerender(view());
     },
     failDeletion(detail: string) {
@@ -638,6 +649,7 @@ afterEach(() => {
   forgetProjectRevision(projectId);
   identity.canEdit = true;
   identity.mobile = false;
+  identity.userId = "editor-id";
   vi.unstubAllGlobals();
 });
 
@@ -1452,6 +1464,43 @@ it("keeps the unsent draft and retries an ambiguously committed save with the sa
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
 
+it("keeps a retired browser draft as recovery text without writing it again or blocking a new comment", async () => {
+  const test = setup();
+  test.create("original-browser-draft");
+  type("Original browser note");
+  test.fail("network");
+  const release = test.delayWrite();
+  fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
+  fireEvent.click(closeComment());
+  await release();
+
+  await screen.findByText(/check the thread.*saved/i);
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  test.create("replacement-browser-draft");
+  type("Different browser note");
+  expect(send().disabled).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(field().value).toBe("Different browser note");
+  expect(screen.getByText("Original browser note")).toBeTruthy();
+  expect(send().disabled).toBe(false);
+  expect(test.writes).toHaveLength(1);
+  fireEvent.click(send());
+  await screen.findByText("Different browser note");
+  expect(test.writes.map(({ body }) => body.text)).toEqual([
+    "Original browser note",
+    "Different browser note",
+  ]);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  expect(screen.getByText("Original browser note")).toBeTruthy();
+  test.switchEditor("different-editor");
+  expect(screen.queryByText("Original browser note")).toBeNull();
+});
+
 it("replays a committed reply to its original pin after switching pins", async () => {
   const test = setup();
   test.open(pinA.id);
@@ -1664,13 +1713,158 @@ it("switches independent histories and drafts and never displays cached editor r
   expect(screen.queryByText("Editor reply A")).toBeNull();
 });
 
+function stubScreenshotRaster() {
+  const lineTo = vi.fn();
+  const clearRect = vi.fn();
+  const noop = () => undefined;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+    function (this: HTMLCanvasElement) {
+      return {
+        canvas: this,
+        clearRect,
+        drawImage: noop,
+        save: noop,
+        restore: noop,
+        setTransform: noop,
+        beginPath: noop,
+        arc: noop,
+        fill: noop,
+        moveTo: noop,
+        lineTo,
+        stroke: noop,
+      } as unknown as CanvasRenderingContext2D;
+    },
+  );
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+    "data:image/png;base64,AAAA",
+  );
+  return { lineTo, clearRect };
+}
+
+it("sends an unmarked screenshot only after entering a nonblank comment", async () => {
+  stubScreenshotRaster();
+  const test = setup({ capture: true });
+  test.create();
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  await screen.findByLabelText("Annotation canvas");
+  type("  ");
+  expect(send().disabled).toBe(true);
+  fireEvent.submit(send().form!);
+  expect(test.writes).toEqual([]);
+  type("  Screenshot without drawing  ");
+  expect(send().disabled).toBe(false);
+  fireEvent.click(send());
+  await screen.findByRole("img", { name: "Scene annotation" });
+  expect(test.writes[0].body).toMatchObject({
+    text: "Screenshot without drawing",
+    annotation: {
+      version: 1,
+      png_base64: "AAAA",
+      css_width: 500,
+      raster_width: 750,
+      strokes: [],
+    },
+  });
+});
+
+it("undoes and redoes whole strokes, then exports only the new drawing branch", async () => {
+  const { lineTo, clearRect } = stubScreenshotRaster();
+  const test = setup({ capture: true });
+  test.create();
+  type("Screenshot with drawing");
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  const canvas =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 500, 300),
+  );
+  canvas.setPointerCapture = vi.fn();
+  const undo = screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+  const redo = screen.getByRole<HTMLButtonElement>("button", { name: "Redo" });
+  const pointer = {
+    isPrimary: true,
+    button: 0,
+    pointerId: 1,
+    pointerType: "mouse",
+  };
+  const begin = (x: number) =>
+    fireEvent.pointerDown(canvas, { ...pointer, clientX: x, clientY: 30 });
+  const move = (x: number) =>
+    fireEvent.pointerMove(canvas, { ...pointer, clientX: x, clientY: 60 });
+  const finish = (x: number) =>
+    fireEvent.pointerUp(canvas, { ...pointer, clientX: x, clientY: 90 });
+
+  expect(undo.disabled).toBe(true);
+  expect(redo.disabled).toBe(true);
+  begin(50);
+  move(75);
+  expect(undo.disabled).toBe(true);
+  expect(send().disabled).toBe(true);
+  finish(100);
+  expect(send().disabled).toBe(false);
+  begin(150);
+  move(175);
+  finish(200);
+  expect(undo.disabled).toBe(false);
+  expect(redo.disabled).toBe(true);
+
+  lineTo.mockClear();
+  clearRect.mockClear();
+  fireEvent.click(undo);
+  expect(clearRect).toHaveBeenCalled();
+  expect(lineTo.mock.calls).toEqual([
+    [75, 60],
+    [100, 90],
+  ]);
+  lineTo.mockClear();
+  fireEvent.click(redo);
+  expect(lineTo.mock.calls).toEqual([
+    [75, 60],
+    [100, 90],
+    [175, 60],
+    [200, 90],
+  ]);
+  fireEvent.click(undo);
+  expect(redo.disabled).toBe(false);
+  begin(250);
+  move(275);
+  finish(300);
+  expect(redo.disabled).toBe(true);
+
+  lineTo.mockClear();
+  fireEvent.click(send());
+  expect(lineTo.mock.calls).toEqual([
+    [75, 60],
+    [100, 90],
+    [275, 60],
+    [300, 90],
+  ]);
+  await waitFor(() => expect(test.writes).toHaveLength(1));
+  expect(test.writes[0].body.annotation?.strokes).toMatchObject([
+    {
+      points: [
+        [0.1, 0.1],
+        [0.15, 0.2],
+        [0.2, 0.3],
+      ],
+    },
+    {
+      points: [
+        [0.5, 0.1],
+        [0.55, 0.2],
+        [0.6, 0.3],
+      ],
+    },
+  ]);
+});
+
 it("keeps comment text when closing a captured frame and sends nothing", async () => {
   const test = setup({ capture: true });
   test.create();
   type("Draft stays open");
-  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
   await screen.findByLabelText("Annotation canvas");
-  expect(send().disabled).toBe(true);
+  expect(send().disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
   expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
   expect(field().value).toBe("Draft stays open");
@@ -1682,7 +1876,7 @@ it("blocks a text-only fallback when the viewport cannot supply a frame", async 
   const test = setup();
   test.create();
   type("Draft with failed capture");
-  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
   await screen.findByRole("alert");
   expect(send().disabled).toBe(true);
   fireEvent.submit(send().form!);
@@ -1725,7 +1919,7 @@ it.each(["network", "stale"] as const)(
     test.open(pinA.id);
     await screen.findByText("Editor reply A");
     type("Annotated reply");
-    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -1774,7 +1968,7 @@ it.each(["network", "stale"] as const)(
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
     test.readOnly();
     expect(screen.queryByRole("img", { name: "Scene annotation" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Draw on scene" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
   },
 );
 
@@ -1799,7 +1993,7 @@ it.each(["draft", "thread"] as const)(
       await screen.findByText("Editor reply A");
     }
     type("Unsaved annotation");
-    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
     const canvas = await screen.findByLabelText("Annotation canvas");
     const layer = canvas.closest("[data-scene-annotation]")!;
     const edge = layer.querySelector("[data-annotation-edge]")!;
@@ -1830,7 +2024,7 @@ it.each(["saved", "draft"] as const)(
     }
     const selected = test.store.getState().sceneInteraction.selectedTarget;
     type("Keep this draft on the first Escape");
-    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
     await screen.findByLabelText("Annotation canvas");
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
@@ -1945,7 +2139,7 @@ it.each([false, true])(
       expect(capturedX).toBeGreaterThan(rightDockLeft + 16);
       expect(capturedX).toBeGreaterThan(362 + 16);
       type("Draft drawing");
-      fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+      fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
       await screen.findByText("Capturing scene…");
       expect(moveRight.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(moveRight);

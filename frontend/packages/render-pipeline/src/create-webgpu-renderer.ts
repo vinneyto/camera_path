@@ -9,6 +9,11 @@ export async function createWebGpuRenderer({ canvas }: CanvasGlProps) {
     antialias: true,
     canvas: canvas as HTMLCanvasElement,
   });
+  const onDeviceLost = renderer.onDeviceLost.bind(renderer);
+  renderer.onDeviceLost = (info) => {
+    renderer.domElement.dispatchEvent(new Event("camera-path-device-lost"));
+    onDeviceLost(info);
+  };
   await renderer.init();
   // Three can initialize a WebGL2 fallback inside a WebGPURenderer. This
   // pipeline requires real WebGPU (including the tile Gaussian backend).

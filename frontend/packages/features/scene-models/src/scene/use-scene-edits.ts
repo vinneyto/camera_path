@@ -185,6 +185,8 @@ export function useSceneEdits({
             "Choose a ready, loaded GLB, PLY or SOG Library asset.",
           );
         const pending = start(asset, { explicitConfirmation: true });
+        if (!pending)
+          throw new Error("This scene preview is no longer active.");
         const draft = lease(lifetime, "cloud", revision, () => {
           cancel(pending);
         });

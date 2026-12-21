@@ -1,13 +1,14 @@
 "use client";
 
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   MAX_COMMENT_TEXT_LENGTH,
   type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Pencil, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
@@ -40,22 +41,18 @@ export function MobileCommentComposer({
     !blocked &&
     !attempt &&
     !annotation.capturing &&
-    (!annotation.frame || annotation.strokes.length > 0) &&
+    !annotation.draft &&
     (Boolean(annotation.frame) || !annotation.error);
   const first = selection.kind === "surface";
 
-  async function send(assertDispatch?: () => void) {
-    if (!text || !canSend) return "blocked";
+  const allowed = useSceneWriteGuard();
+  async function send() {
+    if (!allowed() || !text || !canSend) return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
     try {
       const attachment = annotation.encode();
-      const result = await submission.submit(
-        selection,
-        text,
-        attachment,
-        assertDispatch,
-      );
+      const result = await submission.submit(selection, text, attachment);
       if (result === "saved") {
         setMessage((current) => (current.trim() === text ? "" : current));
         annotation.cancel();
@@ -105,13 +102,15 @@ export function MobileCommentComposer({
         }}
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          void send().catch(() => {
+            /* Retired draft; preserve the authored input. */
+          });
         }}
         actions={[
           {
             id: "annotate",
-            label: "Draw on scene",
-            icon: <Pencil className="size-4" />,
+            label: "Screenshot",
+            icon: <Camera className="size-4" />,
             disabled:
               blocked ||
               Boolean(attempt || annotation.frame || annotation.capturing),
@@ -151,19 +150,18 @@ export function MobileCommentComposer({
                 {annotation.error} Your draft is still here.
               </p>
             )}
-            {attempt || deletedPin ? (
+            {(attempt ||
+              deletedPin ||
+              submission.recoveryCopies.length > 0) && (
               <CommentRecovery
-                attempt={attempt}
-                deletedPin={deletedPin}
-                onDismiss={submission.dismissDeletedPin}
+                submission={submission}
                 onRetry={() => void retryOriginal()}
               />
-            ) : (
-              sendError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {sendError}
-                </p>
-              )
+            )}
+            {!attempt && !deletedPin && sendError && (
+              <p role="alert" className="text-xs text-destructive">
+                {sendError}
+              </p>
             )}
           </>
         }

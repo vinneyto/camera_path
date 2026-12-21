@@ -160,6 +160,9 @@ def test_populated_relational_upgrade_roundtrip_and_restore(tmp_path, monkeypatc
     with closing(sqlite3.connect(path)) as db:
         (user_id,) = db.execute("SELECT user_id FROM editors").fetchone()
 
+    # Exercise current services on the current schema after establishing 0063's exact shape above.
+    command.upgrade(config, "head")
+
     async def verify_services():
         repo = ProjectRepository(url)
         try:
@@ -226,5 +229,6 @@ def test_populated_relational_upgrade_roundtrip_and_restore(tmp_path, monkeypatc
         ).fetchone() == ("suspended",)
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         db.execute("UPDATE comment_messages SET author_id = ? WHERE id = 'active'", (user_id,))
+    command.downgrade(config, RELATIONAL)
     with pytest.raises(RuntimeError, match="Comment author IDs must be retained"):
         command.downgrade(config, PREVIOUS)

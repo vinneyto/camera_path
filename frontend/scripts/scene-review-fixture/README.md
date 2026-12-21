@@ -1,0 +1,75 @@
+# Local scene-review viewport fixture (#382)
+
+Run from `frontend/` with the locked dependencies and a Playwright Chromium installed:
+
+```bash
+CP_TEST_SCENE_REVIEW=1 node scripts/scene-review-browser.mjs
+CP_TEST_SCENE_REVIEW=1 CP_REVIEW_RENDERER=webgpu node scripts/scene-review-browser.mjs
+```
+
+`CP_EDITOR_CHROMIUM_PATH` optionally points to an existing Chromium executable.
+The runner binds a temporary port on `127.0.0.1`. It mounts the actual host
+viewport and the existing model, light, panorama, camera and desktop comment
+components. It serves a held PNG over loopback, seeds disposable query data for
+the existing project resources, and blocks and counts project writes. It does
+not start Next, contact a backend, or add a production entry point.
+
+The injected list is a fixture, not a proposal schema or replay implementation.
+The runner checks the initiating-stack fence and same-turn exit, canvas/mesh
+identity, a rendered After frame and changed pixels, camera/projection/target,
+canonical cache and bounds, light/panorama fallback and restoration, draft
+retention, Escape/cancel and WebGL loss while the PNG read is held. Late After
+stamps, a paused mutation and independently settling dispatched writes are
+covered separately by the action tests. A rendered After frame is **not** an
+asset-readiness receipt or permission to apply anything.
+
+## Real HTTP and Chromium integration
+
+Run from the repository root with the locked frontend, backend, and CLI
+dependencies and a Playwright Chromium installed:
+
+```bash
+CP_TEST_REVIEW_HTTP=1 backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+CP_TEST_REVIEW_HTTP=1 CP_REVIEW_RENDERER=webgpu backend/.venv/bin/pytest -x -s -q integration/tests/test_comment_scene_review_browser.py
+```
+
+Set `CP_EDITOR_CHROMIUM_PATH` to an installed Chromium executable if the
+Playwright-pinned binary is not installed. These cases mount the actual shared
+host viewport, both saved-comment surfaces, their marker slots, and application
+CSS. Each fixture starts a disposable FastAPI server and migrated SQLite DB
+with local Library files, real editor authentication and saved annotation bytes.
+The fixture proxy only forwards to that loopback server and can hold a real GET,
+drop a request before forwarding, or discard a committed Apply response. This is
+not a Next proxy or physical mobile device test.
+
+Desktop tests an intervening real scene write and a `409` on the exact stale
+pair. It then drops the next Apply before forwarding, verifies the unchanged
+pair stays fenced, and advances the canonical revision through independent HTTP.
+A GET-only refresh clears the fence, allowing another thread to be reviewed and
+the originating proposal to be explicitly reviewed and applied at the new
+revision. Touch emulation drops a committed Apply response, then the backend
+returns 401 on receipt readback. The fixture restores a separately signed-in
+session for the same editor without remounting. Only an explicit GET-only
+refresh reconciles the receipt; no second Apply is sent.
+
+Both verify live Before/After pixels on one canvas, a held Library read and GLB
+decode, untouched canonical data before confirmation, and independent scene,
+pin-list, exact proposal and attachment readback. Desktop also verifies that a
+ready but square PNG cannot be applied, and the guest sees only the normal pin.
+
+## Reviewed revision boundary
+
+- Start the intent before reads, then provide the already-derived scene with
+  the exact canonical scene array and quoted project ETag. Cancel on a changed
+  proposal revision even if the scene ETag is unchanged. Proposal GET/PUT has
+  no project ETag; its integer `revision` must never advance the project cache.
+- At Apply, carry the reviewed project ETag in `If-Match` via the reviewed
+  revision transport and the reviewed proposal integer in `{ revision }`.
+  Neither the latest observed project revision nor a new proposal read can
+  replace either half of the reviewed pair.
+- Keep readback outside the viewport intent. Applying hides the pin in the
+  normal list, which can close the viewport intent before readback completes.
+  The exact thread and its durable receipt remain readable, and a receipt's
+  original ETag need not be the latest canonical ETag. On ambiguity refresh
+  reads, not Apply. Read the proposal after observing the canonical scene: an
+  earlier draft read cannot rule out a commit between the two observations.

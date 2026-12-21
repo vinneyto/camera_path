@@ -1,8 +1,13 @@
 "use client";
 
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
+import {
+  useSceneReviewActive,
+  useSceneReviewAvailable,
+} from "@camera-path/store";
 import type { CommentPin } from "@camera-path/types/api";
 import {
   MAX_COMMENT_TEXT_LENGTH,
@@ -10,7 +15,7 @@ import {
 } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Pencil, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import {
   useEffectEvent,
   useLayoutEffect,
@@ -19,6 +24,7 @@ import {
   type FormEvent,
 } from "react";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
 import {
   DesktopCommentPanel,
@@ -52,6 +58,8 @@ export function DesktopCommentThread({
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin } = submission;
   const annotation = useCommentAnnotation();
+  const review = useSceneReviewActive();
+  const canReview = useSceneReviewAvailable();
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
@@ -71,7 +79,8 @@ export function DesktopCommentThread({
   const blocksSend =
     Boolean(attempt?.pending) || submission.blocks(selection, message.trim());
   const incompleteAnnotation =
-    !attempt && annotating && annotation.strokes.length === 0;
+    !attempt &&
+    ((annotating && !annotation.frame) || Boolean(annotation.draft));
   const shouldSkipFocus = useEffectEvent(isSaveHandoff);
 
   useLayoutEffect(() => {
@@ -108,8 +117,16 @@ export function DesktopCommentThread({
     setMessage(value);
   }
 
-  async function send(assertDispatch?: () => void) {
-    if (!canEdit || disabled || blocksSend || incompleteAnnotation)
+  const allowed = useSceneWriteGuard();
+  async function send() {
+    if (
+      !allowed() ||
+      !canEdit ||
+      review ||
+      disabled ||
+      blocksSend ||
+      incompleteAnnotation
+    )
       return "blocked";
     setSendError(undefined);
     annotation.setError(undefined);
@@ -120,7 +137,6 @@ export function DesktopCommentThread({
         selection,
         message.trim(),
         attachment,
-        assertDispatch,
       );
       if (result === "saved" || (result === "deleted" && !annotated)) {
         setMessage("");
@@ -143,7 +159,9 @@ export function DesktopCommentThread({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void send();
+    void send().catch(() => {
+      /* Retired draft; preserve the authored input. */
+    });
   }
 
   function closeAnnotation() {
@@ -182,8 +200,7 @@ export function DesktopCommentThread({
         <DesktopAnnotationLayer
           panelSide={panel.side}
           frame={annotation.frame}
-          strokes={annotation.strokes}
-          setStrokes={annotation.setStrokes}
+          annotation={annotation}
           locked={Boolean(attempt)}
           onClose={closeAnnotation}
         />
@@ -231,21 +248,28 @@ export function DesktopCommentThread({
             )}
           </div>
         )}
+        {canReview && selection.kind === "comment" && thread && (
+          <CommentSceneReviewButton
+            selection={selection}
+            layout="desktop"
+            disabled={disabled || annotating || Boolean(attempt?.pending)}
+          />
+        )}
         <MessageComposer
           inputRef={inputRef}
           message={message}
           onChange={changeMessage}
           onSubmit={submit}
           disabled={disabled}
-          sendDisabled={blocksSend || incompleteAnnotation}
+          sendDisabled={!!review || blocksSend || incompleteAnnotation}
           actions={[
             {
               id: "annotate",
-              label: "Draw on scene",
-              icon: <Pencil className="size-4" />,
+              label: "Screenshot",
+              icon: <Camera className="size-4" />,
               onClick: startAnnotation,
               disabled: Boolean(
-                attempt || annotation.frame || annotation.capturing,
+                review || attempt || annotation.frame || annotation.capturing,
               ),
             },
             ...(!annotation.frame && annotating
@@ -289,21 +313,20 @@ export function DesktopCommentThread({
                   {annotation.error} Your draft is still here.
                 </p>
               )}
-              {attempt || deletedPin ? (
+              {(attempt ||
+                deletedPin ||
+                submission.recoveryCopies.length > 0) && (
                 <CommentRecovery
-                  attempt={attempt}
-                  deletedPin={deletedPin}
-                  onDismiss={submission.dismissDeletedPin}
+                  submission={submission}
                   onRetry={() => void retryOriginal()}
                 />
-              ) : (
-                sendError && (
-                  <p role="alert" className="text-xs text-destructive">
-                    {sendError === "conflict"
-                      ? "The project changed. Review the latest data, then send again."
-                      : "The comment was not saved. Your draft is still here."}
-                  </p>
-                )
+              )}
+              {!attempt && !deletedPin && sendError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {sendError === "conflict"
+                    ? "The project changed. Review the latest data, then send again."
+                    : "The comment was not saved. Your draft is still here."}
+                </p>
               )}
             </>
           }

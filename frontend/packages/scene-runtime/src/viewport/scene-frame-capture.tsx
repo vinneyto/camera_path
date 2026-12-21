@@ -6,13 +6,20 @@ import {
 } from "@camera-path/render-pipeline";
 import type { CommentSceneView } from "@camera-path/types/api";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
+import type { SceneReviewAfter } from "@camera-path/store/editor-store";
 
-export function SceneFrameCapture() {
+export function SceneFrameCapture({
+  after,
+  onReviewFrame,
+}: {
+  after?: SceneReviewAfter;
+  onReviewFrame?: (after: SceneReviewAfter) => void;
+} = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
   const gl = useThree((state) => state.gl);
@@ -20,10 +27,15 @@ export function SceneFrameCapture() {
   const registerAfterRender = pipeline?.registerAfterRender;
   const webGpuRenderer = pipeline?.renderer;
   const rendered = useRef(false);
+  const reviewFrame = useRef<SceneReviewAfter | undefined>(undefined);
+  const reportReviewFrame = useEffectEvent((stamp: SceneReviewAfter) =>
+    onReviewFrame?.(stamp),
+  );
   useFrame(() => {
     // The global fiber callback also runs for other roots. Only consume a
     // WebGL request when this root actually ran its frame callbacks.
     if (!registerAfterRender) rendered.current = true;
+    reviewFrame.current = after;
   });
   useLayoutEffect(() => {
     const canvas = gl.domElement;
@@ -48,6 +60,8 @@ export function SceneFrameCapture() {
       canvas.addEventListener("webglcontextrestored", restoreContext);
     }
     function capture() {
+      const stamp = reviewFrame.current;
+      reviewFrame.current = undefined;
       const current = get();
       if (current.gl !== gl) return;
       frameCapture.checkRenderer();
@@ -58,6 +72,11 @@ export function SceneFrameCapture() {
         if (isUsableSceneView(source)) view = source;
       } catch {
         // A renderer can present before its viewport/lens is usable.
+      }
+      if (stamp) {
+        // A late virtual frame is never available to ordinary capture.
+        if (view) reportReviewFrame(stamp);
+        return;
       }
       frameCapture.recordView(view);
       frameCapture.accept(() => {

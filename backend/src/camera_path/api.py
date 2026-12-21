@@ -37,6 +37,7 @@ from camera_path.routers.chat_attachments import router as chat_attachment_route
 from camera_path.routers.cli_auth import router as cli_auth_router
 from camera_path.routers.comment_events import comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
+from camera_path.routers.comment_scene_diff import router as comment_scene_diff_router
 from camera_path.routers.dependencies import PreconditionRequiredError
 from camera_path.routers.inference import router as inference_router
 from camera_path.routers.jobs import router as jobs_router
@@ -63,6 +64,7 @@ from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
+from camera_path.services.comment_scene_diffs import CommentSceneDiffs
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
@@ -319,6 +321,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.pass_job_service = pass_job_service
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
+    application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
@@ -472,6 +475,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
+    application.include_router(comment_scene_diff_router, prefix=API_PREFIX)
     application.include_router(
         comment_event_router(
             entry.strip()

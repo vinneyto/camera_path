@@ -15,11 +15,8 @@ import {
   sceneMarkerConversionKey,
   type SceneMarkerConversion,
 } from "./scene-marker-conversion";
-import {
-  notifyManager,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 export function useConvertSceneMarker() {
   const projectId = useProjectId();
@@ -27,7 +24,7 @@ export function useConvertSceneMarker() {
   const { closeDeletedDesktopComment } = useEditorActions();
   const anchors = projectKeys.anchors(projectId);
   const comments = projectKeys.commentPins(projectId);
-  return useMutation({
+  return useSceneWriteMutation({
     retry: false,
     mutationKey: sceneMarkerConversionKey(projectId),
     mutationFn: async ({

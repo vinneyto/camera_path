@@ -5,6 +5,7 @@ import {
   useCameraState,
   useEditorTool,
   usePlaybackState,
+  useSceneReviewActive,
 } from "@camera-path/store";
 
 import {
@@ -39,13 +40,28 @@ const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
   const sceneObjects = query.data?.data ?? EMPTY;
+  const services = useSceneServices();
+  const review = useSceneReviewActive();
+  const after = services.reviewAfter;
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
     () => sceneObjects.filter((object) => !object.light && !object.skybox),
     [sceneObjects],
   );
-  const canEdit = useAuth().canEdit;
+  const displayed = services.renderObjects ?? sceneObjects;
+  const displayedClouds = useMemo(
+    () =>
+      displayed === sceneObjects
+        ? clouds
+        : displayed.filter((object) => !object.light && !object.skybox),
+    [displayed, sceneObjects, clouds],
+  );
+  const canonicalById = useMemo(
+    () => new Map(clouds.map((cloud) => [cloud.id, cloud])),
+    [clouds],
+  );
+  const canEdit = useAuth().canEdit && !review;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
   const mobile = useMobileScene();
@@ -54,7 +70,6 @@ export function SceneModels() {
     mobile && canEdit && !playing && tool.activeTool === null;
   const canPickDesktopComment =
     !mobile && canEdit && !playing && tool.activeTool === "comment";
-  const services = useSceneServices();
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
   const action = useSceneObjectActionMutation();
@@ -99,6 +114,7 @@ export function SceneModels() {
   });
   const frameInitial = useEffectEvent(() => {
     if (
+      !!review ||
       !query.isSuccess ||
       mode !== "orbit" ||
       interrupted.current ||
@@ -145,7 +161,7 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision],
+    [clouds, mode, query.isSuccess, revision, review],
   );
   useEffect(() => {
     const ids = clouds.map((c) => c.id);
@@ -195,16 +211,38 @@ export function SceneModels() {
   return (
     <>
       <SceneClouds
-        clouds={clouds}
-        transformInteraction={transform}
+        clouds={displayedClouds}
+        boundsSource={after}
+        interactionDisabled={!!review}
+        transformInteraction={review ? undefined : transform}
         transformEditable={
           canEdit &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
         preview={canEdit && mode === "orbit" ? placement.preview : null}
-        placed={placement.placed}
-        resourceKeyForCloud={placement.resourceKeyForCloud}
+        placed={review ? null : placement.placed}
+        resourceKeyForCloud={(id) => {
+          if (after) {
+            const displayed = displayedClouds.find((cloud) => cloud.id === id)!;
+            const canonical = canonicalById.get(id);
+            if (
+              !canonical ||
+              canonical.library_asset_id !== displayed.library_asset_id ||
+              canonical.library_asset_file_id !==
+                displayed.library_asset_file_id ||
+              canonical.format !== displayed.format
+            )
+              return JSON.stringify([
+                "review",
+                id,
+                displayed.library_asset_id,
+                displayed.library_asset_file_id,
+                displayed.format,
+              ]);
+          }
+          return placement.resourceKeyForCloud(id);
+        }}
         interactive={
           mode === "orbit" &&
           (canPickMobilePoint ||
@@ -219,7 +257,9 @@ export function SceneModels() {
             : {}
         }
         onReady={(id, surface) => {
-          placement.finishPlacement(id);
+          if (after)
+            return services.reportReviewBounds?.(after, id, surface.bounds);
+          if (!review) placement.finishPlacement(id);
           ready.current.set(id, surface.bounds);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -228,6 +268,7 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
         onLoading={(id) => {
+          if (after) return services.reportReviewBounds?.(after, id, null);
           ready.current.delete(id);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -239,6 +280,7 @@ export function SceneModels() {
           });
         }}
         onError={(id, error) => {
+          if (after) return services.failReview?.(after, error);
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);
@@ -250,14 +292,15 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
-      {((canEdit && mode === "orbit" && placement.preview) ||
-        placement.placed) && (
-        <Suspense fallback={null}>
-          <SurfaceTargetRing
-            position={(placement.placed ?? placement.preview)!.hit.position}
-          />
-        </Suspense>
-      )}
+      {!review &&
+        ((canEdit && mode === "orbit" && placement.preview) ||
+          placement.placed) && (
+          <Suspense fallback={null}>
+            <SurfaceTargetRing
+              position={(placement.placed ?? placement.preview)!.hit.position}
+            />
+          </Suspense>
+        )}
     </>
   );
 }

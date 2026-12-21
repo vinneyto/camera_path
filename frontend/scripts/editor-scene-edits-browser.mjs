@@ -62,6 +62,7 @@ const otherBefore = await read(other);
 const writes = [];
 const unexpectedErrors = [];
 let holdPatch;
+let holdComment;
 const browser = await chromium.launch({
   executablePath: process.env.CP_EDITOR_CHROMIUM_PATH || undefined,
   args: [
@@ -135,6 +136,17 @@ async function open(guest, mobile = false) {
     if (holdPatch && method === "PATCH" && response.status === 200) {
       holdPatch.received.resolve();
       await holdPatch.release.promise;
+    }
+    if (
+      holdComment &&
+      method === "POST" &&
+      url.pathname === `${projectPath}/comment-pins/thread`
+    ) {
+      const { received, release } = holdComment;
+      holdComment = undefined;
+      received.resolve(response.status);
+      await release.promise;
+      return route.abort();
     }
     const reply = Object.fromEntries(
       [...response.headers].filter(([key]) =>
@@ -566,6 +578,17 @@ try {
       other,
       landmark,
       writes,
+      dropNextCommentResponse() {
+        assert.equal(holdComment, undefined);
+        holdComment = {
+          received: Promise.withResolvers(),
+          release: Promise.withResolvers(),
+        };
+        return {
+          status: holdComment.received.promise,
+          drop: holdComment.release.resolve,
+        };
+      },
     });
   else if (mode === "anchors")
     await verifyAnchorPlacement({

@@ -14,9 +14,12 @@ export function EditorStoreProvider({
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }
 export function useEditorStoreApi() {
-  const store = useContext(Context);
+  const store = useOptionalEditorStoreApi();
   if (!store) throw new Error("EditorStoreProvider is required");
   return store;
+}
+export function useOptionalEditorStoreApi() {
+  return useContext(Context);
 }
 export function useEditorStore<T>(selector: (state: EditorState) => T): T {
   return useStore(useEditorStoreApi(), selector);

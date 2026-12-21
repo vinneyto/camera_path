@@ -1,6 +1,8 @@
 "use client";
 
 import { useConvertSceneMarker, useEditorActions } from "@camera-path/actions";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useEditorTool, useMobilePointSelection } from "@camera-path/store";
@@ -37,6 +39,7 @@ export function useMarkerDrag(enabled: boolean) {
   const canDrag = enabled && mobileSelection === null;
   const { setActiveTool } = useEditorActions();
   const mutation = useConvertSceneMarker();
+  const allowed = useSceneWriteGuard();
   const [preview, setPreview] = useState<
     (MarkerDragSample & { id: string }) | null
   >(null);
@@ -46,6 +49,7 @@ export function useMarkerDrag(enabled: boolean) {
   const gesture = useRef<{ cancel: () => void; locked: boolean } | null>(null);
   const suppressed = useRef<string | null>(null);
   const busy = useRef(false);
+  useOnSceneWriteRetirement(() => gesture.current?.cancel());
 
   async function persist(
     source: MarkerSource,
@@ -99,7 +103,13 @@ export function useMarkerDrag(enabled: boolean) {
         event.stopPropagation();
         if (!event.isPrimary || event.button !== 0 || gesture.current) return;
         suppressed.current = null;
-        if (!revision || !canDrag || busy.current || activeTool !== null)
+        if (
+          !allowed() ||
+          !revision ||
+          !canDrag ||
+          busy.current ||
+          activeTool !== null
+        )
           return;
         viewport.events.emit("stopOrbitInertia", undefined);
         camera.updateMatrixWorld();
@@ -130,7 +140,7 @@ export function useMarkerDrag(enabled: boolean) {
             gesture.current = null;
             if (suppressClick) suppressed.current = id;
             if (current.locked) setActiveTool(null);
-            if (!commit) {
+            if (!commit || !allowed()) {
               setPreview(null);
               return;
             }

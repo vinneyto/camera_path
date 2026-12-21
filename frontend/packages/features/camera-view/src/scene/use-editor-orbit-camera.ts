@@ -30,8 +30,10 @@ export function useEditorOrbitCamera(
         near: perspective.near,
         far: perspective.far,
       }),
-      set: ({ position, target, fov, zoom, near, far }) => {
+      set: ({ position, target, fov, zoom, near, far }, authorize) => {
         stopOrbitControlsInertia(controls);
+        // OrbitControls can synchronously publish a change while settling.
+        authorize();
         perspective.position.fromArray(position);
         controls.target.fromArray(target);
         perspective.fov = fov;

@@ -1,4 +1,7 @@
+import { createEditorActions } from "@camera-path/actions";
+import { createEditorStore } from "@camera-path/store";
 import type { CommentSceneView } from "@camera-path/types/api";
+import type { OrbitCameraPort } from "@camera-path/scene-runtime/viewport/orbit-camera-port";
 import type { AnchorPlacementPort } from "@camera-path/scene-runtime/viewport/viewport-anchor-placement";
 import type { CanvasSelectionPort } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import type { SceneEditsPort } from "@camera-path/scene-runtime/viewport/viewport-scene-edits";
@@ -20,15 +23,25 @@ const view: CommentSceneView = {
   ndc_depth: "minus_one_to_one",
 };
 
-function mount(projectId = "one") {
+function mount(projectId = "one", store = createEditorStore()) {
   const frameCapture = new ViewportFrameCapture();
   const invalidate = vi.fn();
   const get = vi.fn(() => structuredClone(DEFAULT_EDITOR_CAMERA));
-  const set = vi.fn();
+  const set = vi.fn<(pose: ReturnType<OrbitCameraPort["get"]>) => void>();
+  const preparePose = vi.fn();
+  const orbit: OrbitCameraPort = {
+    get,
+    set(pose, authorize) {
+      preparePose();
+      authorize();
+      set(pose);
+    },
+  };
+  const getOrbitCamera = vi.fn(() => orbit);
   const takeCameraOwnership = vi.fn();
   const submitComment = vi.fn(async (guard: () => void) => guard());
   const openCommentDraft = vi.fn<EditorWindowPorts["openCommentDraft"]>(
-    () => submitComment,
+    (_draft, guard) => () => submitComment(guard),
   );
   const canEdit = vi.fn(() => true);
   const getEditorUserId = vi.fn<() => string | null>(() => "editor");
@@ -48,20 +61,24 @@ function mount(projectId = "one") {
     },
     clear,
   }));
-  const stop = bindEditorWindowSession(target, {
-    projectId,
-    requestedRenderer: "webgl",
-    frameCapture,
-    getError: () => undefined,
-    canEdit,
-    getEditorUserId,
-    getSceneEdits,
-    getAnchorPlacement,
-    getOrbitCamera: () => ({ get, set }),
-    getCanvasSelection,
-    takeCameraOwnership,
-    openCommentDraft,
-  });
+  const stop = bindEditorWindowSession(
+    target,
+    {
+      projectId,
+      requestedRenderer: "webgl",
+      frameCapture,
+      getError: () => undefined,
+      canEdit,
+      getEditorUserId,
+      getSceneEdits,
+      getAnchorPlacement,
+      getOrbitCamera,
+      getCanvasSelection,
+      takeCameraOwnership,
+      openCommentDraft,
+    },
+    store,
+  );
   expect(target.editor).toBeUndefined();
   const detach = frameCapture.connect(invalidate);
   return {
@@ -74,6 +91,7 @@ function mount(projectId = "one") {
     frameCapture,
     invalidate,
     set,
+    preparePose,
     takeCameraOwnership,
     openCommentDraft,
     canEdit,
@@ -81,6 +99,7 @@ function mount(projectId = "one") {
     getEditorUserId,
     getSceneEdits,
     getAnchorPlacement,
+    getOrbitCamera,
     activate,
     clear,
     getCanvasSelection,
@@ -108,6 +127,151 @@ test("comment submit rechecks the opening editor and mounted renderer at dispatc
   await expect(draft.submit()).rejects.toThrow(/handle is no longer active/);
   expect(target.editor).not.toBe(api);
   expect(target.editor?.getStatus().state).toBe("error");
+});
+
+test("review intent retires queued frames, API calls and previously authorized comment dispatch", async () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const selection = { kind: "comment", id: "pin" } as const;
+  const { api, frameCapture, openCommentDraft, unmount } = mount("one", store);
+  const lease = actions.connectSceneReview("one", () => null);
+  try {
+    frameCapture.recordView(view);
+    api.openCommentDraft({ position: [1, 2, 3] });
+    const dispatch = openCommentDraft.mock.calls[0][1];
+    const frame = api.waitForFrame();
+    actions.selectMobilePoint(selection);
+    const review = actions.beginSceneReview("one", "mobile", selection)!;
+    expect(target.editor).toBeUndefined();
+    expect(() => api.resetCamera()).toThrow(/no longer active/);
+    expect(dispatch).toThrow(/no longer active/);
+    actions.endSceneReview(review);
+    expect(target.editor).not.toBe(api);
+    expect(target.editor!.getStatus().state).toBe("ready");
+    expect(dispatch).toThrow(/no longer active/);
+    await expect(frame).rejects.toThrow(/no longer active/);
+  } finally {
+    lease.disconnect();
+    unmount();
+  }
+});
+
+test.each([false, true])(
+  "does not dispatch a camera pose when reading its coordinates starts review (same-turn exit=%s)",
+  (exitReview) => {
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const { api, frameCapture, takeCameraOwnership, set, unmount } = mount(
+      "one",
+      store,
+    );
+    const lease = actions.connectSceneReview("one", () => null);
+    try {
+      const selection = { kind: "comment", id: "pin" } as const;
+      actions.selectMobilePoint(selection);
+      frameCapture.recordView(view);
+      const position = [
+        ...DEFAULT_EDITOR_CAMERA.position,
+      ] as typeof DEFAULT_EDITOR_CAMERA.position;
+      Object.defineProperty(position, 0, {
+        get() {
+          const review = actions.beginSceneReview("one", "mobile", selection)!;
+          if (exitReview) actions.endSceneReview(review);
+          return DEFAULT_EDITOR_CAMERA.position[0];
+        },
+      });
+      expect(() =>
+        api.setCamera({ ...DEFAULT_EDITOR_CAMERA, position }),
+      ).toThrow(/no longer active/);
+      expect(takeCameraOwnership).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    } finally {
+      lease.disconnect();
+      unmount();
+    }
+  },
+);
+
+test("dispatches a validated camera snapshot without rereading the caller's pose", () => {
+  const { api, set, unmount } = mount();
+  try {
+    const readNear = vi.fn(() => DEFAULT_EDITOR_CAMERA.near);
+    const position = [
+      ...DEFAULT_EDITOR_CAMERA.position,
+    ] as typeof DEFAULT_EDITOR_CAMERA.position;
+    const readX = vi.fn(() => DEFAULT_EDITOR_CAMERA.position[0]);
+    Object.defineProperty(position, 0, { get: readX });
+    const pose = { ...DEFAULT_EDITOR_CAMERA, position };
+    Object.defineProperty(pose, "near", { get: readNear });
+    api.setCamera(pose);
+    expect(readNear).toHaveBeenCalledOnce();
+    expect(readX).toHaveBeenCalledOnce();
+    const dispatched = set.mock.calls[0][0];
+    expect(dispatched).not.toBe(pose);
+    expect(dispatched.position).not.toBe(position);
+    expect(dispatched).toEqual(DEFAULT_EDITOR_CAMERA);
+  } finally {
+    unmount();
+  }
+});
+
+test.each(["validation", "preparation"])(
+  "camera owner replacement during %s cannot dispatch a pose",
+  (phase) => {
+    const {
+      api,
+      getOrbitCamera,
+      preparePose,
+      takeCameraOwnership,
+      set,
+      unmount,
+    } = mount();
+    const replacementWrite = vi.fn();
+    const replacement: OrbitCameraPort = {
+      get: () => DEFAULT_EDITOR_CAMERA,
+      set(pose, authorize) {
+        authorize();
+        replacementWrite(pose);
+      },
+    };
+    try {
+      if (phase === "preparation")
+        preparePose.mockImplementationOnce(() =>
+          getOrbitCamera.mockReturnValue(replacement),
+        );
+      const pose = {
+        ...DEFAULT_EDITOR_CAMERA,
+        get near() {
+          if (phase === "validation")
+            getOrbitCamera.mockReturnValue(replacement);
+          return DEFAULT_EDITOR_CAMERA.near;
+        },
+      };
+      expect(() => api.setCamera(pose)).toThrow(
+        /camera owner.*no longer active/,
+      );
+      if (phase === "validation") expect(preparePose).not.toHaveBeenCalled();
+      expect(takeCameraOwnership).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(replacementWrite).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  },
+);
+
+test("renderer retirement during camera preparation is fenced before ownership and pose", () => {
+  const { api, frameCapture, preparePose, takeCameraOwnership, set, unmount } =
+    mount();
+  try {
+    frameCapture.recordView(view);
+    preparePose.mockImplementationOnce(() => frameCapture.fail("Context lost"));
+    expect(() => api.resetCamera()).toThrow(/no longer active/);
+    expect(takeCameraOwnership).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+  }
 });
 
 test("anchor placement requires the presented editor and its current marker owner", () => {
@@ -390,6 +554,6 @@ test("does not take camera ownership for invalid poses or prepare drafts without
   expect(openCommentDraft).not.toHaveBeenCalled();
   canEdit.mockReturnValue(true);
   api.openCommentDraft(draft);
-  expect(openCommentDraft).toHaveBeenCalledWith(draft);
+  expect(openCommentDraft).toHaveBeenCalledWith(draft, expect.any(Function));
   session.unmount();
 });

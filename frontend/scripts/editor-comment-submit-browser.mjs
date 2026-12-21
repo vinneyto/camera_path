@@ -8,6 +8,7 @@ export async function verifyCommentSubmit({
   other,
   landmark,
   writes,
+  dropNextCommentResponse,
 }) {
   const base = `/api/v1/projects/${project}/comment-pins`;
   async function get(path = base) {
@@ -121,6 +122,8 @@ export async function verifyCommentSubmit({
     () => window.editor?.getStatus().state === "ready",
   );
   await assert.rejects(send(desktop), /no longer active/);
+  assert.equal(await input.inputValue(), "Must not send after graphics loss");
+  await desktop.getByRole("button", { name: "Send comment" }).click();
   assert.deepEqual(await get(), afterOrdinary);
   assert.equal(writes.length, 2);
   await close.click();
@@ -135,20 +138,67 @@ export async function verifyCommentSubmit({
 
   const mobile = await open(false, true);
   mobile.setDefaultTimeout(8000);
-  await draft(mobile, { position: unbound, text: "Unbound mobile bridge" });
   const mobileInput = mobile.getByRole("textbox", { name: "Comment text" });
+  const ambiguous = "Committed before losing the response";
+  await draft(mobile, { position: bound, text: ambiguous });
+  await mobileInput.waitFor();
+  const pending = dropNextCommentResponse();
+  await mobile.getByRole("button", { name: "Send comment" }).tap();
+  assert.equal(await pending.status, 201);
+  const afterAmbiguous = await get();
+  assert.equal(
+    afterAmbiguous.data.filter(({ text }) => text === ambiguous).length,
+    1,
+  );
+  // Retire the draft's renderer while the real committed response is held.
+  await mobile.evaluate(async () => {
+    const canvas = document.querySelector("canvas");
+    const gl = canvas.getContext("webgl2");
+    const loss = gl.getExtension("WEBGL_lose_context");
+    const delivered = new Promise((resolve) =>
+      canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+    );
+    window.restoreProbeContext = () => loss.restoreContext();
+    loss.loseContext();
+    if (!gl.isContextLost())
+      throw new Error("Actual graphics loss did not occur");
+    await delivered;
+  });
+  await mobile.evaluate(() => window.restoreProbeContext());
+  await mobile.waitForFunction(
+    () => window.editor?.getStatus().state === "ready",
+  );
+  pending.drop();
+  const recover = mobile.getByRole("button", {
+    name: "Continue with a new comment",
+  });
+  await recover.waitFor();
+  assert.equal(
+    await mobile
+      .getByRole("button", { name: "Retry original comment" })
+      .count(),
+    0,
+  );
+  assert.equal(await mobileInput.inputValue(), ambiguous);
+  await assert.rejects(send(mobile), /no longer active/);
+  await recover.tap();
+  await mobile.getByText(ambiguous, { exact: true }).waitFor();
+  assert.deepEqual(await get(), afterAmbiguous);
+  assert.equal(writes.length, 3);
+
+  await draft(mobile, { position: unbound, text: "Unbound mobile bridge" });
   await mobileInput.waitFor();
   assert.equal(await mobileInput.inputValue(), "Unbound mobile bridge");
-  assert.deepEqual(await get(), afterOrdinary);
+  assert.deepEqual(await get(), afterAmbiguous);
   await send(mobile);
   await assert.rejects(send(mobile), /no longer active/);
   const after = await get();
-  assert.equal(after.data.length, 3);
+  assert.equal(after.data.length, 4);
   const free = after.data.find(({ text }) => text === "Unbound mobile bridge");
   assert.deepEqual([free.position, free.scene_object_id], [unbound, null]);
   assert.deepEqual(
     writes,
-    [before, afterBound, afterOrdinary].map(({ etag }) => [
+    [before, afterBound, afterOrdinary, afterAmbiguous].map(({ etag }) => [
       "POST",
       `${base}/thread`,
       etag,
@@ -173,7 +223,7 @@ export async function verifyCommentSubmit({
     );
   }
   assert.deepEqual(await get(), after);
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   await reloaded.close();
 
   const guest = await open(true);
@@ -182,9 +232,9 @@ export async function verifyCommentSubmit({
     /permission/i,
   );
   assert.deepEqual(await get(), after);
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   await guest.close();
   console.log(
-    "Comment composer: bound desktop and unbound touch-emulated bridge Send, independent ordinary Send, three exact POSTs and reloaded pins with one message each.",
+    "Comment composer: desktop and touch-emulated sends, lost committed response after draft retirement, preserved recovery text, and four reloaded pins with one message each.",
   );
 }

@@ -5,6 +5,7 @@ import {
   SELECTABLE,
 } from "@camera-path/render-pipeline";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
 import { POINTER_BUTTON } from "@camera-path/ui-kit/constants";
 import { useThree } from "@react-three/fiber";
 import { useLayoutEffect, useEffectEvent } from "react";
@@ -33,13 +34,13 @@ export function SceneSelect({
   const mobile = useMobileScene();
   const get = useThree((state) => state.get);
   const canvas = useThree((state) => state.gl.domElement);
+  const editor = useOptionalEditorStoreApi();
   const notify = useEffectEvent(onSelect);
   const activate = useEffectEvent((id: string) => onActivate?.(id));
   useLayoutEffect(() => {
     if (!enabled) return;
     const raycaster = new Raycaster();
     configureInteractiveRaycasterLayers(raycaster);
-    let active = true;
     function pick(
       rect: DOMRect,
       point: Pick<PointerEvent, "clientX" | "clientY">,
@@ -58,32 +59,64 @@ export function SceneSelect({
       if (hit?.kind === "clickable") activate(hit.id);
       else notify(hit?.id ?? null);
     }
-    function pickCanvasPoint(point: CanvasCssPoint) {
-      if (!active) throw new Error("This scene picker is no longer active.");
-      const client = canvasPointToClient(canvas, point);
-      if (client) return pick(client.rect, client);
+    let disconnect: (() => void) | undefined;
+    function connectPicker() {
+      disconnect?.();
+      const state = editor?.getState();
+      const epoch = state?.sceneWriteEpoch;
+      if (!connect || state?.sceneReview) return;
+      let active = true;
+      function assertPicker() {
+        const current = editor?.getState();
+        if (
+          !active ||
+          current?.sceneReview ||
+          current?.sceneWriteEpoch !== epoch
+        )
+          throw new Error("This scene picker is no longer active.");
+      }
+      function pickCanvasPoint(point: CanvasCssPoint) {
+        assertPicker();
+        const client = canvasPointToClient(canvas, point);
+        if (client) return pick(client.rect, client);
+      }
+      const release = connect({
+        pick: (point) => pickCanvasPoint(point) ?? null,
+        selectAt(point, authorizeActivation) {
+          const hit = pickCanvasPoint(point);
+          if (hit === undefined) return null;
+          if (hit?.kind === "clickable") authorizeActivation();
+          assertPicker();
+          apply(hit);
+          return hit;
+        },
+        clear() {
+          assertPicker();
+          apply(null);
+        },
+      });
+      disconnect = () => {
+        active = false;
+        disconnect = undefined;
+        release();
+      };
     }
-    const disconnect = connect?.({
-      pick: (point) => pickCanvasPoint(point) ?? null,
-      selectAt(point, authorizeActivation) {
-        const hit = pickCanvasPoint(point);
-        if (hit === undefined) return null;
-        if (hit?.kind === "clickable") authorizeActivation();
-        apply(hit);
-        return hit;
-      },
-      clear() {
-        if (!active) throw new Error("This scene picker is no longer active.");
-        apply(null);
-      },
+    connectPicker();
+    const stopReview = editor?.subscribe((state, previous) => {
+      // Rotate the imperative port without interrupting fresh native taps.
+      if (state.sceneWriteEpoch !== previous.sceneWriteEpoch) connectPicker();
     });
     const pointers = new Set<number>();
     let start: PointerEvent | null = null;
+    let epoch: number | undefined;
     function cancel() {
       start = null;
       pointers.clear();
     }
     function down(event: PointerEvent) {
+      const state = editor?.getState();
+      if (state?.sceneReview) return cancel();
+      epoch = state?.sceneWriteEpoch;
       pointers.add(event.pointerId);
       start =
         pointers.size === 1 &&
@@ -107,6 +140,8 @@ export function SceneSelect({
       pointers.delete(event.pointerId);
       if (origin?.pointerId !== event.pointerId) return;
       start = null;
+      const state = editor?.getState();
+      if (state?.sceneReview || state?.sceneWriteEpoch !== epoch) return;
       const rect = canvas.getBoundingClientRect();
       if (
         event.button !== POINTER_BUTTON.primary ||
@@ -132,7 +167,7 @@ export function SceneSelect({
     target.addEventListener("pointercancel", cancel, true);
     target.addEventListener("blur", cancel);
     return () => {
-      active = false;
+      stopReview?.();
       disconnect?.();
       canvas.removeEventListener("pointerdown", down, true);
       target.removeEventListener("pointermove", move, true);
@@ -141,6 +176,6 @@ export function SceneSelect({
       target.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [canvas, connect, enabled, get, mobile]);
+  }, [canvas, connect, enabled, get, mobile, editor]);
   return null;
 }

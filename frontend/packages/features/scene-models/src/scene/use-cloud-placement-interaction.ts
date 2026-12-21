@@ -6,6 +6,8 @@ import {
   useEditorActions,
   type SceneObjectReview,
 } from "@camera-path/actions";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import type { LibraryAsset, SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
@@ -38,9 +40,10 @@ export function useCloudPlacementInteraction({
   clouds: SceneObject[];
 }) {
   const { pendingCloud, cancel } = useCloudPlacement();
+  const allowed = useSceneWriteGuard();
   const { canPointerPlaceCloud, captureSceneEditTool } = useEditorActions();
   const pointerAllowed = () =>
-    pendingCloud !== null && canPointerPlaceCloud(pendingCloud);
+    allowed() && pendingCloud !== null && canPointerPlaceCloud(pendingCloud);
   const [preview, setPreview] = useState<PlacementPreview | null>(null);
   const placementIdentity = useRef<{
     asset: LibraryAsset;
@@ -81,6 +84,8 @@ export function useCloudPlacementInteraction({
     hit: SceneSurfaceHit,
     reviewed?: Omit<SceneObjectReview, "expected">,
   ) {
+    if (!allowed()) return false;
+    reviewed?.assertCurrent();
     const committed = { asset, hit, resourceKey: resourceKeyForAsset(asset) };
     const expected = createLibraryObjectTransform(asset, hit.position);
     expected.position = expected.position.map((v) =>
@@ -117,12 +122,24 @@ export function useCloudPlacementInteraction({
   } = usePointerTap({
     movementThreshold: 5,
     onTap: (hit: SceneSurfaceHit) => {
-      if (pendingCloud === null || !canPointerPlaceCloud(pendingCloud)) return;
+      if (
+        !allowed() ||
+        pendingCloud === null ||
+        !canPointerPlaceCloud(pendingCloud)
+      )
+        return;
       void confirm(pendingCloud, hit).catch(() => {});
       cancel(pendingCloud);
       setPreview(null);
       placementIdentity.current = null;
     },
+  });
+
+  useOnSceneWriteRetirement(() => {
+    cancelTap();
+    placementIdentity.current = null;
+    setPreview(null);
+    setPlaced(null);
   });
   const resetPreview = useEffectEvent(() => {
     cancelTap();

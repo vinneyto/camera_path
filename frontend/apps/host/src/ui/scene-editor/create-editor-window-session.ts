@@ -24,6 +24,7 @@ export interface EditorWindowPorts {
   frameCapture: ViewportFrameCapture;
   getError(): string | undefined;
   canEdit(): boolean;
+  isCurrent(): boolean;
   getEditorUserId(): string | null;
   getSceneEdits(): SceneEditsPort | null;
   getAnchorPlacement(): AnchorPlacementPort | null;
@@ -32,7 +33,8 @@ export interface EditorWindowPorts {
   takeCameraOwnership(): void;
   openCommentDraft(
     draft: EditorCommentDraft,
-  ): (assertWritable: () => void) => Promise<void>;
+    assertWritable: () => void,
+  ): () => Promise<void>;
 }
 
 export function createEditorWindowSession(
@@ -42,7 +44,11 @@ export function createEditorWindowSession(
   const { projectId, requestedRenderer, frameCapture } = ports;
   const lifetime = new AbortController();
   function assertCurrent() {
-    if (lifetime.signal.aborted || target.editor !== api) {
+    if (
+      lifetime.signal.aborted ||
+      target.editor !== api ||
+      !ports.isCurrent()
+    ) {
       throw new Error("This editor handle is no longer active.");
     }
   }
@@ -87,10 +93,19 @@ export function createEditorWindowSession(
   }
   function setCamera(pose: OrbitCameraPose) {
     assertAvailable();
-    validateEditorCamera(pose);
     const orbit = ports.getOrbitCamera(true);
-    ports.takeCameraOwnership();
-    orbit.set(pose);
+    const snapshot = validateEditorCamera(pose);
+    function assertOwner() {
+      assertAvailable();
+      if (ports.getOrbitCamera(true) !== orbit)
+        throw new Error("The editor camera owner is no longer active.");
+      assertCurrent();
+    }
+    assertOwner();
+    orbit.set(snapshot, () => {
+      assertOwner();
+      ports.takeCameraOwnership();
+    });
   }
   function editLifetime<T>(getOwner: () => T | null) {
     assertPresented();
@@ -185,16 +200,18 @@ export function createEditorWindowSession(
       if (!user || !ports.canEdit())
         throw new Error("Editor permission is required to draft a comment.");
       assertPresented();
-      const submit = ports.openCommentDraft(draft);
+      const assertWritable = () => {
+        assertPresented();
+        if (!ports.canEdit() || ports.getEditorUserId() !== user)
+          throw new Error(
+            "The editor session for this comment draft is no longer active.",
+          );
+      };
+      const submit = ports.openCommentDraft(draft, assertWritable);
       return Object.freeze({
         async submit() {
-          await submit(() => {
-            assertPresented();
-            if (!ports.canEdit() || ports.getEditorUserId() !== user)
-              throw new Error(
-                "The editor session for this comment draft is no longer active.",
-              );
-          });
+          assertWritable();
+          await submit();
         },
       });
     },

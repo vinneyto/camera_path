@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyCommentSceneDiff,
+  createAnchor,
   getProjectCover,
+  replaceCommentSceneDiff,
   setCommentThreadWorkflow,
 } from "@camera-path/api/client/generated/client";
-
 import {
   forgetProjectRevision,
+  getProjectRevision,
   orvalFetch,
   rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
@@ -88,6 +91,110 @@ describe("resource revision transport", () => {
         headers: { "If-Match": '"5"' },
       }),
     ).resolves.toMatchObject({ status: 200 });
+  });
+});
+
+describe("generated scene diff writes", () => {
+  const diff = `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-diff`;
+
+  it("sends the exact reviewed If-Match on Apply despite a newer cached revision", async () => {
+    rememberProjectRevision(projectId, 12);
+    const fetcher = vi.fn(
+      async (_url: string, _options: RequestInit) =>
+        new Response('{"detail":"The reviewed scene changed"}', {
+          status: 409,
+        }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(
+      applyCommentSceneDiff(
+        projectId,
+        "pin",
+        { revision: 3 },
+        {
+          headers: new Headers({ "If-Match": '"11"' }),
+        },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${diff}/apply`, {
+      method: "POST",
+      headers: expect.any(Headers),
+      body: '{"revision":3}',
+      cache: "no-store",
+    });
+    expect(
+      Object.fromEntries(new Headers(fetcher.mock.calls[0][1].headers)),
+    ).toEqual({
+      "content-type": "application/json",
+      "if-match": '"11"',
+    });
+    expect(getProjectRevision(projectId)).toBe(12);
+  });
+
+  it.each([undefined, 12])(
+    "replaces a proposal without a project precondition or cache change (cached revision: %s)",
+    async (cachedRevision) => {
+      if (cachedRevision !== undefined)
+        rememberProjectRevision(projectId, cachedRevision);
+      const draft = {
+        revision: 3,
+        operations: [{ op: "delete_light" as const, object_id: "light" }],
+      };
+      const fetcher = vi.fn(async (_url: string, _options: RequestInit) =>
+        Response.json({ ...draft, revision: 4, state: "draft", receipt: null }),
+      );
+      vi.stubGlobal("fetch", fetcher);
+
+      await expect(
+        replaceCommentSceneDiff(projectId, "pin", draft),
+      ).resolves.toMatchObject({
+        status: 200,
+        data: { revision: 4 },
+      });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(diff, {
+        method: "PUT",
+        headers: expect.any(Headers),
+        body: JSON.stringify(draft),
+        cache: "no-store",
+      });
+      expect(
+        Object.fromEntries(new Headers(fetcher.mock.calls[0][1].headers)),
+      ).toEqual({
+        "content-type": "application/json",
+      });
+      expect(getProjectRevision(projectId)).toBe(cachedRevision);
+    },
+  );
+
+  it("still requires and transmits the cached revision for an ordinary generated write", async () => {
+    const fetcher = vi.fn(async (_url: string, _options: RequestInit) =>
+      Response.json(
+        { id: "anchor" },
+        { status: 201, headers: { ETag: '"13"' } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const anchor: Parameters<typeof createAnchor>[1] = {
+      label: "Anchor",
+      surface_position: [0, 0, 0],
+    };
+
+    await expect(createAnchor(projectId, anchor)).rejects.toThrow(
+      "Project revision is unavailable",
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+    rememberProjectRevision(projectId, 12);
+    await expect(
+      createAnchor(projectId, anchor, {
+        headers: { "If-Match": '"11"' },
+      }),
+    ).resolves.toMatchObject({ status: 201 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetcher.mock.calls[0][1].headers).get("If-Match")).toBe(
+      '"12"',
+    );
+    expect(getProjectRevision(projectId)).toBe(13);
   });
 });
 

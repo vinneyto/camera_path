@@ -241,6 +241,7 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         "getCommentThread", "getCommentAnnotationImage", "createCommentThread",
         "appendCommentThreadMessage", "setCommentThreadWorkflow", "updateCommentThreadMessage",
         "deleteCommentThreadMessage", "attachCommentAnnotation", "removeCommentAnnotation",
+        "getCommentSceneDiff", "replaceCommentSceneDiff",
     }
     assert {name for name in comment_clients if "403" in operations[name]["responses"]} == {
         "deleteCommentThreadMessage", "removeCommentAnnotation",
@@ -252,7 +253,10 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         assert op["responses"]["401"]["description"] == (
             "Valid editor session or self-issued local client API key required."
         )
-        if name not in {"getCommentThread", "getCommentAnnotationImage"}:
+        if name in {"getCommentSceneDiff", "replaceCommentSceneDiff"}:
+            assert all(p["name"] != "If-Match" for p in op["parameters"])
+            assert "ETag" not in op["responses"]["200"].get("headers", {})
+        elif name not in {"getCommentThread", "getCommentAnnotationImage"}:
             assert next(p for p in op["parameters"] if p["name"] == "If-Match")["required"]
             assert "428" in op["responses"]
             success = next(value for code, value in op["responses"].items() if code.startswith("2"))
@@ -268,6 +272,12 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         )
     for name in ("changeEditorPassword", "createApiKey"):
         assert operations[name]["responses"]["401"]["description"] == "Valid editor JWT required."
+    apply = operations["applyCommentSceneDiff"]
+    assert apply["security"] == [{"HTTPBearer": []}]
+    assert "x-camera-path-auth" not in apply
+    assert apply["responses"]["401"]["description"] == "Valid editor JWT required."
+    assert next(p for p in apply["parameters"] if p["name"] == "If-Match")["required"]
+    assert "ETag" in apply["responses"]["200"]["headers"]
 
 
 def test_exported_schema_is_generated_from_the_application(app, tmp_path) -> None:

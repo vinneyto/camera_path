@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useEditorActions } from "../../actions-provider";
+import { useSceneWriteGuard } from "../../use-scene-write-guard";
+import { useOnSceneWriteRetirement } from "../../use-on-scene-write-retirement";
 import {
   useSceneObjectActions,
   type SceneObjectReview,
@@ -13,6 +15,7 @@ import type {
 
 export function useSceneObjectTransform() {
   const mutation = useSceneObjectActions();
+  const allowed = useSceneWriteGuard();
   const { setActiveTool, finishObjectTransform, captureSceneEditTool } =
     useEditorActions();
   type Draft = {
@@ -28,6 +31,11 @@ export function useSceneObjectTransform() {
   const [pending, setPending] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  useOnSceneWriteRetirement(() => {
+    if (!session.current?.saving) session.current = null;
+    setPreview(null);
+    setReviewing(false);
+  });
   useEffect(
     () => () => {
       const owned = session.current;
@@ -41,7 +49,7 @@ export function useSceneObjectTransform() {
     transform: SceneObjectTransform,
     reviewed: boolean,
   ) {
-    if (session.current !== null) return null;
+    if (!allowed() || session.current !== null) return null;
     setActiveTool("object-transform");
     const current = {
       id,
@@ -56,7 +64,12 @@ export function useSceneObjectTransform() {
     return current;
   }
   function update(current: Draft, transform: SceneObjectTransform) {
-    if (session.current === current && !current.saving && current.ownsTool())
+    if (
+      allowed() &&
+      session.current === current &&
+      !current.saving &&
+      current.ownsTool()
+    )
       setPreview({ id: current.id, transform });
   }
   function discard(current: Draft) {
@@ -78,7 +91,12 @@ export function useSceneObjectTransform() {
     transform: SceneObjectTransform,
     review?: SceneObjectReview,
   ) {
-    if (session.current !== current || current.saving || !current.ownsTool())
+    if (
+      !allowed() ||
+      session.current !== current ||
+      current.saving ||
+      !current.ownsTool()
+    )
       throw new Error("This scene transform preview is no longer active.");
     const { id } = current;
     current.saving = true;

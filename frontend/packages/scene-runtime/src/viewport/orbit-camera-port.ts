@@ -12,7 +12,8 @@ export interface OrbitCameraPose {
 /** Internal port owned by the mounted camera-view feature, never exposed to JS. */
 export interface OrbitCameraPort {
   get(): OrbitCameraPose;
-  set(pose: OrbitCameraPose): void;
+  /** Authorize and take ownership immediately before applying the pose. */
+  set(pose: OrbitCameraPose, authorize: () => void): void;
 }
 
 /** One viewport owns the port and remembers that manual positioning took precedence. */

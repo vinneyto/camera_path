@@ -1,6 +1,7 @@
 import asyncio
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -119,6 +120,51 @@ async def test_authentik_login_is_bound_single_use_and_retains_editor(app, monke
     assert (await c.post(AUTH + "/logout", headers=headers)).status_code == 204
     assert (await c.get(AUTH + "/session", headers=headers)).status_code == 401
     assert (await callback(c, state, binding)).status_code == 401
+
+
+async def test_authentik_editor_session_can_apply_but_device_access_cannot(app, monkeypatch):
+    client, _ = app
+    successful_exchange(monkeypatch)
+    login = await callback(client, *(await start(client)))
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    project = await client.post("/api/v1/projects", headers=headers, json={"name": "Review scene"})
+    assert project.status_code == 201
+    path = f"/api/v1/projects/{project.json()['id']}"
+    pin = await client.post(
+        path + "/comment-pins",
+        headers=headers | {"If-Match": project.headers["etag"]},
+        json={"text": "Review", "position": [0, 0, 0]},
+    )
+    assert pin.status_code == 201
+    diff = path + f"/comment-pins/{pin.json()['id']}/thread/scene-diff"
+    data = {"name": "Reviewed cube", "primitive": {"type": "cube"}}
+    draft = await client.put(
+        diff,
+        headers=headers,
+        json={"revision": 0, "operations": [
+            {"op": "create_model", "object_id": str(uuid4()), "data": data},
+        ]},
+    )
+    assert draft.status_code == 200
+    device = (await client.post(AUTH + "/cli/device")).json()
+    decision = {"user_code": device["user_code"], "approve": True}
+    assert (await client.post(AUTH + "/cli/decision", json=decision, headers=headers)).is_success
+    issued = await client.post(AUTH + "/cli/token", json={"device_code": device["device_code"]})
+    assert issued.is_success
+    reviewed = {"If-Match": pin.headers["etag"]}
+    body = {"revision": draft.json()["revision"]}
+    denied = await client.post(
+        diff + "/apply",
+        headers=reviewed | {"Authorization": "Bearer " + issued.json()["access_token"]},
+        json=body,
+    )
+    assert denied.status_code == 401
+    saved = await client.post(diff + "/apply", headers=headers | reviewed, json=body)
+    assert saved.status_code == 200
+    assert (await client.get(path + "/scene-objects")).json()[0]["name"] == data["name"]
+    assert (await client.post(AUTH + "/logout", headers=headers)).status_code == 204
+    revoked = await client.post(diff + "/apply", headers=headers | reviewed, json=body)
+    assert revoked.status_code == 401
 
 
 @pytest.mark.parametrize("revoke", ["removed", "rotated"])
