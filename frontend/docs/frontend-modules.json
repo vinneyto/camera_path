@@ -2158,6 +2158,7 @@
       "files": [
         "packages/features/anchors/src/comments/annotation-canvas.tsx",
         "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
+        "packages/features/anchors/src/comments/annotation-toolbar.tsx",
         "packages/features/anchors/src/comments/comment-file-limits.ts",
         "packages/features/anchors/src/comments/comment-file-original.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",

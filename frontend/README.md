@@ -21,9 +21,11 @@ providers, the full feature/slot map and review entrypoints.
 
 ## Comment annotations
 
-The pencil in the comment composer freezes the next rendered scene frame. The
-drawing layer blocks scene input and uses the frozen canvas, not a screenshot of
-the page. Desktop keeps the comment editor and project chat available. Mobile
+The **Screenshot** camera button in the comment composer freezes the next rendered
+scene frame. Send it with a text comment either as-is or with freehand marks.
+Undo and Redo affect whole strokes in the current capture only. The drawing
+layer blocks scene input and uses the frozen canvas, not a screenshot of the
+page. Desktop keeps the comment editor and project chat available. Mobile
 fits the frozen frame above the composer and temporarily collapses the pin's
 history. Touch and pen marks share that fitted rectangle even when the keyboard
 resizes the visual viewport. Closing drawing does not send a comment or clear

@@ -39,7 +39,7 @@ export interface CommentAnnotation {
      */
   raster_width: number;
   /**
-     * @minItems 1
+     * Freehand strokes in draw order; empty for a clean screenshot.
      * @maxItems 128
      */
   strokes: CommentStroke[];

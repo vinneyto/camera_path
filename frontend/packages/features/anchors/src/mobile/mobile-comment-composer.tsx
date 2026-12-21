@@ -3,7 +3,7 @@
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Pencil, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentReplyReview } from "../comments/comment-reply-review";
@@ -43,7 +43,7 @@ export function MobileCommentComposer({
     !review &&
     !files.blocked &&
     !annotation.capturing &&
-    (!annotation.frame || annotation.strokes.length > 0) &&
+    !annotation.draft &&
     (Boolean(annotation.frame) || !annotation.error);
   const first = selection.kind === "surface";
 
@@ -132,8 +132,8 @@ export function MobileCommentComposer({
         actions={[
           {
             id: "annotate",
-            label: "Draw on scene",
-            icon: <Pencil className="size-4" />,
+            label: "Screenshot",
+            icon: <Camera className="size-4" />,
             disabled:
               blocked ||
               Boolean(

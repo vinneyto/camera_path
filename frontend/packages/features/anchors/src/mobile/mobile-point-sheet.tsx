@@ -141,8 +141,7 @@ export function MobilePointSheet({
       {canEdit && annotation.frame && (
         <MobileAnnotationLayer
           frame={annotation.frame}
-          strokes={annotation.strokes}
-          setStrokes={annotation.setStrokes}
+          annotation={annotation}
           locked={
             Boolean(submission.attempt) || submission.isReviewTarget(selection)
           }
