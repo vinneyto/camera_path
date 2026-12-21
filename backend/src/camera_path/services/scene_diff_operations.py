@@ -207,6 +207,7 @@ class SceneDiffExecutor:
                 target.id,
                 changes,
                 replacement=replacement,
+                replace_model_asset=True,
                 refresh_bounds=False,
             )
         return is_model

@@ -18,7 +18,7 @@ from camera_path.routers.contract import (
     MUTATION_ERROR_RESPONSES,
     set_revision_etag,
 )
-from camera_path.routers.dependencies import PreconditionRequiredError, parse_if_match
+from camera_path.routers.dependencies import PreconditionRequiredError, parse_if_match, project_etag
 from camera_path.services.comment_scene_diffs import (
     ApplyCommentSceneDiff,
     CommentSceneDiff,
@@ -88,7 +88,10 @@ def reviewed_scene_revision(
     tag = if_match.strip()
     if len(tag) > 18 or not tag.startswith('"') or not tag.isascii():
         raise RevisionConflictError("If-Match must contain a strong project revision ETag")
-    return parse_if_match(tag)
+    revision = parse_if_match(tag)
+    if tag != project_etag(revision):
+        raise RevisionConflictError("If-Match must contain the exact project revision ETag")
+    return revision
 
 
 @router.get(

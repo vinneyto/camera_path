@@ -124,6 +124,7 @@ class SceneObjectRepository:
         values: dict,
         *,
         replacement: tuple[str, str] | None = None,
+        replace_model_asset: bool = False,
         refresh_bounds: bool = True,
     ) -> SceneObjectRecord:
         objects = await self._list(session, project_id)
@@ -162,6 +163,8 @@ class SceneObjectRepository:
         if replacement is not None:
             if record.library_asset_id is None:
                 raise ValueError("Only Library placements can replace their Library asset")
+            if bool(record.is_skybox) == replace_model_asset:
+                raise ValueError("Replacement must match the existing Library placement kind")
             record.library_asset_id, record.library_asset_file_id = replacement
         self._set_transform(record, values)
         if refresh_bounds and record.light is None and (
