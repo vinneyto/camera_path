@@ -172,7 +172,8 @@ async def convert_scene_marker(
     operation_id="listCommentPins",
     summary="List a project's comment pins",
     description=(
-        "List the project's world-space comment pins, first public notes and workflow status."
+        "List the project's world-space comment pins, first public notes and workflow status. "
+        "Applied scene-diff markers are omitted without removing their private threads."
     ),
 )
 async def list_comment_pins(

@@ -2,6 +2,7 @@ from io import BytesIO
 
 from PIL import Image
 
+from camera_path.persistence.comment_annotations import is_comment_annotation
 from camera_path.persistence.records import LibraryAssetFileRecord, LibraryAssetRecord
 from camera_path.persistence.skybox import SKYBOX_FORMAT
 from camera_path.services.library import MAX_IMAGE_BYTES
@@ -9,7 +10,7 @@ from camera_path.services.library_storage import LibraryStorage
 
 
 def skybox_file(asset: LibraryAssetRecord | None, file_id: str | None) -> LibraryAssetFileRecord:
-    if asset is None or asset.status != "ready":
+    if asset is None or asset.status != "ready" or is_comment_annotation(asset.object_key):
         raise KeyError("Library asset not found or not ready")
     primary = next((file for file in asset.files if file.is_primary), None)
     if primary is None or (file_id is not None and primary.id != file_id):

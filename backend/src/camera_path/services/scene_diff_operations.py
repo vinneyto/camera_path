@@ -1,0 +1,246 @@
+"""Finite, typed scene-diff payloads and in-transaction application (no HTTP dispatch)."""
+
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    model_validator,
+    with_config,
+)
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing_extensions import TypedDict
+
+from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
+from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
+from camera_path.repositories.exceptions import ReferenceConflictError
+from camera_path.repositories.scene_object import SceneObjectRepository
+from camera_path.services.scene_lights import SceneLight
+from camera_path.services.scene_objects import Quaternion, Scale3, Vec3, require_scene_model_file
+from camera_path.services.scene_primitives import ScenePrimitive
+
+SceneId = Annotated[str, Field(min_length=1, max_length=128)]
+NewPlacementId = Annotated[
+    str, Field(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+]
+Name = Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+ORIGIN = (0.0, 0.0, 0.0)
+IDENTITY = (0.0, 0.0, 0.0, 1.0)
+UNIT = (1.0, 1.0, 1.0)
+
+
+class SceneDiffObject(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SceneDiffAsset(SceneDiffObject):
+    asset_id: SceneId
+    file_id: SceneId
+
+
+class SceneDiffModelData(SceneDiffObject):
+    name: Name
+    asset: SceneDiffAsset | None = None
+    primitive: ScenePrimitive | None = None
+    parent_id: SceneId | None = None
+    visible: StrictBool = True
+    position: Vec3 = ORIGIN
+    quaternion: Quaternion = IDENTITY
+    scale: Scale3 = UNIT
+
+    @model_validator(mode="after")
+    def one_model_source(self):
+        if (self.asset is None) == (self.primitive is None):
+            raise ValueError("Specify exactly one of asset and primitive")
+        return self
+
+
+class SceneDiffLightData(SceneDiffObject):
+    name: Name
+    light: SceneLight
+    visible: StrictBool = True
+    position: Vec3 | None = None
+
+    @model_validator(mode="after")
+    def point_position(self):
+        if self.position is not None and self.light.type != "point":
+            raise ValueError("Only point lights have a position")
+        return self
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class SceneDiffModelChanges(TypedDict, total=False):
+    name: Name
+    asset: SceneDiffAsset
+    parent_id: SceneId | None
+    visible: StrictBool
+    position: Vec3
+    quaternion: Quaternion
+    scale: Scale3
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class SceneDiffLightChanges(TypedDict, total=False):
+    name: Name
+    visible: StrictBool
+    position: Vec3
+    light: SceneLight
+
+
+def require_changes(values):
+    if not values:
+        raise ValueError("Specify at least one field to update")
+    return values
+
+
+class SceneDiffCreateModel(SceneDiffObject):
+    op: Literal["create_model"]
+    object_id: NewPlacementId
+    data: SceneDiffModelData
+
+
+class SceneDiffUpdateModel(SceneDiffObject):
+    op: Literal["update_model"]
+    object_id: SceneId
+    changes: Annotated[SceneDiffModelChanges, AfterValidator(require_changes)]
+
+
+class SceneDiffDeleteModel(SceneDiffObject):
+    op: Literal["delete_model"]
+    object_id: SceneId
+
+
+class SceneDiffCreateLight(SceneDiffObject):
+    op: Literal["create_light"]
+    object_id: NewPlacementId
+    data: SceneDiffLightData
+
+
+class SceneDiffUpdateLight(SceneDiffObject):
+    op: Literal["update_light"]
+    object_id: SceneId
+    changes: Annotated[SceneDiffLightChanges, AfterValidator(require_changes)]
+
+
+class SceneDiffDeleteLight(SceneDiffObject):
+    op: Literal["delete_light"]
+    object_id: SceneId
+
+
+class SceneDiffSetSkybox(SceneDiffObject):
+    op: Literal["set_skybox"]
+    object_id: SceneId = Field(description="Existing skybox ID, or a fresh UUIDv4 when adding one.")
+    asset: SceneDiffAsset | None = Field(
+        description="Primary Library panorama file; null removes the skybox."
+    )
+    visible: StrictBool = True
+
+
+SceneDiffOperation = Annotated[
+    SceneDiffCreateModel
+    | SceneDiffUpdateModel
+    | SceneDiffDeleteModel
+    | SceneDiffCreateLight
+    | SceneDiffUpdateLight
+    | SceneDiffDeleteLight
+    | SceneDiffSetSkybox,
+    Field(discriminator="op"),
+]
+
+
+async def require_scene_diff_model(session: AsyncSession, asset: SceneDiffAsset) -> None:
+    try:
+        await require_scene_model_file(session, asset.asset_id, asset.file_id)
+    except (KeyError, ValueError) as error:
+        raise ReferenceConflictError(error.args[0]) from error
+
+
+async def remove_unreferenced_placement(
+    session: AsyncSession, repository: SceneObjectRepository, project_id: str, object_id: str
+) -> None:
+    # The canonical detach path uses ON DELETE SET NULL. A proposal must not silently
+    # sever active, applied or suspended pin links (including pre-0063 archives).
+    for link in (CommentPinRecord, ArchivedCommentThreadRecord):
+        if await session.scalar(
+            select(link.scene_object_id).where(link.scene_object_id == object_id).limit(1)
+        ):
+            raise ReferenceConflictError("Scene object is referenced by a comment thread")
+    await repository.remove(session, project_id, object_id, refresh_bounds=False)
+
+
+class SceneDiffExecutor:
+    def __init__(self, repository: SceneObjectRepository):
+        self.repository = repository
+
+    async def execute(self, session: AsyncSession, project_id: str, op: SceneDiffOperation) -> bool:
+        """Apply one command under the caller's lock, returning whether model bounds are dirty."""
+        target = await session.get(SceneObjectRecord, op.object_id, populate_existing=True)
+        if isinstance(op, (SceneDiffCreateModel, SceneDiffCreateLight)):
+            if target is not None:
+                raise ReferenceConflictError("Scene object ID is already in use")
+            await self._create(session, project_id, op)
+            return isinstance(op, SceneDiffCreateModel)
+        if target is None or target.project_id != project_id or target.is_skybox:
+            raise ReferenceConflictError("Model or light not found in this project")
+        is_model = isinstance(op, (SceneDiffUpdateModel, SceneDiffDeleteModel))
+        if (target.light is None) != is_model:
+            raise ReferenceConflictError("Operation does not match the scene object kind")
+        if isinstance(op, (SceneDiffDeleteModel, SceneDiffDeleteLight)):
+            await remove_unreferenced_placement(session, self.repository, project_id, target.id)
+        else:
+            changes = op.model_dump(mode="json")["changes"]
+            replacement = None
+            if asset := changes.pop("asset", None):
+                if target.library_asset_id is None:
+                    raise ReferenceConflictError(
+                        "Only a Library model can replace its Library asset"
+                    )
+                await require_scene_diff_model(session, SceneDiffAsset.model_validate(asset))
+                replacement = (asset["asset_id"], asset["file_id"])
+            await self.repository.update(
+                session,
+                project_id,
+                target.id,
+                changes,
+                replacement=replacement,
+                refresh_bounds=False,
+            )
+        return is_model
+
+    async def _create(self, session, project_id, op: SceneDiffCreateModel | SceneDiffCreateLight):
+        data = op.data
+        asset = primitive = light = parent = None
+        if isinstance(data, SceneDiffModelData):
+            asset, parent = data.asset, data.parent_id
+            if asset is not None:
+                await require_scene_diff_model(session, asset)
+            if data.primitive is not None:
+                primitive = data.primitive.model_dump_json()
+            transform = {
+                "position": data.position,
+                "quaternion": data.quaternion,
+                "scale": data.scale,
+            }
+        else:
+            light = data.light.model_dump(mode="json")
+            position = data.position or ((2.0, 3.0, 2.0) if data.light.type == "point" else ORIGIN)
+            transform = {"position": position}
+        await self.repository.add(
+            session,
+            project_id,
+            asset.asset_id if asset else None,
+            asset.file_id if asset else None,
+            data.name,
+            parent,
+            transform,
+            primitive=primitive,
+            light=light,
+            placement_id=op.object_id,
+            name=data.name,
+            visible=data.visible,
+            refresh_bounds=False,
+        )
