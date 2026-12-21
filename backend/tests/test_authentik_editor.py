@@ -99,10 +99,15 @@ async def test_authentik_login_is_bound_single_use_and_retains_editor(app, monke
     assert sorted(r.status_code for r in responses) == [200, 401]
     result = next(r.json() for r in responses if r.is_success)
     assert result["return_path"] == "/cli/authorize?code=ABCD" and len(calls) == 1
-    headers = {"Authorization": "Bearer " + result["access_token"]}
-    assert (await c.get(AUTH + "/session", headers=headers)).json() == {
+    token = result["access_token"]
+    headers = {"Authorization": "Bearer " + token}
+    principal = await auth.editor_principal(token)
+    response = await c.get(AUTH + "/session", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {
         "username": EDITOR,
         "user_id": editor_user_id,
+        "session_id": principal.session_id,
     }
     device = (await c.post(AUTH + "/cli/device")).json()
     decision = {"user_code": device["user_code"], "approve": True}
@@ -141,9 +146,12 @@ async def test_authentik_editor_session_can_apply_but_device_access_cannot(app, 
     draft = await client.put(
         diff,
         headers=headers,
-        json={"revision": 0, "operations": [
-            {"op": "create_model", "object_id": str(uuid4()), "data": data},
-        ]},
+        json={
+            "revision": 0,
+            "operations": [
+                {"op": "create_model", "object_id": str(uuid4()), "data": data},
+            ],
+        },
     )
     assert draft.status_code == 200
     device = (await client.post(AUTH + "/cli/device")).json()
