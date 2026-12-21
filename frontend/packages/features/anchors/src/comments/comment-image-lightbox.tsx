@@ -177,7 +177,7 @@ export function CommentImageLightbox({
                       role="region"
                       aria-label="Comment caption"
                       tabIndex={0}
-                      className="pointer-events-auto absolute inset-x-0 bottom-0 max-h-[min(100%,max(50%,3.5rem))] touch-auto overflow-y-auto overscroll-contain bg-black/65 text-center text-sm text-white focus-visible:outline-2 -outline-offset-2 focus-visible:outline-white"
+                      className="pointer-events-auto absolute inset-x-0 bottom-0 max-h-[min(75%,max(50%,3.5rem))] touch-auto overflow-y-auto overscroll-contain bg-black/65 text-center text-sm text-white focus-visible:outline-2 -outline-offset-2 focus-visible:outline-white"
                     >
                       <p className="px-3 py-2 wrap-anywhere whitespace-pre-wrap sm:py-5">
                         {captionText}
