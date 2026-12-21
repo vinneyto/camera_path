@@ -4530,6 +4530,7 @@
       "files": [
         "packages/features/anchors/src/comments/annotation-canvas.tsx",
         "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
+        "packages/features/anchors/src/comments/annotation-toolbar.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
         "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
@@ -5087,7 +5088,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 24,
+              "line": 33,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
@@ -5171,7 +5172,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 16,
+              "line": 24,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },

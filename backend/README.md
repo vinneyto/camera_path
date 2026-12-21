@@ -141,7 +141,8 @@ The annotation object contains:
   ordinary WebGL, `zero_to_one` for ordinary WebGPU. These are normal near-to-far projections,
   not reverse-Z or stored depth maps. To place a projected world point in the drawing plane,
   set `u = (ndc.x+1)/2`, `v = (1-ndc.y)/2`.
-- `strokes` is draw order. Each `{color, width_css_px, points}` is an opaque `#RRGGBB`
+- `strokes` is draw order and is `[]` for an unmarked screenshot. Each
+  `{color, width_css_px, points}` is an opaque `#RRGGBB`
   polyline with round caps and joins (a single point is a round dot). Each `[u,v]` is
   normalized from the top-left, right/down. Edges are inclusive: CSS coordinates are
   `(u*css_width,v*css_height)` and continuous raster edge coordinates are

@@ -11,17 +11,88 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 
+interface StrokeHistory {
+  strokes: CommentStroke[];
+  undone: CommentStroke[];
+  draft?: CommentStroke;
+}
+
+const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
+
 export function useCommentAnnotation() {
   const { frameCapture, closeMenu } = useViewportServices();
   const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
-  const [strokes, setStrokes] = useState<CommentStroke[]>([]);
+  const [history, setHistory] = useState(emptyHistory);
+  const { strokes, undone, draft } = history;
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const prepared = useRef<CommentAnnotationCreate | undefined>(undefined);
   useLayoutEffect(() => () => request.current?.abort(), []);
   useOnSceneWriteRetirement(cancel);
+
+  const remainingPoints =
+    8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0);
+  const canStartStroke = !draft && strokes.length < 128 && remainingPoints > 0;
+
+  function startStroke(point: [number, number]) {
+    setHistory((previous) => ({
+      ...previous,
+      draft: { color: "#ff3e86", width_css_px: 4, points: [point] },
+    }));
+  }
+
+  function extendStroke(point: [number, number]) {
+    setHistory((previous) => {
+      const current = previous.draft;
+      const last = current?.points.at(-1);
+      if (
+        !current ||
+        !last ||
+        (last[0] === point[0] && last[1] === point[1]) ||
+        current.points.length >= Math.min(2048, remainingPoints)
+      )
+        return previous;
+      return {
+        ...previous,
+        draft: { ...current, points: [...current.points, point] },
+      };
+    });
+  }
+
+  function finishStroke() {
+    // Sampled points update only the preview; release adds one history entry.
+    setHistory((previous) =>
+      previous.draft
+        ? { strokes: [...previous.strokes, previous.draft], undone: [] }
+        : previous,
+    );
+  }
+
+  function undo() {
+    setHistory((previous) => {
+      const latest = previous.strokes.at(-1);
+      return !previous.draft && latest
+        ? {
+            strokes: previous.strokes.slice(0, -1),
+            undone: [...previous.undone, latest],
+          }
+        : previous;
+    });
+  }
+
+  function redo() {
+    setHistory((previous) => {
+      const next = previous.undone.at(-1);
+      return !previous.draft && next
+        ? {
+            strokes: [...previous.strokes, next],
+            undone: previous.undone.slice(0, -1),
+          }
+        : previous;
+    });
+  }
 
   async function start() {
     if (!allowed() || frame || request.current) return;
@@ -55,7 +126,7 @@ export function useCommentAnnotation() {
     prepared.current = undefined;
     setCapturing(false);
     setFrame(undefined);
-    setStrokes([]);
+    setHistory(emptyHistory);
     setError(undefined);
   }
 
@@ -70,7 +141,15 @@ export function useCommentAnnotation() {
   return {
     frame,
     strokes,
-    setStrokes,
+    draft,
+    canStartStroke,
+    startStroke,
+    extendStroke,
+    finishStroke,
+    canUndo: !draft && strokes.length > 0,
+    canRedo: !draft && undone.length > 0,
+    undo,
+    redo,
     capturing,
     error,
     setError,

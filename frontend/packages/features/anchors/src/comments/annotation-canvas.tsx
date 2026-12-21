@@ -2,30 +2,28 @@
 
 import { paintAnnotationStrokes } from "@camera-path/scene-runtime/viewport/paint-annotation-strokes";
 import type { CapturedSceneFrame } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
-import type { CommentStroke } from "@camera-path/types/api";
-
-import {
-  useLayoutEffect,
-  useRef,
-  type Dispatch,
-  type PointerEvent,
-  type SetStateAction,
-} from "react";
+import { useLayoutEffect, useRef, type PointerEvent } from "react";
 
 import { AnnotationMarkerOverlays } from "./annotation-marker-overlays";
+import type { useCommentAnnotation } from "./use-comment-annotation";
 
 export interface AnnotationCanvasProps {
   frame: CapturedSceneFrame;
-  strokes: CommentStroke[];
-  setStrokes: Dispatch<SetStateAction<CommentStroke[]>>;
+  annotation: ReturnType<typeof useCommentAnnotation>;
   locked: boolean;
   touchInput?: boolean;
 }
 
 export function AnnotationCanvas({
   frame,
-  strokes,
-  setStrokes,
+  annotation: {
+    strokes,
+    draft,
+    canStartStroke,
+    startStroke,
+    extendStroke,
+    finishStroke,
+  },
   locked,
   touchInput,
 }: AnnotationCanvasProps) {
@@ -38,11 +36,24 @@ export function AnnotationCanvas({
     return () => frame.pixels.remove();
   }, [frame]);
   useLayoutEffect(() => {
-    const context = marks.current?.getContext("2d");
+    const canvas = marks.current;
+    if (!canvas) return;
+    if (!draft && strokes.length === 0) {
+      // Reset the bitmap when there's nothing to repaint. A clear-only frame
+      // can retain stale pixels in an accelerated 2D context.
+      canvas.width = frame.pixels.width;
+      return;
+    }
+    const context = canvas.getContext("2d");
     if (!context) return;
     context.clearRect(0, 0, context.canvas.width, context.canvas.height);
-    paintAnnotationStrokes(context, frame.css_width, frame.css_height, strokes);
-  }, [frame, strokes]);
+    paintAnnotationStrokes(
+      context,
+      frame.css_width,
+      frame.css_height,
+      draft ? [...strokes, draft] : strokes,
+    );
+  }, [frame, strokes, draft]);
 
   function location(
     event: PointerEvent<HTMLCanvasElement>,
@@ -67,19 +78,14 @@ export function AnnotationCanvas({
       !event.isPrimary ||
       event.button !== 0 ||
       pointer.current !== null ||
-      strokes.length >= 128 ||
-      strokes.reduce((n, stroke) => n + stroke.points.length, 0) >= 8192
+      !canStartStroke
     )
       return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     pointer.current = { id: event.pointerId, rect };
     event.currentTarget.setPointerCapture(event.pointerId);
-    const point = location(event, rect);
-    setStrokes((previous) => [
-      ...previous,
-      { color: "#ff3e86", width_css_px: 4, points: [point] },
-    ]);
+    startStroke(location(event, rect));
   }
 
   function move(event: PointerEvent<HTMLCanvasElement>) {
@@ -97,31 +103,19 @@ export function AnnotationCanvas({
       // Keep the marks made before a resize without joining them to a jump in
       // coordinates from the same finger. The next gesture uses the new fit.
       pointer.current = null;
+      finishStroke();
       return;
     }
-    const point = location(event, rect);
-    setStrokes((previous) => {
-      const stroke = previous.at(-1);
-      const last = stroke?.points.at(-1);
-      if (
-        !stroke ||
-        !last ||
-        (last[0] === point[0] && last[1] === point[1]) ||
-        stroke.points.length >= 2048 ||
-        previous.reduce((n, entry) => n + entry.points.length, 0) >= 8192
-      )
-        return previous;
-      return [
-        ...previous.slice(0, -1),
-        { ...stroke, points: [...stroke.points, point] },
-      ];
-    });
+    extendStroke(location(event, rect));
   }
 
   function finish(event: PointerEvent<HTMLCanvasElement>) {
     if (event.type === "pointerup") move(event);
     event.stopPropagation();
-    if (pointer.current?.id === event.pointerId) pointer.current = null;
+    if (pointer.current?.id === event.pointerId) {
+      pointer.current = null;
+      finishStroke();
+    }
   }
 
   return (
