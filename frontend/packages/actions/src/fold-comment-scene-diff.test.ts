@@ -349,6 +349,39 @@ describe("combined pending comment scene diffs", () => {
     ]);
   });
 
+  it("does not reinterpret a local transform in a different parent frame, but admits other fields", () => {
+    const child: SceneObject = { ...original, id: newModel };
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original, child],
+      [
+        draft("a", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { parent_id: parent },
+        }),
+        draft("b", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { position: [9, 0, 0] },
+        }),
+        draft("c", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { name: "renamed" },
+        }),
+      ],
+      assets,
+    );
+    expect(result.status.get("b")?.state).toBe("preview-conflict");
+    expect(result.status.get("c")?.state).toBe("included");
+    expect(result.after[1]).toMatchObject({
+      name: "renamed",
+      parent_id: parent,
+      position: child.position,
+    });
+  });
+
   it("keeps C's unrelated move in Before when only C's delete depends on B", () => {
     const child: SceneObject = {
       ...original,

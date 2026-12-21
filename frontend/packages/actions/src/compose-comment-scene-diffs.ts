@@ -65,13 +65,24 @@ export function composeCommentSceneDiffs(
     }
   }
 
-  function target(ids: Identities, op: Operation): Target {
-    const parent =
-      op.op === "create_model"
-        ? op.data.parent_id
-        : op.op === "update_model"
-          ? op.changes.parent_id
-          : null;
+  function target(
+    ids: Identities,
+    op: Operation,
+    object?: SceneObject,
+  ): Target {
+    let parent: string | null | undefined;
+    if (op.op === "create_model") parent = op.data.parent_id;
+    if (op.op === "update_model") {
+      const { parent_id, position, quaternion, scale } = op.changes;
+      // Local transform fields address the existing parent frame unless the
+      // operation explicitly sets a new parent (including detaching to root).
+      parent =
+        parent_id !== undefined
+          ? parent_id
+          : position || quaternion || scale
+            ? object?.parent_id
+            : undefined;
+    }
     return {
       // Panorama operations address a singleton slot. The fold still checks
       // placement ID and validates every operation's type/field constraints.
@@ -103,8 +114,8 @@ export function composeCommentSceneDiffs(
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     const standaloneIds = new Map(originalIds);
-    const standalone = tryFold(canonical, operations, (op, index) => {
-      trace.push(target(standaloneIds, op));
+    const standalone = tryFold(canonical, operations, (op, index, object) => {
+      trace.push(target(standaloneIds, op, object));
       advance(standaloneIds, op, births[index]!);
     });
     if (typeof standalone === "string") {
@@ -119,8 +130,8 @@ export function composeCommentSceneDiffs(
     const combined =
       after === canonical
         ? standalone
-        : tryFold(after, operations, (op, index) => {
-            assertSameTarget(trace[index]!, target(combinedIds, op));
+        : tryFold(after, operations, (op, index, object) => {
+            assertSameTarget(trace[index]!, target(combinedIds, op, object));
             advance(combinedIds, op, births[index]!);
           });
     if (typeof combined === "string") {
@@ -150,8 +161,8 @@ export function composeCommentSceneDiffs(
     for (const { proposal, trace, births } of accepted) {
       if (proposal.pin_id === beforePinId) continue;
       for (const [index, op] of proposal.operations.entries()) {
-        const remaining = tryFold(before, [op], () => {
-          assertSameTarget(trace[index]!, target(beforeIds, op));
+        const remaining = tryFold(before, [op], (_, __, object) => {
+          assertSameTarget(trace[index]!, target(beforeIds, op, object));
         });
         if (typeof remaining === "string") continue;
         before = remaining;
