@@ -1,10 +1,11 @@
 from collections.abc import Callable
 from typing import Annotated, Any, Literal, TypeVar
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr
 from starlette.requests import HTTPConnection
 
 from camera_path.services.api_keys import (
@@ -84,11 +85,22 @@ ProjectDataActor = Annotated[
 async def require_comment_client(
     request: Request, service: AuthServiceDep, credentials: Credentials
 ) -> EditorPrincipal | ApprovedLocalAgent:
+    # The large comment submission routes authenticate before FastAPI reads the
+    # body. Reuse that request-local principal for DI and message attribution.
+    preauthenticated = getattr(request.state, "_preauthenticated_comment_client", None)
+    if preauthenticated is not None:
+        return preauthenticated
     return await authenticate_comment_client(
         request,
         service,
         credentials.credentials if credentials else None,
         destructive=request.method == "DELETE",
+    )
+
+
+async def authenticate_comment_client_before_body(request: Request) -> None:
+    request.state._preauthenticated_comment_client = await require_comment_client(
+        request, get_auth_service(request), await bearer(request)
     )
 
 
@@ -240,6 +252,7 @@ def request_source(request: Request) -> str:
 class SessionResponse(BaseModel):
     username: str
     user_id: str
+    session_id: UUID4 = Field(description="Non-credential identifier of this editor session.")
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
@@ -394,10 +407,13 @@ async def resend(
     response_model=SessionResponse,
     operation_id="getEditorSession",
     summary="Read the editor session",
-    description="Validate the JWT and return the editor name and stable user ID.",
+    description="Validate the JWT and return the editor name, stable user ID and session ID.",
 )
-async def current_session(actor: EditorActor) -> SessionResponse:
-    return SessionResponse(username=actor.username, user_id=actor.user_id)
+async def current_session(actor: EditorActor, response: Response) -> SessionResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return SessionResponse(
+        username=actor.username, user_id=actor.user_id, session_id=UUID(actor.session_id)
+    )
 
 
 @router.post(

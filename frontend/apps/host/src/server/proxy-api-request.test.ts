@@ -1,3 +1,4 @@
+import { POST } from "@/app/api/v1/[...path]/route";
 import { proxyApiRequest } from "@host/server/proxy-api-request";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -5,6 +6,24 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const origin = "https://camera-path.vercel.app";
 const backend = "https://backend.cloudfront.net";
 const fetchMock = vi.fn<typeof fetch>();
+const threadPath = "/api/v1/projects/p/comment-pins/pin/thread";
+const sessionId = "00000000-0000-4000-8000-000000000001";
+const replacementId = "00000000-0000-4000-8000-000000000002";
+const bindingHeader = "X-Camera-Path-Comment-Session";
+
+function reviewedRequest(headers: Record<string, string>, path = threadPath) {
+  return new NextRequest(`${origin}${path}/reviewed-send`, {
+    method: "POST",
+    headers: {
+      origin,
+      cookie: "camera-path-session=fixture-cookie",
+      "If-Match": '"6"',
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: '{"text":"Reviewed"}',
+  });
+}
 
 beforeEach(() => {
   vi.stubEnv("CAMERA_PATH_BACKEND_URL", backend);
@@ -15,6 +34,129 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it.each([threadPath, "/api/v1/projects/p/comment-pins/thread"])(
+  "checks the exact cookie session before forwarding %s with unchanged revision and stream",
+  async (path) => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ session_id: sessionId }))
+      .mockResolvedValueOnce(
+        Response.json({}, { status: 201, headers: { ETag: '"7"' } }),
+      );
+    const request = reviewedRequest(
+      { [bindingHeader]: sessionId, Authorization: "Bearer ignored" },
+      path,
+    );
+    const response = await POST(request);
+    expect(response.status).toBe(201);
+    expect(response.headers.get("ETag")).toBe('"7"');
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [[checkUrl, check], [writeUrl, write]] = fetchMock.mock.calls;
+    expect(String(checkUrl)).toBe(`${backend}/api/v1/auth/session`);
+    expect(check).toMatchObject({ cache: "no-store", redirect: "error" });
+    expect(new Headers(check?.headers).get("Authorization")).toBe(
+      "Bearer fixture-cookie",
+    );
+    expect(String(writeUrl)).toBe(`${backend}${path}`);
+    expect(write?.method).toBe("POST");
+    expect(write?.body).toBe(request.body);
+    const headers = new Headers(write?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer fixture-cookie");
+    expect(headers.get("If-Match")).toBe('"6"');
+    expect(headers.has(bindingHeader)).toBe(false);
+  },
+);
+
+it.each([
+  ["another session for the same editor", 200, { session_id: replacementId }],
+  ["revoked cookie session", 401, { detail: "Authentication required" }],
+  ["unavailable authority", 503, { detail: "Unavailable" }],
+  ["missing session ID in authority response", 200, { username: "editor" }],
+] as const)(
+  "does not forward a reviewed write: %s",
+  async (_label, status, data) => {
+    const write = vi.fn();
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url) === `${backend}/api/v1/auth/session`) {
+        expect(new Headers(options?.headers).get("Authorization")).toBe(
+          "Bearer fixture-cookie",
+        );
+        return Response.json({ user_id: "same-editor", ...data }, { status });
+      }
+      write();
+      return Response.json({}, { status: 201 });
+    });
+    const response = await POST(
+      reviewedRequest({ [bindingHeader]: sessionId }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "reviewed_comment_session_unverified",
+    });
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(write).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  {},
+  { [bindingHeader]: "not-a-session" },
+  { [bindingHeader]: `${sessionId}, ${replacementId}` },
+  { [bindingHeader]: sessionId, cookie: "", Authorization: "Bearer ignored" },
+])(
+  "requires one valid binding and a cookie before calling upstream (%o)",
+  async (headers) => {
+    const response = await POST(
+      reviewedRequest(headers as Record<string, string>),
+    );
+    expect(response.status).toBe(409);
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the same-origin gate ahead of session verification", async () => {
+  const response = await POST(
+    reviewedRequest({
+      [bindingHeader]: sessionId,
+      origin: "https://foreign.example",
+    }),
+  );
+  expect(response.status).toBe(403);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("does not clear a replacement cookie when the backend revokes the matched session before the write", async () => {
+  fetchMock
+    .mockResolvedValueOnce(Response.json({ session_id: sessionId }))
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }));
+  const response = await POST(reviewedRequest({ [bindingHeader]: sessionId }));
+  expect(response.status).toBe(409);
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it("forwards an ordinary comment without a session preflight or binding", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 201 }));
+  const response = await POST(
+    new NextRequest(`${origin}${threadPath}`, {
+      method: "POST",
+      headers: {
+        origin,
+        cookie: "camera-path-session=fixture-cookie",
+        "If-Match": '"6"',
+      },
+      body: '{"text":"Ordinary"}',
+    }),
+  );
+  expect(response.status).toBe(201);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  const [[url, options]] = fetchMock.mock.calls;
+  expect(String(url)).toBe(`${backend}${threadPath}`);
+  expect(new Headers(options?.headers).get("If-Match")).toBe('"6"');
 });
 
 it("keeps the JWT in a Secure HttpOnly cookie and returns only session metadata to the UI", async () => {

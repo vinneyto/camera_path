@@ -4,6 +4,8 @@ import {
   createEditorActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   ViewportProvider,
   useViewportServices,
@@ -121,6 +123,11 @@ afterEach(() => {
 
 it("opens directly, closes without writing, and allows repeated placement after saving", async () => {
   const store = createEditorStore();
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor-id",
+    username: "editor@example.test",
+  });
   scene.save.mockResolvedValue({ pin: { id: "new-pin" } });
   const actions = createEditorActions(store);
   const canvas = document.createElement("canvas");
@@ -155,17 +162,19 @@ it("opens directly, closes without writing, and allows repeated placement after 
     vi.useRealTimers();
   }
   render(
-    <ResourceScopeProvider projectId="mobile-point-flow">
-      <EditorStoreProvider store={store}>
-        <EditorActionsProvider actions={actions}>
-          <ViewportProvider>
-            <MobilePointsScene />
-            <MobilePointOverlay />
-            <ConnectEvents />
-          </ViewportProvider>
-        </EditorActionsProvider>
-      </EditorStoreProvider>
-    </ResourceScopeProvider>,
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId="mobile-point-flow">
+        <EditorStoreProvider store={store}>
+          <EditorActionsProvider actions={actions}>
+            <ViewportProvider>
+              <MobilePointsScene />
+              <MobilePointOverlay />
+              <ConnectEvents />
+            </ViewportProvider>
+          </EditorActionsProvider>
+        </EditorStoreProvider>
+      </ResourceScopeProvider>
+    </QueryClientProvider>,
   );
 
   expect(store.getState().tool.activeTool).toBeNull();
@@ -198,15 +207,18 @@ it("opens directly, closes without writing, and allows repeated placement after 
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Test" } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(scene.save).toHaveBeenCalledExactlyOnceWith({
-    kind: "create",
-    body: {
-      position: [1, 2, 3],
-      text: "Test",
-      scene_object_id: "model",
-      client_message_id: expect.any(String),
+  expect(scene.save).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "create",
+      body: {
+        position: [1, 2, 3],
+        text: "Test",
+        scene_object_id: "model",
+        client_message_id: expect.any(String),
+      },
     },
-  });
+    expect.any(Function),
+  );
   expect(store.getState().tool.activeTool).toBeNull();
 
   hold();

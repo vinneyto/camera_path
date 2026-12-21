@@ -6,6 +6,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { CommentAnnotationCreate } from './commentAnnotationCreate';
+import type { CommentFileUpload } from './commentFileUpload';
 import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadCreate {
@@ -16,6 +17,11 @@ export interface CommentThreadCreate {
      */
   attachments?: CommentAnnotationCreate[];
   client_message_id: string;
+  /**
+     * Private original raster/PDF files, independent of the optional screenshot. Maximum 12 MiB combined decoded size. Published only with the message.
+     * @maxItems 4
+     */
+  file_attachments?: CommentFileUpload[];
   /**
      * @minItems 3
      * @maxItems 3

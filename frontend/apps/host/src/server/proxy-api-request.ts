@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  REVIEWED_COMMENT_SESSION_HEADER,
+  REVIEWED_COMMENT_SESSION_UNVERIFIED,
+  REVIEWED_COMMENT_SUFFIX,
+} from "@camera-path/api/identity/reviewed-comment-session";
 
 import { proxyAuthentikRequest } from "./proxy-authentik-request";
 import { SESSION_COOKIE, sessionCookieOptions } from "./session-cookie";
+import { verifyReviewedCommentSession } from "./verify-reviewed-comment-session";
 
 export async function proxyApiRequest(
   request: NextRequest,
@@ -42,7 +48,45 @@ export async function proxyApiRequest(
     );
   }
   const backend = new URL(backendAddress);
-  const target = new URL(path + request.nextUrl.search, backend);
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
+  const canonicalPath = path.endsWith(REVIEWED_COMMENT_SUFFIX)
+    ? path.slice(0, -REVIEWED_COMMENT_SUFFIX.length)
+    : path;
+  const reviewedComment =
+    canonicalPath !== path &&
+    /^\/api\/v1\/projects\/[^/]+\/comment-pins(?:\/[^/]+)?\/thread$/.test(
+      canonicalPath,
+    );
+  const sessionUnverified = () =>
+    NextResponse.json(
+      {
+        code: REVIEWED_COMMENT_SESSION_UNVERIFIED,
+        detail:
+          "Could not verify the editor session for this reviewed comment.",
+      },
+      { status: 409, headers: { "Cache-Control": "no-store" } },
+    );
+  if (reviewedComment) {
+    if (request.method !== "POST") {
+      return new NextResponse(null, {
+        status: 405,
+        headers: { Allow: "POST" },
+      });
+    }
+    if (
+      !(await verifyReviewedCommentSession(
+        backend,
+        token,
+        request.headers.get(REVIEWED_COMMENT_SESSION_HEADER),
+        request.signal,
+      ))
+    )
+      return sessionUnverified();
+  }
+  const target = new URL(
+    (reviewedComment ? canonicalPath : path) + request.nextUrl.search,
+    backend,
+  );
   const headers = new Headers();
   for (const name of [
     "content-type",
@@ -55,7 +99,6 @@ export async function proxyApiRequest(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
@@ -77,6 +120,9 @@ export async function proxyApiRequest(
       { status: 502 },
     );
   }
+  // The write rechecks authentication itself. Revocation between the checks
+  // must not clear a replacement cookie or expire the replacement editor UI.
+  if (reviewedComment && upstream.status === 401) return sessionUnverified();
   const responseHeaders = new Headers({ "Cache-Control": "no-store" });
   for (const name of [
     "content-type",

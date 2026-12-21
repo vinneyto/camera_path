@@ -132,6 +132,12 @@ it("opens a coordinate draft without arming the pointer tool or overriding a cur
   expect(store.getState().desktopCommentDraft).toBe(draft);
   actions.selectDesktopComment({ ...draft }, { fromCoordinates: true });
   expect(store.getState().desktopCommentDraft).toBe(draft);
+  actions.closeDesktopComment(draft);
+  const selected = { kind: "comment", id: "A" } as const;
+  actions.selectDesktopComment(selected);
+  actions.selectDesktopComment(draft, { fromCoordinates: true });
+  expect(store.getState().desktopCommentDraft).toBeNull();
+  expect(store.getState().sceneInteraction.selectedTarget).toEqual(selected);
 });
 
 it("does not replace an in-progress surface draft or mobile point interaction with a delayed selection", () => {

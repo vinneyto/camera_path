@@ -8,6 +8,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { CommentSceneView } from "@camera-path/types/api";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { ResourceScopeProvider } from "@camera-path/store";
 import {
@@ -164,11 +166,13 @@ function TestSheet({
   projectId?: string;
 }) {
   return (
-    <ResourceScopeProvider projectId={projectId}>
-      <ViewportProvider>
-        <TestSheetBody {...props} />
-      </ViewportProvider>
-    </ResourceScopeProvider>
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId={projectId}>
+        <ViewportProvider>
+          <TestSheetBody {...props} />
+        </ViewportProvider>
+      </ResourceScopeProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -178,7 +182,13 @@ function open(selection = surface) {
   return close;
 }
 
+let client: QueryClient;
 beforeEach(() => {
+  client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    username: "editor@example.test",
+    user_id: "editor",
+  });
   vi.clearAllMocks();
   state.canEdit = true;
   state.view = undefined;
@@ -215,7 +225,52 @@ it("overlays the workspace with only a header and the shared message composer", 
   expect(field.closest("form")).toBe(send.closest("form"));
   expect(field.getAttribute("rows")).toBe("1");
   expect(screen.queryByRole("log")).toBeNull();
-  expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Attach file" }).closest("form"),
+  ).toBe(field.closest("form"));
+});
+
+it("queues supported originals on the mobile placement sheet and only sends remaining files on Send", async () => {
+  const close = open();
+  const picker = screen.getByLabelText("Choose comment files");
+  const attach = screen.getByRole("button", { name: "Attach file" });
+  expect(picker.getAttribute("accept")).toContain("application/pdf");
+  const selected = [
+    new File(["PNG"], "frame.png", { type: "image/png" }),
+    new File(["PDF"], "map.pdf", { type: "application/pdf" }),
+  ];
+  fireEvent.change(picker, { target: { files: selected } });
+  const remove = await screen.findByRole("button", {
+    name: "Remove frame.png",
+  });
+  expect(state.submit).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(attach);
+
+  const send = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Send comment",
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Maps" },
+  });
+  fireEvent.change(picker, {
+    target: {
+      files: [new File(["GIF"], "animated.gif", { type: "image/gif" })],
+    },
+  });
+  await screen.findByText(/No new files were attached/);
+  expect(send.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss file error" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.submit).toHaveBeenCalledOnce();
+  const [submitted] = state.submit.mock.calls[0];
+  expect(submitted.kind).toBe("create");
+  expect(submitted.body).toMatchObject({
+    text: "Maps",
+    file_attachments: [{ filename: "map.pdf", content_base64: "UERG" }],
+  });
+  expect(JSON.parse(submitted.serializedBody)).toEqual(submitted.body);
 });
 
 it("docks to the visual viewport as the keyboard resizes and pans it without setting a fixed height", () => {
@@ -270,15 +325,18 @@ it("opens a draft and saves at the selected hit", async () => {
   fireEvent.change(field, { target: { value: "  Check here  " } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "create",
-    body: {
-      position: [1, 2, 3],
-      text: "Check here",
-      scene_object_id: "model",
-      client_message_id: expect.any(String),
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "create",
+      body: {
+        position: [1, 2, 3],
+        text: "Check here",
+        scene_object_id: "model",
+        client_message_id: expect.any(String),
+      },
     },
-  });
+    expect.any(Function),
+  );
   expect(state.comment).not.toHaveBeenCalled();
 });
 
@@ -610,15 +668,18 @@ it("keeps the drawing and text after a lost response and retries the exact same 
     [0.25, 0.25],
     [0.75, 0.75],
   ]);
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "append",
-    pinId: "pin",
-    body: {
-      text: "Annotated reply",
-      client_message_id: expect.any(String),
-      annotation: { png_base64: "saved-png" },
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "append",
+      pinId: "pin",
+      body: {
+        text: "Annotated reply",
+        client_message_id: expect.any(String),
+        annotation: { png_base64: "saved-png" },
+      },
     },
-  });
+    expect.any(Function),
+  );
   fireEvent.change(field, { target: { value: "New unsent text" } });
   fireEvent.click(retry);
   await waitFor(() =>

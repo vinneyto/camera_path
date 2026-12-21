@@ -286,7 +286,9 @@ export function createEditorActions(store: EditorStoreApi) {
             !(fromCoordinates && state.tool.activeTool === null)) ||
           state.camera.cameraMode !== "orbit" ||
           state.playback.playing ||
-          state.desktopCommentDraft
+          state.desktopCommentDraft ||
+          (fromCoordinates &&
+            state.sceneInteraction.selectedTarget?.kind === "comment")
         )
           return state;
         return {

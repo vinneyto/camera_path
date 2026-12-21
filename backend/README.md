@@ -58,12 +58,14 @@ reads or reversible mutations. Other agent keys and worker keys cannot use the p
 
 See [Comment events](docs/comment-events.md) for the receive-only WebSocket, client recovery
 rules and opt-in same-origin ingress.
+See [private original files](docs/comment-file-attachments.md) for the `file_attachments` field,
+private Library access and the distinction from the existing annotated screenshot.
 
 | Route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?, file_attachments?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?, file_attachments?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 | `PATCH /{pin_id}/thread/messages/{message_id}` | `{text}` | `200 {pin, message}` |
 | `DELETE /{pin_id}/thread/messages/{message_id}` | — | `204`; delete the pin to remove the first note |
@@ -71,6 +73,7 @@ rules and opt-in same-origin ingress.
 | `DELETE /{pin_id}/thread/messages/{message_id}/annotation` | — | `204`; screenshot removed, message retained |
 
 Every message has `{id, text, created_at, edited_at, is_solution, author_id, attachments, annotation}`.
+Messages with private originals also return `file_attachments`.
 `author_id` is the verified editor or key owner's stable user ID (`GET /api/v1/auth/session`
 returns `user_id`); it is `null` for unknown historical authors. Editing text does not change
 authorship. Timestamps are Unix milliseconds; the original time of a migrated first note is
