@@ -11,8 +11,10 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
+import { createEditorStore } from "@camera-path/store";
 import { afterEach, expect, it, vi } from "vitest";
 import { connectPendingScenePreview } from "./connect-pending-scene-preview";
+import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
 import { readPendingSceneAssets } from "./read-pending-scene-assets";
 
 vi.mock("@camera-path/api/client/generated/client", () => ({
@@ -25,6 +27,7 @@ vi.mock("./read-pending-scene-assets", () => ({
 }));
 
 afterEach(() => vi.resetAllMocks());
+const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
 
 function setup() {
   const client = new QueryClient();
@@ -71,7 +74,7 @@ function setup() {
           operations: [
             {
               op: "create_model",
-              object_id: "new",
+              object_id: objectId,
               data: {
                 name: "mesh",
                 asset: { asset_id: "asset", file_id: "file" },
@@ -96,32 +99,35 @@ function setup() {
       ],
     ]);
   metadata.mockResolvedValue(assets("/signed-1"));
-  let eligible: number | undefined;
-  const publish = vi.fn((_base, discovered: PendingCommentSceneDiffs) => {
-    eligible = discovered.proposals[0]?.revision;
-    return true;
-  });
-  const clear = vi.fn(() => {
-    eligible = undefined;
-  });
+  const store = createEditorStore();
+  const selection = { kind: "comment", id: "pin" } as const;
+  store.setState({ mobilePointSelection: selection });
+  const actions = createPendingScenePreviewActions(
+    store,
+    () => base,
+    (id) => id === selection.id,
+    () => (access.isCurrent() ? access : undefined),
+  );
+  const publish = vi.spyOn(actions, "providePendingScenePreview");
+  const clear = vi.spyOn(actions, "clearPendingScenePreview");
   const stop = connectPendingScenePreview(
     "project",
     client,
     access,
     () => base,
-    {
-      providePendingScenePreview: publish,
-      clearPendingScenePreview: clear,
-      hasFailedPendingSceneAssets: () => false,
-    },
+    actions,
   );
+  const preview = () => store.getState().pendingScenePreview!;
   return {
     publish,
     clear,
     metadata,
     discovery,
     assets,
-    eligible: () => eligible,
+    eligible: () => preview()?.status.get("pin")?.revision,
+    preview,
+    selection,
+    actions,
     replace: (value: number) => {
       revision = value;
     },
@@ -173,6 +179,11 @@ it("does not reset confirmation for a signed URL refresh, including focus and in
   const h = setup();
   try {
     await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const confirmed = h.preview().presentation;
+    h.actions.recordPendingSceneFrame(confirmed, true);
+    const reviewedPair = () =>
+      h.actions.getPendingReviewedPair(confirmed, h.selection);
+    expect(reviewedPair()).toMatchObject({ pinId: "pin", revision: 1 });
     h.metadata.mockResolvedValue(h.assets("/signed-2"));
     window.dispatchEvent(new Event("focus"));
     await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(4));
@@ -184,9 +195,102 @@ it("does not reset confirmation for a signed URL refresh, including focus and in
     await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(6));
     expect(h.publish).toHaveBeenCalledOnce();
     expect(h.clear).not.toHaveBeenCalled();
+    expect(h.preview().presentation).toBe(confirmed);
+    expect(h.preview().rendered).toBe(true);
+    expect(
+      confirmed.objects.find(({ id }) => id === objectId)?.download_url,
+    ).toBe("/signed-1");
+    expect(
+      h.actions
+        .readPendingSceneRenderObjects(confirmed)
+        .find(({ id }) => id === objectId),
+    ).toMatchObject({
+      library_asset_id: "asset",
+      library_asset_file_id: "file",
+      download_url: "/signed-3",
+    });
+    expect(
+      reviewedPair()?.objects.find(({ id }) => id === objectId),
+    ).toMatchObject({
+      library_asset_id: "asset",
+      library_asset_file_id: "file",
+      download_url: "/signed-3",
+    });
     h.metadata.mockResolvedValue(h.assets("/signed-4", "different-file"));
     await h.invalidate();
     await vi.waitFor(() => expect(h.publish).toHaveBeenCalledTimes(2));
+    expect(reviewedPair()).toBeNull();
+    expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict");
+  } finally {
+    h.stop();
+  }
+});
+
+it.each(["polling", "pin invalidation"])(
+  "recovers an expired asset lease via %s without waiting for focus",
+  async (source) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const h = setup();
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const { presentation } = h.preview();
+      const expired = presentation.objects.find(({ id }) => id === objectId)!;
+      h.actions.failPendingSceneAsset(presentation, expired);
+      const failed = h.preview();
+      expect(failed.status.get("pin")?.state).toBe("canonical-conflict");
+
+      const refresh = async (count: number) => {
+        if (source === "polling") await vi.advanceTimersByTimeAsync(20_000);
+        else await h.invalidate();
+        await vi.waitFor(() =>
+          expect(h.discovery).toHaveBeenCalledTimes(count),
+        );
+      };
+      await refresh(4);
+      expect(h.preview()).toBe(failed); // Do not retry the same expired URL.
+
+      h.metadata.mockResolvedValue(h.assets("/signed-2"));
+      await refresh(6);
+      expect(h.preview().status.get("pin")?.state).toBe("included");
+      expect(
+        h.preview().presentation.objects.find(({ id }) => id === objectId),
+      ).toMatchObject({
+        library_asset_file_id: "file",
+        download_url: "/signed-2",
+      });
+      expect(h.preview().rendered).toBe(false);
+      const recovered = h.preview().presentation;
+      h.actions.recordPendingSceneFrame(recovered, true);
+      await refresh(8);
+      expect(h.preview().presentation).toBe(recovered);
+      expect(h.preview().rendered).toBe(true);
+    } finally {
+      h.stop();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("does not mistake a newer cached lease for the one that failed in flight", async () => {
+  const h = setup();
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const { presentation } = h.preview();
+    const expired = presentation.objects.find(({ id }) => id === objectId)!;
+    h.metadata.mockResolvedValue(h.assets("/signed-2"));
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(4));
+    expect(h.preview().presentation).toBe(presentation);
+    h.actions.failPendingSceneAsset(presentation, expired);
+    expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict");
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    expect(
+      h.preview().presentation.objects.find(({ id }) => id === objectId)
+        ?.download_url,
+    ).toBe("/signed-2");
   } finally {
     h.stop();
   }

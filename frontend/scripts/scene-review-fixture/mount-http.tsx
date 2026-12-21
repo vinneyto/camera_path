@@ -7,6 +7,7 @@ import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { getListCommentPinsQueryKey } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
@@ -35,6 +36,10 @@ Object.assign(window, {
   readReviewSession: () => client.getQueryData(editorSessionQueryKey),
   refreshReviewSession: () =>
     client.invalidateQueries({ queryKey: editorSessionQueryKey, exact: true }),
+  refreshReviewPins: () =>
+    client.invalidateQueries({
+      queryKey: getListCommentPinsQueryKey(projectId),
+    }),
 });
 
 function FrameProbe() {

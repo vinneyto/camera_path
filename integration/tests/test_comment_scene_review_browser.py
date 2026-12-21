@@ -176,6 +176,7 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "prefix": prefix,
                 "model": model["id"],
                 "asset": skybox["id"],
+                "meshAsset": mesh["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
                 "originalMeshPath": urlsplit(original_mesh["files"][0]["download_url"]).path,
                 "meshId": mesh_id,

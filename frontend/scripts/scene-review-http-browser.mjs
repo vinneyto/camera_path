@@ -17,6 +17,7 @@ const {
   prefix,
   model,
   asset,
+  meshAsset,
   meshPath,
   originalMeshPath,
   meshId,
@@ -67,6 +68,11 @@ const deletes = [];
 const unexpectedWrites = [];
 const proposalReads = [];
 const errors = [];
+const meshReads = [];
+const assetPath = `/api/v1/library/${asset}`;
+const meshAssetPath = `/api/v1/library/${meshAsset}`;
+let issuedLease = 1;
+let minimumLease = 1;
 let stale = !mobile;
 let dropRequest = !mobile;
 let dropResponse = mobile;
@@ -118,11 +124,19 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     const { pathname: path } = url;
-    if (path === `/api/v1/library/${asset}`) {
+    if (path === assetPath) {
       assetRequested.resolve();
       await holdAsset.promise;
     }
-    if (path === meshPath) await holdMesh.promise;
+    if (path === meshPath) {
+      await holdMesh.promise;
+      if (!mobile) {
+        const lease = Number(url.searchParams.get("review_fixture_lease"));
+        meshReads.push(lease);
+        if (lease < minimumLease) return route.fulfill({ status: 403 });
+        url.searchParams.delete("review_fixture_lease");
+      }
+    }
     if (path === originalMeshPath && captureHold) {
       captureRequested.resolve();
       await captureHold.promise;
@@ -187,7 +201,18 @@ try {
       }
     }
     if (response.headers()["content-type"]?.startsWith("application/json")) {
-      const body = await response.text();
+      let body = await response.text();
+      if (!mobile && path === meshAssetPath && response.ok()) {
+        const metadata = JSON.parse(body);
+        const file = metadata.files.find(
+          ({ id }) => id === metadata.primary_file_id,
+        );
+        const leaseUrl = new URL(file.download_url, backend);
+        assert.equal(leaseUrl.pathname, meshPath);
+        leaseUrl.searchParams.set("review_fixture_lease", issuedLease);
+        file.download_url = leaseUrl.href;
+        body = JSON.stringify(metadata);
+      }
       return route.fulfill({
         response,
         body: body.replaceAll(`${backend}/`, "/"),
@@ -199,7 +224,7 @@ try {
   const query = new URLSearchParams({ project, model, mesh: meshId, renderer });
   const url = `${origin}/scripts/scene-review-fixture/http.html?${query}`;
   const frame = () => page.evaluate(() => window.readReviewFrame());
-  const expectFrame = (x, other, conflict) =>
+  const expectFrame = (x, other, conflict, options) =>
     page.waitForFunction(
       ({ x, other, conflict, otherModel, conflictModel }) => {
         const observed = window.readReviewFrame?.();
@@ -210,6 +235,7 @@ try {
         );
       },
       { x, other, conflict, otherModel, conflictModel },
+      options,
     );
   const interact = (locator) => (mobile ? locator.tap() : locator.click());
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -234,7 +260,7 @@ try {
 
   await page.goto(url, { waitUntil: "commit", timeout: 90000 });
   await page.bringToFront();
-  await expectFrame(0, false, false);
+  await expectFrame(0, false, false, { timeout: 45000 });
   await page.waitForFunction(() => window.readReviewFrame().meshReady);
   const canvas = await page.locator("canvas").elementHandle();
   assert.equal((await frame()).backend, renderer);
@@ -549,6 +575,64 @@ try {
   if (mobile) assert.equal(await apply.isDisabled(), true);
   holdMesh.resolve();
   await ready();
+  if (!mobile) {
+    async function renew(lease) {
+      issuedLease = lease;
+      let readLease = false;
+      const observed = page.waitForResponse((response) => {
+        const path = new URL(response.url()).pathname;
+        if (path === meshAssetPath) readLease = true;
+        return readLease && path === discovery;
+      });
+      await page.evaluate(() => window.refreshReviewPins());
+      assert.equal(await (await observed).finished(), null);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    const remount = () =>
+      page.evaluate(async () => {
+        await window.editor.capture();
+      });
+    await interact(apply);
+    await confirm.waitFor();
+    const beforeRenewal = [...meshReads];
+    assert.ok(beforeRenewal.length > 0);
+    assert.ok(beforeRenewal.every((lease) => lease === 1));
+    await renew(2);
+    assert.equal(await confirm.isVisible(), true);
+    assert.deepEqual(meshReads, beforeRenewal);
+    await page.keyboard.press("Escape");
+    await confirm.waitFor({ state: "hidden" });
+    minimumLease = 2;
+    const restored = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === meshPath,
+    );
+    await remount();
+    assert.equal(
+      new URL((await restored).url()).searchParams.get("review_fixture_lease"),
+      "2",
+    );
+    await ready();
+    assert.deepEqual(meshReads.slice(beforeRenewal.length), [2]);
+
+    minimumLease = 3;
+    await remount();
+    await primaryDot.waitFor();
+    assert.equal(await apply.isDisabled(), true);
+    const failed = [...meshReads];
+    assert.equal(failed.at(-1), 2);
+    await renew(2);
+    assert.deepEqual(meshReads, failed);
+    await renew(3);
+    await ready();
+    await primaryDot.waitFor({ state: "detached" });
+    assert.deepEqual(meshReads.slice(failed.length), [3]);
+    assert.deepEqual(attempts, []);
+    assert.deepEqual(unexpectedWrites, []);
+    minimumLease = 0;
+    console.log(
+      "desktop: same-file lease renewal kept confirmation, used the fresh URL on remount, and recovered from a 403 via pin invalidation with zero writes",
+    );
+  }
   const afterImage = await canvas.screenshot();
   const camera = (await frame()).camera;
   if (mobile) await interact(before);

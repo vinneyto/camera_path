@@ -63,6 +63,13 @@ export function SceneContents({
     () => undefined,
   );
   const { canEdit, userId } = useAuth();
+  const {
+    recordSceneReviewFrame,
+    invalidateSceneReviewFrame,
+    setSceneReviewNotice,
+    failPendingSceneAsset,
+    readPendingSceneRenderObjects,
+  } = useEditorActions();
   const virtual =
     canEdit &&
     !review &&
@@ -73,8 +80,17 @@ export function SceneContents({
       ? pending.presentation
       : undefined;
   const after = review?.after ?? virtual;
+  // Sample transport leases on entry/restoration, not on unrelated renders.
+  // A URL refresh must leave the current surface and reviewed stamp intact.
+  const virtualObjects = useMemo(
+    () => virtual && readPendingSceneRenderObjects(virtual),
+    [virtual, readPendingSceneRenderObjects],
+  );
   const renderObjects =
-    after?.objects ?? review?.snapshot?.base.objects ?? sceneObjects.data?.data;
+    virtualObjects ??
+    after?.objects ??
+    review?.snapshot?.base.objects ??
+    sceneObjects.data?.data;
   // Readiness belongs to this exact request and committed canonical snapshot,
   // never to retained framing bounds or the replaced preview asset's ID.
   const canonicalObjects = sceneObjects.data?.data;
@@ -92,12 +108,6 @@ export function SceneContents({
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
   useSceneReviewLifetime(canEdit, userId, depthSupported);
-  const {
-    recordSceneReviewFrame,
-    invalidateSceneReviewFrame,
-    setSceneReviewNotice,
-    failPendingSceneAsset,
-  } = useEditorActions();
   useLayoutEffect(() => {
     if (pixelRequest && pending)
       invalidateSceneReviewFrame(pending.presentation);

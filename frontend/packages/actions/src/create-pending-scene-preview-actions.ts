@@ -35,7 +35,7 @@ export function createPendingScenePreviewActions(
         assets: ReadonlyMap<string, LibraryAsset>;
         access: SceneApplyAccess;
         combined: CommentSceneComposition;
-        failedAsset: boolean;
+        failedAssets: readonly SceneObject[];
       }
     | undefined;
   const rejected = new Map<
@@ -67,6 +67,24 @@ export function createPendingScenePreviewActions(
     return (
       state.mobilePointSelection === selection ||
       readDesktopCommentSelection(state) === selection
+    );
+  }
+
+  function fileFor(
+    assets: ReadonlyMap<string, LibraryAsset>,
+    object: SceneObject,
+  ) {
+    const asset =
+      object.library_asset_id && assets.get(object.library_asset_id);
+    if (
+      !asset ||
+      asset.id !== object.library_asset_id ||
+      asset.status !== "ready"
+    )
+      return;
+    return asset.files.find(
+      ({ id, format }) =>
+        id === object.library_asset_file_id && format === object.format,
     );
   }
 
@@ -158,7 +176,7 @@ export function createPendingScenePreviewActions(
     discovery: PendingCommentSceneDiffs,
     assets: ReadonlyMap<string, LibraryAsset>,
     access: SceneApplyAccess,
-    failedAsset = false,
+    failedAssets: readonly SceneObject[] = [],
   ) {
     const canonical = readBase();
     if (
@@ -177,11 +195,23 @@ export function createPendingScenePreviewActions(
       rejected.delete(pin_id);
       return true;
     });
+    const usable = new Map(assets);
+    for (const failed of failedAssets) {
+      const asset =
+        failed.library_asset_id && usable.get(failed.library_asset_id);
+      if (asset)
+        usable.set(asset.id, {
+          ...asset,
+          files: asset.files.filter(
+            ({ id }) => id !== failed.library_asset_file_id,
+          ),
+        });
+    }
     const combined = composeCommentSceneDiffs(
       access.projectId,
       base.objects,
       proposals,
-      assets,
+      usable,
       { pinLinks: new Set(discovery.protected_object_ids) },
     );
     const status = new Map(combined.status);
@@ -200,7 +230,7 @@ export function createPendingScenePreviewActions(
       assets,
       access,
       combined: { ...combined, status },
-      failedAsset,
+      failedAssets,
     };
     publish(before);
     return true;
@@ -208,7 +238,43 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
-    hasFailedPendingSceneAssets: () => current()?.failedAsset === true,
+    renewPendingSceneAssets(
+      assets: ReadonlyMap<string, LibraryAsset>,
+      access: SceneApplyAccess,
+    ) {
+      const draft = current();
+      if (!draft || draft.access !== access) return false;
+      const stillFailed = draft.failedAssets.filter((failed) => {
+        const renewed = fileFor(assets, failed)?.download_url;
+        return !renewed || renewed === failed.download_url;
+      });
+      if (stillFailed.length !== draft.failedAssets.length)
+        return providePendingScenePreview(
+          draft.base,
+          draft.discovery,
+          assets,
+          access,
+          stillFailed,
+        );
+      // Transport-only changes do not publish or invalidate the reviewed frame.
+      draft.assets = assets;
+      return true;
+    },
+    readPendingSceneRenderObjects(presentation: ScenePresentation) {
+      const draft = snapshot;
+      if (
+        !draft ||
+        !draft.access.isCurrent() ||
+        store.getState().pendingScenePreview?.presentation !== presentation
+      )
+        return presentation.objects;
+      return presentation.objects.map((object) => {
+        const url = fileFor(draft.assets, object)?.download_url;
+        return url && url !== object.download_url
+          ? { ...object, download_url: url }
+          : object;
+      });
+    },
     clearPendingApplyConflicts() {
       rejected.clear();
     },
@@ -240,7 +306,7 @@ export function createPendingScenePreviewActions(
         draft.discovery,
         draft.assets,
         draft.access,
-        draft.failedAsset,
+        draft.failedAssets,
       );
     },
     checkPendingScenePreview(state = store.getState()) {
@@ -310,33 +376,26 @@ export function createPendingScenePreviewActions(
     ) {
       const draft = current();
       const preview = store.getState().pendingScenePreview;
-      const asset =
-        object.library_asset_id && draft?.assets.get(object.library_asset_id);
       if (
         !draft ||
         preview?.presentation !== presentation ||
-        !asset ||
-        !asset.files.some(({ id }) => id === object.library_asset_file_id) ||
         draft.base.objects.some(
-          ({ id, library_asset_file_id }) =>
-            id === object.id &&
-            library_asset_file_id === object.library_asset_file_id,
+          (saved) =>
+            saved.id === object.id &&
+            saved.library_asset_id === object.library_asset_id &&
+            saved.library_asset_file_id === object.library_asset_file_id &&
+            saved.format === object.format,
         )
       )
         return;
-      const assets = new Map(draft.assets);
-      assets.set(asset.id, {
-        ...asset,
-        files: asset.files.filter(
-          ({ id }) => id !== object.library_asset_file_id,
-        ),
-      });
+      if (!fileFor(draft.assets, object)) return;
       providePendingScenePreview(
         draft.base,
         draft.discovery,
-        assets,
+        draft.assets,
         draft.access,
-        true,
+        // Record the URL that failed, not metadata received while it was loading.
+        [...draft.failedAssets, object],
       );
     },
     getPendingReviewedPair,

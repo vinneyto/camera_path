@@ -19,12 +19,12 @@ export function connectPendingScenePreview(
   {
     providePendingScenePreview,
     clearPendingScenePreview,
-    hasFailedPendingSceneAssets,
+    renewPendingSceneAssets,
   }: Pick<
     ReturnType<typeof createPendingScenePreviewActions>,
     | "providePendingScenePreview"
     | "clearPendingScenePreview"
-    | "hasFailedPendingSceneAssets"
+    | "renewPendingSceneAssets"
   >,
 ) {
   const key = getListSceneObjectsQueryKey(projectId);
@@ -39,8 +39,6 @@ export function connectPendingScenePreview(
         assets: string;
       }
     | undefined;
-  let retryFailedAssets = false;
-
   function retire() {
     published = undefined;
     clearPendingScenePreview();
@@ -112,7 +110,7 @@ export function connectPendingScenePreview(
         samePendingSceneBase(published.base, base) &&
         published.discovery === identity &&
         published.assets === fingerprint &&
-        !(retryFailedAssets && hasFailedPendingSceneAssets())
+        renewPendingSceneAssets(assets, access)
       )
         return;
       if (providePendingScenePreview(base, discovery, assets, access)) {
@@ -121,7 +119,6 @@ export function connectPendingScenePreview(
           discovery: identity,
           assets: fingerprint,
         };
-        retryFailedAssets = false;
       }
     } catch {
       if (signal.aborted || !access.isCurrent()) return;
@@ -145,14 +142,8 @@ export function connectPendingScenePreview(
       refresh();
     }
   });
-  function recheck() {
-    // A real decode failure may need a fresh lease. Mere URL renewal must not
-    // replace a successfully rendered presentation or close its confirmation.
-    retryFailedAssets = hasFailedPendingSceneAssets();
-    refresh();
-  }
-  window.addEventListener("focus", recheck);
-  window.addEventListener("online", recheck);
+  window.addEventListener("focus", refresh);
+  window.addEventListener("online", refresh);
   // Proposal-only edits currently have no event. Bound the visible staleness
   // while focused; Apply separately checks the exact pin before sending.
   const interval = window.setInterval(() => {
@@ -164,7 +155,7 @@ export function connectPendingScenePreview(
     request?.abort();
     unsubscribe();
     window.clearInterval(interval);
-    window.removeEventListener("focus", recheck);
-    window.removeEventListener("online", recheck);
+    window.removeEventListener("focus", refresh);
+    window.removeEventListener("online", refresh);
   };
 }
