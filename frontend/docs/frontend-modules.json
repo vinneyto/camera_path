@@ -9,6 +9,7 @@
       "files": [
         "packages/actions/src/actions-provider.tsx",
         "packages/actions/src/append-chat-reference.ts",
+        "packages/actions/src/compose-comment-scene-diffs.ts",
         "packages/actions/src/create-comment-scene-apply.ts",
         "packages/actions/src/create-editor-actions.ts",
         "packages/actions/src/create-scene-review-actions.ts",
@@ -1406,6 +1407,12 @@
             "column": 1
           },
           "usages": [
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 46,
+              "column": 14,
+              "expression": "foldCommentSceneDiff"
+            },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
               "line": 125,
@@ -3017,6 +3024,36 @@
           ]
         },
         {
+          "name": "tryFold",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+            "line": 41,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 60,
+              "column": 24,
+              "expression": "tryFold"
+            },
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 70,
+              "column": 42,
+              "expression": "tryFold"
+            },
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 95,
+              "column": 25,
+              "expression": "tryFold"
+            }
+          ]
+        },
+        {
           "name": "unsubscribe",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -4436,7 +4473,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8050,
+            "line": 8051,
             "column": 1
           },
           "usages": [
@@ -4460,7 +4497,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12275,
+            "line": 12276,
             "column": 1
           },
           "usages": [
@@ -4478,7 +4515,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16803,
+            "line": 16940,
             "column": 1
           },
           "usages": [
@@ -4502,7 +4539,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8419,
+            "line": 8420,
             "column": 1
           },
           "usages": [
@@ -4526,7 +4563,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4374,
+            "line": 4375,
             "column": 1
           },
           "usages": [
@@ -4544,7 +4581,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5962,
+            "line": 5963,
             "column": 1
           },
           "usages": [
@@ -4562,7 +4599,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9535,
+            "line": 9536,
             "column": 1
           },
           "usages": [
@@ -4586,7 +4623,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9904,
+            "line": 9905,
             "column": 1
           },
           "usages": [
@@ -4610,7 +4647,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7043,
+            "line": 7044,
             "column": 1
           },
           "usages": [
@@ -4628,7 +4665,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14411,
+            "line": 14548,
             "column": 1
           },
           "usages": [
@@ -4652,7 +4689,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16672,
+            "line": 16809,
             "column": 1
           },
           "usages": [
@@ -4676,7 +4713,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7293,
+            "line": 7294,
             "column": 1
           },
           "usages": [
@@ -4700,7 +4737,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10998,
+            "line": 10999,
             "column": 1
           },
           "usages": [
@@ -4724,7 +4761,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11491,
+            "line": 11492,
             "column": 1
           },
           "usages": [
@@ -4742,7 +4779,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3987,
+            "line": 3988,
             "column": 1
           },
           "usages": [
@@ -4760,7 +4797,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5506,
+            "line": 5507,
             "column": 1
           },
           "usages": [
@@ -4778,7 +4815,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14171,
+            "line": 14308,
             "column": 1
           },
           "usages": [
@@ -4796,7 +4833,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6680,
+            "line": 6681,
             "column": 1
           },
           "usages": [
@@ -4820,7 +4857,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15161,
+            "line": 15298,
             "column": 1
           },
           "usages": [
@@ -4838,7 +4875,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15663,
+            "line": 15800,
             "column": 1
           },
           "usages": [
@@ -7924,7 +7961,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1634,
+            "line": 1635,
             "column": 1
           },
           "usages": [
@@ -7942,7 +7979,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 247,
+            "line": 248,
             "column": 1
           },
           "usages": [
@@ -9025,7 +9062,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7043,
+            "line": 7044,
             "column": 1
           },
           "usages": [
