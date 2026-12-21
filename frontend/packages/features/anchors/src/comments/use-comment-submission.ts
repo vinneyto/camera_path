@@ -53,13 +53,16 @@ export function useCommentSubmission<T extends Target>(
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there. Retired attempts retain only recovery text, not a replayable draft.
   const [attempt, setAttempt] = useState<CommentAttempt<T>>();
-  const [review, setReview] = useState<CommentAttempt<T>>();
+  const [recovered, setRecovered] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
   const [recoveryCopies, setRecoveryCopies] = useState<
     { id: string; text: string }[]
   >([]);
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
+  const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
+  // Hide the review controls while a fresh attempt owns the send UI.
+  const review = attempt ? undefined : recovered;
   const retiredDrafts = useRef(new WeakSet<T>());
   useLayoutEffect(
     () =>
@@ -92,7 +95,7 @@ export function useCommentSubmission<T extends Target>(
   ) {
     setScope({ owner, projectId, commentComposer });
     setAttempt(undefined);
-    setReview(undefined);
+    setRecovered(undefined);
     setDeletedPin(false);
     setRecoveryCopies([]);
   }
@@ -102,6 +105,7 @@ export function useCommentSubmission<T extends Target>(
     return () => {
       activeScope.current = null;
       current.current = undefined;
+      currentReview.current = undefined;
       conflict.current = undefined;
     };
   }, [scope]);
@@ -109,6 +113,11 @@ export function useCommentSubmission<T extends Target>(
   function track(next: CommentAttempt<T> | undefined) {
     current.current = next;
     setAttempt(next);
+  }
+
+  function trackReview(next: CommentAttempt<T> | undefined) {
+    currentReview.current = next;
+    setRecovered(next);
   }
 
   function targets(previous: CommentAttempt<T>, selection: T) {
@@ -216,7 +225,7 @@ export function useCommentSubmission<T extends Target>(
         track(undefined);
         if (revisionConflict) {
           const stale = { selection, submission, pending: false };
-          if (replay && selection.kind === "comment") setReview(stale);
+          if (replay && selection.kind === "comment") trackReview(stale);
           else conflict.current = stale;
           return "conflict";
         }
@@ -258,7 +267,7 @@ export function useCommentSubmission<T extends Target>(
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
       previous?.pending ||
-      review
+      currentReview.current
     )
       return "blocked";
     if (previous) {
@@ -356,30 +365,36 @@ export function useCommentSubmission<T extends Target>(
   async function sendReviewedReply(selection: T) {
     if (
       !review ||
+      currentReview.current !== review ||
       owner === null ||
+      activeScope.current !== scope ||
       current.current ||
       !targets(review, selection) ||
       review.submission.kind !== "append"
     )
       return;
+    if (!allowed()) return "blocked";
     // The exact receipt replay proved there was no write. Only this explicit
     // review can start a fresh submission, with a new UUID and a fresh ETag.
     const body = {
       ...review.submission.body,
       client_message_id: crypto.randomUUID(),
     };
-    setReview(undefined);
-    const result = await send(
-      review.selection,
-      { ...review.submission, body, serializedBody: JSON.stringify(body) },
-      false,
-    );
-    if (
-      ["conflict", "rejected", "invalid-files", "too-large"].includes(result)
-    ) {
+    const submission = {
+      ...review.submission,
+      body,
+      serializedBody: JSON.stringify(body),
+    };
+    const result = await send(review.selection, submission, false);
+    if (result === "conflict" && conflict.current?.submission === submission)
       conflict.current = undefined;
-      setReview(review);
-    }
+    // A blocked or rejected dispatch leaves the exact original for a fresh
+    // explicit action. An uncertain dispatch now owns its own receipt recovery.
+    if (
+      currentReview.current === review &&
+      (result === "saved" || result === "deleted" || result === "unconfirmed")
+    )
+      trackReview(undefined);
     return result;
   }
 
@@ -397,7 +412,14 @@ export function useCommentSubmission<T extends Target>(
         setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
     },
     dismissDeletedPin: () => setDeletedPin(false),
-    discardReview: () => setReview(undefined),
+    discardReview: () => {
+      if (
+        activeScope.current === scope &&
+        review &&
+        currentReview.current === review
+      )
+        trackReview(undefined);
+    },
     isReviewTarget: (selection: T) =>
       review !== undefined && targets(review, selection),
     sendReviewedReply,

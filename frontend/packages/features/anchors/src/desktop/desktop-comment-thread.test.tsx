@@ -5,6 +5,7 @@ import {
   EditorActionsProvider,
   useConvertSceneMarker,
 } from "@camera-path/actions";
+import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
 import {
   forgetProjectRevision,
   rememberProjectRevision,
@@ -572,6 +573,16 @@ function setup({
     open(id: string) {
       act(() => actions.selectSceneTarget({ target: { kind: "comment", id } }));
     },
+    connectSceneReview() {
+      act(() => actions.connectSceneReview(projectId, () => null));
+    },
+    reviewAndExit() {
+      const selection = readDesktopCommentSelection(store.getState());
+      if (selection?.kind !== "comment") throw Error("No selected comment");
+      const intent = actions.beginSceneReview(projectId, "desktop", selection);
+      if (!intent) throw Error("Scene review did not start");
+      actions.endSceneReview(intent);
+    },
     selectObject(id: string) {
       act(() => actions.selectObject({ id }));
     },
@@ -744,8 +755,16 @@ it("keeps a rejected draft and replays its reduced file set with exact bytes and
   ).toBe(true);
 });
 
-it("keeps an unsent stale reply on its original pin with its files and screenshot until explicit review", async () => {
+it.each(["retained", "queued", "discarded", "owner changed"] as const)(
+  "keeps recovered reply content until an explicit, allowed action (%s)",
+  checkRecoveredReply,
+);
+
+async function checkRecoveredReply(
+  fence: "retained" | "queued" | "discarded" | "owner changed",
+) {
   const test = setup({ capture: true });
+  test.connectSceneReview();
   const noop = () => undefined;
   const context = vi
     .spyOn(HTMLCanvasElement.prototype, "getContext")
@@ -775,7 +794,7 @@ it("keeps an unsent stale reply on its original pin with its files and screensho
       },
     });
     await screen.findByRole("button", { name: "Remove original.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -820,22 +839,84 @@ it("keeps an unsent stale reply on its original pin with its files and screensho
       await screen.findByRole("button", { name: "Reopen original comment" }),
     );
     await screen.findByText("Editor reply A");
-    const preview = screen.getByRole("img", {
-      name: "Recovered annotated screenshot",
-    });
-    expect(preview.getAttribute("src")).toBe("data:image/png;base64,AAAA");
-    expect(
-      screen.getByRole("list", { name: "Recovered files" }).textContent,
-    ).toBe("original.pdf");
-    expect(screen.getByText("An annotated reply for pin A")).toBeTruthy();
+    function expectRecoveredContent() {
+      expect(
+        screen
+          .getByRole("img", { name: "Recovered annotated screenshot" })
+          .getAttribute("src"),
+      ).toBe("data:image/png;base64,AAAA");
+      expect(
+        screen.getByRole("list", { name: "Recovered files" }).textContent,
+      ).toBe("original.pdf");
+      expect(screen.getByText("An annotated reply for pin A")).toBeTruthy();
+    }
+    expectRecoveredContent();
     expect(test.writes).toHaveLength(2);
-    const confirm = screen.getByRole("button", {
-      name: "Send recovered reply",
+    const confirm = () =>
+      screen.getByRole("button", { name: "Send recovered reply" });
+    const retained = confirm();
+    const cache = test.client.getMutationCache();
+    const before = cache.getAll().length;
+    const queued = fence === "queued" || fence === "owner changed";
+    act(() => {
+      if (fence === "discarded") {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Discard recovered reply" }),
+        );
+        fireEvent.click(retained);
+      } else {
+        if (queued) fireEvent.click(retained);
+        test.reviewAndExit();
+        if (fence === "owner changed") test.switchEditor("other-editor");
+        if (fence === "retained") fireEvent.click(retained);
+      }
     });
-    fireEvent.click(confirm);
-    fireEvent.click(confirm);
+    await act(async () => {});
+    expect(test.writes).toHaveLength(2);
+    const retired = cache.getAll().slice(before);
+    if (queued) {
+      expect(retired).toHaveLength(1);
+      expect(retired[0].state.error).toBeInstanceOf(SceneWriteRetiredError);
+    } else {
+      expect(retired).toHaveLength(0);
+    }
+
+    fireEvent.click(closeComment());
+    if (fence === "discarded" || fence === "owner changed") {
+      if (fence === "owner changed") test.switchEditor("editor-id");
+      test.open(pinA.id);
+      await screen.findByText("Editor reply A");
+      expect(
+        screen.queryByRole("region", { name: "Recovered reply" }),
+      ).toBeNull();
+      return;
+    }
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reopen original comment" }),
+    );
+    await screen.findByText("Editor reply A");
+    expectRecoveredContent();
+    expect(test.writes).toHaveLength(2);
+    const allowed = confirm();
+    expect(allowed).not.toBe(retained);
+    if (fence === "queued") test.fail("network");
+    fireEvent.click(allowed);
+    fireEvent.click(allowed);
+    if (fence === "queued") {
+      const retry = await screen.findByRole("button", {
+        name: "Retry original comment",
+      });
+      expect(test.writes).toHaveLength(3);
+      fireEvent.click(retry);
+      await waitFor(() => expect(test.writes).toHaveLength(4));
+      expect(test.writes[3]).toEqual(test.writes[2]);
+      expect(test.wireBodies[3]).toBe(test.wireBodies[2]);
+    }
     await screen.findByRole("link", { name: "Download original.pdf" });
-    expect(test.writes).toHaveLength(3);
+    expect(
+      screen.queryByRole("region", { name: "Recovered reply" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(fence === "queued" ? 4 : 3);
     const expected = test.writes[0];
     const confirmed = test.writes[2];
     expect(confirmed.url).toBe(expected.url);
@@ -861,7 +942,7 @@ it("keeps an unsent stale reply on its original pin with its files and screensho
     png.mockRestore();
     context.mockRestore();
   }
-});
+}
 
 it("counts the complete UTF-8 envelope, rejects oversize without a POST, and resets files on selection change", async () => {
   const test = setup();

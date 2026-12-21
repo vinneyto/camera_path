@@ -377,7 +377,9 @@ export function DesktopCommentThread({
                   onDiscard={submission.discardReview}
                 />
               )}
-              {(attempt || deletedPin || submission.recoveryCopies.length > 0) && (
+              {(attempt ||
+                deletedPin ||
+                submission.recoveryCopies.length > 0) && (
                 <CommentRecovery
                   submission={submission}
                   onRetry={() => void retryOriginal()}
