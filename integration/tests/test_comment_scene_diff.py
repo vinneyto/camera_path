@@ -195,6 +195,40 @@ def new_diff(project, **fields):
     return pin_thread(root.json()["pin"]["id"]) + "/scene-diff"
 
 
+def test_scene_diff_light_subtype_conflict_rolls_back_scene_and_draft(editor):
+    p = editor.project()
+    ambient = {"type": "ambient", "color": "#ffffff", "intensity": 0.5}
+    light = p.mutate("POST", "/scene-objects", 201, json={"light": ambient}).json()
+    diff = new_diff(p)
+    before = p.get("/scene-objects")
+    project_before = p.get()
+    create = add_model(str(uuid4()))
+    point = {"type": "point", "color": "#33ee77", "intensity": 1, "cast_shadow": True}
+    update = {"op": "update_light", "object_id": light["id"], "changes": {"light": point}}
+    saved = replace(editor, p, diff, create, update)
+    draft = saved.json()
+    assert draft["state"] == "draft" and draft["receipt"] is None
+    assert "etag" not in saved.headers
+
+    invalid = {**update, "changes": {"light": {**point, "intensity": -1}}}
+    editor.request(
+        "PUT", p.path + diff, 422,
+        json={"revision": draft["revision"], "operations": [create, invalid]},
+    )
+    conflict = editor.request(
+        "POST", p.path + diff + "/apply", 409,
+        headers={"If-Match": before.headers["etag"]}, json={"revision": draft["revision"]},
+    )
+    assert conflict.json()["detail"] == (
+        "Operation 2: Light settings must match the existing scene light type"
+    )
+    after = p.get("/scene-objects")
+    assert after.json() == before.json() == [light]
+    assert after.headers["etag"] == before.headers["etag"]
+    assert p.get().json() == project_before.json()
+    assert p.get(diff).json() == draft
+
+
 def test_scene_diff_model_swap_lights_and_supported_environment_setting(editor):
     p = editor.project()
     source = upload(editor, gaussian_ply((0, 0, 0), (1, 1, 1)))

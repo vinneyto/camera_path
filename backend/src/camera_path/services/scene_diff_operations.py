@@ -193,6 +193,12 @@ class SceneDiffExecutor:
             await remove_unreferenced_placement(session, self.repository, project_id, target.id)
         else:
             changes = op.model_dump(mode="json")["changes"]
+            if (
+                target.light is not None
+                and "light" in changes
+                and target.light["type"] != changes["light"]["type"]
+            ):
+                raise ReferenceConflictError("Light settings must match the existing scene light type")
             replacement = None
             if asset := changes.pop("asset", None):
                 if target.library_asset_id is None:

@@ -104,8 +104,10 @@ See the generated OpenAPI components for their typed fields and exact file refer
 
 Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
 strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,
-invalid dependency, or incompatible reference aborts the transaction. Apply commits the scene
-and receipt together. It returns `{revision, reviewed_scene_revision, applied_scene_revision}`
+invalid dependency, or incompatible reference aborts the transaction. An `update_light` whose
+settings do not match the saved light subtype returns `409` at Apply; a malformed light payload
+still returns `422` when saving the draft. Apply commits the scene and receipt together.
+It returns `{revision, reviewed_scene_revision, applied_scene_revision}`
 and the applied revision as `ETag`. The identical reviewed pair replays that receipt without
 a write; refetch the current canonical scene instead of treating the receipt ETag as current.
 Apply cannot be undone through this API and no longer retains the draft operations. It hides

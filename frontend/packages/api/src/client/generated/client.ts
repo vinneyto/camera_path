@@ -13185,7 +13185,7 @@ export const getReplaceCommentSceneDiffUrl = (projectId: string,
  */
 export const replaceCommentSceneDiff = async (projectId: string,
     pinId: string,
-    replaceCommentSceneDiffBody: ReplaceCommentSceneDiff, options?: Parameters<typeof orvalFetch>[1]): Promise<replaceCommentSceneDiffResponse> => {
+    replaceCommentSceneDiffBody: ReplaceCommentSceneDiff, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<replaceCommentSceneDiffResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -13201,7 +13201,7 @@ export const replaceCommentSceneDiff = async (projectId: string,
     }
     return headers;
   };
-return orvalFetch<replaceCommentSceneDiffResponse>(getReplaceCommentSceneDiffUrl(projectId,pinId),
+return orvalFetchWithReviewedRevision<replaceCommentSceneDiffResponse>(getReplaceCommentSceneDiffUrl(projectId,pinId),
   {
     ...options,
     method: 'PUT',
@@ -13217,7 +13217,7 @@ return orvalFetch<replaceCommentSceneDiffResponse>(getReplaceCommentSceneDiffUrl
 export const getReplaceCommentSceneDiffMutationKey = () => ['replaceCommentSceneDiff'] as const;
 
 export const getReplaceCommentSceneDiffMutationOptions = <TError = void | ErrorResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
 ): UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext> => {
 
 const mutationKey = getReplaceCommentSceneDiffMutationKey();
@@ -13252,7 +13252,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Replace a comment thread's scene diff
  */
 export const useReplaceCommentSceneDiff = <TError = void | ErrorResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof replaceCommentSceneDiff>>,
         TError,
@@ -13326,7 +13326,7 @@ export const getApplyCommentSceneDiffUrl = (projectId: string,
  */
 export const applyCommentSceneDiff = async (projectId: string,
     pinId: string,
-    applyCommentSceneDiffBody: ApplyCommentSceneDiff, options?: Parameters<typeof orvalFetch>[1]): Promise<applyCommentSceneDiffResponse> => {
+    applyCommentSceneDiffBody: ApplyCommentSceneDiff, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<applyCommentSceneDiffResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -13342,7 +13342,7 @@ export const applyCommentSceneDiff = async (projectId: string,
     }
     return headers;
   };
-return orvalFetch<applyCommentSceneDiffResponse>(getApplyCommentSceneDiffUrl(projectId,pinId),
+return orvalFetchWithReviewedRevision<applyCommentSceneDiffResponse>(getApplyCommentSceneDiffUrl(projectId,pinId),
   {
     ...options,
     method: 'POST',
@@ -13358,7 +13358,7 @@ return orvalFetch<applyCommentSceneDiffResponse>(getApplyCommentSceneDiffUrl(pro
 export const getApplyCommentSceneDiffMutationKey = () => ['applyCommentSceneDiff'] as const;
 
 export const getApplyCommentSceneDiffMutationOptions = <TError = void | ErrorResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
 ): UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext> => {
 
 const mutationKey = getApplyCommentSceneDiffMutationKey();
@@ -13393,7 +13393,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * @summary Apply the reviewed comment scene diff as an editor
  */
 export const useApplyCommentSceneDiff = <TError = void | ErrorResponse,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof applyCommentSceneDiff>>,
         TError,

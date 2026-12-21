@@ -55,8 +55,8 @@ export function orvalFetchWithReviewedRevision<T>(
   url: string,
   options: RequestInit,
 ): Promise<T> {
-  // An outcome belongs to the reviewed turn, not the latest background read.
-  // Leave the caller's If-Match unchanged; the API rejects a missing header.
+  // Preserve the caller's If-Match for reviewed writes. Proposal-only writes
+  // omit it and carry their own proposal revision in the body.
   return fetchResource<T>(url, options, false);
 }
 
