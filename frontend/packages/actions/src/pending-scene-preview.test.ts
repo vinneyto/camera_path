@@ -77,6 +77,38 @@ it("composes before selection, compares just the selected proposal, and rejects 
     "a",
     "b",
   ]);
+  const compatible = drafts.filter(({ pin_id }) => pin_id !== "conflict");
+  const publish = (proposals: CommentSceneProposal[]) =>
+    actions.providePendingScenePreview(
+      base,
+      { scene_revision: 7, proposals, protected_object_ids: [] },
+      new Map(),
+      access,
+    );
+  publish(compatible);
+  actions.selectMobilePoint(selection);
+  actions.recordSceneReviewFrame(preview().presentation, true);
+  const pair = actions.getPendingReviewedPair(
+    preview().presentation,
+    selection,
+  )!;
+  expect(pair.objects.map(({ name }) => name)).toEqual(["a"]);
+  actions.recordPendingApplyConflict(pair, "Rejected by the server");
+  publish(compatible);
+  expect(preview().status.get("a")).toMatchObject({
+    state: "canonical-conflict",
+    reason: "Rejected by the server",
+  });
+  expect(preview().presentation.objects.map(({ name }) => name)).toEqual(["b"]);
+  publish(
+    compatible.map((draft) =>
+      draft.pin_id === "a" ? { ...draft, revision: 2 } : draft,
+    ),
+  );
+  expect(preview().status.get("a")).toMatchObject({
+    state: "included",
+    revision: 2,
+  });
   client.setQueryData(editorSessionQueryKey, {
     user_id: "another",
     username: "another",

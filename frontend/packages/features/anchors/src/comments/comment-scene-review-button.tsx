@@ -1,9 +1,9 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
-import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import {
   useCameraState,
   useEditorTool,
+  usePendingScenePreview,
   usePlaybackState,
   useSceneReviewNotice,
 } from "@camera-path/store";
@@ -69,7 +69,7 @@ export function CommentSceneReviewButton({
           />
         </div>
       )}
-      {conflict && (
+      {conflict && !rejection?.conflict && (
         <p role="status" className="w-full text-xs text-destructive">
           <strong>Conflict:</strong> {conflict}
         </p>

@@ -96,7 +96,11 @@ def test_scene_review_browser_http(editor, layout, capture):
                 {
                     "op": "create_model",
                     "object_id": other_model,
-                    "data": {"name": "Other cube", "primitive": {"type": "cube"}, "position": [-1, 0, 0]},
+                    "data": {
+                        "name": "Other cube",
+                        "primitive": {"type": "cube"},
+                        "position": [-1, 0, 0],
+                    },
                 },
             ],
         },
@@ -105,7 +109,11 @@ def test_scene_review_browser_http(editor, layout, capture):
     prefix = {
         "op": "create_model",
         "object_id": prefix_model,
-        "data": {"name": "Conflict prefix", "primitive": {"type": "cube"}, "position": [0, -0.5, 0]},
+        "data": {
+            "name": "Conflict prefix",
+            "primitive": {"type": "cube"},
+            "position": [0, -0.5, 0],
+        },
     }
     conflict_draft = editor.request(
         "PUT",
@@ -121,7 +129,7 @@ def test_scene_review_browser_http(editor, layout, capture):
                         "asset_id": bad_skybox["id"],
                         "file_id": bad_skybox["primary_file_id"],
                     },
-                }
+                },
             ],
         },
     ).json()

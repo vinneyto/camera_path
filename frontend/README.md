@@ -19,6 +19,22 @@ providers, the full feature/slot map and review entrypoints.
 - `trajectory-math` contains pure geometry and motion functions; `scene-runtime` contains renderer
   adapters and neutral viewport services; `ui-kit` contains shared UI and theme.
 
+## Pending scene changes from comments
+
+Editors see **After** by default: compatible pending proposals are composed in
+pin-ID order. This changes rendering, not the saved scene. Each proposal is
+included or skipped as a whole; a skipped proposal shows **Conflict** in its
+thread and a red dot on its pin. Guests never fetch pending proposals.
+
+Open a saved pin to compare just that pin's change. **Before** removes only its
+contribution from the compatible set; closing the thread restores **After**.
+Ordinary geometry tools and comment screenshots use the saved scene. **Apply**
+in the thread saves only that pin's reviewed change and keeps the thread and
+files. It requires fresh matching scene/proposal revisions and a rendered After
+with ready assets. If its result cannot be verified, **Retry refresh** only
+reads the result. The header trash button deletes the thread and its pending
+proposal, not any saved scene changes.
+
 ## Comment annotations
 
 The **Screenshot** camera button in the comment composer freezes the next rendered

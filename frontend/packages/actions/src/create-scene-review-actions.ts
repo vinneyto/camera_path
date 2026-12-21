@@ -118,6 +118,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
           pending.clearPendingScenePreview();
+          pending.clearPendingApplyConflicts();
           apply.setEditor(undefined);
         },
       };
@@ -130,6 +131,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
         pending.clearPendingScenePreview();
+        pending.clearPendingApplyConflicts();
         stamp = next ? new AbortController() : undefined;
         const signal = stamp?.signal;
         lease.access =
@@ -317,6 +319,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         access,
         () => !!pending.getPendingReviewedPair(presentation, selection),
       );
+      const notice = store.getState().sceneReviewNotice;
+      if (access.isCurrent() && notice?.pinId === pair.pinId && notice.conflict)
+        pending.recordPendingApplyConflict(pair, notice.text);
     },
     reportPendingApplyCheck(pinId: string, text: string, conflict: boolean) {
       if (!apply.isBlocked())

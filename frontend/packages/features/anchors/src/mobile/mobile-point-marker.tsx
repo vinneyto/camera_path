@@ -1,9 +1,11 @@
 "use client";
 
 import { useEditorActions } from "@camera-path/actions";
-import { useSceneInteraction } from "@camera-path/store";
+import {
+  usePendingScenePreview,
+  useSceneInteraction,
+} from "@camera-path/store";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { Html } from "@react-three/drei";
 import { MapPin } from "lucide-react";
 import { useEffect, useId, type PointerEvent } from "react";

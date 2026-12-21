@@ -37,9 +37,12 @@ export function connectPendingScenePreview(
       queued = false;
       if (disposed || !access.isCurrent()) return;
       request?.abort();
-      request = new AbortController();
-      const signal = AbortSignal.any([request.signal, access.signal]);
-      void load(signal);
+      const active = new AbortController();
+      request = active;
+      const signal = AbortSignal.any([active.signal, access.signal]);
+      void load(signal).finally(() => {
+        if (request === active) request = undefined;
+      });
     });
   }
 
@@ -71,7 +74,7 @@ export function connectPendingScenePreview(
       // Proposal updates do not advance the scene revision. A held asset read
       // must not publish the earlier proposal revision after a replacement.
       if (
-        assets.size &&
+        discovery.proposals.length &&
         JSON.stringify(await discover()) !== JSON.stringify(discovery)
       ) {
         clearPendingScenePreview();
@@ -98,27 +101,34 @@ export function connectPendingScenePreview(
     }
   }
 
-  let etag = readBase()?.etag;
+  let canonical = readBase();
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
-    const next = readBase()?.etag;
+    const next = readBase();
     // Pin invalidation is also the existing comment-event/reconnect path.
     if (
-      next !== etag ||
+      next?.etag !== canonical?.etag ||
+      next?.objects !== canonical?.objects ||
       (event.query.queryKey[0] === pinsKey[0] &&
         event.action.type === "invalidate")
     ) {
-      etag = next;
+      canonical = next;
       published = undefined;
       refresh();
     }
   });
-  window.addEventListener("focus", refresh);
-  window.addEventListener("online", refresh);
+  function recheck() {
+    // Let an explicit visit/reconnect retry a file that failed to decode for
+    // this same proposal revision, even if its metadata has not changed.
+    published = undefined;
+    refresh();
+  }
+  window.addEventListener("focus", recheck);
+  window.addEventListener("online", recheck);
   // Proposal-only edits currently have no event. Bound the visible staleness
   // while focused; Apply separately checks the exact pin before sending.
   const interval = window.setInterval(() => {
-    if (document.visibilityState === "visible") refresh();
+    if (!request && document.visibilityState === "visible") refresh();
   }, 20_000);
   refresh();
   return () => {
@@ -126,7 +136,7 @@ export function connectPendingScenePreview(
     request?.abort();
     unsubscribe();
     window.clearInterval(interval);
-    window.removeEventListener("focus", refresh);
-    window.removeEventListener("online", refresh);
+    window.removeEventListener("focus", recheck);
+    window.removeEventListener("online", recheck);
   };
 }

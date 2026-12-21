@@ -42,6 +42,10 @@ The fixture proxy only forwards to that loopback server and can hold a real GET,
 drop a request before forwarding, or discard a committed Apply response. This is
 not a Next proxy or physical mobile device test.
 
+The browser runner uses Playwright 1.58.2 and Chromium revision 1217 from the
+frontend lockfile. Install frontend dependencies with `npm ci`; use `uv sync
+--locked` for the Python projects (or the worktree's already locked environments).
+
 Desktop tests an intervening real scene write and a `409` on the exact stale
 pair. It then drops the next Apply before forwarding, verifies the unchanged
 pair stays fenced, and advances the canonical revision through independent HTTP.
@@ -52,17 +56,21 @@ returns 401 on receipt readback. The fixture restores a separately signed-in
 session for the same editor without remounting. Only an explicit GET-only
 refresh reconciles the receipt; no second Apply is sent.
 
-Both verify live Before/After pixels on one canvas, a held Library read and GLB
-decode, untouched canonical data before confirmation, and independent scene,
-pin-list, exact proposal and attachment readback. Desktop also verifies that a
-ready but square PNG cannot be applied, and the guest sees only the normal pin.
+Both verify two compatible drafts render by default, a square PNG causes the
+whole third draft (including its valid prefix) to be skipped, and replacing that
+draft at the same scene revision removes its conflict indicator. They verify
+per-pin Before/After on one canvas, held Library metadata and GLB bytes, no
+automatic writes, and header deletion of a pending proposal after Apply. Reload
+and independent scene, pin-list, exact proposal and attachment reads check the
+result. The desktop guest does not fetch or render private draft data.
 
 ## Reviewed revision boundary
 
-- Start the intent before reads, then provide the already-derived scene with
-  the exact canonical scene array and quoted project ETag. Cancel on a changed
-  proposal revision even if the scene ETag is unchanged. Proposal GET/PUT has
-  no project ETag; its integer `revision` must never advance the project cache.
+- Pair discovery with the exact canonical scene array and quoted project ETag
+  before providing an overlay. Invalidate the presentation on a changed proposal
+  revision even when the scene ETag is unchanged. Proposal GET/PUT has no project
+  ETag; its integer `revision` must never advance the project cache. The older
+  injected viewport fixture separately exercises explicit review-intent fencing.
 - At Apply, carry the reviewed project ETag in `If-Match` via the reviewed
   revision transport and the reviewed proposal integer in `{ revision }`.
   Neither the latest observed project revision nor a new proposal read can

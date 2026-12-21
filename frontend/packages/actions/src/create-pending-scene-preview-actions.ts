@@ -36,6 +36,10 @@ export function createPendingScenePreviewActions(
         combined: CommentSceneComposition;
       }
     | undefined;
+  const rejected = new Map<
+    string,
+    { etag: string; revision: number; reason: string }
+  >();
 
   function clearPendingScenePreview() {
     snapshot = undefined;
@@ -70,7 +74,9 @@ export function createPendingScenePreviewActions(
       ? composeCommentSceneDiffs(
           access.projectId,
           base.objects,
-          discovery.proposals,
+          discovery.proposals.filter(
+            ({ pin_id }) => status.get(pin_id)?.state === "included",
+          ),
           assets,
           {
             beforePinId: effectiveBefore.id,
@@ -145,20 +151,70 @@ export function createPendingScenePreviewActions(
     )
       return false;
     const before = store.getState().pendingScenePreview?.before ?? null;
+    const proposals = discovery.proposals.filter(({ pin_id, revision }) => {
+      const conflict = rejected.get(pin_id);
+      if (!conflict) return true;
+      if (conflict.etag === base.etag && conflict.revision === revision)
+        return false;
+      rejected.delete(pin_id);
+      return true;
+    });
     const combined = composeCommentSceneDiffs(
       access.projectId,
       base.objects,
-      discovery.proposals,
+      proposals,
       assets,
       { pinLinks: new Set(discovery.protected_object_ids) },
     );
-    snapshot = { base, discovery, assets, access, combined };
+    const status = new Map(combined.status);
+    for (const { pin_id, revision } of discovery.proposals) {
+      const conflict = rejected.get(pin_id);
+      if (conflict)
+        status.set(pin_id, {
+          state: "canonical-conflict",
+          revision,
+          reason: conflict.reason,
+        });
+    }
+    snapshot = {
+      base,
+      discovery,
+      assets,
+      access,
+      combined: { ...combined, status },
+    };
     publish(before);
     return true;
   }
 
   return {
     clearPendingScenePreview,
+    clearPendingApplyConflicts() {
+      rejected.clear();
+    },
+    recordPendingApplyConflict(pair: ReviewedScenePair, reason: string) {
+      const draft = current();
+      if (
+        !draft ||
+        draft.base.etag !== pair.etag ||
+        !draft.discovery.proposals.some(
+          ({ pin_id, revision }) =>
+            pin_id === pair.pinId && revision === pair.revision,
+        )
+      )
+        return;
+      rejected.set(pair.pinId, {
+        etag: pair.etag,
+        revision: pair.revision,
+        reason,
+      });
+      providePendingScenePreview(
+        draft.base,
+        draft.discovery,
+        draft.assets,
+        draft.access,
+      );
+    },
     checkPendingScenePreview(state = store.getState()) {
       const preview = state.pendingScenePreview;
       if (!preview) return;
