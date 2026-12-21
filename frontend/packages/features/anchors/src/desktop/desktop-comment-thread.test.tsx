@@ -5,11 +5,14 @@ import {
   EditorActionsProvider,
   useConvertSceneMarker,
 } from "@camera-path/actions";
+import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
+import { useGetProject } from "@camera-path/api/client/generated/client";
 import {
   forgetProjectRevision,
   rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
@@ -48,6 +51,7 @@ import { PerspectiveCamera, Vector3 } from "three";
 import { readSceneFrameMetadata } from "@camera-path/scene-runtime/viewport/read-scene-frame-metadata";
 import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
 import { afterEach, expect, it, vi } from "vitest";
+import { MobilePointOverlay } from "../mobile/mobile-point-overlay";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
 const identity = vi.hoisted(() => ({
@@ -111,6 +115,7 @@ class TestEventSource extends EventTarget {
 
 function Scene({
   observePins,
+  observeProject,
   capture,
   captureGate,
   capturedMarkerX,
@@ -119,6 +124,7 @@ function Scene({
   poseX,
 }: {
   observePins: boolean;
+  observeProject: boolean;
   capture: boolean;
   captureGate?: Promise<void>;
   capturedMarkerX?: number;
@@ -127,6 +133,7 @@ function Scene({
   poseX: number;
 }) {
   useProjectUpdates(projectId, true);
+  useGetProject(projectId, { query: { enabled: observeProject } });
   const frame = useDesktopCommentFrame();
   const { frameCapture, commentComposer } = useViewportServices();
   const selection = useDesktopCommentSelection();
@@ -240,12 +247,14 @@ function Scene({
       {pins.data?.status === 200 &&
         pins.data.data.map(({ id }) => <span key={id}>Scene marker {id}</span>)}
       <DesktopCommentOverlay />
+      {identity.mobile && <MobilePointOverlay />}
     </>
   );
 }
 
 function setup({
   observePins = false,
+  observeProject = false,
   capture = false,
   captureGate = undefined as Promise<void> | undefined,
   capturedMarkerX = undefined as number | undefined,
@@ -328,6 +337,7 @@ function setup({
             : json([...threads.values()].map(({ pin }) => pin));
         }
         if (input === root) return json({ id: projectId, revision });
+        if (input === `${root}/scene-objects`) return json([]);
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         if (pinId && threads.has(pinId)) {
           const held = heldThreadSnapshots.get(pinId);
@@ -490,6 +500,13 @@ function setup({
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  function sessionFor(id: string, username = `${id}@example.test`) {
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: id,
+      username,
+    });
+  }
+  sessionFor(identity.userId);
   testClients.push(client);
   const store = createEditorStore();
   const actions = createEditorActions(store);
@@ -501,6 +518,7 @@ function setup({
             <ViewportProvider>
               <Scene
                 observePins={observePins}
+                observeProject={observeProject}
                 capture={capture}
                 captureGate={captureGate}
                 capturedMarkerX={capturedMarkerX}
@@ -517,6 +535,16 @@ function setup({
   const mounted = render(view());
   return {
     client,
+    sessionFor,
+    holdDispatch() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const cache = client.getMutationCache();
+      cache.config.onMutate = () => promise;
+      return async () => {
+        delete cache.config.onMutate;
+        await act(async () => resolve());
+      };
+    },
     deletes,
     reads,
     store,
@@ -588,6 +616,14 @@ function setup({
     },
     create(browserDraft?: string) {
       act(() => {
+        if (identity.mobile) {
+          actions.selectMobilePoint({
+            kind: "surface",
+            modelId: "instance-a",
+            hit: { position: [3, 4, 5], normal: [0, 1, 0] },
+          });
+          return;
+        }
         actions.setActiveTool("comment");
         actions.selectDesktopComment({
           kind: "surface",
@@ -607,6 +643,7 @@ function setup({
       mounted.rerender(view());
     },
     switchEditor(id: string) {
+      sessionFor(id);
       identity.userId = id;
       mounted.rerender(view());
     },
@@ -755,35 +792,26 @@ it("keeps a rejected draft and replays its reduced file set with exact bytes and
   ).toBe(true);
 });
 
-it.each(["retained", "queued", "discarded", "owner changed"] as const)(
+const replyFences = [
+  "retained",
+  "queued",
+  "discarded",
+  "editor changed",
+  "editor returned",
+  "session metadata changed",
+] as const;
+it.each(replyFences)(
   "keeps recovered reply content until an explicit, allowed action (%s)",
   checkRecoveredReply,
 );
 
-async function checkRecoveredReply(
-  fence: "retained" | "queued" | "discarded" | "owner changed",
-) {
+async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
   const test = setup({ capture: true });
-  test.connectSceneReview();
-  const noop = () => undefined;
-  const context = vi
-    .spyOn(HTMLCanvasElement.prototype, "getContext")
-    .mockImplementation(function (this: HTMLCanvasElement) {
-      return {
-        canvas: this,
-        clearRect: noop,
-        drawImage: noop,
-        save: noop,
-        restore: noop,
-        setTransform: noop,
-        beginPath: noop,
-        arc: noop,
-        fill: noop,
-      } as unknown as CanvasRenderingContext2D;
-    });
-  const png = vi
-    .spyOn(HTMLCanvasElement.prototype, "toDataURL")
-    .mockReturnValue("data:image/png;base64,AAAA");
+  const identityFence =
+    fence === "editor changed" || fence === "editor returned";
+  const sessionFence = identityFence || fence === "session metadata changed";
+  if (!sessionFence) test.connectSceneReview();
+  const restoreScreenshot = mockScreenshot();
   try {
     test.open(pinA.id);
     await screen.findByText("Editor reply A");
@@ -857,38 +885,66 @@ async function checkRecoveredReply(
     const retained = confirm();
     const cache = test.client.getMutationCache();
     const before = cache.getAll().length;
-    const queued = fence === "queued" || fence === "owner changed";
-    act(() => {
-      if (fence === "discarded") {
-        fireEvent.click(
-          screen.getByRole("button", { name: "Discard recovered reply" }),
-        );
-        fireEvent.click(retained);
-      } else {
-        if (queued) fireEvent.click(retained);
-        test.reviewAndExit();
-        if (fence === "owner changed") test.switchEditor("other-editor");
-        if (fence === "retained") fireEvent.click(retained);
-      }
-    });
+    const queued = fence === "queued" || sessionFence;
+    if (sessionFence) {
+      const release = test.holdDispatch();
+      fireEvent.click(retained);
+      await waitFor(() => expect(cache.getAll().slice(before)).toHaveLength(1));
+      expect(test.writes).toHaveLength(2);
+      const originalSession = test.client.getQueryData(editorSessionQueryKey);
+      act(() => {
+        // Change only the authoritative cache; don't rely on React committing
+        // new auth props, a scene preview, or a different renderer.
+        if (identityFence) {
+          test.sessionFor("other-editor");
+          if (fence === "editor returned")
+            test.client.setQueryData(editorSessionQueryKey, originalSession);
+        } else {
+          test.sessionFor("editor-id", "updated@example.test");
+        }
+      });
+      await release();
+    } else {
+      act(() => {
+        if (fence === "discarded") {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Discard recovered reply" }),
+          );
+          fireEvent.click(retained);
+        } else {
+          if (queued) fireEvent.click(retained);
+          test.reviewAndExit();
+          if (fence === "retained") fireEvent.click(retained);
+        }
+      });
+    }
     await act(async () => {});
     expect(test.writes).toHaveLength(2);
     const retired = cache.getAll().slice(before);
     if (queued) {
       expect(retired).toHaveLength(1);
-      expect(retired[0].state.error).toBeInstanceOf(SceneWriteRetiredError);
+      expect(retired[0].state.error).toBeInstanceOf(
+        sessionFence ? CommentDispatchBlockedError : SceneWriteRetiredError,
+      );
     } else {
       expect(retired).toHaveLength(0);
     }
 
     fireEvent.click(closeComment());
-    if (fence === "discarded" || fence === "owner changed") {
-      if (fence === "owner changed") test.switchEditor("editor-id");
+    if (fence === "discarded" || identityFence) {
+      if (fence === "editor changed") test.switchEditor("other-editor");
       test.open(pinA.id);
       await screen.findByText("Editor reply A");
       expect(
         screen.queryByRole("region", { name: "Recovered reply" }),
       ).toBeNull();
+      expect(field().value).toBe("");
+      if (identityFence) {
+        type("A fresh reply from the current editor");
+        fireEvent.click(send());
+        await screen.findByText("A fresh reply from the current editor");
+        expect(test.writes).toHaveLength(3);
+      }
       return;
     }
     fireEvent.click(
@@ -939,10 +995,172 @@ async function checkRecoveredReply(
         ?.messages.some(({ text }) => text === expected.body.text),
     ).toBe(false);
   } finally {
-    png.mockRestore();
-    context.mockRestore();
+    restoreScreenshot();
   }
 }
+
+function mockScreenshot() {
+  const noop = () => undefined;
+  const context = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockImplementation(function (this: HTMLCanvasElement) {
+      return {
+        canvas: this,
+        clearRect: noop,
+        drawImage: noop,
+        save: noop,
+        restore: noop,
+        setTransform: noop,
+        beginPath: noop,
+        arc: noop,
+        fill: noop,
+      } as unknown as CanvasRenderingContext2D;
+    });
+  const png = vi
+    .spyOn(HTMLCanvasElement.prototype, "toDataURL")
+    .mockReturnValue("data:image/png;base64,AAAA");
+  return () => {
+    png.mockRestore();
+    context.mockRestore();
+  };
+}
+
+it.each([
+  { mobile: false, screenshot: true },
+  { mobile: true, screenshot: true },
+  { mobile: false, screenshot: false },
+])(
+  "reopens an initial draft for explicit recovery ($mobile, screenshot=$screenshot)",
+  async ({ mobile, screenshot }) => {
+    identity.mobile = mobile;
+    const test = setup({
+      capture: screenshot,
+      captureMetadata: true,
+      observeProject: true,
+    });
+    const restoreScreenshot = mockScreenshot();
+    const text = "Original first comment";
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: mobile ? "Comment text" : "Comment message",
+      });
+    const close = () =>
+      screen.getByRole("button", {
+        name: mobile ? "Close" : "Close comment",
+      });
+    const review = () =>
+      screen.getByRole("region", { name: "Recovered comment draft" });
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL30AAAAASUVORK5CYII=";
+    const pdf = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n";
+    try {
+      test.create();
+      fireEvent.change(input(), { target: { value: text } });
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [
+            new File(
+              [Uint8Array.from(atob(png), (byte) => byte.charCodeAt(0))],
+              "reference.png",
+              { type: "image/png" },
+            ),
+            new File([pdf], "plan.pdf", { type: "application/pdf" }),
+          ],
+        },
+      });
+      await screen.findByRole("button", { name: "Remove plan.pdf" });
+      if (screenshot) {
+        fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+        await screen.findByLabelText("Annotation canvas");
+      }
+      test.fail("unsent");
+      fireEvent.click(send());
+      await screen.findByRole("button", { name: "Retry original comment" });
+      // Cancel drawing before dismissing the composer if it has a frozen view.
+      if (screenshot && mobile) fireEvent.keyDown(input(), { key: "Escape" });
+      fireEvent.click(close());
+      expect(screen.queryByRole("textbox")).toBeNull();
+      test.replyFromAnotherEditor(pinB.id, "A normal intervening edit");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry original comment" }),
+      );
+      const reopen = await screen.findByRole("button", {
+        name: "Reopen original draft",
+      });
+      expect(test.writes).toHaveLength(2);
+      expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+      expect(test.writes[1].revision).toBe(test.writes[0].revision);
+      expect(
+        [...test.threads.values()].map(({ pin }) => pin.text),
+      ).not.toContain(text);
+
+      // A newer selection at the same point is still a different draft.
+      test.moveCamera(3);
+      test.create();
+      fireEvent.change(input(), { target: { value: "A newer draft" } });
+      expect(within(review()).getByText(text)).toBeTruthy();
+      expect(input().value).toBe("A newer draft");
+      expect(
+        screen.queryByRole("button", { name: "Send recovered comment" }),
+      ).toBeNull();
+      fireEvent.click(close());
+      expect(reopen.isConnected).toBe(false);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reopen original draft" }),
+      );
+      const confirm = screen.getByRole("button", {
+        name: "Send recovered comment",
+      });
+      expect(input().value).toBe("");
+      expect(within(review()).getByText(text)).toBeTruthy();
+      expect(
+        within(review())
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual(["reference.png", "plan.pdf"]);
+      if (screenshot)
+        expect(
+          within(review())
+            .getByRole("img", { name: "Recovered annotated screenshot" })
+            .getAttribute("src"),
+        ).toBe("data:image/png;base64,AAAA");
+      expect(test.writes).toHaveLength(2);
+      fireEvent.click(confirm);
+      await waitFor(() =>
+        expect(test.threads.get("new-pin")?.pin.text).toBe(text),
+      );
+      expect(test.writes).toHaveLength(3);
+      const [original, , confirmed] = test.writes;
+      expect(confirmed.url).toBe(`${pinsUrl}/thread`);
+      expect(confirmed.revision).toBe('"5"');
+      expect(confirmed.body.client_message_id).not.toBe(
+        original.body.client_message_id,
+      );
+      expect(original.body.position).toEqual([3, 4, 5]);
+      expect(original.body.scene_object_id).toBe("instance-a");
+      expect(original.body.file_attachments).toEqual([
+        { filename: "reference.png", content_base64: png },
+        { filename: "plan.pdf", content_base64: btoa(pdf) },
+      ]);
+      expect(
+        screenshot
+          ? original.body.annotation?.view_matrix
+          : original.body.scene_view?.view_matrix,
+      ).toHaveLength(16);
+      expect({
+        ...confirmed.body,
+        client_message_id: original.body.client_message_id,
+      }).toEqual(original.body);
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("region", { name: "Recovered comment draft" }),
+        ).toBeNull(),
+      );
+    } finally {
+      restoreScreenshot();
+    }
+  },
+);
 
 it("counts the complete UTF-8 envelope, rejects oversize without a POST, and resets files on selection change", async () => {
   const test = setup();

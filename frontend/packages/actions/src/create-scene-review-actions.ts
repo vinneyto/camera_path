@@ -8,7 +8,7 @@ import type {
 } from "@camera-path/store/editor-store";
 import type { SceneObject, SessionResponse } from "@camera-path/types/api";
 import { readDesktopCommentSelection } from "@camera-path/store";
-import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { readEditorSession } from "@camera-path/api/identity/read-editor-session";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   createCommentSceneApply,
@@ -100,18 +100,6 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       authority?.disconnect();
       let session: SessionResponse | undefined;
       let stamp: AbortController | undefined;
-      function currentSession() {
-        const state = client.getQueryState<SessionResponse | null>(
-          editorSessionQueryKey,
-        );
-        // The editor-only session endpoint is the role proof; user_id is the
-        // stable subject. The exact cached result is the active session stamp.
-        return state?.status === "success" &&
-          state.data?.user_id &&
-          state.data.username
-          ? state.data
-          : undefined;
-      }
       const lease: NonNullable<typeof authority> = {
         disconnect() {
           if (authority !== lease) return;
@@ -125,7 +113,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       };
       function syncSession() {
         if (authority !== lease) return;
-        const next = currentSession();
+        const next = readEditorSession(client);
         if (session === next) return;
         session = next;
         stamp?.abort();
@@ -142,7 +130,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
                 isCurrent: () =>
                   authority === lease &&
                   !signal.aborted &&
-                  currentSession() === next,
+                  readEditorSession(client) === next,
               }
             : undefined;
         apply.setEditor(lease.access);

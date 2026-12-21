@@ -20,7 +20,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
-import { CommentReplyReview } from "../comments/comment-reply-review";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 
@@ -86,12 +86,14 @@ export function DesktopCommentOverlay() {
           onRetry={() => void submission.retry()}
         />
         {submission.review && (
-          <CommentReplyReview
+          <CommentSubmissionReview
             review={submission.review}
-            onReopen={() => {
-              if (submission.review)
-                selectDesktopComment(submission.review.selection);
-            }}
+            disabled={!!review}
+            onReopen={() =>
+              submission.reopenReview((target) =>
+                selectDesktopComment(target, { fromCoordinates: true }),
+              )
+            }
             onDiscard={submission.discardReview}
           />
         )}
@@ -129,11 +131,17 @@ export function DesktopCommentOverlay() {
     <DesktopCommentThread
       key={
         selection.kind === "comment"
-          ? JSON.stringify(["pin", selection.id, owner])
+          ? JSON.stringify([
+              "pin",
+              selection.id,
+              owner,
+              submission.editorGeneration,
+            ])
           : JSON.stringify([
               "draft",
               selection.browserDraft?.id ?? selection.hit.position,
               owner,
+              submission.editorGeneration,
             ])
       }
       selection={selection}

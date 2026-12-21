@@ -9,11 +9,13 @@ import {
   ApiError,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
+import { useEditorSessionCache } from "@camera-path/api/identity/use-editor-session-cache";
 import { useProjectId } from "@camera-path/store";
 import type {
   CommentAnnotationCreate,
   CommentFileUpload,
   CommentPin,
+  SessionResponse,
 } from "@camera-path/types/api";
 import {
   MAX_COMMENT_TEXT_LENGTH,
@@ -47,6 +49,7 @@ export function useCommentSubmission<T extends Target>(
   onRetire: (selection: T) => void,
 ) {
   const projectId = useProjectId();
+  const sessionCache = useEditorSessionCache();
   const mutation = useSubmitCommentThreadMessage();
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
@@ -87,28 +90,81 @@ export function useCommentSubmission<T extends Target>(
     if (previous?.assertDispatch && !previous.pending && !previous.retired)
       track({ ...previous, retired: true });
   });
-  const [scope, setScope] = useState({ owner, projectId, commentComposer });
+  const [scope, setScope] = useState({
+    owner,
+    projectId,
+    commentComposer,
+    sessionCache,
+    generation: 0,
+  });
   if (
     scope.owner !== owner ||
     scope.projectId !== projectId ||
-    scope.commentComposer !== commentComposer
+    scope.commentComposer !== commentComposer ||
+    scope.sessionCache !== sessionCache
   ) {
-    setScope({ owner, projectId, commentComposer });
+    setScope({
+      owner,
+      projectId,
+      commentComposer,
+      sessionCache,
+      generation: scope.generation + 1,
+    });
     setAttempt(undefined);
     setRecovered(undefined);
     setDeletedPin(false);
     setRecoveryCopies([]);
   }
-  const activeScope = useRef<typeof scope | null>(null);
+  const activeScope = useRef<{
+    scope: typeof scope;
+    session: SessionResponse | undefined;
+  } | null>(null);
   useLayoutEffect(() => {
-    activeScope.current = scope;
-    return () => {
+    activeScope.current = { scope, session: sessionCache.read() };
+    function retire() {
       activeScope.current = null;
       current.current = undefined;
       currentReview.current = undefined;
       conflict.current = undefined;
+    }
+    const unsubscribe = sessionCache.subscribe(() => {
+      const previous = activeScope.current;
+      if (!previous) return;
+      const session = sessionCache.read();
+      if (previous.session === session) return;
+      if (previous.session?.user_id === session?.user_id) {
+        // A metadata refresh doesn't discard this editor's draft, but an
+        // already queued reviewed write cannot adopt a new session stamp.
+        activeScope.current = { scope, session };
+        return;
+      }
+      // Revoke and drop private payloads synchronously, including transitions
+      // which React batches without ever mounting the intervening editor.
+      retire();
+      setScope((previous) => ({
+        ...previous,
+        generation: previous.generation + 1,
+      }));
+      setAttempt(undefined);
+      setRecovered(undefined);
+      setDeletedPin(false);
+      setRecoveryCopies([]);
+    });
+    return () => {
+      unsubscribe();
+      retire();
     };
-  }, [scope]);
+  }, [sessionCache, scope]);
+
+  function ownsScope() {
+    const lifetime = activeScope.current;
+    return (
+      lifetime?.scope === scope &&
+      lifetime.session !== undefined &&
+      lifetime.session.user_id === owner &&
+      lifetime.session.user_id === sessionCache.read()?.user_id
+    );
+  }
 
   function track(next: CommentAttempt<T> | undefined) {
     current.current = next;
@@ -132,8 +188,13 @@ export function useCommentSubmission<T extends Target>(
     );
   }
 
-  async function send(selection: T, submission: Submission, replay: boolean) {
-    if (!allowed() || activeScope.current !== scope) return "blocked";
+  async function send(
+    selection: T,
+    submission: Submission,
+    replay: boolean,
+    reviewedScope?: NonNullable<typeof activeScope.current>,
+  ) {
+    if (!allowed() || !ownsScope()) return "blocked";
     const previous = current.current;
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && selection.browserDraft) {
@@ -164,9 +225,16 @@ export function useCommentSubmission<T extends Target>(
     const pending = { selection, submission, pending: true, assertDispatch };
     track(pending);
     try {
-      const saved = await (assertDispatch
-        ? mutation.submit(submission, assertDispatch)
-        : mutation.submit(submission));
+      const saved = await mutation.submit(submission, () => {
+        assertDispatch?.();
+        if (
+          !ownsScope() ||
+          (reviewedScope &&
+            (activeScope.current !== reviewedScope ||
+              sessionCache.read() !== reviewedScope.session))
+        )
+          throw new Error("This editor session has ended.");
+      });
       if (current.current !== pending) return "blocked";
       track(undefined);
       if (!saved) {
@@ -178,12 +246,11 @@ export function useCommentSubmission<T extends Target>(
       }
       return "saved";
     } catch (error) {
+      if (current.current !== pending) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
-        if (current.current === pending)
-          track(replay && previous ? { ...previous, retired: true } : previous);
+        track(replay && previous ? { ...previous, retired: true } : previous);
         throw error;
       }
-      if (current.current !== pending) return "blocked";
       if (error instanceof SceneWriteRetiredError) {
         // A rejected dispatch isn't an ambiguous server receipt. Keep the text
         // and, for an existing recovery, leave the original attempt available.
@@ -225,7 +292,7 @@ export function useCommentSubmission<T extends Target>(
         track(undefined);
         if (revisionConflict) {
           const stale = { selection, submission, pending: false };
-          if (replay && selection.kind === "comment") trackReview(stale);
+          if (replay) trackReview(stale);
           else conflict.current = stale;
           return "conflict";
         }
@@ -261,8 +328,7 @@ export function useCommentSubmission<T extends Target>(
     const previous = current.current;
     if (
       !allowed() ||
-      owner === null ||
-      activeScope.current !== scope ||
+      !ownsScope() ||
       retiredDrafts.current.has(selection) ||
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
@@ -347,8 +413,7 @@ export function useCommentSubmission<T extends Target>(
 
   function retireAttempt() {
     if (
-      owner === null ||
-      activeScope.current !== scope ||
+      !ownsScope() ||
       !allowed() ||
       !attempt?.assertDispatch ||
       attempt.pending ||
@@ -362,30 +427,58 @@ export function useCommentSubmission<T extends Target>(
     onRetire(attempt.selection);
   }
 
-  async function sendReviewedReply(selection: T) {
+  function reopenReview(reopen: (selection: T) => void) {
+    if (
+      !allowed() ||
+      !ownsScope() ||
+      !review ||
+      currentReview.current !== review ||
+      current.current
+    )
+      return;
+    const selection = review.selection;
+    if (selection.kind === "surface" && selection.browserDraft) {
+      // An explicit reopen never revives a retired browser draft handle.
+      const reopened = { ...selection, browserDraft: undefined };
+      trackReview({ ...review, selection: reopened });
+      reopen(reopened);
+    } else {
+      reopen(selection);
+    }
+  }
+
+  async function sendReviewedComment(selection: T) {
+    const reviewedScope = activeScope.current;
     if (
       !review ||
       currentReview.current !== review ||
-      owner === null ||
-      activeScope.current !== scope ||
+      !reviewedScope?.session ||
+      !ownsScope() ||
       current.current ||
-      !targets(review, selection) ||
-      review.submission.kind !== "append"
+      !targets(review, selection)
     )
       return;
     if (!allowed()) return "blocked";
     // The exact receipt replay proved there was no write. Only this explicit
     // review can start a fresh submission, with a new UUID and a fresh ETag.
-    const body = {
-      ...review.submission.body,
-      client_message_id: crypto.randomUUID(),
-    };
-    const submission = {
-      ...review.submission,
-      body,
-      serializedBody: JSON.stringify(body),
-    };
-    const result = await send(review.selection, submission, false);
+    const client_message_id = crypto.randomUUID();
+    const previous = review.submission;
+    const submission: Submission =
+      previous.kind === "create"
+        ? { kind: "create", body: { ...previous.body, client_message_id } }
+        : {
+            kind: "append",
+            pinId: previous.pinId,
+            body: { ...previous.body, client_message_id },
+          };
+    submission.serializedBody = JSON.stringify(submission.body);
+    let result;
+    try {
+      result = await send(review.selection, submission, false, reviewedScope);
+    } catch (error) {
+      if (error instanceof CommentDispatchBlockedError) return "blocked";
+      throw error;
+    }
     if (result === "conflict" && conflict.current?.submission === submission)
       conflict.current = undefined;
     // A blocked or rejected dispatch leaves the exact original for a fresh
@@ -399,30 +492,25 @@ export function useCommentSubmission<T extends Target>(
   }
 
   return {
+    editorGeneration: scope.generation,
     attempt,
     review,
     deletedPin,
     recoveryCopies,
     retireAttempt,
     dismissRecoveryCopy: (id: string) => {
-      if (
-        activeScope.current === scope &&
-        recoveryCopies.some((copy) => copy.id === id)
-      )
+      if (ownsScope() && recoveryCopies.some((copy) => copy.id === id))
         setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
     },
     dismissDeletedPin: () => setDeletedPin(false),
     discardReview: () => {
-      if (
-        activeScope.current === scope &&
-        review &&
-        currentReview.current === review
-      )
+      if (ownsScope() && review && currentReview.current === review)
         trackReview(undefined);
     },
     isReviewTarget: (selection: T) =>
       review !== undefined && targets(review, selection),
-    sendReviewedReply,
+    reopenReview,
+    sendReviewedComment,
     submit,
     retry,
     isSubmitting: (selection: T) =>

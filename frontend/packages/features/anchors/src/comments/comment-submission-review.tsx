@@ -3,7 +3,7 @@
 import { Button } from "@camera-path/ui-kit";
 import type { CommentAttempt } from "./use-comment-submission";
 
-export function CommentReplyReview({
+export function CommentSubmissionReview({
   review,
   onReopen,
   onSend,
@@ -17,14 +17,21 @@ export function CommentReplyReview({
   disabled?: boolean;
 }) {
   const { text, file_attachments, annotation } = review.submission.body;
+  const initial = review.submission.kind === "create";
+  const label = initial ? "comment draft" : "reply";
   return (
-    <section aria-label="Recovered reply" className="space-y-2 text-xs">
+    <section
+      aria-label={initial ? "Recovered comment draft" : "Recovered reply"}
+      className="space-y-2 text-xs"
+    >
       <p role="alert" className="text-destructive">
-        The scene changed before this reply was saved.{" "}
+        The scene changed before this {label} was saved.{" "}
         {onSend
           ? "Review it here before sending again."
           : onReopen
-            ? "Reopen the original comment to review it."
+            ? initial
+              ? "Reopen the original draft to review it."
+              : "Reopen the original comment to review it."
             : "Close this comment, then reopen the original to review it."}
       </p>
       <p className="max-h-24 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
@@ -47,17 +54,23 @@ export function CommentReplyReview({
       )}
       <div className="flex flex-wrap gap-1">
         {onReopen && (
-          <Button type="button" size="sm" variant="outline" onClick={onReopen}>
-            Reopen original comment
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={onReopen}
+          >
+            {initial ? "Reopen original draft" : "Reopen original comment"}
           </Button>
         )}
         {onSend && (
           <Button type="button" size="sm" disabled={disabled} onClick={onSend}>
-            Send recovered reply
+            {initial ? "Send recovered comment" : "Send recovered reply"}
           </Button>
         )}
         <Button type="button" size="sm" variant="ghost" onClick={onDiscard}>
-          Discard recovered reply
+          Discard recovered {label}
         </Button>
       </div>
     </section>

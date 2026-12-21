@@ -12,7 +12,7 @@ import { Camera, X } from "lucide-react";
 import { useState, type Ref } from "react";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
-import { CommentReplyReview } from "../comments/comment-reply-review";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
@@ -103,10 +103,10 @@ export function MobileCommentComposer({
       setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
-  async function sendRecoveredReply() {
+  async function sendRecoveredComment() {
     setSendError(undefined);
     const body = review?.submission.body;
-    const result = await submission.sendReviewedReply(selection);
+    const result = await submission.sendReviewedComment(selection);
     if (
       result === "saved" &&
       body &&
@@ -196,11 +196,13 @@ export function MobileCommentComposer({
             )}
             {files.content}
             {review && (
-              <CommentReplyReview
+              <CommentSubmissionReview
                 review={review}
                 disabled={blocked}
                 onSend={
-                  reviewingThisPin ? () => void sendRecoveredReply() : undefined
+                  reviewingThisPin
+                    ? () => void sendRecoveredComment()
+                    : undefined
                 }
                 onDiscard={submission.discardReview}
               />

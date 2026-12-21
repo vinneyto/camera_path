@@ -45,25 +45,19 @@ export function useSubmitCommentThreadMessage() {
 
   const mutation = useSceneWriteMutation({
     retry: false,
-    mutationFn: async ({
-      projectId,
-      submission,
-      assertDispatch,
-    }: {
-      projectId: string;
-      submission: Submission;
-      assertDispatch?: () => void;
-    }) => {
-      try {
-        assertDispatch?.();
-      } catch (cause) {
-        throw new CommentDispatchBlockedError(
-          cause instanceof Error
-            ? cause.message
-            : "This comment draft is no longer active.",
-          { cause },
-        );
-      }
+    mutationFn: async (
+      {
+        projectId,
+        submission,
+        assertDispatch,
+      }: {
+        projectId: string;
+        submission: Submission;
+        assertDispatch?: () => void;
+      },
+      _context,
+      assertAllowed,
+    ) => {
       // Reconcile ambiguous attachments against the revision actually sent.
       // Plain notes keep the existing retry with the most recently read ETag.
       const hasFiles = Boolean(submission.body.file_attachments?.length);
@@ -78,14 +72,28 @@ export function useSubmitCommentThreadMessage() {
           "Project revision is unavailable; reload the project before editing.",
         );
       }
-      if (!originalRevisions.current.has(submission)) {
-        originalRevisions.current.set(submission, expectedRevision);
-      }
-      wireRevisions.current.set(submission, expectedRevision);
       const url =
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)
           : getAppendCommentThreadMessageUrl(projectId, submission.pinId);
+      const body = submission.serializedBody ?? JSON.stringify(submission.body);
+      // TanStack may start a queued mutation much later. Authorize the exact
+      // dispatch before handing the prepared request to the transport.
+      assertAllowed();
+      try {
+        assertDispatch?.();
+      } catch (cause) {
+        throw new CommentDispatchBlockedError(
+          cause instanceof Error
+            ? cause.message
+            : "This comment draft is no longer active.",
+          { cause },
+        );
+      }
+      if (!originalRevisions.current.has(submission)) {
+        originalRevisions.current.set(submission, expectedRevision);
+      }
+      wireRevisions.current.set(submission, expectedRevision);
       const session = client.getQueryData(editorSessionQueryKey);
       try {
         const response =
@@ -94,8 +102,7 @@ export function useSubmitCommentThreadMessage() {
             {
               method: "POST",
               headers: { "If-Match": `"${expectedRevision}"` },
-              body:
-                submission.serializedBody ?? JSON.stringify(submission.body),
+              body,
             },
           );
         if (response.status !== 201) throw new Error("Could not save comment");

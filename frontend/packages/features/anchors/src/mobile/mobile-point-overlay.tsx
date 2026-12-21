@@ -15,7 +15,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { CommentRecovery } from "../comments/comment-recovery";
-import { CommentReplyReview } from "../comments/comment-reply-review";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -69,12 +69,9 @@ export function MobilePointOverlay() {
           onRetry={() => void submission.retry()}
         />
         {submission.review && (
-          <CommentReplyReview
+          <CommentSubmissionReview
             review={submission.review}
-            onReopen={() => {
-              if (submission.review)
-                selectMobilePoint(submission.review.selection);
-            }}
+            onReopen={() => submission.reopenReview(selectMobilePoint)}
             onDiscard={submission.discardReview}
           />
         )}
@@ -85,6 +82,7 @@ export function MobilePointOverlay() {
     <MobilePointSheet
       key={JSON.stringify([
         owner,
+        submission.editorGeneration,
         selection.kind,
         selection.kind === "comment"
           ? selection.id

@@ -31,7 +31,7 @@ import {
   type DesktopCommentPanelProps,
 } from "./desktop-comment-panel";
 import { CommentRecovery } from "../comments/comment-recovery";
-import { CommentReplyReview } from "../comments/comment-reply-review";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
@@ -206,10 +206,10 @@ export function DesktopCommentThread({
       setSendError(COMMENT_SEND_ERRORS.conflict);
   }
 
-  async function sendRecoveredReply() {
+  async function sendRecoveredComment() {
     setSendError(undefined);
     const body = replyReview?.submission.body;
-    const result = await submission.sendReviewedReply(selection);
+    const result = await submission.sendReviewedComment(selection);
     if (
       result === "saved" &&
       body &&
@@ -366,12 +366,12 @@ export function DesktopCommentThread({
               )}
               {files.content}
               {replyReview && (
-                <CommentReplyReview
+                <CommentSubmissionReview
                   review={replyReview}
                   disabled={!!review || disabled}
                   onSend={
                     reviewingThisPin
-                      ? () => void sendRecoveredReply()
+                      ? () => void sendRecoveredComment()
                       : undefined
                   }
                   onDiscard={submission.discardReview}

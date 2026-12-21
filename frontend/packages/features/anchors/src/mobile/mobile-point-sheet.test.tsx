@@ -8,6 +8,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { CommentSceneView } from "@camera-path/types/api";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { ResourceScopeProvider } from "@camera-path/store";
 import {
@@ -164,11 +166,13 @@ function TestSheet({
   projectId?: string;
 }) {
   return (
-    <ResourceScopeProvider projectId={projectId}>
-      <ViewportProvider>
-        <TestSheetBody {...props} />
-      </ViewportProvider>
-    </ResourceScopeProvider>
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId={projectId}>
+        <ViewportProvider>
+          <TestSheetBody {...props} />
+        </ViewportProvider>
+      </ResourceScopeProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -178,7 +182,13 @@ function open(selection = surface) {
   return close;
 }
 
+let client: QueryClient;
 beforeEach(() => {
+  client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    username: "editor@example.test",
+    user_id: "editor",
+  });
   vi.clearAllMocks();
   state.canEdit = true;
   state.view = undefined;
@@ -315,15 +325,18 @@ it("opens a draft and saves at the selected hit", async () => {
   fireEvent.change(field, { target: { value: "  Check here  " } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "create",
-    body: {
-      position: [1, 2, 3],
-      text: "Check here",
-      scene_object_id: "model",
-      client_message_id: expect.any(String),
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "create",
+      body: {
+        position: [1, 2, 3],
+        text: "Check here",
+        scene_object_id: "model",
+        client_message_id: expect.any(String),
+      },
     },
-  });
+    expect.any(Function),
+  );
   expect(state.comment).not.toHaveBeenCalled();
 });
 
@@ -655,15 +668,18 @@ it("keeps the drawing and text after a lost response and retries the exact same 
     [0.25, 0.25],
     [0.75, 0.75],
   ]);
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "append",
-    pinId: "pin",
-    body: {
-      text: "Annotated reply",
-      client_message_id: expect.any(String),
-      annotation: { png_base64: "saved-png" },
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "append",
+      pinId: "pin",
+      body: {
+        text: "Annotated reply",
+        client_message_id: expect.any(String),
+        annotation: { png_base64: "saved-png" },
+      },
     },
-  });
+    expect.any(Function),
+  );
   fireEvent.change(field, { target: { value: "New unsent text" } });
   fireEvent.click(retry);
   await waitFor(() =>
