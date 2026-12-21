@@ -41,10 +41,12 @@ it("opens the authorized original from a legacy thumbnail and keeps loading and 
   expect(trigger.getAttribute("type")).toBe("button");
   fireEvent.click(trigger);
   const preview = screen.getByRole("dialog", { name: "Scene annotation" });
+  const contents = within(preview);
   expect(preview.getAttribute("style")).toBeNull();
-  expect(within(preview).getByRole("status").textContent).toBe(
-    "Loading image…",
-  );
+  expect(contents.getByRole("status").textContent).toBe("Loading image…");
+  expect(
+    contents.queryByRole("region", { name: "Comment caption" }),
+  ).toBeNull();
   const image = preview.querySelector("img");
   expect(image?.getAttribute("src")).toBe(original);
   fireEvent.error(image!);
@@ -52,20 +54,50 @@ it("opens the authorized original from a legacy thumbnail and keeps loading and 
     "Could not load the image.",
   );
   expect(within(preview).queryByRole("status")).toBeNull();
+  expect(
+    contents.queryByRole("region", { name: "Comment caption" }),
+  ).toBeNull();
   fireEvent.click(within(preview).getByRole("button", { name: "Close image" }));
   expect(preview.isConnected).toBe(false);
   fireEvent.click(trigger);
   expect(screen.getByRole("status").textContent).toBe("Loading image…");
 });
 
+it.each(["", " \t\n\u00a0 "])(
+  "leaves no caption on a loaded screenshot with blank text (%j)",
+  (text) => {
+    render(
+      <CommentHistory
+        thread={{ ...thread, messages: [{ ...thread.messages[0], text }] }}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open scene annotation" }),
+    );
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Scene annotation" }),
+    );
+    fireEvent.load(dialog.getByRole("img", { hidden: true }));
+    expect(dialog.getByRole("img")).toBeTruthy();
+    expect(
+      dialog.queryByRole("region", { name: "Comment caption" }),
+    ).toBeNull();
+    const close = dialog.getByRole("button", { name: "Close image" });
+    fireEvent.keyDown(close, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+  },
+);
+
 it("contains Escape in the portaled dialog and restores focus without touching the thread", () => {
   const closeThread = vi.fn();
+  const longText = `  First line\n\n${"A deliberately long middle line. ".repeat(75)}\nLast line  `;
   const currentThread: CommentThread = JSON.parse(
     JSON.stringify({
       ...thread,
       messages: [
         {
           ...thread.messages[0],
+          text: longText,
           annotation: null,
           attachments: [{ ...screenshot, kind: "screenshot" }],
         },
@@ -101,10 +133,19 @@ it("contains Escape in the portaled dialog and restores focus without touching t
   expect(document.activeElement).toBe(closeImage);
   fireEvent.load(preview.querySelector("img")!);
   expect(within(preview).getByRole("img").getAttribute("src")).toBe(original);
+  const caption = within(preview).getByRole("region", {
+    name: "Comment caption",
+  });
+  expect(caption.textContent).toBe(longText);
   expect(fireEvent.keyDown(closeImage, { key: "Tab", shiftKey: true })).toBe(
     false,
   );
-  fireEvent.keyDown(closeImage, { key: "Escape" });
+  expect(document.activeElement).toBe(caption);
+  expect(fireEvent.keyDown(caption, { key: "Tab" })).toBe(false);
+  expect(document.activeElement).toBe(closeImage);
+  fireEvent.keyDown(closeImage, { key: "Tab" });
+  expect(document.activeElement).toBe(caption);
+  fireEvent.keyDown(caption, { key: "Escape" });
   expect(closeThread).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(trigger);
   fireEvent.keyDown(trigger, { key: "Escape", repeat: true });
