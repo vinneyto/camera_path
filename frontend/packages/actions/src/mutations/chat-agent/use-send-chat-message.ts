@@ -2,7 +2,8 @@
 import { useRef } from "react";
 import { useProjectId } from "@camera-path/store";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useEditorActions } from "../../actions-provider";
 
 import { uploadChatImage } from "@camera-path/api/upload-chat-image";
@@ -34,27 +35,34 @@ export function useSendChatMessage(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   const actions = useEditorActions();
-  return useMutation({
+  return useSceneWriteMutation({
     onMutate: ({ selectedObjectId }: SendChatMessageVariables) =>
       selectedObjectId ? undefined : actions.captureDeferredObjectSelection(),
-    mutationFn: async ({
-      id,
-      message,
-      onAccepted,
-      files = [],
-      selectedObjectId = null,
-      attachmentIds = [],
-    }: SendChatMessageVariables) => {
+    mutationFn: async (
+      {
+        id,
+        message,
+        onAccepted,
+        files = [],
+        selectedObjectId = null,
+        attachmentIds = [],
+      }: SendChatMessageVariables,
+      _mutation,
+      assertAllowed,
+    ) => {
       const attachments = [];
       for (const file of files) {
+        assertAllowed();
         let entry = uploads.current.get(file);
         if (!entry || entry.projectId !== projectId) {
           entry = {
             projectId,
-            promise: uploadChatImage(projectId, file).catch((error) => {
-              uploads.current.delete(file);
-              throw error;
-            }),
+            promise: uploadChatImage(projectId, file, assertAllowed).catch(
+              (error) => {
+                uploads.current.delete(file);
+                throw error;
+              },
+            ),
           };
           uploads.current.set(file, entry);
         }
@@ -64,9 +72,11 @@ export function useSendChatMessage(explicitProjectId?: string) {
         selected_object_id: selectedObjectId,
         attachment_ids: [...attachmentIds, ...attachments.map((a) => a.id)],
       };
+      assertAllowed();
       await projectApi.saveUserMessage(projectId, id, message, context);
       onAccepted();
       await invalidateProjectResource(queryClient, projectId, "chat");
+      assertAllowed();
       return {
         response: await projectApi.chat(projectId, id, message, context),
         selectedObjectId,

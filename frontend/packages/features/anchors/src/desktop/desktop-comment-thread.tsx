@@ -2,6 +2,7 @@
 
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
+import { useSceneReviewActive } from "@camera-path/store";
 import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
@@ -47,6 +48,7 @@ export function DesktopCommentThread({
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin } = submission;
   const annotation = useCommentAnnotation();
+  const review = useSceneReviewActive();
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
@@ -129,7 +131,7 @@ export function DesktopCommentThread({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canEdit && !disabled && !blocksSend && !incompleteAnnotation)
+    if (canEdit && !review && !disabled && !blocksSend && !incompleteAnnotation)
       void send();
   }
 
@@ -224,7 +226,7 @@ export function DesktopCommentThread({
           onChange={changeMessage}
           onSubmit={submit}
           disabled={disabled}
-          sendDisabled={blocksSend || incompleteAnnotation}
+          sendDisabled={!!review || blocksSend || incompleteAnnotation}
           actions={[
             {
               id: "annotate",
@@ -232,7 +234,7 @@ export function DesktopCommentThread({
               icon: <Pencil className="size-4" />,
               onClick: startAnnotation,
               disabled: Boolean(
-                attempt || annotation.frame || annotation.capturing,
+                review || attempt || annotation.frame || annotation.capturing,
               ),
             },
             ...(!annotation.frame && annotating

@@ -1,3 +1,4 @@
+import type { SceneObject } from "@camera-path/types/api";
 import type {
   CameraMode,
   DesktopCommentSelection,
@@ -9,7 +10,39 @@ import type {
   SceneSelectionTarget,
 } from "@camera-path/types/editor-state";
 import { createStore, type StoreApi } from "zustand/vanilla";
+
+export type SavedReviewSelection = Extract<
+  DesktopCommentSelection,
+  { kind: "comment" }
+>;
+export type SceneReviewIntent = Readonly<{
+  projectId: string;
+  layout: "desktop" | "mobile";
+  selection: SavedReviewSelection;
+  signal: AbortSignal;
+}>;
+export type SceneReviewBase = Readonly<{
+  objects: SceneObject[];
+  etag: string;
+}>;
+// Object identity is the presentation generation, including each After toggle.
+export type SceneReviewAfter = Readonly<{
+  intent: SceneReviewIntent;
+  objects: readonly SceneObject[];
+}>;
+export type SceneReview = Readonly<{
+  intent: SceneReviewIntent;
+  snapshot: Readonly<{
+    base: SceneReviewBase;
+    objects: readonly SceneObject[];
+  }> | null;
+  after: SceneReviewAfter | null;
+  /** The presentation reached the renderer; this is not asset readiness. */
+  rendered: boolean;
+}>;
 export interface EditorState {
+  sceneReview: SceneReview | null;
+  sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
   tool: ToolState;
@@ -30,6 +63,8 @@ export type EditorStoreApi = StoreApi<EditorState>;
 /** A fresh store per mounted project; no module-level singleton and no actions. */
 export function createEditorStore(): EditorStoreApi {
   return createStore<EditorState>(() => ({
+    sceneReview: null,
+    sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },

@@ -27,6 +27,7 @@ export interface CloudSceneObjectProps extends Omit<
   effectiveVisible: boolean;
   hoverable?: boolean;
   selectable?: boolean;
+  boundsSource?: object;
 }
 
 export function CloudSceneObject({
@@ -39,6 +40,7 @@ export function CloudSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  boundsSource,
   resourceKey,
   onReady,
   onLoading,
@@ -73,7 +75,7 @@ export function CloudSceneObject({
   });
   useEffect(() => {
     notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible]);
+  }, [bounds, worldMatrix, effectiveVisible, boundsSource]);
   return (
     <>
       <SceneObjectInteractor

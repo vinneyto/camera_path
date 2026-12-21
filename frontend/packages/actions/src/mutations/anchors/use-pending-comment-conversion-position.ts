@@ -2,6 +2,7 @@
 
 import { useProjectId } from "@camera-path/store";
 import { useMutationState } from "@tanstack/react-query";
+import type { SceneWriteAttempt } from "../../use-scene-write-mutation";
 import {
   SCENE_MARKER_CONVERSION,
   type SceneMarkerConversion,
@@ -16,7 +17,10 @@ export function usePendingCommentConversionPosition(pinId: string | undefined) {
     },
     select: (mutation) => ({
       projectId: mutation.options.mutationKey?.[1],
-      conversion: mutation.state.variables as SceneMarkerConversion | undefined,
+      conversion: (
+        mutation.state.variables as
+          SceneWriteAttempt<SceneMarkerConversion> | undefined
+      )?.input,
     }),
   });
   // Filter during render: changing the selected thread need not trigger a

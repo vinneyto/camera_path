@@ -3,7 +3,11 @@ import {
   completeChatAttachmentUpload,
 } from "./client/generated/client";
 
-export async function uploadChatImage(projectId: string, file: File) {
+export async function uploadChatImage(
+  projectId: string,
+  file: File,
+  assertAllowed?: () => void,
+) {
   const format = file.name.split(".").pop()?.toLowerCase();
   if (
     format !== "png" &&
@@ -12,6 +16,7 @@ export async function uploadChatImage(projectId: string, file: File) {
     format !== "webp"
   )
     throw new Error("Choose a PNG, JPEG or WebP image");
+  assertAllowed?.();
   const created = await createChatAttachmentUpload(projectId, {
     name: file.name,
     format,
@@ -19,11 +24,13 @@ export async function uploadChatImage(projectId: string, file: File) {
   });
   if (created.status !== 201)
     throw new Error("Could not prepare the chat image");
+  assertAllowed?.();
   const upload = await fetch(created.data.upload_url, {
     method: "PUT",
     body: file,
   });
   if (!upload.ok) throw new Error("Could not upload the chat image");
+  assertAllowed?.();
   const completed = await completeChatAttachmentUpload(
     projectId,
     created.data.id,

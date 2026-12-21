@@ -8,9 +8,12 @@ import type {
   CommentStroke,
 } from "@camera-path/types/api";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 
 export function useCommentAnnotation() {
   const { frameCapture, closeMenu } = useViewportServices();
+  const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
   const [strokes, setStrokes] = useState<CommentStroke[]>([]);
   const [capturing, setCapturing] = useState(false);
@@ -18,9 +21,10 @@ export function useCommentAnnotation() {
   const request = useRef<AbortController | null>(null);
   const prepared = useRef<CommentAnnotationCreate | undefined>(undefined);
   useLayoutEffect(() => () => request.current?.abort(), []);
+  useOnSceneWriteRetirement(cancel);
 
   async function start() {
-    if (frame || request.current) return;
+    if (!allowed() || frame || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setCapturing(true);
@@ -28,7 +32,7 @@ export function useCommentAnnotation() {
     closeMenu();
     try {
       const capture = await frameCapture.request(controller.signal);
-      if (!controller.signal.aborted) setFrame(capture);
+      if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {
         setError(
@@ -56,7 +60,7 @@ export function useCommentAnnotation() {
   }
 
   function encode() {
-    if (!frame) return undefined;
+    if (!allowed() || !frame) return undefined;
     if (prepared.current?.strokes !== strokes) {
       prepared.current = encodeSceneAnnotation(frame, strokes);
     }

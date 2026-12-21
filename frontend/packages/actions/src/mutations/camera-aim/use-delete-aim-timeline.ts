@@ -2,12 +2,13 @@
 import { deleteAimTimeline } from "@camera-path/api/client/generated/client";
 import { invalidateProjectResource } from "@camera-path/api/project/invalidate-project-resource";
 import { useProjectId } from "@camera-path/store";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 export function useDeleteAimTimeline(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: async () => {
       const response = await deleteAimTimeline(projectId);
       if (response.status !== 204)

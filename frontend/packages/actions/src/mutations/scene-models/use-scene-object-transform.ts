@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useEditorActions } from "../../actions-provider";
+import { useSceneWriteGuard } from "../../use-scene-write-guard";
+import { useOnSceneWriteRetirement } from "../../use-on-scene-write-retirement";
 import { useSceneObjectActions } from "./use-scene-object-actions";
 import type {
   SceneObjectTransform,
@@ -12,6 +14,7 @@ export function useSceneObjectTransform(): SceneObjectTransformInteraction & {
   error: Error | null;
 } {
   const mutation = useSceneObjectActions();
+  const allowed = useSceneWriteGuard();
   const { setActiveTool, finishObjectTransform } = useEditorActions();
   const session = useRef<{ id: string; saving: boolean } | null>(null);
   const [preview, setPreview] = useState<SceneObjectTransformDraft | null>(
@@ -19,6 +22,11 @@ export function useSceneObjectTransform(): SceneObjectTransformInteraction & {
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  useOnSceneWriteRetirement(() => {
+    session.current = null;
+    setPreview(null);
+    setPending(false);
+  });
   useEffect(
     () => () => {
       const owned = session.current;
@@ -28,7 +36,7 @@ export function useSceneObjectTransform(): SceneObjectTransformInteraction & {
     [finishObjectTransform],
   );
   function begin(id: string, transform: SceneObjectTransform) {
-    if (session.current !== null) return;
+    if (!allowed() || session.current !== null) return;
     session.current = { id, saving: false };
     setError(null);
     setPreview({ id, transform });
@@ -46,7 +54,7 @@ export function useSceneObjectTransform(): SceneObjectTransformInteraction & {
   }
   function commit(id: string, transform: SceneObjectTransform) {
     const current = session.current;
-    if (current?.id !== id || current.saving) return;
+    if (!allowed() || current?.id !== id || current.saving) return;
     current.saving = true;
     setPending(true);
     setPreview({ id, transform });

@@ -15,3 +15,4 @@ export * from "./use-scene-interaction";
 export * from "./user-settings-store";
 export { UserSettingsStoreProvider } from "./user-settings-store-provider";
 export * from "./use-user-settings";
+export { useSceneReviewActive } from "./use-scene-review-active";
