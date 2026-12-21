@@ -11,7 +11,8 @@ import {
 } from "@camera-path/api/client/generated/client";
 import { useProjectId } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 type Change =
   | {
@@ -29,7 +30,7 @@ export function useCommentPinMutation(options?: {
   const projectId = useProjectId();
   const queryClient = useQueryClient();
   const pinsKey = getListCommentPinsQueryKey(projectId);
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: async (change: Change) => {
       switch (change.kind) {
         case "create":

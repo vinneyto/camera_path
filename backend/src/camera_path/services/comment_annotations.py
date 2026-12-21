@@ -64,7 +64,9 @@ class CommentAnnotationReplay(BaseModel):
     view_matrix: Matrix = Field(description="Column-major world-to-view matrix.")
     projection_matrix: Matrix = Field(description="Column-major view-to-clip matrix.")
     ndc_depth: Literal["minus_one_to_one", "zero_to_one"]
-    strokes: list[CommentStroke] = Field(min_length=1, max_length=128)
+    strokes: list[CommentStroke] = Field(
+        max_length=128, description="Freehand strokes in draw order; empty for a clean screenshot."
+    )
 
     @model_validator(mode="after")
     def check_totals(self):

@@ -15,9 +15,11 @@ const CommandRegistrationContext = createContext<CommandRegistration | null>(
 export function CommandsProvider({
   children,
   floatingOnMobile,
+  suspended = false,
 }: {
   children: ReactNode;
   floatingOnMobile?: boolean;
+  suspended?: boolean;
 }) {
   const [entries, setEntries] = useState(new Map<string, CommandState>());
   // Registrars must not subscribe to the changing list they publish into.
@@ -50,7 +52,7 @@ export function CommandsProvider({
   return (
     <CommandRegistrationContext value={registration}>
       {children}
-      {commands.length > 0 && (
+      {!suspended && commands.length > 0 && (
         <CommandPalette
           commands={commands}
           floatingOnMobile={floatingOnMobile}

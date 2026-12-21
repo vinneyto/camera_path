@@ -8,7 +8,10 @@ import {
   waitFor,
 } from "@testing-library/react";
 import type { CommentSceneView } from "@camera-path/types/api";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
+import { ResourceScopeProvider } from "@camera-path/store";
 import {
   ViewportProvider,
   useViewportServices,
@@ -24,6 +27,7 @@ const state = vi.hoisted(() => ({
   text: "<b>Note</b>",
   comment: vi.fn(),
   submit: vi.fn(),
+  assertDraft: vi.fn(),
   encode: vi.fn(),
   readThread: vi.fn(),
   object: vi.fn(),
@@ -136,9 +140,16 @@ function FrameSource() {
 function TestSheetBody(
   props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
 ) {
+  const { commentComposer } = useViewportServices();
+  const { selection } = props;
+  useLayoutEffect(() => {
+    if (selection.kind === "surface" && selection.browserDraft)
+      commentComposer.bindDraft(selection, state.assertDraft);
+  }, [commentComposer, selection]);
   const submission = useCommentSubmission<MobilePointSelection>(
     state.canEdit ? "editor" : null,
     () => props.onClose(),
+    props.onClose,
   );
   return (
     <>
@@ -148,13 +159,20 @@ function TestSheetBody(
   );
 }
 
-function TestSheet(
-  props: Omit<ComponentProps<typeof MobilePointSheet>, "submission">,
-) {
+function TestSheet({
+  projectId = "touch-project",
+  ...props
+}: Omit<ComponentProps<typeof MobilePointSheet>, "submission"> & {
+  projectId?: string;
+}) {
   return (
-    <ViewportProvider>
-      <TestSheetBody {...props} />
-    </ViewportProvider>
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId={projectId}>
+        <ViewportProvider>
+          <TestSheetBody {...props} />
+        </ViewportProvider>
+      </ResourceScopeProvider>
+    </QueryClientProvider>
   );
 }
 
@@ -164,12 +182,19 @@ function open(selection = surface) {
   return close;
 }
 
+let client: QueryClient;
 beforeEach(() => {
+  client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    username: "editor@example.test",
+    user_id: "editor",
+  });
   vi.clearAllMocks();
   state.canEdit = true;
   state.view = undefined;
   state.text = "<b>Note</b>";
   state.submit.mockReset().mockResolvedValue({ pin: { id: "pin" } });
+  state.assertDraft.mockReset();
   state.encode.mockReset().mockReturnValue({ png_base64: "saved-png" });
 });
 afterEach(() => {
@@ -200,7 +225,52 @@ it("overlays the workspace with only a header and the shared message composer", 
   expect(field.closest("form")).toBe(send.closest("form"));
   expect(field.getAttribute("rows")).toBe("1");
   expect(screen.queryByRole("log")).toBeNull();
-  expect(screen.queryByRole("button", { name: /attach/i })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Attach file" }).closest("form"),
+  ).toBe(field.closest("form"));
+});
+
+it("queues supported originals on the mobile placement sheet and only sends remaining files on Send", async () => {
+  const close = open();
+  const picker = screen.getByLabelText("Choose comment files");
+  const attach = screen.getByRole("button", { name: "Attach file" });
+  expect(picker.getAttribute("accept")).toContain("application/pdf");
+  const selected = [
+    new File(["PNG"], "frame.png", { type: "image/png" }),
+    new File(["PDF"], "map.pdf", { type: "application/pdf" }),
+  ];
+  fireEvent.change(picker, { target: { files: selected } });
+  const remove = await screen.findByRole("button", {
+    name: "Remove frame.png",
+  });
+  expect(state.submit).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  expect(document.activeElement).toBe(attach);
+
+  const send = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Send comment",
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "Maps" },
+  });
+  fireEvent.change(picker, {
+    target: {
+      files: [new File(["GIF"], "animated.gif", { type: "image/gif" })],
+    },
+  });
+  await screen.findByText(/No new files were attached/);
+  expect(send.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss file error" }));
+  fireEvent.click(send);
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(state.submit).toHaveBeenCalledOnce();
+  const [submitted] = state.submit.mock.calls[0];
+  expect(submitted.kind).toBe("create");
+  expect(submitted.body).toMatchObject({
+    text: "Maps",
+    file_attachments: [{ filename: "map.pdf", content_base64: "UERG" }],
+  });
+  expect(JSON.parse(submitted.serializedBody)).toEqual(submitted.body);
 });
 
 it("docks to the visual viewport as the keyboard resizes and pans it without setting a fixed height", () => {
@@ -255,15 +325,18 @@ it("opens a draft and saves at the selected hit", async () => {
   fireEvent.change(field, { target: { value: "  Check here  " } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "create",
-    body: {
-      position: [1, 2, 3],
-      text: "Check here",
-      scene_object_id: "model",
-      client_message_id: expect.any(String),
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "create",
+      body: {
+        position: [1, 2, 3],
+        text: "Check here",
+        scene_object_id: "model",
+        client_message_id: expect.any(String),
+      },
     },
-  });
+    expect.any(Function),
+  );
   expect(state.comment).not.toHaveBeenCalled();
 });
 
@@ -310,6 +383,56 @@ it("reports visible bounds for an existing pin and refreshes them on resize", ()
   });
   unmount();
   expect(onFrameChange).toHaveBeenLastCalledWith(null);
+});
+
+it("keeps a touch browser draft's text when its dispatch guard retires after a lost response", async () => {
+  const onClose = vi.fn();
+  const oldDraft: MobilePointSelection = {
+    ...surface,
+    browserDraft: { id: "touch-old", text: "Unconfirmed touch note" },
+  };
+  state.submit.mockRejectedValueOnce(new TypeError("Lost response"));
+  const mounted = render(<TestSheet selection={oldDraft} onClose={onClose} />);
+  const send = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" });
+  fireEvent.click(send());
+  await screen.findByText(/check the thread.*saved/i);
+  state.assertDraft.mockImplementationOnce(() => {
+    throw new Error("Renderer retired");
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(onClose).toHaveBeenCalledWith(oldDraft);
+  expect(
+    screen.getByText("Unconfirmed touch note", { selector: "p" }),
+  ).toBeTruthy();
+  fireEvent.submit(send().form!);
+  expect(state.submit).toHaveBeenCalledTimes(1);
+
+  const newDraft: MobilePointSelection = { ...surface };
+  mounted.rerender(<TestSheet selection={newDraft} onClose={onClose} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment text" }), {
+    target: { value: "New touch note" },
+  });
+  fireEvent.click(send());
+  await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(2));
+  expect(state.submit.mock.calls[1][0].body.text).toBe("New touch note");
+  expect(screen.getByText("Unconfirmed touch note")).toBeTruthy();
+  mounted.rerender(
+    <TestSheet
+      projectId="other-project"
+      selection={newDraft}
+      onClose={onClose}
+    />,
+  );
+  expect(screen.queryByText("Unconfirmed touch note")).toBeNull();
 });
 
 it("discards an unsaved draft on close", () => {
@@ -426,7 +549,7 @@ it("keeps the same draft field mounted and restores the thread on X without send
   expect(historyRegion.hidden).toBe(false);
   fireEvent.change(field, { target: { value: "A draft" } });
   field.focus();
-  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
   await screen.findByLabelText("Annotation canvas");
   expect(historyRegion.hidden).toBe(true);
   expect(screen.getByRole("textbox")).toBe(field);
@@ -434,7 +557,7 @@ it("keeps the same draft field mounted and restores the thread on X without send
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" })
       .disabled,
-  ).toBe(true);
+  ).toBe(false);
   fireEvent.change(field, { target: { value: "Typed while drawing" } });
   fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
   expect(historyRegion.hidden).toBe(false);
@@ -445,13 +568,81 @@ it("keeps the same draft field mounted and restores the thread on X without send
   expect(state.comment).not.toHaveBeenCalled();
 });
 
+it("sends a clean screenshot after undoing the only touch stroke", async () => {
+  open(pin);
+  const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Comment text",
+  });
+  fireEvent.change(field, { target: { value: "Clean mobile screenshot" } });
+  field.focus();
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  const marks =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(5, 10, 200, 400),
+  );
+  marks.setPointerCapture = vi.fn();
+  const pointer = {
+    pointerId: 7,
+    pointerType: "touch",
+    isPrimary: true,
+    button: 0,
+  };
+  const undo = screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+  const redo = screen.getByRole<HTMLButtonElement>("button", { name: "Redo" });
+  expect(undo.disabled).toBe(true);
+  expect(redo.disabled).toBe(true);
+  fireEvent.pointerDown(marks, { ...pointer, clientX: 55, clientY: 110 });
+  fireEvent.pointerMove(marks, { ...pointer, clientX: 155, clientY: 310 });
+  fireEvent.pointerUp(marks, { ...pointer, clientX: 155, clientY: 310 });
+  expect(undo.disabled).toBe(false);
+  fireEvent.click(undo);
+  expect(undo.disabled).toBe(true);
+  expect(redo.disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+  expect(state.encode.mock.calls[0]?.[1]).toEqual([]);
+  expect(state.submit.mock.calls[0][0].body).toMatchObject({
+    text: "Clean mobile screenshot",
+    annotation: { png_base64: "saved-png" },
+  });
+});
+
+it("starts a fresh screenshot history after canceling a capture", async () => {
+  open(pin);
+  const screenshot = () => screen.getByRole("button", { name: "Screenshot" });
+  const undo = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
+  const redo = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "Redo" });
+  fireEvent.click(screenshot());
+  const marks =
+    await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
+  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 100, 100),
+  );
+  marks.setPointerCapture = vi.fn();
+  const pen = { pointerId: 13, pointerType: "pen", isPrimary: true, button: 0 };
+  fireEvent.pointerDown(marks, { ...pen, clientX: 10, clientY: 20 });
+  fireEvent.pointerUp(marks, { ...pen, clientX: 30, clientY: 40 });
+  expect(undo().disabled).toBe(false);
+  fireEvent.click(undo());
+  expect(redo().disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+  expect(state.submit).not.toHaveBeenCalled();
+  fireEvent.click(screenshot());
+  await screen.findByLabelText("Annotation canvas");
+  expect(undo().disabled).toBe(true);
+  expect(redo().disabled).toBe(true);
+});
+
 it("keeps the drawing and text after a lost response and retries the exact same request", async () => {
   state.submit.mockRejectedValueOnce(new Error("response lost"));
   open(pin);
   const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
     name: "Comment text",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Draw on scene" }));
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
   const marks = await screen.findByLabelText("Annotation canvas");
   vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
     new DOMRect(5, 10, 200, 400),
@@ -477,15 +668,18 @@ it("keeps the drawing and text after a lost response and retries the exact same 
     [0.25, 0.25],
     [0.75, 0.75],
   ]);
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith({
-    kind: "append",
-    pinId: "pin",
-    body: {
-      text: "Annotated reply",
-      client_message_id: expect.any(String),
-      annotation: { png_base64: "saved-png" },
+  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "append",
+      pinId: "pin",
+      body: {
+        text: "Annotated reply",
+        client_message_id: expect.any(String),
+        annotation: { png_base64: "saved-png" },
+      },
     },
-  });
+    expect.any(Function),
+  );
   fireEvent.change(field, { target: { value: "New unsent text" } });
   fireEvent.click(retry);
   await waitFor(() =>

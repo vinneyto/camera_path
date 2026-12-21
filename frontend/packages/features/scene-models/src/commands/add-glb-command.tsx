@@ -3,6 +3,7 @@ import { useCloudPlacement } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useLibraryCatalog } from "@camera-path/api/resources";
 import { Command } from "@camera-path/commands";
+import { isPlaceableLibraryAsset } from "../lib/is-placeable-library-asset";
 
 export function AddGlbCommand() {
   const { canEdit } = useAuth();
@@ -10,7 +11,7 @@ export function AddGlbCommand() {
   const placement = useCloudPlacement();
   const assets =
     library.data?.data.filter(
-      (asset) => asset.status === "ready" && asset.format === "glb",
+      (asset) => isPlaceableLibraryAsset(asset) && asset.format === "glb",
     ) ?? [];
   if (!canEdit) return null;
   return (

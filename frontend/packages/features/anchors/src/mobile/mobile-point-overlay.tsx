@@ -15,6 +15,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -27,7 +28,8 @@ export function MobilePointOverlay() {
   const idle = useEditorTool().activeTool === null;
   const selection = useMobilePointSelection();
   const { setPointFrame } = useViewportServices();
-  const { closeMobilePoint, completeMobileComment } = useEditorActions();
+  const { closeMobilePoint, completeMobileComment, selectMobilePoint } =
+    useEditorActions();
   const submission = useCommentSubmission<MobilePointSelection>(
     owner,
     (draft, pin, annotated) => {
@@ -35,6 +37,7 @@ export function MobilePointOverlay() {
       if (annotated) completeMobileComment(draft, pin.id);
       else closeMobilePoint(draft);
     },
+    closeMobilePoint,
   );
   const input = useRef<HTMLTextAreaElement>(null);
   useSceneEvent("focusMobilePoint", (point) => {
@@ -52,17 +55,26 @@ export function MobilePointOverlay() {
 
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt ||
+        submission.deletedPin ||
+        submission.review ||
+        submission.recoveryCopies.length > 0) ? (
       <div
         className="absolute top-16 left-3 right-3 rounded-xl border bg-background p-3"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <CommentRecovery
-          attempt={submission.attempt}
-          deletedPin={submission.deletedPin}
-          onDismiss={submission.dismissDeletedPin}
+          submission={submission}
           onRetry={() => void submission.retry()}
         />
+        {submission.review && (
+          <CommentSubmissionReview
+            review={submission.review}
+            onReopen={() => submission.reopenReview(selectMobilePoint)}
+            onDiscard={submission.discardReview}
+          />
+        )}
       </div>
     ) : null;
   }
@@ -70,10 +82,14 @@ export function MobilePointOverlay() {
     <MobilePointSheet
       key={JSON.stringify([
         owner,
+        submission.editorGeneration,
         selection.kind,
         selection.kind === "comment"
           ? selection.id
-          : [selection.modelId, selection.hit.position],
+          : (selection.browserDraft?.id ?? [
+              selection.modelId,
+              selection.hit.position,
+            ]),
       ])}
       selection={selection}
       submission={submission}

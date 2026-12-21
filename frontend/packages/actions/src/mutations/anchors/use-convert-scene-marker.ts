@@ -2,6 +2,7 @@
 
 import {
   convertSceneMarker,
+  listAnchors,
   type listAnchorsResponse,
   type listCommentPinsResponse,
 } from "@camera-path/api/client/generated/client";
@@ -14,11 +15,8 @@ import {
   sceneMarkerConversionKey,
   type SceneMarkerConversion,
 } from "./scene-marker-conversion";
-import {
-  notifyManager,
-  useMutation,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { notifyManager, useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 export function useConvertSceneMarker() {
   const projectId = useProjectId();
@@ -26,13 +24,58 @@ export function useConvertSceneMarker() {
   const { closeDeletedDesktopComment } = useEditorActions();
   const anchors = projectKeys.anchors(projectId);
   const comments = projectKeys.commentPins(projectId);
-  return useMutation({
+  return useSceneWriteMutation({
     retry: false,
     mutationKey: sceneMarkerConversionKey(projectId),
-    mutationFn: ({ request, revision }: SceneMarkerConversion) =>
-      convertSceneMarker(projectId, request, {
+    mutationFn: async ({
+      request,
+      revision,
+      sourcePosition,
+      assertCurrent,
+    }: SceneMarkerConversion) => {
+      assertCurrent?.();
+      const result = await convertSceneMarker(projectId, request, {
         headers: { "If-Match": revision },
-      }),
+      });
+      if (!assertCurrent || request.destination !== "anchor") return result;
+      try {
+        const readback = await listAnchors(projectId, {
+          signal: AbortSignal.timeout(8000),
+        });
+        const saved =
+          readback.status === 200 &&
+          readback.data.find(({ id }) => id === request.marker_id);
+        const readRevision = Number(
+          /^"(\d+)"$/.exec(readback.headers.get("ETag") ?? "")?.[1],
+        );
+        if (
+          result.status !== 200 ||
+          result.data.destination !== "anchor" ||
+          result.data.marker_id !== request.marker_id ||
+          result.data.applied_revision !== Number(revision.slice(1, -1)) + 1 ||
+          !(
+            readRevision >= result.data.applied_revision &&
+            readRevision >= getLatestObservedProjectRevision(projectId)
+          ) ||
+          !saved ||
+          saved.lift_axis !== "world_up" ||
+          saved.lift !== request.lift ||
+          saved.surface_position.some(
+            (coordinate, i) => coordinate !== sourcePosition[i],
+          )
+        )
+          throw new Error(
+            "Readback does not match the reviewed anchor placement.",
+          );
+        // The fresh list may be newer than the receipt. Return its confirmed anchor.
+        return { ...result, data: { ...result.data, marker: saved } };
+      } catch (cause) {
+        throw new Error(
+          "The anchor write was accepted, but its result could not be verified. Inspect the live scene before retrying.",
+          { cause },
+        );
+      }
+    },
     onSuccess: async (result) => {
       if (result.status !== 200 || !result.data.marker) return;
       const { marker, applied_revision } = result.data;

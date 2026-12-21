@@ -7,6 +7,8 @@
  */
 
 export interface SessionResponse {
+  /** Non-credential identifier of this editor session. */
+  session_id: string;
   user_id: string;
   username: string;
 }

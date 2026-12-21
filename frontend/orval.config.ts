@@ -16,6 +16,19 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          applyCommentSceneDiff: {
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
+          replaceCommentSceneDiff: {
+            // Draft replacement is guarded by its proposal revision in the body.
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
           convertSceneMarker: {
             mutator: {
               path: "packages/api/src/client/orval-fetch.ts",

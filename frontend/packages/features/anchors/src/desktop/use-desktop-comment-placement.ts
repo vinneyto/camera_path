@@ -4,6 +4,8 @@ import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { usePointerTap } from "@camera-path/ui-kit/lib/use-pointer-tap";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { addAfterEffect, useThree, type RootState } from "@react-three/fiber";
 import {
   useEffect,
@@ -23,6 +25,7 @@ export function useDesktopCommentPlacement(
   select: (selection: DesktopCommentSelection) => void,
 ) {
   const canvas = useThree((state) => state.gl.domElement);
+  const allowed = useSceneWriteGuard();
   const camera = useThree((state) => state.camera);
   const size = useThree((state) => state.size);
   const movePointer = useThree((state) => state.events.handlers?.onPointerMove);
@@ -58,6 +61,7 @@ export function useDesktopCommentPlacement(
     tap.cancel();
     setPreview(null);
   }
+  useOnSceneWriteRetirement(clear);
   const reset = useEffectEvent(clear);
   const clearTap = useEffectEvent(tap.cancel);
 
@@ -202,6 +206,7 @@ export function useDesktopCommentPlacement(
   function accepts(event: PointerEvent) {
     return (
       enabled &&
+      allowed() &&
       event.target === canvas &&
       event.isPrimary &&
       (event.pointerType === "mouse" || event.pointerType === "pen") &&

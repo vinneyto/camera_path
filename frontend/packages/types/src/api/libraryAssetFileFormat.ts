@@ -17,4 +17,5 @@ export const LibraryAssetFileFormat = {
   jpg: 'jpg',
   jpeg: 'jpeg',
   webp: 'webp',
+  pdf: 'pdf',
 } as const;

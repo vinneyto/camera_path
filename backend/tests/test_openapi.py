@@ -229,21 +229,33 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         for op in routes.values()
     }
     approved = {
-        name for name, op in operations.items()
+        name
+        for name, op in operations.items()
         if op.get("x-camera-path-auth") == "approved-local-agent"
     }
     assert approved == {"convertSceneMarker"}
     comment_clients = {
-        name for name, op in operations.items()
+        name
+        for name, op in operations.items()
         if op.get("x-camera-path-auth") == "self-issued-local-client"
     }
     assert comment_clients == {
-        "getCommentThread", "getCommentAnnotationImage", "createCommentThread",
-        "appendCommentThreadMessage", "setCommentThreadWorkflow", "updateCommentThreadMessage",
-        "deleteCommentThreadMessage", "attachCommentAnnotation", "removeCommentAnnotation",
+        "getCommentThread",
+        "getCommentAnnotationImage",
+        "createCommentThread",
+        "appendCommentThreadMessage",
+        "setCommentThreadWorkflow",
+        "updateCommentThreadMessage",
+        "deleteCommentThreadMessage",
+        "attachCommentAnnotation",
+        "removeCommentAnnotation",
+        "getCommentSceneDiff",
+        "replaceCommentSceneDiff",
+        "getCommentFileOriginal",
     }
     assert {name for name in comment_clients if "403" in operations[name]["responses"]} == {
-        "deleteCommentThreadMessage", "removeCommentAnnotation",
+        "deleteCommentThreadMessage",
+        "removeCommentAnnotation",
     }
     for name in comment_clients:
         op = operations[name]
@@ -252,11 +264,20 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         assert op["responses"]["401"]["description"] == (
             "Valid editor session or self-issued local client API key required."
         )
-        if name not in {"getCommentThread", "getCommentAnnotationImage"}:
+        if name in {"getCommentSceneDiff", "replaceCommentSceneDiff"}:
+            assert all(p["name"] != "If-Match" for p in op["parameters"])
+            assert "ETag" not in op["responses"]["200"].get("headers", {})
+        elif name not in {
+            "getCommentThread",
+            "getCommentAnnotationImage",
+            "getCommentFileOriginal",
+        }:
             assert next(p for p in op["parameters"] if p["name"] == "If-Match")["required"]
             assert "428" in op["responses"]
             success = next(value for code, value in op["responses"].items() if code.startswith("2"))
             assert "ETag" in success["headers"]
+    original_response = operations["getCommentFileOriginal"]["responses"]["200"]["content"]
+    assert set(original_response) == {"application/octet-stream", "image/png"}
     for name in approved:
         assert operations[name]["security"] == [{"HTTPBearer": []}]
         assert operations[name]["responses"]["401"]["description"] == (
@@ -268,6 +289,12 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
         )
     for name in ("changeEditorPassword", "createApiKey"):
         assert operations[name]["responses"]["401"]["description"] == "Valid editor JWT required."
+    apply = operations["applyCommentSceneDiff"]
+    assert apply["security"] == [{"HTTPBearer": []}]
+    assert "x-camera-path-auth" not in apply
+    assert apply["responses"]["401"]["description"] == "Valid editor JWT required."
+    assert next(p for p in apply["parameters"] if p["name"] == "If-Match")["required"]
+    assert "ETag" in apply["responses"]["200"]["headers"]
 
 
 def test_exported_schema_is_generated_from_the_application(app, tmp_path) -> None:

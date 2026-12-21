@@ -3,6 +3,10 @@ import {
   createEditorActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
+import {
+  forgetProjectRevision,
+  rememberAnnouncedProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
   createEditorStore,
@@ -33,11 +37,13 @@ const original: SceneObject = {
 };
 afterEach(() => {
   cleanup();
+  forgetProjectRevision(original.project_id);
   vi.unstubAllGlobals();
 });
 
 async function setup() {
   let saved = original;
+  let revision = 3;
   let complete: (response: Response) => void = () => {};
   const requests: { body: unknown; revision: string | null }[] = [];
   const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,7 +58,7 @@ async function setup() {
     }
     return new Response(JSON.stringify([saved]), {
       status: 200,
-      headers: { ETag: '"3"', "Content-Type": "application/json" },
+      headers: { ETag: `"${revision}"`, "Content-Type": "application/json" },
     });
   });
   vi.stubGlobal("fetch", fetch);
@@ -85,11 +91,16 @@ async function setup() {
     requests,
     fetch,
     store,
-    complete(success: boolean) {
+    complete(success: boolean, readback?: SceneObject) {
       if (success) {
-        saved = { ...original, position: [3, 4, 5] };
+        const acknowledged = {
+          ...original,
+          ...(requests.at(-1)?.body as Partial<SceneObject>),
+        };
+        saved = readback ?? acknowledged;
+        revision += 1;
         complete(
-          new Response(JSON.stringify(saved), {
+          new Response(JSON.stringify(acknowledged), {
             status: 200,
             headers: { ETag: '"4"', "Content-Type": "application/json" },
           }),
@@ -173,4 +184,139 @@ it("cancels without sending a mutation and releases the tool lock on unmount", a
   act(() => test.result.current.interaction.begin(original.id, original));
   test.unmount();
   expect(test.store.getState().tool.activeTool).toBeNull();
+});
+
+it("keeps native callbacks from committing a reviewed draft, then saves scale with the reviewed revision", async () => {
+  const test = await setup();
+  const changed: SceneObject = {
+    ...original,
+    position: [3, 4, 5],
+    scale: [2, 4, 6],
+  };
+  const getDraft = test.result.current.interaction.beginReviewed;
+  let draft!: ReturnType<typeof getDraft>;
+  act(() => {
+    draft = getDraft(original.id, original);
+    draft.change(changed);
+  });
+  act(() => test.result.current.interaction.commit(original.id, original));
+  expect(test.requests).toHaveLength(0);
+  expect(test.result.current.interaction.preview?.transform).toEqual(changed);
+  const assertCurrent = vi.fn();
+  let done!: ReturnType<typeof draft.commit>;
+  act(() => {
+    done = draft.commit(changed, {
+      revision: 3,
+      expected: changed,
+      assertCurrent,
+    });
+  });
+  await waitFor(() =>
+    expect(test.requests).toEqual([
+      {
+        body: {
+          position: changed.position,
+          quaternion: changed.quaternion,
+          scale: changed.scale,
+        },
+        revision: '"3"',
+      },
+    ]),
+  );
+  expect(assertCurrent).toHaveBeenCalledOnce();
+  await act(async () => {
+    test.complete(true);
+    await expect(done).resolves.toMatchObject({ status: 200, data: changed });
+  });
+  expect(test.result.current.models.data?.data).toEqual([changed]);
+});
+
+it("does not dispatch a reviewed write after observing a newer revision or losing the owner", async () => {
+  const test = await setup();
+  for (const [message, assertCurrent] of [
+    [
+      "disconnected",
+      () => {
+        throw new Error("disconnected");
+      },
+    ],
+    [
+      "revision changed",
+      () => rememberAnnouncedProjectRevision(original.project_id, 4),
+    ],
+  ] as const) {
+    await act(async () => {
+      const draft = test.result.current.interaction.beginReviewed(
+        original.id,
+        original,
+      );
+      await expect(
+        draft.commit(original, {
+          revision: 3,
+          expected: original,
+          assertCurrent,
+        }),
+      ).rejects.toThrow(message);
+    });
+    expect(test.requests).toHaveLength(0);
+    expect(test.result.current.interaction.preview).toBeNull();
+  }
+});
+
+it("hides a revoked reviewed preview while letting its accepted write reconcile", async () => {
+  const test = await setup();
+  const changed: SceneObject = { ...original, position: [3, 4, 5] };
+  let draft!: ReturnType<typeof test.result.current.interaction.beginReviewed>;
+  let done!: Promise<unknown>;
+  act(() => {
+    draft = test.result.current.interaction.beginReviewed(
+      original.id,
+      original,
+    );
+    done = draft.commit(changed, {
+      revision: 3,
+      expected: changed,
+      assertCurrent() {},
+    });
+  });
+  await waitFor(() => expect(test.requests).toHaveLength(1));
+  act(() => draft.cancel());
+  expect(test.result.current.interaction.preview).toBeNull();
+  expect(test.result.current.interaction.pending).toBe(true);
+  expect(test.result.current.models.data?.data).toEqual([original]);
+  await act(async () => {
+    test.complete(true);
+    await done;
+  });
+  expect(test.requests).toHaveLength(1);
+  expect(test.result.current.interaction.preview).toBeNull();
+  expect(test.result.current.models.data?.data).toEqual([changed]);
+});
+
+it("reports accepted but unverifiable when readback no longer has the reviewed transform", async () => {
+  const test = await setup();
+  const changed: SceneObject = { ...original, position: [3, 4, 5] };
+  let done!: Promise<unknown>;
+  act(() => {
+    const draft = test.result.current.interaction.beginReviewed(
+      original.id,
+      original,
+    );
+    done = draft.commit(changed, {
+      revision: 3,
+      expected: changed,
+      assertCurrent() {},
+    });
+  });
+  const rejection = expect(done).rejects.toThrow(
+    /accepted.*could not be verified/,
+  );
+  await waitFor(() => expect(test.requests).toHaveLength(1));
+  await act(async () => {
+    test.complete(true, original);
+    await rejection;
+  });
+  expect(test.requests).toHaveLength(1);
+  expect(test.result.current.interaction.preview).toBeNull();
+  expect(test.result.current.models.data?.data).toEqual([original]);
 });

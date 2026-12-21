@@ -6,8 +6,13 @@ import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms"
 import { SceneDirectionalLight } from "./scene-directional-light";
 import { ScenePointLight } from "./scene-point-light";
 
-export function SceneLightsContent({ objects }: { objects: SceneObject[] }) {
-  const { surfaceBounds } = useSceneServices();
+export function SceneLightsContent({
+  objects,
+}: {
+  objects: readonly SceneObject[];
+}) {
+  const { surfaceBounds, renderedSurfaceBounds = surfaceBounds } =
+    useSceneServices();
   const lights = objects.filter((object) => object.visible && object.light);
   const hasShadowLight = lights.some(
     ({ light }) => light && light.type !== "ambient" && light.cast_shadow,
@@ -19,7 +24,7 @@ export function SceneLightsContent({ objects }: { objects: SceneObject[] }) {
   const bounds = transforms
     ? mergeSurfaceBounds(
         objects.flatMap((object) => {
-          const surface = surfaceBounds[object.id];
+          const surface = renderedSurfaceBounds[object.id];
           return surface &&
             (object.primitive || object.format === "glb") &&
             transforms.get(object.id)?.visible

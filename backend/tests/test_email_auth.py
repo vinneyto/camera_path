@@ -85,10 +85,13 @@ async def test_password_is_only_a_challenge_and_code_is_single_use(email_app):
         )
         token = verify.json()["access_token"]
         headers = {"Authorization": f"Bearer {token}"}
-        identity = (await client.get("/api/v1/auth/session", headers=headers)).json()
-        assert identity == {
+        session_response = await client.get("/api/v1/auth/session", headers=headers)
+        assert session_response.headers["cache-control"] == "no-store"
+        principal = await service.editor_principal(token)
+        assert session_response.json() == {
             "username": EMAIL,
-            "user_id": (await service.editor_principal(token)).user_id,
+            "user_id": principal.user_id,
+            "session_id": principal.session_id,
         }
         assert (
             await client.post(
@@ -125,11 +128,13 @@ async def test_password_change_requires_session_and_current_password_without_otp
         assert sorted(response.status_code for response in responses) == [200, 401]
         replacement = next(r for r in responses if r.status_code == 200).json()["access_token"]
         assert (await client.get("/api/v1/auth/session", headers=headers)).status_code == 401
-        assert (
+        replacement_session = (
             await client.get(
                 "/api/v1/auth/session", headers={"Authorization": f"Bearer {replacement}"}
             )
-        ).json() == original_session
+        ).json()
+        assert replacement_session.pop("session_id") != original_session.pop("session_id")
+        assert replacement_session == original_session
         assert len(mailbox.messages) == 1
         for retired in ("request", "complete"):
             assert (

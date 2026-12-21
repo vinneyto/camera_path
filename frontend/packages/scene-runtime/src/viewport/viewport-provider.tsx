@@ -6,11 +6,19 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   type ReactNode,
 } from "react";
+import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
+import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { SceneEvents } from "./scene-events";
+import { ViewportAnchorPlacement } from "./viewport-anchor-placement";
+import { ViewportOrbitCamera } from "./orbit-camera-port";
+import { ViewportCanvasSelection } from "./viewport-canvas-selection";
+import { ViewportCommentComposer } from "./viewport-comment-composer";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
+import { ViewportSceneEdits } from "./viewport-scene-edits";
 type Items = import("react").ComponentProps<typeof ContextMenu>["items"];
 interface ViewportMessage {
   text: string;
@@ -22,6 +30,11 @@ interface ViewportMessage {
 interface ViewportServices {
   events: SceneEvents;
   frameCapture: ViewportFrameCapture;
+  orbitCamera: ViewportOrbitCamera;
+  canvasSelection: ViewportCanvasSelection;
+  commentComposer: ViewportCommentComposer;
+  sceneEdits: ViewportSceneEdits;
+  anchorPlacement: ViewportAnchorPlacement;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -53,6 +66,8 @@ const DesktopCommentFrameContext = createContext<DesktopCommentFrame | null>(
   null,
 );
 export function ViewportProvider({ children }: { children: ReactNode }) {
+  const store = useOptionalEditorStoreApi();
+  const review = useSceneReview();
   const [events] = useState(() => new SceneEvents());
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [desktopCommentFrame, setDesktopCommentFrame] =
@@ -71,14 +86,41 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     items: Items;
     position: ContextMenuPosition;
   } | null>(null);
+  useLayoutEffect(
+    () =>
+      store?.subscribe((state, previous) => {
+        if (state.sceneWriteEpoch !== previous.sceneWriteEpoch) setMenu(null);
+      }),
+    [store],
+  );
   const [messages, setMessages] = useState<Record<string, ViewportMessage>>({});
   // Imperative services are stable so a scope cleanup can safely release its messages/menu.
   const [services] = useState<ViewportServices>(() => ({
     events,
     frameCapture: new ViewportFrameCapture(),
+    orbitCamera: new ViewportOrbitCamera(),
+    canvasSelection: new ViewportCanvasSelection(),
+    commentComposer: new ViewportCommentComposer(),
+    sceneEdits: new ViewportSceneEdits(),
+    anchorPlacement: new ViewportAnchorPlacement(),
     setPointFrame,
     setDesktopCommentFrame,
-    openMenu: (items, position) => setMenu({ items, position }),
+    openMenu: (items, position) => {
+      const state = store?.getState();
+      if (state?.sceneReview) return;
+      const epoch = state?.sceneWriteEpoch;
+      setMenu({
+        position,
+        items: items.map((item) => ({
+          ...item,
+          onSelect: () => {
+            const current = store?.getState();
+            if (!current?.sceneReview && current?.sceneWriteEpoch === epoch)
+              item.onSelect();
+          },
+        })),
+      });
+    },
     closeMenu: () => setMenu(null),
     setCursor: (id, cursor) =>
       setCursors((previous) => {
@@ -126,7 +168,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
       </div>
       <ContextMenu
         items={menu?.items ?? []}
-        position={menu?.position ?? null}
+        position={review ? null : (menu?.position ?? null)}
         onClose={services.closeMenu}
       />
     </Context.Provider>

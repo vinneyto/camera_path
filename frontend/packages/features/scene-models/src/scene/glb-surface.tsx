@@ -5,9 +5,16 @@ import {
   registerMeshOutlineDepth,
 } from "@camera-path/render-pipeline";
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
+import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Box3, LoadingManager, Mesh, Sphere, type Group } from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { disposeGlb } from "./dispose-glb";
@@ -171,6 +178,13 @@ export function GlbSurface({
     };
     // A renewed signed URL points to the same immutable file.
   }, [fileKey, hasUrl]);
+
+  useLayoutEffect(() => {
+    // The shared placement raycaster visits registered surfaces, not arbitrary
+    // children of event groups. Register the actual GLB meshes as well.
+    if (outlineTarget)
+      setMeshPlacementTargets(outlineTarget.root, raycastable === true);
+  }, [outlineTarget, raycastable]);
 
   function surfaceHandler(handler: GlbSurfaceProps["onSurfacePointerDown"]) {
     if (!raycastable || !handler) return undefined;

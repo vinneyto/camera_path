@@ -34,6 +34,7 @@ import type {
   ApiKeyCreate,
   ApiKeyIssued,
   ApiKeySummary,
+  ApplyCommentSceneDiff,
   AttemptRequest,
   CameraKeyframe,
   CameraKeyframeCreate,
@@ -58,6 +59,8 @@ import type {
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
+  CommentSceneDiff,
+  CommentSceneDiffReceipt,
   CommentThread,
   CommentThreadCreate,
   CommentThreadMessageCreate,
@@ -79,6 +82,7 @@ import type {
   ErrorResponse,
   FailureRequest,
   GetCommentAnnotationImageParams,
+  GetCommentFileOriginalParams,
   GetInferenceSourceImageParams,
   HTTPValidationError,
   Job,
@@ -111,6 +115,7 @@ import type {
   RaiseCommentMarker,
   Receipt,
   Registration,
+  ReplaceCommentSceneDiff,
   SceneObject,
   SceneObjectCreate,
   SceneObjectUpdate,
@@ -1465,7 +1470,7 @@ export const getGetEditorSessionUrl = () => {
 }
 
 /**
- * Validate the JWT and return the editor name and stable user ID.
+ * Validate the JWT and return the editor name, stable user ID and session ID.
  * @summary Read the editor session
  */
 export const getEditorSession = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getEditorSessionResponse> => {
@@ -5451,7 +5456,7 @@ export const getListLibraryAssetsUrl = () => {
 }
 
 /**
- * List ready Library files; a valid editor session also sees private annotations.
+ * List ready Library files; editors also see private screenshots and originals.
  * @summary List Library Assets
  */
 export const listLibraryAssets = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<listLibraryAssetsResponse> => {
@@ -5907,7 +5912,7 @@ export const getGetLibraryAssetUrl = (assetId: string,) => {
 }
 
 /**
- * Get one ready Library asset. Private annotations require a valid editor session.
+ * Get one ready Library asset. Private comment media requires an editor session.
  * @summary Get Library Asset
  */
 export const getLibraryAsset = async (assetId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getLibraryAssetResponse> => {
@@ -6212,6 +6217,170 @@ export const useUpdateLibraryAssetDefaults = <TError = void | HTTPValidationErro
       > => {
       return useMutation(getUpdateLibraryAssetDefaultsMutationOptions(options), queryClient);
     }
+
+export type getCommentFileOriginalResponse200ApplicationOctetStream = {
+  data: Blob
+  status: 200
+}
+
+export type getCommentFileOriginalResponse200ImagePng = {
+  data: Blob
+  status: 200
+}
+
+export type getCommentFileOriginalResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentFileOriginalResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getCommentFileOriginalResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCommentFileOriginalResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getCommentFileOriginalResponseSuccess = (getCommentFileOriginalResponse200ApplicationOctetStream | getCommentFileOriginalResponse200ImagePng) & {
+  headers: Headers;
+};
+export type getCommentFileOriginalResponseError = (getCommentFileOriginalResponse401 | getCommentFileOriginalResponse404 | getCommentFileOriginalResponse422 | getCommentFileOriginalResponse502) & {
+  headers: Headers;
+};
+
+export type getCommentFileOriginalResponse = (getCommentFileOriginalResponseSuccess | getCommentFileOriginalResponseError)
+
+export const getGetCommentFileOriginalUrl = (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/library/${assetId}/files/${fileId}/original?${stringifiedParams}` : `/api/v1/library/${assetId}/files/${fileId}/original`
+}
+
+/**
+ * Resolve the exact asset and file IDs saved with a comment. Requires an editor session or self-issued local client key. Originals are downloads, never inline PDFs; thumbnail=true serves a re-encoded PNG for raster images only.
+ * @summary Download a private comment original or its safe thumbnail
+ */
+export const getCommentFileOriginal = async (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentFileOriginalResponse> => {
+
+  return orvalFetch<getCommentFileOriginalResponse>(getGetCommentFileOriginalUrl(assetId,fileId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentFileOriginalQueryKey = (assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams,) => {
+    return [
+    `/api/v1/library/${assetId}/files/${fileId}/original`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCommentFileOriginalQueryOptions = <TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentFileOriginalQueryKey(assetId,fileId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentFileOriginal>>> = ({ signal }) => getCommentFileOriginal(assetId,fileId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: assetId !== null && assetId !== undefined && fileId !== null && fileId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentFileOriginalQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentFileOriginal>>>
+export type GetCommentFileOriginalQueryError = void | HTTPValidationError
+
+
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params: undefined |  GetCommentFileOriginalParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentFileOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentFileOriginal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentFileOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentFileOriginal>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Download a private comment original or its safe thumbnail
+ */
+
+export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getCommentFileOriginal>>, TError = void | HTTPValidationError>(
+ assetId: string,
+    fileId: string,
+    params?: GetCommentFileOriginalParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentFileOriginal>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentFileOriginalQueryOptions(assetId,fileId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type getUserSettingsResponse200 = {
   data: UserSettings
@@ -11272,7 +11441,7 @@ export const getListCommentPinsUrl = (projectId: string,) => {
 }
 
 /**
- * List the project's world-space comment pins, first public notes and workflow status.
+ * List the project's world-space comment pins, first public notes and workflow status. Applied scene-diff markers are omitted without removing their private threads.
  * @summary List a project's comment pins
  */
 export const listCommentPins = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentPinsResponse> => {
@@ -11681,7 +11850,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Create a pin, its first message and optional private screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Create a pin, its first message, optional private original files, and optional screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
@@ -12212,7 +12381,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message and optional private screenshot to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
+ * Append a message with optional private original files and an optional screenshot atomically to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,
@@ -12981,6 +13150,422 @@ export const useAttachCommentAnnotation = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getAttachCommentAnnotationMutationOptions(options), queryClient);
+    }
+
+export type getCommentSceneDiffResponse200 = {
+  data: CommentSceneDiff
+  status: 200
+}
+
+export type getCommentSceneDiffResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentSceneDiffResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getCommentSceneDiffResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type getCommentSceneDiffResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type getCommentSceneDiffResponseSuccess = (getCommentSceneDiffResponse200) & {
+  headers: Headers;
+};
+export type getCommentSceneDiffResponseError = (getCommentSceneDiffResponse401 | getCommentSceneDiffResponse404 | getCommentSceneDiffResponse409 | getCommentSceneDiffResponse422) & {
+  headers: Headers;
+};
+
+export type getCommentSceneDiffResponse = (getCommentSceneDiffResponseSuccess | getCommentSceneDiffResponseError)
+
+export const getGetCommentSceneDiffUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-diff`
+}
+
+/**
+ * Read the thread's one private draft or its terminal Apply receipt. A pin without a proposal returns state none and revision 0. No project ETag is returned.
+ * @summary Read a comment thread's scene diff
+ */
+export const getCommentSceneDiff = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentSceneDiffResponse> => {
+
+  return orvalFetch<getCommentSceneDiffResponse>(getGetCommentSceneDiffUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentSceneDiffQueryKey = (projectId: string,
+    pinId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-diff`
+    ] as const;
+    }
+
+
+export const getGetCommentSceneDiffQueryOptions = <TData = Awaited<ReturnType<typeof getCommentSceneDiff>>, TError = void | ErrorResponse>(projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentSceneDiffQueryKey(projectId,pinId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentSceneDiff>>> = ({ signal }) => getCommentSceneDiff(projectId,pinId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentSceneDiffQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentSceneDiff>>>
+export type GetCommentSceneDiffQueryError = void | ErrorResponse
+
+
+export function useGetCommentSceneDiff<TData = Awaited<ReturnType<typeof getCommentSceneDiff>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentSceneDiff>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentSceneDiff>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentSceneDiff<TData = Awaited<ReturnType<typeof getCommentSceneDiff>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentSceneDiff>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentSceneDiff>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentSceneDiff<TData = Awaited<ReturnType<typeof getCommentSceneDiff>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a comment thread's scene diff
+ */
+
+export function useGetCommentSceneDiff<TData = Awaited<ReturnType<typeof getCommentSceneDiff>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentSceneDiff>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentSceneDiffQueryOptions(projectId,pinId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type replaceCommentSceneDiffResponse200 = {
+  data: CommentSceneDiff
+  status: 200
+}
+
+export type replaceCommentSceneDiffResponse401 = {
+  data: void
+  status: 401
+}
+
+export type replaceCommentSceneDiffResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type replaceCommentSceneDiffResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type replaceCommentSceneDiffResponse413 = {
+  data: void
+  status: 413
+}
+
+export type replaceCommentSceneDiffResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type replaceCommentSceneDiffResponseSuccess = (replaceCommentSceneDiffResponse200) & {
+  headers: Headers;
+};
+export type replaceCommentSceneDiffResponseError = (replaceCommentSceneDiffResponse401 | replaceCommentSceneDiffResponse404 | replaceCommentSceneDiffResponse409 | replaceCommentSceneDiffResponse413 | replaceCommentSceneDiffResponse422) & {
+  headers: Headers;
+};
+
+export type replaceCommentSceneDiffResponse = (replaceCommentSceneDiffResponseSuccess | replaceCommentSceneDiffResponseError)
+
+export const getReplaceCommentSceneDiffUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-diff`
+}
+
+/**
+ * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Commands are type-checked here; their scene and Library references are checked at Apply. An applied draft cannot be replaced.
+ * @summary Replace a comment thread's scene diff
+ */
+export const replaceCommentSceneDiff = async (projectId: string,
+    pinId: string,
+    replaceCommentSceneDiffBody: ReplaceCommentSceneDiff, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<replaceCommentSceneDiffResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<replaceCommentSceneDiffResponse>(getReplaceCommentSceneDiffUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(replaceCommentSceneDiffBody)
+  }
+);}
+
+
+
+
+
+export const getReplaceCommentSceneDiffMutationKey = () => ['replaceCommentSceneDiff'] as const;
+
+export const getReplaceCommentSceneDiffMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext> => {
+
+const mutationKey = getReplaceCommentSceneDiffMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, ReplaceCommentSceneDiffMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  replaceCommentSceneDiff(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReplaceCommentSceneDiffMutationResult = NonNullable<Awaited<ReturnType<typeof replaceCommentSceneDiff>>>
+    export type ReplaceCommentSceneDiffMutationBody = ReplaceCommentSceneDiff
+    export type ReplaceCommentSceneDiffMutationError = void | ErrorResponse
+    export type ReplaceCommentSceneDiffMutationVariables = {projectId: string;pinId: string;data: ReplaceCommentSceneDiff}
+
+    /**
+ * @summary Replace a comment thread's scene diff
+ */
+export const useReplaceCommentSceneDiff = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof replaceCommentSceneDiff>>,
+        TError,
+        ReplaceCommentSceneDiffMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReplaceCommentSceneDiffMutationOptions(options), queryClient);
+    }
+
+export type applyCommentSceneDiffResponse200 = {
+  data: CommentSceneDiffReceipt
+  status: 200
+}
+
+export type applyCommentSceneDiffResponse401 = {
+  data: void
+  status: 401
+}
+
+export type applyCommentSceneDiffResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type applyCommentSceneDiffResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type applyCommentSceneDiffResponse413 = {
+  data: void
+  status: 413
+}
+
+export type applyCommentSceneDiffResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type applyCommentSceneDiffResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type applyCommentSceneDiffResponse503 = {
+  data: void
+  status: 503
+}
+
+export type applyCommentSceneDiffResponseSuccess = (applyCommentSceneDiffResponse200) & {
+  headers: Headers;
+};
+export type applyCommentSceneDiffResponseError = (applyCommentSceneDiffResponse401 | applyCommentSceneDiffResponse404 | applyCommentSceneDiffResponse409 | applyCommentSceneDiffResponse413 | applyCommentSceneDiffResponse422 | applyCommentSceneDiffResponse428 | applyCommentSceneDiffResponse503) & {
+  headers: Headers;
+};
+
+export type applyCommentSceneDiffResponse = (applyCommentSceneDiffResponseSuccess | applyCommentSceneDiffResponseError)
+
+export const getApplyCommentSceneDiffUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-diff/apply`
+}
+
+/**
+ * Explicit editor-session-only Apply using the ETag of the reviewed canonical scene and exact proposal revision in the body. The ordered operations and terminal marker commit together. An identical retry returns the original receipt and applied ETag without a write. Refetch canonical state separately; it can advance after the receipt.
+ * @summary Apply the reviewed comment scene diff as an editor
+ */
+export const applyCommentSceneDiff = async (projectId: string,
+    pinId: string,
+    applyCommentSceneDiffBody: ApplyCommentSceneDiff, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<applyCommentSceneDiffResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<applyCommentSceneDiffResponse>(getApplyCommentSceneDiffUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(applyCommentSceneDiffBody)
+  }
+);}
+
+
+
+
+
+export const getApplyCommentSceneDiffMutationKey = () => ['applyCommentSceneDiff'] as const;
+
+export const getApplyCommentSceneDiffMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext> => {
+
+const mutationKey = getApplyCommentSceneDiffMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyCommentSceneDiff>>, ApplyCommentSceneDiffMutationVariables> = (props) => {
+          const {projectId,pinId,data} = props ?? {};
+
+          return  applyCommentSceneDiff(projectId,pinId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyCommentSceneDiffMutationResult = NonNullable<Awaited<ReturnType<typeof applyCommentSceneDiff>>>
+    export type ApplyCommentSceneDiffMutationBody = ApplyCommentSceneDiff
+    export type ApplyCommentSceneDiffMutationError = void | ErrorResponse
+    export type ApplyCommentSceneDiffMutationVariables = {projectId: string;pinId: string;data: ApplyCommentSceneDiff}
+
+    /**
+ * @summary Apply the reviewed comment scene diff as an editor
+ */
+export const useApplyCommentSceneDiff = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentSceneDiff>>, TError,ApplyCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyCommentSceneDiff>>,
+        TError,
+        ApplyCommentSceneDiffMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApplyCommentSceneDiffMutationOptions(options), queryClient);
     }
 
 export type setCommentThreadWorkflowResponse200 = {

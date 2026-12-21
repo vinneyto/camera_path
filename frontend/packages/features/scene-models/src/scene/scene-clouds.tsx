@@ -14,6 +14,8 @@ import { GlbSceneObject } from "./glb-scene-object";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
+  interactionDisabled?: boolean;
+  boundsSource?: object;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
   clouds: SceneObject[];
@@ -42,6 +44,8 @@ const ROOT_ROTATION = new Quaternion();
 export function SceneClouds({
   clouds,
   readOnly = false,
+  interactionDisabled = false,
+  boundsSource,
   transformInteraction,
   transformEditable = false,
   preview,
@@ -120,8 +124,9 @@ export function SceneClouds({
           transformInteraction={transformInteraction}
           transformEditable={!preview && transformEditable}
           effectiveVisible={transforms.get(cloud.id)!.visible}
-          hoverable={!preview && !readOnly}
-          selectable={!preview && !readOnly}
+          hoverable={!preview && !readOnly && !interactionDisabled}
+          selectable={!preview && !readOnly && !interactionDisabled}
+          boundsSource={boundsSource}
           resourceKey={resourceKey}
           raycastable={
             !preview && transforms.get(cloud.id)!.visible && interactive
@@ -130,7 +135,11 @@ export function SceneClouds({
             preview ? undefined : (surface) => onReady(cloud.id, surface)
           }
           onLoading={preview ? undefined : () => onLoading(cloud.id)}
-          onError={preview ? undefined : (error) => onError(cloud.id, error)}
+          onError={
+            preview || (boundsSource && !transforms.get(cloud.id)!.visible)
+              ? undefined
+              : (error) => onError(cloud.id, error)
+          }
           {...(preview ? {} : surfaceEvents)}
         />
       );

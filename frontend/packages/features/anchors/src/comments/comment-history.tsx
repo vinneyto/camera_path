@@ -3,6 +3,8 @@
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentThread } from "@camera-path/types/api";
 import type { ReactNode } from "react";
+import { CommentImageLightbox } from "./comment-image-lightbox";
+import { CommentFileOriginal } from "./comment-file-original";
 
 export function CommentHistory({
   thread,
@@ -40,6 +42,7 @@ export function CommentHistory({
             annotation,
             // Vercel can roll out before the API starts sending attachments.
             attachments: [screenshot] = annotation ? [annotation] : [],
+            file_attachments = [],
             author_kind,
             author_id,
           }) => (
@@ -64,13 +67,28 @@ export function CommentHistory({
                   {text}
                 </p>
               )}
-              {screenshot && (
-                // eslint-disable-next-line @next/next/no-img-element -- same-origin cookie is required; don't proxy through the image optimizer.
-                <img
-                  src={screenshot.thumbnail_url}
-                  alt="Scene annotation"
-                  className={`mt-2 max-w-full rounded object-contain ${compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"}`}
-                />
+              {screenshot &&
+                (!("kind" in screenshot) ||
+                  screenshot.kind === "screenshot") && (
+                  <CommentImageLightbox
+                    thumbnailSrc={screenshot.thumbnail_url}
+                    originalSrc={screenshot.image_url}
+                    alt="Scene annotation"
+                    openLabel="Open scene annotation"
+                    thumbnailClassName={
+                      compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"
+                    }
+                  />
+                )}
+              {file_attachments.length > 0 && (
+                <ul aria-label="Attached files" className="mt-2 space-y-1">
+                  {file_attachments.map((file) => (
+                    <CommentFileOriginal
+                      key={file.library_asset_id}
+                      file={file}
+                    />
+                  ))}
+                </ul>
               )}
             </li>
           ),

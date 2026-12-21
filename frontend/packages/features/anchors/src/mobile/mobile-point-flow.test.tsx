@@ -4,12 +4,18 @@ import {
   createEditorActions,
   EditorActionsProvider,
 } from "@camera-path/actions";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   ViewportProvider,
   useViewportServices,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { SceneEvents } from "@camera-path/scene-runtime/viewport/scene-events";
-import { createEditorStore, EditorStoreProvider } from "@camera-path/store";
+import {
+  createEditorStore,
+  EditorStoreProvider,
+  ResourceScopeProvider,
+} from "@camera-path/store";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import {
   act,
@@ -101,11 +107,11 @@ function ConnectEvents() {
   return null;
 }
 
-const point: Extract<MobilePointSelection, { kind: "surface" }> = {
+const point = {
   kind: "surface",
   modelId: "model",
   hit: { position: [1, 2, 3], normal: [0, 1, 0] },
-};
+} satisfies Extract<MobilePointSelection, { kind: "surface" }>;
 
 afterEach(() => {
   cleanup();
@@ -117,6 +123,11 @@ afterEach(() => {
 
 it("opens directly, closes without writing, and allows repeated placement after saving", async () => {
   const store = createEditorStore();
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor-id",
+    username: "editor@example.test",
+  });
   scene.save.mockResolvedValue({ pin: { id: "new-pin" } });
   const actions = createEditorActions(store);
   const canvas = document.createElement("canvas");
@@ -151,15 +162,19 @@ it("opens directly, closes without writing, and allows repeated placement after 
     vi.useRealTimers();
   }
   render(
-    <EditorStoreProvider store={store}>
-      <EditorActionsProvider actions={actions}>
-        <ViewportProvider>
-          <MobilePointsScene />
-          <MobilePointOverlay />
-          <ConnectEvents />
-        </ViewportProvider>
-      </EditorActionsProvider>
-    </EditorStoreProvider>,
+    <QueryClientProvider client={client}>
+      <ResourceScopeProvider projectId="mobile-point-flow">
+        <EditorStoreProvider store={store}>
+          <EditorActionsProvider actions={actions}>
+            <ViewportProvider>
+              <MobilePointsScene />
+              <MobilePointOverlay />
+              <ConnectEvents />
+            </ViewportProvider>
+          </EditorActionsProvider>
+        </EditorStoreProvider>
+      </ResourceScopeProvider>
+    </QueryClientProvider>,
   );
 
   expect(store.getState().tool.activeTool).toBeNull();
@@ -192,15 +207,18 @@ it("opens directly, closes without writing, and allows repeated placement after 
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Test" } });
   fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(scene.save).toHaveBeenCalledExactlyOnceWith({
-    kind: "create",
-    body: {
-      position: [1, 2, 3],
-      text: "Test",
-      scene_object_id: "model",
-      client_message_id: expect.any(String),
+  expect(scene.save).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "create",
+      body: {
+        position: [1, 2, 3],
+        text: "Test",
+        scene_object_id: "model",
+        client_message_id: expect.any(String),
+      },
     },
-  });
+    expect.any(Function),
+  );
   expect(store.getState().tool.activeTool).toBeNull();
 
   hold();

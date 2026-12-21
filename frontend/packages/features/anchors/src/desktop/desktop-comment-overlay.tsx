@@ -12,6 +12,7 @@ import {
   useDesktopCommentPanelSide,
   useDesktopCommentSelection,
 } from "@camera-path/store";
+import { useSceneReviewActive } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { cn } from "@camera-path/ui-kit/lib/cn";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
@@ -19,6 +20,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 
@@ -27,6 +29,7 @@ export function DesktopCommentOverlay() {
   const { canEdit, userId } = useAuth();
   const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
+  const review = useSceneReviewActive();
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
     selection?.kind === "comment" ? selection.id : undefined,
@@ -35,6 +38,7 @@ export function DesktopCommentOverlay() {
     closeDesktopComment,
     closeDeletedDesktopComment,
     completeDesktopComment,
+    selectDesktopComment,
     setDesktopCommentPanelSide,
   } = useEditorActions();
   const committedSelection = useRef(selection);
@@ -47,6 +51,7 @@ export function DesktopCommentOverlay() {
         completedDraftPin.current = pin.id;
       completeDesktopComment(draft, pin.id);
     },
+    closeDesktopComment,
   );
   useLayoutEffect(() => {
     committedSelection.current = selection;
@@ -64,7 +69,11 @@ export function DesktopCommentOverlay() {
   }, [available, closeDesktopComment, selection]);
   if (!available) return null;
   if (!selection) {
-    return canEdit && (submission.attempt || submission.deletedPin) ? (
+    return canEdit &&
+      (submission.attempt ||
+        submission.deletedPin ||
+        submission.review ||
+        submission.recoveryCopies.length > 0) ? (
       <div
         className={cn(
           "absolute top-3 w-[min(22rem,55%)] rounded-xl border bg-background p-3",
@@ -73,11 +82,21 @@ export function DesktopCommentOverlay() {
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <CommentRecovery
-          attempt={submission.attempt}
-          deletedPin={submission.deletedPin}
-          onDismiss={submission.dismissDeletedPin}
+          submission={submission}
           onRetry={() => void submission.retry()}
         />
+        {submission.review && (
+          <CommentSubmissionReview
+            review={submission.review}
+            disabled={!!review}
+            onReopen={() =>
+              submission.reopenReview((target) =>
+                selectDesktopComment(target, { fromCoordinates: true }),
+              )
+            }
+            onDiscard={submission.discardReview}
+          />
+        )}
       </div>
     ) : null;
   }
@@ -112,8 +131,18 @@ export function DesktopCommentOverlay() {
     <DesktopCommentThread
       key={
         selection.kind === "comment"
-          ? JSON.stringify(["pin", selection.id, owner])
-          : JSON.stringify(["draft", selection.hit.position, owner])
+          ? JSON.stringify([
+              "pin",
+              selection.id,
+              owner,
+              submission.editorGeneration,
+            ])
+          : JSON.stringify([
+              "draft",
+              selection.browserDraft?.id ?? selection.hit.position,
+              owner,
+              submission.editorGeneration,
+            ])
       }
       selection={selection}
       pin={pin}
@@ -137,7 +166,7 @@ export function DesktopCommentOverlay() {
             ? `desktop-comment-pin-${selection.id}`
             : undefined,
         onClose: () => closeDesktopComment(selection),
-        onDelete: canEdit && pin ? deletePin : undefined,
+        onDelete: canEdit && pin && !review ? deletePin : undefined,
         deleting: deletion.isPending,
       }}
     />

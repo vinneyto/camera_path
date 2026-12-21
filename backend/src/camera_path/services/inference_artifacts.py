@@ -437,7 +437,7 @@ class InferenceArtifacts:
 
     async def recover(self):
         await self.importer.journal.recover()
-        await self.importer.library.reap_deleted_annotation_assets()
+        await self.importer.library.reap_deleted_private_assets()
         # Wait beyond the greatest presigned URL lifetime, including a lease
         # race at issue time. Active attempts are never cleaned, even if overdue.
         cutoff = time.time() - RETAIN_AFTER_LEASE_SECONDS

@@ -5,6 +5,7 @@ import { useRef, type ReactNode } from "react";
 import type { ChatAttachment, LibraryAsset } from "@camera-path/types/api";
 import type { Anchor, ChatHistoryMessage } from "@camera-path/types/project";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
+import { Button } from "@camera-path/ui-kit";
 import { ChatPanelLayout } from "@camera-path/ui-kit/chat-panel-layout";
 import { CHAT_MAX_IMAGES } from "../constants";
 import type { useChatComposer } from "../model/use-chat-composer";
@@ -19,6 +20,8 @@ export interface ChatPanelProps {
   error: string | null;
   messages: ChatHistoryMessage[];
   pending: boolean;
+  reviewLocked?: boolean;
+  onResumeSaved?: () => void;
   composer: ReturnType<typeof useChatComposer>;
   headerAction?: ReactNode;
   onUseJobImage?: (asset: LibraryAsset) => void;
@@ -30,19 +33,28 @@ export function ChatPanel({
   error,
   messages,
   pending,
+  reviewLocked,
+  onResumeSaved,
   composer,
   headerAction,
   onUseJobImage,
   onContinue,
 }: ChatPanelProps) {
   const imageInput = useRef<HTMLInputElement>(null);
+  const locked = pending || reviewLocked || !!onResumeSaved;
 
   return (
     <ChatPanelLayout
       title="Trajectory agent"
       subtitle="Build the scene and camera path"
       emptyMessage="Place at least two anchors, reference them below, and ask for a spline or spiral."
-      pendingMessage={pending ? "Agent is editing the scene…" : undefined}
+      pendingMessage={
+        reviewLocked
+          ? "Scene review is read-only."
+          : pending
+            ? "Agent is editing the scene…"
+            : undefined
+      }
       messageCount={messages.length}
       headerAction={headerAction}
       className="md:border-l"
@@ -50,7 +62,7 @@ export function ChatPanel({
         <EditorOnly>
           <MessageComposer
             message={composer.message}
-            disabled={pending}
+            disabled={locked}
             label="Message to trajectory agent"
             placeholder="Create a smooth path from @A through @B…"
             onChange={composer.changeMessage}
@@ -60,10 +72,10 @@ export function ChatPanel({
               <>
                 <ChatImageInput
                   ref={imageInput}
-                  disabled={pending}
+                  disabled={locked}
                   onAdd={composer.addFiles}
                 />
-                <fieldset disabled={pending}>
+                <fieldset disabled={locked}>
                   <AnchorReferencePicker
                     anchors={anchors}
                     onSelect={composer.insertAnchor}
@@ -72,7 +84,7 @@ export function ChatPanel({
                 {composer.files.length > 0 && (
                   <ChatImageAttachments
                     files={composer.files}
-                    disabled={pending}
+                    disabled={locked}
                     onRemove={composer.removeFile}
                   />
                 )}
@@ -81,10 +93,22 @@ export function ChatPanel({
                     {composer.attachmentError}
                   </p>
                 )}
-                {error && (
-                  <p className="text-[10px] leading-4 text-destructive">
-                    {error}
-                  </p>
+                {onResumeSaved ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={pending || reviewLocked}
+                    onClick={onResumeSaved}
+                  >
+                    Send saved prompt to agent
+                  </Button>
+                ) : (
+                  error && (
+                    <p className="text-[10px] leading-4 text-destructive">
+                      {error}
+                    </p>
+                  )
                 )}
               </>
             }
@@ -107,7 +131,7 @@ export function ChatPanel({
           message={item}
           onUseJobImage={onUseJobImage}
           onContinue={onContinue}
-          disabled={pending}
+          disabled={locked}
         />
       ))}
     </ChatPanelLayout>

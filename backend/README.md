@@ -58,12 +58,14 @@ reads or reversible mutations. Other agent keys and worker keys cannot use the p
 
 See [Comment events](docs/comment-events.md) for the receive-only WebSocket, client recovery
 rules and opt-in same-origin ingress.
+See [private original files](docs/comment-file-attachments.md) for the `file_attachments` field,
+private Library access and the distinction from the existing annotated screenshot.
 
 | Route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?, file_attachments?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?, file_attachments?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 | `PATCH /{pin_id}/thread/messages/{message_id}` | `{text}` | `200 {pin, message}` |
 | `DELETE /{pin_id}/thread/messages/{message_id}` | — | `204`; delete the pin to remove the first note |
@@ -71,6 +73,7 @@ rules and opt-in same-origin ingress.
 | `DELETE /{pin_id}/thread/messages/{message_id}/annotation` | — | `204`; screenshot removed, message retained |
 
 Every message has `{id, text, created_at, edited_at, is_solution, author_id, attachments, annotation}`.
+Messages with private originals also return `file_attachments`.
 `author_id` is the verified editor or key owner's stable user ID (`GET /api/v1/auth/session`
 returns `user_id`); it is `null` for unknown historical authors. Editing text does not change
 authorship. Timestamps are Unix milliseconds; the original time of a migrated first note is
@@ -89,8 +92,30 @@ Pin deletion and project reset remove messages; project deletion also removes su
 
 Both creation routes accept an optional `scene_object_id`. It identifies the placed instance in
 this project, not its Library asset. An unknown or out-of-project ID conflicts. Omission and `null`
-are equivalent, including for retries created before 0048. Deleting the instance clears the ID but
-preserves the pin and its thread; moving the instance does not move the world-space pin.
+are equivalent, including for retries created before 0048. Ordinary instance deletion clears the
+ID and preserves the pin and its thread; moving the instance does not move the world-space pin.
+
+#### Reviewable scene diffs
+
+`GET` and `PUT /{pin_id}/thread/scene-diff` use the same private comment auth policy.
+`GET` returns `state`, `revision`, `operations`, and `receipt`. An untouched pin returns `none`
+with revision `0`; `PUT {revision, operations}` replaces the ordered draft using its current
+proposal revision, not the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
+it does not mutate the canonical scene or workflow. The operation variants are `create_model`,
+`update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, and `set_skybox`.
+See the generated OpenAPI components for their typed fields and exact file references.
+
+Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
+strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,
+invalid dependency, or incompatible reference aborts the transaction. An `update_light` whose
+settings do not match the saved light subtype returns `409` at Apply; a malformed light payload
+still returns `422` when saving the draft. Apply commits the scene and receipt together.
+It returns `{revision, reviewed_scene_revision, applied_scene_revision}`
+and the applied revision as `ETag`. The identical reviewed pair replays that receipt without
+a write; refetch the current canonical scene instead of treating the receipt ETag as current.
+Apply cannot be undone through this API and no longer retains the draft operations. It hides
+only the ordinary scene-list marker; the exact authorized thread, workflow, and attachments
+remain available. Neither messages nor workflow updates run Apply.
 
 #### Private desktop annotation (version 1)
 
@@ -119,7 +144,8 @@ The annotation object contains:
   ordinary WebGL, `zero_to_one` for ordinary WebGPU. These are normal near-to-far projections,
   not reverse-Z or stored depth maps. To place a projected world point in the drawing plane,
   set `u = (ndc.x+1)/2`, `v = (1-ndc.y)/2`.
-- `strokes` is draw order. Each `{color, width_css_px, points}` is an opaque `#RRGGBB`
+- `strokes` is draw order and is `[]` for an unmarked screenshot. Each
+  `{color, width_css_px, points}` is an opaque `#RRGGBB`
   polyline with round caps and joins (a single point is a round dot). Each `[u,v]` is
   normalized from the top-left, right/down. Edges are inclusive: CSS coordinates are
   `(u*css_width,v*css_height)` and continuous raster edge coordinates are

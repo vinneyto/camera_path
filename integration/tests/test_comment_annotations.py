@@ -56,8 +56,11 @@ def annotation_files(editor):
     return sorted((editor.directory / "library/_comment_annotations").glob("*.png"))
 
 
-def test_create_append_reload_and_keep_private_library_scope(editor, capture):
+@pytest.mark.parametrize("clean", [False, True], ids=["marked", "clean"])
+def test_create_append_reload_and_keep_private_library_scope(editor, capture, clean):
     raw, annotation = capture
+    if clean:
+        annotation = {**annotation, "strokes": []}
     replay = {k: v for k, v in annotation.items() if k != "png_base64"}
     project, other = editor.project(), editor.project()
     root_attempt = note("Public first note", position=[1, 2, 3], annotation=annotation)
@@ -192,6 +195,7 @@ def test_failed_and_stale_submissions_never_publish(editor, capture):
     ]
     for data in bad:
         project.mutate("POST", thread, 422, json=note("Invalid", annotation=data))
+    project.mutate("POST", thread, 422, json=note("  ", annotation={**annotation, "strokes": []}))
     project.mutate("POST", thread, 422, json=note("Too many", attachments=[annotation, annotation]))
     project.mutate(
         "POST", thread, 422, json=note("Ambiguous", annotation=annotation, attachments=[annotation])
@@ -201,7 +205,7 @@ def test_failed_and_stale_submissions_never_publish(editor, capture):
         project.path + thread,
         413,
         headers={"If-Match": etag, "Content-Type": "application/json"},
-        content=(b" " * (1024**2) for _ in range(10)),
+        content=(b" " * (1024**2) for _ in range(26)),
     )
     editor.request(
         "POST",

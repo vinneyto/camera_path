@@ -21,9 +21,11 @@ providers, the full feature/slot map and review entrypoints.
 
 ## Comment annotations
 
-The pencil in the comment composer freezes the next rendered scene frame. The
-drawing layer blocks scene input and uses the frozen canvas, not a screenshot of
-the page. Desktop keeps the comment editor and project chat available. Mobile
+The **Screenshot** camera button in the comment composer freezes the next rendered
+scene frame. Send it with a text comment either as-is or with freehand marks.
+Undo and Redo affect whole strokes in the current capture only. The drawing
+layer blocks scene input and uses the frozen canvas, not a screenshot of the
+page. Desktop keeps the comment editor and project chat available. Mobile
 fits the frozen frame above the composer and temporarily collapses the pin's
 history. Touch and pen marks share that fitted rectangle even when the keyboard
 resizes the visual viewport. Closing drawing does not send a comment or clear
@@ -43,6 +45,42 @@ request to 4,000,000 UTF-8 bytes for the same-origin hosting proxy. A failed cap
 or encode does not send text alone; the sender must retry or explicitly cancel
 the attachment. The public pin still contains only its ordinary first-note text.
 The private PNG and thumbnail use the editor session, not the image optimizer.
+
+Desktop and mobile comment composers can also attach up to four PNG, JPEG,
+WebP or PDF originals to the first message or a reply. The chooser does not
+upload anything: file bytes, text and the optional screenshot are sent together.
+The **4,000,000-byte** limit applies to the complete UTF-8 JSON request, including
+base64, so the browser can send less than 3 MB of raw originals and less again
+with a screenshot. This is the existing conservative budget for the Vercel-hosted
+`www` editor ([4.5 MB request limit by default](https://vercel.com/docs/functions/limitations#request-body-size));
+the Scene Caddy configuration routes comment POSTs directly to the Next editor,
+not through the Library URL-issuing sidecar. A rejected upload keeps the draft;
+an uncertain result offers an exact replay, never a text-only retry.
+
+After an exact retry proves a recovered comment or reply was not saved, its
+explicit reviewed send uses the same-origin Next proxy's `POST` to the normal
+thread URL with `/reviewed-send` appended. `X-Camera-Path-Comment-Session` is
+required there and carries the `session_id` returned by `GET /api/v1/auth/session`
+for the editor who confirmed the send. This UUID identifies a session; it is
+not a credential. The proxy uses the HttpOnly cookie to check the active
+session with the backend before forwarding the comment and its original
+`If-Match` header. The binding is not forwarded. A rejected binding returns
+`409` (`reviewed_comment_session_unverified`) without sending the comment or
+clearing the browser session. An explicit retry of an unconfirmed reviewed
+send keeps its original binding, payload and message ID. Ordinary thread
+routes and direct API/agent-key authentication are unchanged. An older backend
+without `session_id` cannot accept reviewed sends; deploy the additive session
+response before enabling the updated frontend.
+
+Deploy the [comment-file API](../backend/docs/comment-file-attachments.md) before
+exposing this composer to editors. Older APIs reject the new field; previous
+messages without originals remain readable. Original images use the authenticated,
+re-encoded thumbnail for inline previews, with a separate authorized download.
+PDFs are download-only.
+
+For browser automation on the normal project viewport, see the typed
+[`window.editor` contract](docs/editor-window.md). The separate agent viewer
+remains read-only.
 
 The comment WebSocket is off by default. Enable it only after the
 [Scene Caddy upgrade route and API allowlist](../backend/docs/comment-events.md#opt-in-ingress-camera-path-vps-caddy)

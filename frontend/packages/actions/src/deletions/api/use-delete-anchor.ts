@@ -1,7 +1,8 @@
 "use client";
 import { useProjectId } from "@camera-path/store";
 import { anchorObjectId } from "@camera-path/types/anchor-object-id";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useEditorActions } from "../../actions-provider";
 
 import { projectApi } from "@camera-path/api/project";
@@ -11,7 +12,7 @@ export function useDeleteAnchor(explicitProjectId?: string) {
   const actions = useEditorActions();
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: (id: string) => projectApi.deleteAnchor(projectId, id),
     onSuccess: (_, anchorId) => {
       const id = anchorObjectId(anchorId);

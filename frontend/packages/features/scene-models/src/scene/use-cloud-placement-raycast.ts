@@ -1,43 +1,54 @@
-import type { useCloudPlacementInteraction } from "@camera-path/feature-scene-models/scene/use-cloud-placement-interaction";
 import { raycastPlacementSurfaces } from "@camera-path/scene-runtime/picking/raycast-placement-surfaces";
+import { canvasPointToClient } from "@camera-path/scene-runtime/interaction/canvas-point-to-client";
+import type { CanvasCssPoint } from "@camera-path/scene-runtime/viewport/viewport-canvas-selection";
 import { useThree } from "@react-three/fiber";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { Raycaster, Vector2 } from "three";
+import type { useCloudPlacementInteraction } from "./use-cloud-placement-interaction";
 
 export function useCloudPlacementRaycast(
   enabled: boolean,
   placement: ReturnType<typeof useCloudPlacementInteraction>,
 ) {
   const { gl, camera, scene } = useThree();
+  const picker = useRef<{ raycaster: Raycaster; pointer: Vector2 } | null>(
+    null,
+  );
+  const canvas = gl.domElement;
+  function hit(
+    event: { clientX: number; clientY: number },
+    rect = canvas.getBoundingClientRect(),
+  ) {
+    if (rect.width === 0 || rect.height === 0) return null;
+    if (!picker.current) {
+      const raycaster = new Raycaster();
+      raycaster.layers.enableAll();
+      picker.current = { raycaster, pointer: new Vector2() };
+    }
+    const { raycaster, pointer } = picker.current;
+    pointer.set(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      (-(event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    camera.updateWorldMatrix(true, false);
+    raycaster.setFromCamera(pointer, camera);
+    raycaster.near = camera.near;
+    raycaster.far = camera.far;
+    return raycastPlacementSurfaces(scene, raycaster);
+  }
+  const raycast = useEffectEvent(hit);
   const pointerEvents = useEffectEvent(() => placement.pointerEvents);
   useEffect(() => {
     if (!enabled) return;
-    const canvas = gl.domElement;
-    const raycaster = new Raycaster();
-    raycaster.layers.enableAll();
-    const pointer = new Vector2();
-    function hit(event: PointerEvent) {
-      const rect = canvas.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return null;
-      pointer.set(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        (-(event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
-      camera.updateWorldMatrix(true, false);
-      raycaster.setFromCamera(pointer, camera);
-      raycaster.near = camera.near;
-      raycaster.far = camera.far;
-      return raycastPlacementSurfaces(scene, raycaster);
-    }
     const down = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      pointerEvents().onPointerDown(hit(event), event);
+      pointerEvents().onPointerDown(raycast(event), event);
       canvas.setPointerCapture?.(event.pointerId);
     };
     const move = (event: PointerEvent) =>
-      pointerEvents().onPointerMove(hit(event), event);
+      pointerEvents().onPointerMove(raycast(event), event);
     const up = (event: PointerEvent) => {
-      pointerEvents().onPointerUp(hit(event), event);
+      pointerEvents().onPointerUp(raycast(event), event);
       if (canvas.hasPointerCapture?.(event.pointerId))
         canvas.releasePointerCapture(event.pointerId);
     };
@@ -55,5 +66,11 @@ export function useCloudPlacementRaycast(
       canvas.removeEventListener("pointerleave", leave);
       canvas.removeEventListener("pointercancel", cancel);
     };
-  }, [enabled, gl, camera, scene]);
+  }, [enabled, canvas]);
+  return (point: CanvasCssPoint) => {
+    const client = canvasPointToClient(canvas, point);
+    if (!client)
+      throw new Error("The placement point must be on the uncovered canvas.");
+    return hit(client, client.rect);
+  };
 }

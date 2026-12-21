@@ -16,18 +16,25 @@ import {
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import {
+  REVIEWED_COMMENT_SESSION_HEADER,
+  REVIEWED_COMMENT_SUFFIX,
+} from "@camera-path/api/identity/reviewed-comment-session";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
 import type {
   CommentThreadCreate,
   CommentThreadMessageCreate,
 } from "@camera-path/types/api";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 import { useRef } from "react";
+import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
 
-type Submission =
+type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
-  | { kind: "append"; pinId: string; body: CommentThreadMessageCreate };
+  | { kind: "append"; pinId: string; body: CommentThreadMessageCreate }
+) & { serializedBody?: string; reviewedSessionId?: string };
 
 export function useSubmitCommentThreadMessage() {
   const projectId = useProjectId();
@@ -40,19 +47,28 @@ export function useSubmitCommentThreadMessage() {
     return Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1] ?? -1);
   }
 
-  const mutation = useMutation({
+  const mutation = useSceneWriteMutation({
     retry: false,
-    mutationFn: async ({
-      projectId,
-      submission,
-    }: {
-      projectId: string;
-      submission: Submission;
-    }) => {
-      // Reconcile an ambiguous annotation against the revision actually sent.
+    mutationFn: async (
+      {
+        projectId,
+        submission,
+        assertDispatch,
+      }: {
+        projectId: string;
+        submission: Submission;
+        assertDispatch?: () => void;
+      },
+      _context,
+      assertAllowed,
+    ) => {
+      // Reconcile ambiguous attachments against the revision actually sent.
       // Plain notes keep the existing retry with the most recently read ETag.
+      const hasFiles = Boolean(submission.body.file_attachments?.length);
       const expectedRevision =
-        (submission.body.annotation
+        (hasFiles ||
+        submission.body.annotation ||
+        submission.body.attachments?.length
           ? wireRevisions.current.get(submission)
           : undefined) ?? getProjectRevision(projectId);
       if (expectedRevision === undefined) {
@@ -60,29 +76,60 @@ export function useSubmitCommentThreadMessage() {
           "Project revision is unavailable; reload the project before editing.",
         );
       }
-      if (!originalRevisions.current.has(submission)) {
-        originalRevisions.current.set(submission, expectedRevision);
-      }
-      wireRevisions.current.set(submission, expectedRevision);
       const url =
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)
           : getAppendCommentThreadMessageUrl(projectId, submission.pinId);
+      const body = submission.serializedBody ?? JSON.stringify(submission.body);
+      // TanStack may start a queued mutation much later. Authorize the exact
+      // dispatch before handing the prepared request to the transport.
+      assertAllowed();
+      try {
+        assertDispatch?.();
+      } catch (cause) {
+        throw new CommentDispatchBlockedError(
+          cause instanceof Error
+            ? cause.message
+            : "This comment draft is no longer active.",
+          { cause },
+        );
+      }
+      if (!originalRevisions.current.has(submission)) {
+        originalRevisions.current.set(submission, expectedRevision);
+      }
+      wireRevisions.current.set(submission, expectedRevision);
       const session = client.getQueryData(editorSessionQueryKey);
+      const { reviewedSessionId } = submission;
+      const reviewed = reviewedSessionId !== undefined;
       try {
         const response =
           await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
-            url,
+            reviewed ? url + REVIEWED_COMMENT_SUFFIX : url,
             {
               method: "POST",
-              headers: { "If-Match": `"${expectedRevision}"` },
-              body: JSON.stringify(submission.body),
+              headers: {
+                "If-Match": `"${expectedRevision}"`,
+                ...(reviewed && {
+                  [REVIEWED_COMMENT_SESSION_HEADER]: reviewedSessionId,
+                }),
+              },
+              body,
             },
           );
         if (response.status !== 201) throw new Error("Could not save comment");
+        if (
+          hasFiles &&
+          response.data.message.file_attachments?.length !==
+            submission.body.file_attachments?.length
+        ) {
+          throw new Error(
+            "The save receipt did not confirm the original files",
+          );
+        }
         return { response, expectedRevision, session };
       } catch (error) {
         if (
+          !hasFiles &&
           error instanceof ApiError &&
           error.payload?.code === "revision_conflict"
         ) {
@@ -149,8 +196,12 @@ export function useSubmitCommentThreadMessage() {
         },
       );
     },
-    onSettled: (result, _error, { projectId, submission }) => {
-      if (result?.response.data.message.attachments.length) {
+    onSettled: (result, error, { projectId, submission }) => {
+      if (error instanceof CommentDispatchBlockedError) return;
+      if (
+        result?.response.data.message.attachments?.length ||
+        result?.response.data.message.file_attachments?.length
+      ) {
         void client.invalidateQueries({
           queryKey: getListLibraryAssetsQueryKey(),
         });
@@ -176,12 +227,13 @@ export function useSubmitCommentThreadMessage() {
     },
   });
   return {
-    submit: async (submission: Submission) => {
+    submit: async (submission: Submission, assertDispatch?: () => void) => {
       const {
         response: { data, headers },
       } = await mutation.mutateAsync({
         projectId,
         submission,
+        assertDispatch,
       });
       const pins = client.getQueryData<listCommentPinsResponseSuccess>(
         projectKeys.commentPins(projectId),
