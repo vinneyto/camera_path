@@ -60,7 +60,10 @@ class CommentPinRoute(AuthenticatedRoute):
     def get_route_handler(self):
         handler = super().get_route_handler()
         if self.operation_id not in {
-            "createCommentThread", "appendCommentThreadMessage", "attachCommentAnnotation"
+            "createCommentThread",
+            "appendCommentThreadMessage",
+            "attachCommentAnnotation",
+            "publishCommentSceneCommit",
         }:
             return handler
 

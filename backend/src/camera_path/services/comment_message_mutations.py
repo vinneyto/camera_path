@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
 from camera_path.persistence.comment_annotations import CommentMessageAttachmentRecord
+from camera_path.persistence.comment_scene_commits import CommentSceneCommitRecord
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
@@ -93,6 +94,15 @@ class CommentMessageMutations:
             if message.id == pin.id:
                 # A private reply must never become the public first note.
                 raise ReferenceConflictError("Delete the pin to remove its first message")
+            if (
+                await session.scalar(
+                    select(CommentSceneCommitRecord.id).where(
+                        CommentSceneCommitRecord.message_id == message.id
+                    )
+                )
+                is not None
+            ):
+                raise ReferenceConflictError("Cannot delete the result of a retained scene commit")
             if message.is_solution and pin.status == CommentThreadStatus.DONE:
                 latest_solution = await session.scalar(
                     select(Message.id)

@@ -8,7 +8,10 @@ from camera_path.persistence.records import Base
 
 class CommentMessageRecord(Base):
     __tablename__ = "comment_messages"
-    __table_args__ = (Index("ix_comment_messages_pin_sequence", "pin_id", "sequence"),)
+    __table_args__ = (
+        Index("ix_comment_messages_pin_sequence", "pin_id", "sequence"),
+        Index("uq_comment_messages_pin_id_id", "pin_id", "id", unique=True),
+    )
 
     sequence: Mapped[int] = mapped_column(Integer, primary_key=True)
     id: Mapped[str] = mapped_column(Text, unique=True)
