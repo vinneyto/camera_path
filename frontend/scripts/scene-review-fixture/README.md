@@ -47,8 +47,10 @@ pair. It then drops the next Apply before forwarding, verifies the unchanged
 pair stays fenced, and advances the canonical revision through independent HTTP.
 A GET-only refresh clears the fence, allowing another thread to be reviewed and
 the originating proposal to be explicitly reviewed and applied at the new
-revision. Touch emulation tests a lost Apply response and interrupted receipt
-readback followed by a GET-only refresh.
+revision. Touch emulation drops a committed Apply response, then the backend
+returns 401 on receipt readback. The fixture restores a separately signed-in
+session for the same editor without remounting. Only an explicit GET-only
+refresh reconciles the receipt; no second Apply is sent.
 
 Both verify live Before/After pixels on one canvas, a held Library read and GLB
 decode, untouched canonical data before confirmation, and independent scene,

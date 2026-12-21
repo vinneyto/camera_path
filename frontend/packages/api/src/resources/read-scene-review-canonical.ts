@@ -25,8 +25,13 @@ export async function readSceneReviewCanonical(
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
     );
+  function assertPermission() {
+    signal?.throwIfAborted();
+    if (!permission()) throw new Error("The editor session changed.");
+  }
+  assertPermission();
   await cancel();
-  signal?.throwIfAborted();
+  assertPermission();
   const [scene, pins, detail, thread] = await Promise.all([
     listSceneObjects(projectId, { signal }),
     listCommentPins(projectId, { signal }),
@@ -55,11 +60,8 @@ export async function readSceneReviewCanonical(
     );
 
   function assertCurrent() {
-    signal?.throwIfAborted();
-    if (
-      !permission() ||
-      Number(revision) < getLatestObservedProjectRevision(projectId)
-    )
+    assertPermission();
+    if (Number(revision) < getLatestObservedProjectRevision(projectId))
       throw new Error("The project changed. Start a fresh review.");
   }
   assertCurrent();
@@ -72,11 +74,21 @@ export async function readSceneReviewCanonical(
     async publish({ retainMountedScene = false } = {}) {
       // A stream may have started newer queries while these no-store reads ran.
       // Never let an earlier in-flight request overwrite this verified set.
+      assertCurrent();
       await cancel();
       assertCurrent();
       client.setQueryData(detailKey, detail);
-      client.setQueryData(threadKey, thread);
+      // Do not seed an untracked private cache entry (e.g. the applied pin
+      // was closed during sign-in). AuthProvider evicts tracked threads.
+      assertPermission();
+      const cachedThread = client
+        .getQueryCache()
+        .find({ queryKey: threadKey, exact: true });
+      if (cachedThread?.meta?.commentThreadProjectId === projectId)
+        client.setQueryData(threadKey, thread);
+      assertPermission();
       client.setQueryData(pinKey, pins);
+      assertPermission();
       const current = client.getQueryData<typeof scene>(sceneKey);
       const canonical =
         retainMountedScene && current?.headers.get("ETag") === etag

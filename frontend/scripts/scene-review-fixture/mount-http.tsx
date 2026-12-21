@@ -5,6 +5,7 @@ import { useThree } from "@react-three/fiber";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
@@ -25,6 +26,11 @@ const projectId = params.get("project")!;
 const model = params.get("model")!;
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+});
+Object.assign(window, {
+  readReviewSession: () => client.getQueryData(editorSessionQueryKey),
+  refreshReviewSession: () =>
+    client.invalidateQueries({ queryKey: editorSessionQueryKey, exact: true }),
 });
 
 function FrameProbe() {

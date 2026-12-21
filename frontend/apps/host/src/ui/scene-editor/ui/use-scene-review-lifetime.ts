@@ -24,8 +24,15 @@ export function useSceneReviewLifetime(
 ) {
   const projectId = useProjectId();
   const client = useQueryClient();
-  const { connectSceneReview } = useEditorActions();
+  const { connectSceneReview, connectSceneReviewAuthority } =
+    useEditorActions();
   const gl = useThree((s) => s.gl);
+  // Keep the project authority separate from the preview/renderer lease.
+  // Losing the latter cannot make a dispatched Apply safe to repeat.
+  useLayoutEffect(
+    () => connectSceneReviewAuthority(projectId, client),
+    [projectId, client, connectSceneReviewAuthority],
+  );
   useLayoutEffect(() => {
     if (!canEdit) return;
     const canvas = gl.domElement;

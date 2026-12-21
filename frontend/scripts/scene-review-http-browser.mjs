@@ -24,6 +24,7 @@ assert.equal(backendOrigin.hostname, "127.0.0.1");
 const token = process.env.CP_REVIEW_HTTP_TOKEN;
 assert.ok(token);
 const headers = { Authorization: `Bearer ${token}` };
+let editorHeaders = headers;
 const projectPath = `/api/v1/projects/${project}`;
 const scenePath = `${projectPath}/scene-objects`;
 const diffPath = `${projectPath}/comment-pins/${pin}/thread/scene-diff`;
@@ -58,6 +59,7 @@ let dropReceipt = layout === "mobile";
 let injectStale = layout === "desktop";
 let interveningEtag;
 let failReadback = false;
+let proposalReads = 0;
 const mobile = layout === "mobile";
 
 try {
@@ -91,6 +93,7 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
+    if (path === diffPath && request.method() === "GET") proposalReads++;
     if (path === `/api/v1/library/${asset}` && holdAsset) {
       assetRead.resolve();
       await hold.promise;
@@ -99,12 +102,10 @@ try {
       meshRead.resolve();
       await releaseMesh.promise;
     }
-    if (path === diffPath && failReadback) {
+    const expire = path === diffPath && failReadback;
+    if (expire) {
       failReadback = false;
-      return route.fulfill({
-        status: 500,
-        json: { detail: "Test: readback interrupted" },
-      });
+      editorHeaders = {};
     }
     if (request.method() !== "GET") {
       assert.equal(path, `${diffPath}/apply`);
@@ -132,9 +133,13 @@ try {
     }
     const response = await route.fetch({
       url: `${backend}${path}${url.search}`,
-      headers: { ...request.headers(), ...(authenticated ? headers : {}) },
+      headers: {
+        ...request.headers(),
+        ...(authenticated ? editorHeaders : {}),
+      },
       maxRetries: 0,
     });
+    if (expire) assert.equal(response.status(), 401);
     if (path === `${diffPath}/apply`) {
       attempts.at(-1).status = response.status();
       if (dropReceipt) {
@@ -229,6 +234,9 @@ try {
   assert.deepEqual(attempts, []);
   await interact(apply);
   await confirm.waitFor();
+  const initiatingEditor = await page.evaluate(() =>
+    window.readReviewSession(),
+  );
   assert.deepEqual(attempts, []);
   await interact(confirm);
   if (!mobile) {
@@ -298,11 +306,45 @@ try {
     assert.equal(attempts.length, 2);
     await interact(confirm);
   } else {
-    await page.getByText(/Apply could not be verified/).waitFor();
+    await page.waitForFunction(() => window.readReviewSession() === null);
+    const retry = page.getByRole("button", { name: "Retry refresh" });
+    await retry.waitFor({ state: "hidden" });
     assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
     const exact = await (await read(diffPath)).json();
     assert.equal(exact.state, "applied");
-    await interact(page.getByRole("button", { name: "Retry refresh" }));
+    const readsBeforeRetry = proposalReads;
+    const restored = process.env.CP_REVIEW_HTTP_RESTORED_TOKEN;
+    assert.ok(
+      restored && restored !== token,
+      "Expected a separate editor session",
+    );
+    editorHeaders = { Authorization: `Bearer ${restored}` };
+    await page.evaluate(() => window.refreshReviewSession());
+    assert.deepEqual(
+      await page.evaluate(() => window.readReviewSession()),
+      initiatingEditor,
+    );
+    await retry.waitFor();
+    assert.equal(
+      proposalReads,
+      readsBeforeRetry,
+      "No automatic receipt recovery",
+    );
+    const freshScene = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === scenePath &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
+    );
+    await interact(retry);
+    await freshScene;
+    await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+    assert.equal(proposalReads, readsBeforeRetry + 1);
+    assert.equal(
+      await canvas.evaluate((el) => el === document.querySelector("canvas")),
+      true,
+      "Recovery did not remount the viewport",
+    );
   }
   await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
   assert.equal(attempts.length, mobile ? 1 : 3);
@@ -314,8 +356,14 @@ try {
   await open.waitFor({ state: "detached" });
   await other.waitFor();
   await page.waitForFunction(() => window.readReviewFrame().x === 1.4);
+  if (mobile) {
+    await interact(other);
+    await launch.waitFor();
+    assert.equal(await launch.isEnabled(), true);
+  }
   assert.deepEqual(errors, []);
   if (!mobile) {
+    await page.unrouteAll({ behavior: "wait" });
     await page.close();
     const guest = await browser.newPage({
       viewport: { width: 1100, height: 680 },
@@ -344,11 +392,16 @@ try {
     assert.deepEqual(privateReads, []);
   }
   console.log(
-    `${layout}/${renderer}: same rendered canvas Before/After, exact confirmation pair, ${mobile ? "lost response recovered by GET only" : "stale 409 and dropped request resolved by GET-only refresh before explicit fresh Apply"}, and one committed Apply`,
+    `${layout}/${renderer}: same rendered canvas Before/After, exact confirmation pair, ${mobile ? "lost response followed by 401 and same-editor restoration, then GET-only recovery" : "stale 409 and dropped request resolved by GET-only refresh before explicit fresh Apply"}, and one committed Apply`,
   );
 } finally {
   hold.resolve();
   releaseMesh.resolve();
+  // Don't mask a test failure with route callbacks racing browser teardown.
+  for (const context of browser?.contexts() ?? []) {
+    for (const page of context.pages())
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+  }
   await browser?.close();
   await server.close();
 }

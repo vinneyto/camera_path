@@ -23,35 +23,45 @@ function fixture(
   refresh = vi.fn<Refresh>(async () => "applied"),
 ) {
   const events: string[] = [];
-  const flow = createCommentSceneApply((status) => events.push(status.kind));
+  const flow = createCommentSceneApply((status) => {
+    if (status) events.push(status.kind);
+  });
+  const access = {
+    projectId: pair.projectId,
+    subject: "editor",
+    signal: new AbortController().signal,
+    isCurrent: () => true,
+  };
+  flow.setEditor(access);
   return {
-    flow,
+    access,
     send,
     refresh,
     events,
-    dispatch: () => flow.dispatch(pair, send, refresh),
+    dispatch: () => flow.dispatch(pair, send, refresh, access, () => true),
+    retry: () => flow.retryRefresh(access),
   };
 }
 
 describe("explicit comment scene Apply", () => {
   it("retains the exact reviewed pair and dispatches once even when called twice", async () => {
-    const { dispatch, send, refresh, events } = fixture();
+    const { dispatch, send, refresh, events, access } = fixture();
     const first = dispatch();
     await dispatch();
     await first;
     expect(send.mock.calls).toEqual([[pair]]);
-    expect(refresh.mock.calls).toEqual([[pair, receipt]]);
+    expect(refresh.mock.calls).toEqual([[pair, receipt, access]]);
     expect(events).toEqual(["pending", "applied"]);
   });
 
   it("treats a stale rejection as unapplied and never repeats it", async () => {
-    const { dispatch, flow, send, events } = fixture(
+    const { dispatch, retry, send, events } = fixture(
       vi.fn(async () => {
         throw new ApiError("stale", 409);
       }),
     );
     await dispatch();
-    await flow.retryRefresh();
+    await retry();
     expect(send).toHaveBeenCalledTimes(1);
     expect(events).toEqual(["pending", "rejected"]);
   });
@@ -64,14 +74,14 @@ describe("explicit comment scene Apply", () => {
       .fn<Refresh>()
       .mockResolvedValueOnce("uncertain")
       .mockResolvedValueOnce("applied");
-    const { dispatch, flow, events } = fixture(send, refresh);
+    const { dispatch, retry, events, access } = fixture(send, refresh);
     await dispatch();
     await dispatch();
-    await flow.retryRefresh();
+    await retry();
     expect(send).toHaveBeenCalledTimes(1);
     expect(refresh.mock.calls).toEqual([
-      [pair, undefined],
-      [pair, undefined],
+      [pair, undefined, access],
+      [pair, undefined, access],
     ]);
     expect(events).toEqual(["pending", "uncertain", "pending", "applied"]);
   });

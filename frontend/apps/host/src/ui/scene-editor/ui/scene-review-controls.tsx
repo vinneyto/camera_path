@@ -2,7 +2,7 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import { useDesktopCommentPanelSide } from "@camera-path/store";
+import { useDesktopCommentPanelSide, useProjectId } from "@camera-path/store";
 import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice";
 import type {
   SceneReview,
@@ -27,6 +27,7 @@ export function SceneReviewControls({
     dismissSceneReviewNotice,
     retrySceneReviewRefresh,
   } = useEditorActions();
+  const projectId = useProjectId();
   const intent = review?.intent;
   const { confirm } = useCommentSceneReview();
   const { canEdit } = useAuth();
@@ -143,7 +144,7 @@ export function SceneReviewControls({
             <Button
               type="button"
               size="sm"
-              onClick={() => void retrySceneReviewRefresh()}
+              onClick={() => void retrySceneReviewRefresh(projectId)}
             >
               Retry refresh
             </Button>

@@ -6,11 +6,14 @@ import type {
   SceneReviewBase,
   SceneReviewIntent,
 } from "@camera-path/store/editor-store";
-import type { SceneObject } from "@camera-path/types/api";
+import type { SceneObject, SessionResponse } from "@camera-path/types/api";
 import { readDesktopCommentSelection } from "@camera-path/store";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   createCommentSceneApply,
   type ReviewedScenePair,
+  type SceneApplyAccess,
 } from "./create-comment-scene-apply";
 
 export function createSceneReviewActions(store: EditorStoreApi) {
@@ -23,6 +26,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       }
     | undefined;
   let controller: AbortController | undefined;
+  let authority:
+    | {
+        access?: SceneApplyAccess;
+        disconnect: () => void;
+      }
+    | undefined;
   const apply = createCommentSceneApply((notice) =>
     store.setState({ sceneReviewNotice: notice }),
   );
@@ -79,7 +88,71 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     };
   }
 
+  function getSceneReviewEditor(projectId: string) {
+    const access = authority?.access;
+    return access?.projectId === projectId && access.isCurrent()
+      ? access
+      : undefined;
+  }
+
   return {
+    connectSceneReviewAuthority(projectId: string, client: QueryClient) {
+      authority?.disconnect();
+      let session: SessionResponse | undefined;
+      let stamp: AbortController | undefined;
+      function currentSession() {
+        const state = client.getQueryState<SessionResponse | null>(
+          editorSessionQueryKey,
+        );
+        // The editor-only session endpoint is the role proof; user_id is the
+        // stable subject. The exact cached result is the active session stamp.
+        return state?.status === "success" &&
+          state.data?.user_id &&
+          state.data.username
+          ? state.data
+          : undefined;
+      }
+      const lease: NonNullable<typeof authority> = {
+        disconnect() {
+          if (authority !== lease) return;
+          authority = undefined;
+          unsubscribe();
+          stamp?.abort();
+          const intent = store.getState().sceneReview?.intent;
+          if (intent) endSceneReview(intent);
+          apply.setEditor(undefined);
+        },
+      };
+      function syncSession() {
+        if (authority !== lease) return;
+        const next = currentSession();
+        if (session === next) return;
+        session = next;
+        stamp?.abort();
+        const intent = store.getState().sceneReview?.intent;
+        if (intent) endSceneReview(intent);
+        stamp = next ? new AbortController() : undefined;
+        const signal = stamp?.signal;
+        lease.access =
+          next && signal
+            ? {
+                projectId,
+                subject: next.user_id,
+                signal,
+                isCurrent: () =>
+                  authority === lease &&
+                  !signal.aborted &&
+                  currentSession() === next,
+              }
+            : undefined;
+        apply.setEditor(lease.access);
+      }
+      authority = lease;
+      const unsubscribe = client.getQueryCache().subscribe(syncSession);
+      syncSession();
+      return lease.disconnect;
+    },
+    getSceneReviewEditor,
     connectSceneReview(
       projectId: string,
       readBase: () => SceneReviewBase | null,
@@ -227,13 +300,23 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       after: SceneReviewAfter,
       send: Parameters<typeof apply.dispatch>[1],
       refresh: Parameters<typeof apply.dispatch>[2],
+      access: SceneApplyAccess,
     ) {
       const pair = getReviewedScenePair(after);
-      if (!pair || apply.isBlocked()) return;
-      await apply.dispatch(pair, send, refresh);
+      if (!pair || apply.isBlocked() || !access.isCurrent()) return;
+      await apply.dispatch(
+        pair,
+        send,
+        refresh,
+        access,
+        () => !!getReviewedScenePair(after),
+      );
       endSceneReview(after.intent);
     },
-    retrySceneReviewRefresh: apply.retryRefresh,
+    async retrySceneReviewRefresh(projectId: string) {
+      const access = getSceneReviewEditor(projectId);
+      if (access) await apply.retryRefresh(access);
+    },
     setSceneReviewNotice(intent: SceneReviewIntent, notice: string) {
       failSceneReview(intent, notice);
     },

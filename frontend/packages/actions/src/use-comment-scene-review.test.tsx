@@ -3,6 +3,7 @@ import {
   applyCommentSceneDiff,
   getCommentSceneDiff,
 } from "@camera-path/api/client/generated/client";
+import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
 import { createEditorStore, ResourceScopeProvider } from "@camera-path/store";
@@ -16,7 +17,7 @@ import { createEditorActions } from "./create-editor-actions";
 import { useCommentSceneReview } from "./use-comment-scene-review";
 
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
-  useAuth: () => ({ canEdit: true }),
+  useAuth: () => ({ canEdit: true, userId: editor.user_id }),
 }));
 vi.mock("@camera-path/api/client/generated/client");
 vi.mock("@camera-path/api/resources/read-scene-review-canonical");
@@ -26,6 +27,7 @@ const send = vi.mocked(applyCommentSceneDiff);
 const readCanonical = vi.mocked(readSceneReviewCanonical);
 const pin = { kind: "comment", id: "pin-a" } as const;
 const pair = { projectId: "project", etag: '"7"', revision: 42 };
+const editor = { user_id: "editor-a", username: "editor@example.test" };
 const draft: CommentSceneDiff = {
   state: "draft",
   revision: pair.revision,
@@ -68,7 +70,8 @@ function fixture() {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   const client = new QueryClient();
-  client.setQueryData(editorSessionQueryKey, { editor: true });
+  client.setQueryData(editorSessionQueryKey, editor);
+  actions.connectSceneReviewAuthority(pair.projectId, client);
   const objects: SceneObject[] = [];
   const base = { etag: pair.etag, objects };
   actions.connectSceneReview(pair.projectId, () => base);
@@ -91,9 +94,12 @@ function fixture() {
   const { result } = renderHook(useCommentSceneReview, { wrapper: Wrapper });
   return {
     begin,
+    client,
+    actions,
     notice: () => store.getState().sceneReviewNotice?.kind,
     confirm: () => result.current.confirm(after),
-    retry: actions.retrySceneReviewRefresh,
+    retry: (projectId = pair.projectId) =>
+      actions.retrySceneReviewRefresh(projectId),
   };
 }
 
@@ -165,7 +171,7 @@ describe("scene Apply reconciliation proofs", () => {
     await pending;
     expect(proposalReadsWhileCanonicalPending).toBe(1); // Only pre-POST verification.
     expect(getProposal).toHaveBeenLastCalledWith(pair.projectId, pin.id, {
-      signal: undefined,
+      signal: expect.any(AbortSignal),
     });
     expect(notice()).toBe("applied");
     expect(scene.publish).toHaveBeenCalledOnce();
@@ -229,13 +235,181 @@ describe("scene Apply reconciliation proofs", () => {
     readCanonical
       .mockResolvedValueOnce(canonical(8))
       .mockResolvedValueOnce(canonical(8, false));
-    const { begin, confirm, notice, retry } = fixture();
+    const { begin, client, confirm, notice, retry } = fixture();
     await confirm();
     expect(notice()).toBe("uncertain");
     expect(begin()).toBeNull();
+    client.setQueryData(editorSessionQueryKey, null);
+    client.setQueryData(editorSessionQueryKey, { ...editor });
     getProposal.mockResolvedValue(ok(applied));
     await retry();
     expect(notice()).toBe("applied");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("only rereads the lost Apply after explicit retry by the same restored editor", async () => {
+    const { begin, client, confirm, notice, retry } = fixture();
+    const scene = canonical(8, false);
+    readCanonical.mockResolvedValue(scene);
+    getProposal
+      .mockResolvedValueOnce(ok(draft))
+      .mockImplementationOnce(async () => {
+        client.setQueryData(editorSessionQueryKey, null);
+        throw new ApiError("expired", 401);
+      })
+      .mockResolvedValue(ok(applied));
+
+    await confirm();
+    expect(notice()).toBeUndefined();
+    await retry();
+    expect(readCanonical).toHaveBeenCalledOnce();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+    expect(scene.publish).not.toHaveBeenCalled();
+
+    client.setQueryData(editorSessionQueryKey, { ...editor });
+    expect(notice()).toBe("uncertain");
+    expect(begin()).toBeNull();
+    await confirm(); // A retained confirmation is not a new review.
+    expect(readCanonical).toHaveBeenCalledOnce();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+
+    await retry();
+    expect(notice()).toBe("applied");
+    expect(readCanonical).toHaveBeenCalledTimes(2);
+    expect(getProposal).toHaveBeenCalledTimes(3);
+    expect(scene.publish).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(begin()).not.toBeNull();
+  });
+
+  it.each(["subject", "project"])(
+    "does not inherit a prior attempt after switching %s",
+    async (scope) => {
+      const { actions, client, confirm, notice, retry } = fixture();
+      readCanonical.mockRejectedValue(new Error("unavailable"));
+      await confirm();
+      expect(notice()).toBe("uncertain");
+      const nextProject =
+        scope === "project" ? "another-project" : pair.projectId;
+      if (scope === "subject") {
+        // The display name is not the authenticated subject.
+        client.setQueryData(editorSessionQueryKey, {
+          ...editor,
+          user_id: "editor-b",
+        });
+      } else {
+        actions.connectSceneReviewAuthority(nextProject, client);
+        actions.connectSceneReview(nextProject, () => null);
+      }
+      expect(notice()).toBeUndefined();
+      await retry();
+      await retry(nextProject);
+      await confirm();
+      expect(readCanonical).toHaveBeenCalledOnce();
+      expect(getProposal).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+      expect(notice()).toBeUndefined();
+      expect(
+        actions.beginSceneReview(nextProject, "mobile", pin),
+      ).not.toBeNull();
+    },
+  );
+
+  it.each(["canonical", "proposal"])(
+    "discards a held %s from a retired recovery session",
+    async (stage) => {
+      const { client, confirm, notice, retry } = fixture();
+      const scene = canonical(8, false);
+      const started = Promise.withResolvers<AbortSignal>();
+      const observation = Promise.withResolvers<typeof scene>();
+      const proposal =
+        Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+      readCanonical.mockRejectedValueOnce(new Error("unavailable"));
+      await confirm();
+      readCanonical.mockResolvedValue(scene);
+      getProposal.mockResolvedValue(ok(applied));
+      if (stage === "canonical") {
+        readCanonical.mockImplementationOnce(
+          (_client, _project, _pin, { signal }) => {
+            started.resolve(signal!);
+            return observation.promise;
+          },
+        );
+      } else {
+        getProposal.mockImplementationOnce((_project, _pin, options) => {
+          started.resolve(options!.signal!);
+          return proposal.promise;
+        });
+      }
+      const reading = retry();
+      const signal = await started.promise;
+      client.setQueryData(editorSessionQueryKey, null);
+      expect(signal.aborted).toBe(true);
+      expect(notice()).toBeUndefined();
+      const proposalsBeforeRestoration = getProposal.mock.calls.length;
+      // Even restoring an equal subject before the promise resolves cannot
+      // authorize this response. Only a separate, explicit retry can do so.
+      if (stage === "proposal")
+        client.setQueryData(editorSessionQueryKey, { ...editor });
+      observation.resolve(scene);
+      proposal.resolve(ok(applied));
+      await reading;
+      expect(getProposal).toHaveBeenCalledTimes(proposalsBeforeRestoration);
+      if (stage === "canonical") {
+        expect(notice()).toBeUndefined();
+        client.setQueryData(editorSessionQueryKey, { ...editor });
+      }
+      expect(notice()).toBe("uncertain");
+      expect(scene.publish).not.toHaveBeenCalled();
+
+      await retry();
+      expect(notice()).toBe("applied");
+      expect(scene.publish).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("does not leave the next editor blocked by an unfinished read", async () => {
+    const { begin, client, confirm, notice, retry } = fixture();
+    const started = Promise.withResolvers<void>();
+    const scene = canonical(8, false);
+    const observation = Promise.withResolvers<typeof scene>();
+    readCanonical.mockRejectedValueOnce(new Error("unavailable"));
+    await confirm();
+    readCanonical.mockImplementationOnce(() => {
+      started.resolve();
+      return observation.promise;
+    });
+    const reading = retry();
+    await started.promise;
+    client.setQueryData(editorSessionQueryKey, {
+      ...editor,
+      user_id: "editor-b",
+    });
+    expect(notice()).toBeUndefined();
+    expect(begin()).not.toBeNull();
+    observation.resolve(scene);
+    await reading;
+    expect(notice()).toBeUndefined();
+    expect(getProposal).toHaveBeenCalledOnce();
+    expect(scene.publish).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("cannot use a restored session to send a confirmation started before sign-out", async () => {
+    const { client, confirm, notice } = fixture();
+    const verify =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    getProposal.mockReturnValueOnce(verify.promise);
+    const checking = confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    client.setQueryData(editorSessionQueryKey, null);
+    client.setQueryData(editorSessionQueryKey, { ...editor });
+    verify.resolve(ok(draft));
+    await checking;
+    await confirm();
+    expect(notice()).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    expect(readCanonical).not.toHaveBeenCalled();
   });
 });

@@ -101,9 +101,14 @@ def test_scene_review_browser_http(editor, layout, capture):
     ).json()
     tag = p.get("/scene-objects").headers["etag"]
     exact_thread = p.get(path).json()
+    initial_token = editor.token
+    restored_token = editor.login() if layout == "mobile" else ""
+    if restored_token and restored_token == initial_token:
+        raise AssertionError("Expected a separate sign-in")
     env = {
         **os.environ,
-        "CP_REVIEW_HTTP_TOKEN": editor.token,
+        "CP_REVIEW_HTTP_TOKEN": initial_token,
+        "CP_REVIEW_HTTP_RESTORED_TOKEN": restored_token,
         "CP_REVIEW_HTTP_CONFIG": json.dumps(
             {
                 "backend": editor.url,

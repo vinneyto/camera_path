@@ -13,7 +13,6 @@ import {
 } from "@camera-path/api/client/generated/client";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
-import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
@@ -23,18 +22,18 @@ export function useCommentSceneReview() {
   const client = useQueryClient();
   const projectId = useProjectId();
   const actions = useEditorActions();
-  const { canEdit } = useAuth();
+  const { canEdit, userId } = useAuth();
 
-  function editorPermission() {
-    const session = client.getQueryData(editorSessionQueryKey);
-    return () =>
-      canEdit &&
-      !!session &&
-      client.getQueryData(editorSessionQueryKey) === session &&
-      client.getQueryState(editorSessionQueryKey)?.status !== "error";
+  function editorAccess() {
+    const access = actions.getSceneReviewEditor(projectId);
+    return canEdit && access?.subject === userId ? access : undefined;
   }
 
-  async function getProposal(pinId: string, signal?: AbortSignal) {
+  async function getProposal(
+    projectId: string,
+    pinId: string,
+    signal: AbortSignal,
+  ) {
     const response = await getCommentSceneDiff(projectId, pinId, { signal });
     if (response.status !== 200)
       throw new Error("Could not load the scene proposal.");
@@ -45,13 +44,15 @@ export function useCommentSceneReview() {
     layout: "desktop" | "mobile",
     selection: SavedReviewSelection,
   ) {
-    const permission = editorPermission();
-    if (!permission()) return;
+    const access = editorAccess();
+    if (!access) return;
+    const permission = access.isCurrent;
     const intent = actions.beginSceneReview(projectId, layout, selection);
     if (!intent) return;
     const { signal } = intent;
     try {
-      const proposal = await getProposal(selection.id, signal);
+      const proposal = await getProposal(projectId, selection.id, signal);
+      if (!permission() || signal.aborted) return;
       if (
         proposal.state !== "draft" ||
         !Number.isSafeInteger(proposal.revision) ||
@@ -92,6 +93,7 @@ export function useCommentSceneReview() {
           }),
         ),
       ]);
+      if (!permission() || signal.aborted) return;
       if (!canonical.pins.some(({ id }) => id === selection.id))
         throw new Error("This comment is no longer available for review.");
       const assets = new Map(entries);
@@ -109,11 +111,14 @@ export function useCommentSceneReview() {
             "The exact Library panorama is missing or not ready.",
           );
         await assertReviewPanorama(file.download_url, signal);
+        if (!permission() || signal.aborted) return;
       }
-      const exact = await getProposal(selection.id, signal);
+      const exact = await getProposal(projectId, selection.id, signal);
+      if (!permission() || signal.aborted) return;
       if (exact.state !== "draft" || exact.revision !== proposal.revision)
         throw new Error("The scene proposal changed. Start a fresh review.");
       const base = await canonical.publish({ retainMountedScene: true });
+      if (!permission() || signal.aborted) return;
       const links = new Set(
         canonical.pins.flatMap(({ scene_object_id }) => scene_object_id ?? []),
       );
@@ -126,7 +131,7 @@ export function useCommentSceneReview() {
       );
       actions.provideSceneReview(intent, base, objects, proposal.revision);
     } catch (error) {
-      if (!signal.aborted)
+      if (permission() && !signal.aborted)
         actions.setSceneReviewNotice(
           intent,
           error instanceof Error
@@ -137,15 +142,16 @@ export function useCommentSceneReview() {
   }
 
   async function confirm(after: SceneReviewAfter) {
-    const permission = editorPermission();
+    const access = editorAccess();
     const pair = actions.getReviewedScenePair(after);
-    if (!permission() || !pair) return;
+    if (!access || !pair || pair.projectId !== projectId) return;
+    const permission = access.isCurrent;
     const { signal } = after.intent;
     let diff: CommentSceneDiff;
     try {
-      diff = await getProposal(pair.pinId, signal);
+      diff = await getProposal(pair.projectId, pair.pinId, signal);
     } catch (error) {
-      if (actions.getReviewedScenePair(after))
+      if (permission() && actions.getReviewedScenePair(after))
         actions.setSceneReviewNotice(
           after.intent,
           error instanceof Error
@@ -176,18 +182,20 @@ export function useCommentSceneReview() {
           throw new Error("Apply response could not be verified.");
         return response.data;
       },
-      async (pair, acknowledged) => {
+      async (pair, acknowledged, { isCurrent: permission, signal }) => {
         if (!permission()) return "uncertain";
         const reviewed = Number(pair.etag.slice(1, -1));
         const canonical = await readSceneReviewCanonical(
           client,
           pair.projectId,
           pair.pinId,
-          { permission },
+          { permission, signal },
         );
+        if (!permission()) return "uncertain";
         // A draft read before the canonical observation could miss an Apply
         // that committed in between. Read the exact thread after the scene.
-        const exact = await getProposal(pair.pinId);
+        const exact = await getProposal(pair.projectId, pair.pinId, signal);
+        if (!permission()) return "uncertain";
         const pinVisible = canonical.pins.some(({ id }) => id === pair.pinId);
         const receipt = exact.receipt;
         if (
@@ -205,7 +213,7 @@ export function useCommentSceneReview() {
           // Both revisions are checked under the writer lock. Applied rows
           // cannot return to draft, and a newer draft cannot accept the old pair.
           await canonical.publish();
-          return "not-applied";
+          return permission() ? "not-applied" : "uncertain";
         }
         if (
           exact.state !== "applied" ||
@@ -226,8 +234,9 @@ export function useCommentSceneReview() {
         )
           return "uncertain";
         await canonical.publish();
-        return "applied";
+        return permission() ? "applied" : "uncertain";
       },
+      access,
     );
   }
 

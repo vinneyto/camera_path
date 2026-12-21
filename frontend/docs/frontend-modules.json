@@ -134,13 +134,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 16,
+            "line": 23,
             "column": 1
           },
           "usages": [
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 16,
+              "line": 23,
               "column": 6,
               "expression": "Refresh"
             }
@@ -404,37 +404,37 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 55,
+            "line": 64,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 70,
+              "line": 79,
               "column": 8,
               "expression": "baseMatches"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 118,
+              "line": 191,
               "column": 18,
               "expression": "baseMatches"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 170,
+              "line": 243,
               "column": 10,
               "expression": "baseMatches"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 195,
+              "line": 268,
               "column": 12,
               "expression": "baseMatches"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 215,
+              "line": 288,
               "column": 10,
               "expression": "baseMatches"
             }
@@ -560,13 +560,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 139,
+            "line": 144,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 234,
+              "line": 243,
               "column": 20,
               "expression": "confirm"
             }
@@ -578,13 +578,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 54,
+            "line": 104,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 233,
+              "line": 307,
               "column": 13,
               "expression": "apply.dispatch"
             }
@@ -596,31 +596,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 53,
+            "line": 103,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 32,
+              "line": 41,
               "column": 10,
               "expression": "apply.isBlocked"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 136,
+              "line": 209,
               "column": 9,
               "expression": "apply.isBlocked"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 232,
+              "line": 306,
               "column": 20,
               "expression": "apply.isBlocked"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 241,
+              "line": 324,
               "column": 12,
               "expression": "apply.isBlocked"
             }
@@ -632,15 +632,39 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 84,
+            "line": 152,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 236,
-              "column": 30,
+              "line": 318,
+              "column": 25,
               "expression": "apply.retryRefresh"
+            }
+          ]
+        },
+        {
+          "name": "createCommentSceneApply.setEditor",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 96,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 123,
+              "column": 11,
+              "expression": "apply.setEditor"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 148,
+              "column": 9,
+              "expression": "apply.setEditor"
             }
           ]
         },
@@ -650,13 +674,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 21,
+            "line": 36,
             "column": 1
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 26,
+              "line": 35,
               "column": 17,
               "expression": "createCommentSceneApply"
             }
@@ -902,7 +926,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 127,
+            "line": 200,
             "column": 5
           },
           "usages": [
@@ -920,13 +944,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 98,
+            "line": 32,
             "column": 9
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 110,
+              "line": 153,
+              "column": 14,
+              "expression": "lease.disconnect"
+            }
+          ]
+        },
+        {
+          "name": "createSceneReviewActions.disconnect",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 171,
+            "column": 9
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 183,
               "column": 21,
               "expression": "lease.disconnect"
             }
@@ -938,13 +980,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 226,
+            "line": 299,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 165,
+              "line": 171,
               "column": 11,
               "expression": "actions.dispatchSceneReviewApply"
             }
@@ -956,13 +998,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 21,
+            "line": 24,
             "column": 9
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 139,
+              "line": 212,
               "column": 10,
               "expression": "scope.isCurrent"
             }
@@ -974,13 +1016,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 161,
+            "line": 234,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 127,
+              "line": 132,
               "column": 7,
               "expression": "actions.provideSceneReview"
             }
@@ -992,13 +1034,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 20,
+            "line": 23,
             "column": 9
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 57,
+              "line": 66,
               "column": 9,
               "expression": "scope.readBase"
             }
@@ -1010,31 +1052,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 237,
+            "line": 320,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 61,
+              "line": 62,
               "column": 9,
               "expression": "actions.setSceneReviewNotice"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 130,
+              "line": 135,
               "column": 9,
               "expression": "actions.setSceneReviewNotice"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 149,
+              "line": 155,
               "column": 9,
               "expression": "actions.setSceneReviewNotice"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 159,
+              "line": 165,
               "column": 7,
               "expression": "actions.setSceneReviewNotice"
             }
@@ -1046,7 +1088,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 16,
+            "line": 19,
             "column": 1
           },
           "usages": [
@@ -1059,26 +1101,50 @@
           ]
         },
         {
-          "name": "editorPermission",
+          "name": "currentSession",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 103,
+            "column": 7
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 128,
+              "column": 22,
+              "expression": "currentSession"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 145,
+              "column": 19,
+              "expression": "currentSession"
+            }
+          ]
+        },
+        {
+          "name": "editorAccess",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 28,
+            "line": 27,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 48,
-              "column": 24,
-              "expression": "editorPermission"
+              "line": 47,
+              "column": 20,
+              "expression": "editorAccess"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 140,
-              "column": 24,
-              "expression": "editorPermission"
+              "line": 145,
+              "column": 20,
+              "expression": "editorAccess"
             }
           ]
         },
@@ -1088,43 +1154,55 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 43,
+            "line": 52,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 34,
+              "line": 43,
               "column": 5,
               "expression": "endSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 92,
-              "column": 11,
-              "expression": "endSceneReview"
-            },
-            {
-              "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 103,
+              "line": 122,
               "column": 23,
               "expression": "endSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 196,
+              "line": 133,
+              "column": 21,
+              "expression": "endSceneReview"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 165,
+              "column": 11,
+              "expression": "endSceneReview"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 176,
+              "column": 23,
+              "expression": "endSceneReview"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 269,
               "column": 16,
               "expression": "endSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 234,
+              "line": 314,
               "column": 7,
               "expression": "endSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 243,
+              "line": 326,
               "column": 5,
               "expression": "endSceneReview"
             }
@@ -1136,25 +1214,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 30,
+            "line": 39,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 120,
+              "line": 193,
               "column": 13,
               "expression": "failSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 173,
+              "line": 246,
               "column": 9,
               "expression": "failSceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 238,
+              "line": 321,
               "column": 7,
               "expression": "failSceneReview"
             }
@@ -1185,6 +1263,36 @@
           ]
         },
         {
+          "name": "finish",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 55,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 74,
+              "column": 9,
+              "expression": "finish"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 127,
+              "column": 11,
+              "expression": "finish"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 138,
+              "column": 13,
+              "expression": "finish"
+            }
+          ]
+        },
+        {
           "name": "foldCommentSceneDiff",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1196,7 +1304,7 @@
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 120,
+              "line": 125,
               "column": 23,
               "expression": "foldCommentSceneDiff"
             }
@@ -1208,7 +1316,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 37,
+            "line": 32,
             "column": 3
           },
           "usages": [
@@ -1220,19 +1328,19 @@
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 113,
+              "line": 116,
               "column": 27,
               "expression": "getProposal"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 146,
+              "line": 152,
               "column": 20,
               "expression": "getProposal"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 190,
+              "line": 197,
               "column": 29,
               "expression": "getProposal"
             }
@@ -1244,20 +1352,26 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 62,
+            "line": 71,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 225,
+              "line": 298,
               "column": 5,
               "expression": "getReviewedScenePair"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 231,
+              "line": 305,
               "column": 20,
+              "expression": "getReviewedScenePair"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 312,
+              "column": 17,
               "expression": "getReviewedScenePair"
             }
           ]
@@ -1268,27 +1382,207 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 225,
+            "line": 298,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 141,
+              "line": 146,
               "column": 18,
               "expression": "actions.getReviewedScenePair"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 148,
-              "column": 11,
+              "line": 154,
+              "column": 27,
               "expression": "actions.getReviewedScenePair"
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 157,
+              "line": 163,
               "column": 27,
               "expression": "actions.getReviewedScenePair"
+            }
+          ]
+        },
+        {
+          "name": "getSceneReviewEditor",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 91,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 155,
+              "column": 5,
+              "expression": "getSceneReviewEditor"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 317,
+              "column": 22,
+              "expression": "getSceneReviewEditor"
+            }
+          ]
+        },
+        {
+          "name": "getSceneReviewEditor",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 155,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 28,
+              "column": 20,
+              "expression": "actions.getSceneReviewEditor"
+            }
+          ]
+        },
+        {
+          "name": "isCurrent",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 20,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 46,
+              "column": 7,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 115,
+              "column": 10,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 93,
+              "column": 47,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 306,
+              "column": 42,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 49,
+              "column": 24,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 55,
+              "column": 12,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 84,
+              "column": 11,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 96,
+              "column": 12,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 114,
+              "column": 14,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 117,
+              "column": 12,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 121,
+              "column": 12,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 134,
+              "column": 11,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 148,
+              "column": 24,
+              "expression": "access.isCurrent"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 154,
+              "column": 11,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 163,
+              "column": 10,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 186,
+              "column": 14,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 192,
+              "column": 13,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 194,
+              "column": 14,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 198,
+              "column": 14,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 216,
+              "column": 18,
+              "expression": "permission"
+            },
+            {
+              "file": "packages/actions/src/use-comment-scene-review.ts",
+              "line": 237,
+              "column": 16,
+              "expression": "permission"
             }
           ]
         },
@@ -1298,19 +1592,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 86,
+            "line": 159,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 97,
+              "line": 170,
               "column": 9,
               "expression": "isCurrent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 116,
+              "line": 189,
               "column": 15,
               "expression": "isCurrent"
             }
@@ -1352,7 +1646,7 @@
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 225,
+              "line": 233,
               "column": 14,
               "expression": "matchesReviewedScene"
             }
@@ -1455,6 +1749,72 @@
           ]
         },
         {
+          "name": "owns",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 42,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 52,
+              "column": 28,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 62,
+              "column": 9,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 62,
+              "column": 28,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 67,
+              "column": 23,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 70,
+              "column": 9,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 100,
+              "column": 33,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 101,
+              "column": 26,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 126,
+              "column": 33,
+              "expression": "owns"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 154,
+              "column": 62,
+              "expression": "owns"
+            }
+          ]
+        },
+        {
           "name": "patch",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1533,66 +1893,6 @@
           ]
         },
         {
-          "name": "permission",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 48,
-            "column": 11
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 49,
-              "column": 10,
-              "expression": "permission"
-            },
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 83,
-              "column": 11,
-              "expression": "permission"
-            }
-          ]
-        },
-        {
-          "name": "permission",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 140,
-            "column": 11
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 142,
-              "column": 10,
-              "expression": "permission"
-            },
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 157,
-              "column": 10,
-              "expression": "permission"
-            },
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 180,
-              "column": 14,
-              "expression": "permission"
-            },
-            {
-              "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 186,
-              "column": 13,
-              "expression": "permission"
-            }
-          ]
-        },
-        {
           "name": "persistedFields",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -1640,43 +1940,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 22,
+            "line": 37,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 32,
-              "column": 9,
+              "line": 52,
+              "column": 39,
               "expression": "publish"
             },
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 37,
-              "column": 9,
+              "line": 62,
+              "column": 20,
               "expression": "publish"
             },
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 46,
-              "column": 5,
-              "expression": "publish"
-            },
-            {
-              "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 61,
+              "line": 101,
               "column": 7,
               "expression": "publish"
             },
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 71,
-              "column": 13,
-              "expression": "publish"
-            },
-            {
-              "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 87,
+              "line": 124,
               "column": 7,
               "expression": "publish"
             }
@@ -1688,13 +1976,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 85,
+            "line": 158,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 96,
+              "line": 169,
               "column": 9,
               "expression": "readBase"
             }
@@ -1724,19 +2012,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 27,
+            "line": 65,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 79,
+              "line": 147,
               "column": 15,
               "expression": "reconcile"
             },
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 89,
+              "line": 159,
               "column": 15,
               "expression": "reconcile"
             }
@@ -1748,14 +2036,14 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 57,
+            "line": 107,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 78,
-              "column": 25,
+              "line": 146,
+              "column": 32,
               "expression": "refresh"
             }
           ]
@@ -1766,14 +2054,14 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 229,
+            "line": 302,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 233,
-              "column": 40,
+              "line": 310,
+              "column": 9,
               "expression": "refresh"
             }
           ]
@@ -1886,13 +2174,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 44,
+            "line": 43,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 234,
+              "line": 243,
               "column": 12,
               "expression": "review"
             }
@@ -2060,19 +2348,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 37,
+            "line": 46,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 91,
+              "line": 164,
               "column": 23,
               "expression": "selected"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 138,
+              "line": 211,
               "column": 9,
               "expression": "selected"
             }
@@ -2084,13 +2372,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-comment-scene-apply.ts",
-            "line": 56,
+            "line": 106,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-comment-scene-apply.ts",
-              "line": 65,
+              "line": 132,
               "column": 32,
               "expression": "send"
             }
@@ -2102,14 +2390,14 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 228,
+            "line": 301,
             "column": 7
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 233,
-              "column": 34,
+              "line": 309,
+              "column": 9,
               "expression": "send"
             }
           ]
@@ -2289,6 +2577,30 @@
           ]
         },
         {
+          "name": "show",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 50,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 89,
+              "column": 5,
+              "expression": "show"
+            },
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 157,
+              "column": 7,
+              "expression": "show"
+            }
+          ]
+        },
+        {
           "name": "status",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -2331,6 +2643,48 @@
           ]
         },
         {
+          "name": "stillReviewed",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-comment-scene-apply.ts",
+            "line": 109,
+            "column": 7
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-comment-scene-apply.ts",
+              "line": 126,
+              "column": 55,
+              "expression": "stillReviewed"
+            }
+          ]
+        },
+        {
+          "name": "syncSession",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 126,
+            "column": 7
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 151,
+              "column": 60,
+              "expression": "syncSession"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 152,
+              "column": 7,
+              "expression": "syncSession"
+            }
+          ]
+        },
+        {
           "name": "unsubscribe",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -2354,13 +2708,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 89,
+            "line": 151,
             "column": 13
           },
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 101,
+              "line": 119,
+              "column": 11,
+              "expression": "unsubscribe"
+            }
+          ]
+        },
+        {
+          "name": "unsubscribe",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 162,
+            "column": 13
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 174,
               "column": 11,
               "expression": "unsubscribe"
             }
@@ -2486,7 +2858,7 @@
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 25,
+              "line": 24,
               "column": 19,
               "expression": "useEditorActions"
             },
@@ -2746,8 +3118,8 @@
           "usages": [
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 26,
-              "column": 23,
+              "line": 25,
+              "column": 31,
               "expression": "useAuth()"
             }
           ]
@@ -3019,7 +3391,7 @@
             },
             {
               "file": "packages/actions/src/use-comment-scene-review.ts",
-              "line": 24,
+              "line": 23,
               "column": 21,
               "expression": "useProjectId()"
             }
@@ -3100,277 +3472,313 @@
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 31,
+              "line": 40,
               "column": 9,
               "expression": "store.getState().sceneReview?.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 45,
+              "line": 54,
               "column": 9,
               "expression": "state.sceneReview?.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 50,
+              "line": 59,
               "column": 24,
               "expression": "state.sceneWriteEpoch"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 65,
+              "line": 74,
               "column": 20,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 67,
+              "line": 76,
               "column": 7,
               "expression": "review?.after"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 68,
+              "line": 77,
               "column": 8,
               "expression": "review.rendered"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 69,
+              "line": 78,
               "column": 8,
               "expression": "review.snapshot?.revision"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 70,
+              "line": 79,
               "column": 34,
               "expression": "review.snapshot.base"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 76,
+              "line": 85,
               "column": 13,
               "expression": "review.snapshot.base.etag"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 77,
+              "line": 86,
               "column": 17,
               "expression": "review.snapshot.revision"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 78,
+              "line": 87,
               "column": 16,
               "expression": "review.snapshot.objects"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 102,
+              "line": 121,
               "column": 26,
               "expression": "store.getState().sceneReview?.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 103,
+              "line": 122,
               "column": 15,
               "expression": "intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 103,
+              "line": 122,
               "column": 38,
               "expression": "intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 112,
+              "line": 132,
+              "column": 24,
+              "expression": "store.getState().sceneReview?.intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 133,
+              "column": 13,
+              "expression": "intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 133,
+              "column": 36,
+              "expression": "intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 175,
+              "column": 26,
+              "expression": "store.getState().sceneReview?.intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 176,
+              "column": 15,
+              "expression": "intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 176,
+              "column": 38,
+              "expression": "intent"
+            },
+            {
+              "file": "packages/actions/src/create-scene-review-actions.ts",
+              "line": 185,
               "column": 26,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 115,
+              "line": 188,
               "column": 13,
               "expression": "review"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 116,
+              "line": 189,
               "column": 25,
               "expression": "review.intent.selection.id"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 117,
+              "line": 190,
               "column": 16,
               "expression": "review.snapshot"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 118,
+              "line": 191,
               "column": 30,
               "expression": "review.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 118,
+              "line": 191,
               "column": 45,
               "expression": "review.snapshot.base"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 121,
+              "line": 194,
               "column": 15,
               "expression": "review.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 135,
+              "line": 208,
               "column": 9,
               "expression": "state.sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 138,
+              "line": 211,
               "column": 18,
               "expression": "state"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 140,
+              "line": 213,
               "column": 9,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 141,
+              "line": 214,
               "column": 9,
               "expression": "state.playback.playing"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 156,
+              "line": 229,
               "column": 26,
               "expression": "state.sceneWriteEpoch"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 167,
+              "line": 240,
               "column": 22,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 168,
+              "line": 241,
               "column": 11,
               "expression": "review?.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 168,
+              "line": 241,
               "column": 40,
               "expression": "review.snapshot"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 188,
+              "line": 261,
               "column": 22,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 190,
+              "line": 263,
               "column": 9,
               "expression": "review?.intent"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 191,
+              "line": 264,
               "column": 10,
               "expression": "review.snapshot"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 192,
+              "line": 265,
               "column": 17,
               "expression": "review.after"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 195,
+              "line": 268,
               "column": 32,
               "expression": "review.snapshot.base"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 199,
+              "line": 272,
               "column": 14,
               "expression": "review"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 202,
+              "line": 275,
               "column": 36,
               "expression": "review.snapshot.objects"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 209,
+              "line": 282,
               "column": 22,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 211,
+              "line": 284,
               "column": 9,
               "expression": "review?.after"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 213,
+              "line": 286,
               "column": 9,
               "expression": "review.rendered"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 214,
+              "line": 287,
               "column": 10,
               "expression": "review.snapshot"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 215,
+              "line": 288,
               "column": 36,
               "expression": "review.snapshot.base"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 218,
+              "line": 291,
               "column": 42,
               "expression": "review"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 221,
+              "line": 294,
               "column": 22,
               "expression": "store.getState().sceneReview"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 222,
+              "line": 295,
               "column": 11,
               "expression": "review?.after"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 222,
+              "line": 295,
               "column": 38,
               "expression": "review.rendered"
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 223,
+              "line": 296,
               "column": 44,
               "expression": "review"
             }
@@ -4487,7 +4895,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 234,
+            "line": 243,
             "column": 12
           },
           "usages": [
@@ -4565,7 +4973,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 22,
+            "line": 21,
             "column": 1
           },
           "usages": [
@@ -9434,13 +9842,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 234,
+            "line": 243,
             "column": 20
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 179,
+              "line": 180,
               "column": 16,
               "expression": "confirm"
             }
@@ -9554,21 +9962,45 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 83,
+            "line": 156,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 56,
+              "line": 63,
               "column": 14,
               "expression": "connectSceneReview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 97,
+              "line": 104,
               "column": 47,
               "expression": "connectSceneReview"
+            }
+          ]
+        },
+        {
+          "name": "createSceneReviewActions.connectSceneReviewAuthority",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/create-scene-review-actions.ts",
+            "line": 99,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
+              "line": 33,
+              "column": 11,
+              "expression": "connectSceneReviewAuthority"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
+              "line": 34,
+              "column": 25,
+              "expression": "connectSceneReviewAuthority"
             }
           ]
         },
@@ -9578,13 +10010,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 240,
+            "line": 323,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 156,
+              "line": 157,
               "column": 26,
               "expression": "dismissSceneReviewNotice"
             }
@@ -9596,7 +10028,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 220,
+            "line": 293,
             "column": 5
           },
           "usages": [
@@ -9614,7 +10046,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 208,
+            "line": 281,
             "column": 5
           },
           "usages": [
@@ -9632,13 +10064,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 236,
+            "line": 316,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 146,
+              "line": 147,
               "column": 35,
               "expression": "retrySceneReviewRefresh"
             }
@@ -9650,7 +10082,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 237,
+            "line": 320,
             "column": 5
           },
           "usages": [
@@ -9668,19 +10100,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 187,
+            "line": 260,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 88,
+              "line": 89,
               "column": 28,
               "expression": "setSceneReviewSide"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 98,
+              "line": 99,
               "column": 28,
               "expression": "setSceneReviewSide"
             }
@@ -9806,25 +10238,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 243,
+            "line": 326,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 53,
+              "line": 54,
               "column": 7,
               "expression": "endSceneReview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 59,
+              "line": 60,
               "column": 15,
               "expression": "endSceneReview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 125,
+              "line": 126,
               "column": 26,
               "expression": "endSceneReview"
             }
@@ -9872,13 +10304,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/use-comment-scene-review.ts",
-            "line": 22,
+            "line": 21,
             "column": 1
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 31,
+              "line": 32,
               "column": 23,
               "expression": "useCommentSceneReview"
             }
@@ -9938,8 +10370,8 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
-              "line": 27,
-              "column": 34,
+              "line": 28,
+              "column": 5,
               "expression": "useEditorActions"
             }
           ]
@@ -10018,7 +10450,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 32,
+              "line": 33,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -10212,7 +10644,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 37,
+              "line": 38,
               "column": 16,
               "expression": "useDesktopCommentPanelSide()"
             }
@@ -10353,6 +10785,12 @@
               "expression": "useProjectId()"
             },
             {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
+              "line": 30,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "apps/host/src/ui/scene-editor/ui/use-scene-review-lifetime.ts",
               "line": 25,
               "column": 21,
@@ -10454,7 +10892,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
-              "line": 33,
+              "line": 34,
               "column": 18,
               "expression": "useSceneReviewNotice()"
             },
