@@ -11,7 +11,7 @@ import {
   ResourceScopeProvider,
 } from "@camera-path/store";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useSendChatMessage } from "./use-send-chat-message";
 
@@ -108,6 +108,78 @@ it("reuses uploaded images on message retry and sends the captured selection", a
   );
   expect(accepted).toHaveBeenCalledOnce();
   expect(readSelectedObjectId(store.getState())).toBe("anchor:b");
+});
+
+it("keeps the accepted chat message available for an explicit resume after review", async () => {
+  const saved = Promise.withResolvers<Response>();
+  const issued = Promise.withResolvers<void>();
+  const save = vi.fn(() => {
+    issued.resolve();
+    return saved.promise;
+  });
+  const chat = vi.fn((body: unknown) =>
+    Response.json({ body, compiled: { position_segments: [] } }),
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init?: RequestInit) => {
+      if (url.endsWith("/user-messages")) return save();
+      if (url.endsWith("/chat/messages"))
+        return chat(JSON.parse(String(init?.body)));
+      throw new Error(`Unexpected request: ${url}`);
+    }),
+  );
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  const pin = { kind: "comment", id: "pin-a" } as const;
+  actions.connectSceneReview("chat-test", () => null);
+  actions.selectDesktopComment(pin);
+  rememberProjectRevision("chat-test", 1);
+  const { result } = renderHook(() => useSendChatMessage("chat-test"), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <EditorStoreProvider store={store}>
+          <EditorActionsProvider actions={actions}>
+            {children}
+          </EditorActionsProvider>
+        </EditorStoreProvider>
+      </QueryClientProvider>
+    ),
+  });
+  const onAccepted = vi.fn();
+  const message = {
+    id: "exact-id",
+    message: "Original",
+    selectedObjectId: "model",
+    attachmentIds: ["file"],
+    onAccepted,
+  };
+  const sending = result.current
+    .mutateAsync(message)
+    .catch((error: unknown) => error);
+  await issued.promise;
+  const review = actions.beginSceneReview("chat-test", "desktop", pin)!;
+  await act(async () => {
+    saved.resolve(Response.json({ id: message.id }, { status: 201 }));
+    await sending;
+  });
+  expect(onAccepted).toHaveBeenCalledTimes(1);
+  expect(result.current.hasPausedMessage).toBe(true);
+  expect(chat).not.toHaveBeenCalled();
+  act(() => actions.endSceneReview(review));
+  expect(chat).not.toHaveBeenCalled();
+  act(() => result.current.resumeSavedMessage());
+  await waitFor(() =>
+    expect(chat).toHaveBeenCalledExactlyOnceWith({
+      id: "exact-id",
+      message: "Original",
+      selected_object_id: "model",
+      attachment_ids: ["file"],
+    }),
+  );
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(result.current.hasPausedMessage).toBe(false);
 });
 
 it.each(["unchanged", "comment", "changed-back", "already-comment"] as const)(

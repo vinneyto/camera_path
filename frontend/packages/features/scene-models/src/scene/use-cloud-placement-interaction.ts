@@ -2,6 +2,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useCloudPlacement } from "@camera-path/actions";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import type { SceneSurfaceHit } from "@camera-path/scene-runtime/surface";
 import type { LibraryAsset, SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
@@ -30,6 +32,7 @@ export function useCloudPlacementInteraction({
   clouds: SceneObject[];
 }) {
   const { pendingCloud, cancel } = useCloudPlacement();
+  const allowed = useSceneWriteGuard();
   const [preview, setPreview] = useState<PlacementPreview | null>(null);
   // One identity per placement attempt, even across rapid pointer events.
   const placementIdentity = useRef<{
@@ -72,7 +75,7 @@ export function useCloudPlacementInteraction({
   } = usePointerTap({
     movementThreshold: 5,
     onTap: (hit: SceneSurfaceHit) => {
-      if (pendingCloud === null) return;
+      if (!allowed() || pendingCloud === null) return;
       const committed: PlacementPreview = {
         asset: pendingCloud,
         hit,
@@ -103,6 +106,12 @@ export function useCloudPlacementInteraction({
     },
   });
 
+  useOnSceneWriteRetirement(() => {
+    cancelTap();
+    placementIdentity.current = null;
+    setPreview(null);
+    setPlaced(null);
+  });
   const resetPreview = useEffectEvent(() => {
     cancelTap();
     placementIdentity.current = null;

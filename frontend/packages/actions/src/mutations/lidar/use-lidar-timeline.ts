@@ -6,12 +6,13 @@ import {
 import { invalidateProjectResource } from "@camera-path/api/project/invalidate-project-resource";
 import { useProjectId } from "@camera-path/store";
 import type { LidarSettings } from "@camera-path/types/api";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import { useSceneWriteMutation } from "../../use-scene-write-mutation";
 
 export function useLidarTimeline(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
-  return useMutation({
+  return useSceneWriteMutation({
     mutationFn: async (settings: LidarSettings | null): Promise<void> => {
       const response =
         settings === null

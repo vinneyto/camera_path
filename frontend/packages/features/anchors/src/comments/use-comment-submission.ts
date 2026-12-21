@@ -1,6 +1,9 @@
 "use client";
 
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
+import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
+import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
+import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import {
   ApiError,
   ProjectRevisionUnavailableError,
@@ -36,6 +39,7 @@ export function useCommentSubmission<T extends Target>(
   onCreate: (selection: T, pin: CommentPin, annotated: boolean) => void,
 ) {
   const mutation = useSubmitCommentThreadMessage();
+  const allowed = useSceneWriteGuard();
   const { frameCapture } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
   // there, not a collection of drafts or persistent browser state.
@@ -43,6 +47,9 @@ export function useCommentSubmission<T extends Target>(
   const [deletedPin, setDeletedPin] = useState(false);
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
+  useOnSceneWriteRetirement(() => {
+    conflict.current = undefined;
+  });
   const [trackedOwner, setTrackedOwner] = useState(owner);
   if (trackedOwner !== owner) {
     setTrackedOwner(owner);
@@ -75,6 +82,7 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(selection: T, submission: Submission, replay: boolean) {
+    if (!allowed()) return "blocked";
     setDeletedPin(false);
     const pending = { selection, submission, pending: true };
     track(pending);
@@ -92,6 +100,12 @@ export function useCommentSubmission<T extends Target>(
       return "saved";
     } catch (error) {
       if (current.current !== pending) return "blocked";
+      if (error instanceof SceneWriteRetiredError) {
+        // A rejected dispatch isn't an ambiguous server receipt. Keep the text
+        // and, for an existing recovery, leave the original attempt available.
+        track(replay ? { selection, submission, pending: false } : undefined);
+        return "blocked";
+      }
       // The backend retains the receipt after deleting the pin. This particular
       // 404 ends recovery without issuing another ID or recreating the pin.
       if (
@@ -134,7 +148,8 @@ export function useCommentSubmission<T extends Target>(
     annotation?: CommentAnnotationCreate,
   ) {
     const previous = current.current;
-    if (owner === null || !text || previous?.pending) return "blocked";
+    if (!allowed() || owner === null || !text || previous?.pending)
+      return "blocked";
     if (previous) {
       if (!matches(previous, selection, text)) return "blocked";
       return send(previous.selection, previous.submission, true);

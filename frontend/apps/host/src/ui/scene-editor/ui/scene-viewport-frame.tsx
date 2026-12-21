@@ -7,6 +7,9 @@ import { useTheme } from "@camera-path/ui-kit/theme/theme-provider";
 import { SceneInputSurface } from "./scene-input-surface";
 import { SceneMessage } from "./scene-message";
 import type { SceneViewportFrameProps } from "./scene-viewport-types";
+import { useSceneReview } from "@camera-path/store/use-scene-review";
+import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice";
+import { SceneReviewControls } from "./scene-review-controls";
 const DARK_BACKGROUND = [12 / 255, 16 / 255, 23 / 255, 1] as const;
 const LIGHT_BACKGROUND = [235 / 255, 233 / 255, 229 / 255, 1] as const;
 export function SceneViewportFrame({
@@ -16,6 +19,8 @@ export function SceneViewportFrame({
   onScenePointerLeave,
 }: SceneViewportFrameProps) {
   const dark = useTheme().theme === "dark";
+  const review = useSceneReview();
+  const notice = useSceneReviewNotice();
   return (
     <div
       className="group/viewport relative h-full w-full"
@@ -31,7 +36,7 @@ export function SceneViewportFrame({
           </SceneInputSurface>
         )}
         {available === false && <SceneMessage message={unavailableMessage} />}
-        {available && (
+        {available && !review && (
           <div className="absolute left-3 top-3 group-has-[[data-scene-annotation]]/viewport:invisible">
             <Slot name="project.hints" />
           </div>
@@ -39,13 +44,15 @@ export function SceneViewportFrame({
         {available && (
           <div
             role="group"
+            inert={!!review}
             aria-label="Scene controls"
-            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col group-has-[[data-scene-annotation]]/viewport:invisible"
+            className="absolute right-3 top-3 flex items-center gap-2 max-md:flex-col inert:invisible group-has-[[data-scene-annotation]]/viewport:invisible"
             style={{ zIndex: FLOATING_UI_Z_INDEX_MIN }}
           >
             <Slot name="project.toolbar" />
           </div>
         )}
+        {(review || notice) && <SceneReviewControls review={review} />}
         {available && <Slot name="project.sceneOverlay" />}
       </ViewportProvider>
     </div>

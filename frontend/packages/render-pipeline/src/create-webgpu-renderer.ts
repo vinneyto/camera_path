@@ -9,6 +9,11 @@ export async function createWebGpuRenderer({ canvas }: CanvasGlProps) {
     antialias: true,
     canvas: canvas as HTMLCanvasElement,
   });
+  const onDeviceLost = renderer.onDeviceLost.bind(renderer);
+  renderer.onDeviceLost = (info) => {
+    renderer.domElement.dispatchEvent(new Event("camera-path-device-lost"));
+    onDeviceLost(info);
+  };
   await renderer.init();
   renderer.setClearColor(0x000000, 0);
   return renderer;

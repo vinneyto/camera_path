@@ -21,6 +21,7 @@ export function GlbSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  boundsSource,
   onReady,
   onLoading,
   onError,
@@ -43,7 +44,7 @@ export function GlbSceneObject({
   });
   useEffect(() => {
     notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible, cloud.id]);
+  }, [bounds, worldMatrix, effectiveVisible, cloud.id, boundsSource]);
   return (
     <>
       <SceneObjectInteractor

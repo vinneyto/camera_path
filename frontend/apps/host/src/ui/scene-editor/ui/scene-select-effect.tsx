@@ -7,6 +7,7 @@ import {
   useCameraState,
   useEditorTool,
   useMobilePointSelection,
+  useSceneReviewActive,
 } from "@camera-path/store";
 import { anchorObjectId } from "@camera-path/types/anchor-object-id";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
@@ -19,9 +20,12 @@ export function SceneSelectEffect() {
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const point = useMobilePointSelection();
+  const review = useSceneReviewActive();
   return (
     <SceneSelect
-      enabled={cameraMode === "orbit" && activeTool === null && !point}
+      enabled={
+        cameraMode === "orbit" && activeTool === null && !point && !review
+      }
       onActivate={(id) => {
         if (!canEdit) return;
         const anchor = anchors.data?.data.find(

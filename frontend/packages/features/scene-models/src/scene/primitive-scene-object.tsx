@@ -16,6 +16,7 @@ export function PrimitiveSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  boundsSource,
   onReady,
   onError,
   raycastable,
@@ -32,7 +33,7 @@ export function PrimitiveSceneObject({
   });
   useEffect(() => {
     notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible]);
+  }, [bounds, worldMatrix, effectiveVisible, boundsSource]);
   return (
     <SceneObjectInteractor
       model={cloud}

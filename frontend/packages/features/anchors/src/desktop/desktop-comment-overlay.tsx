@@ -12,6 +12,7 @@ import {
   useDesktopCommentPanelSide,
   useDesktopCommentSelection,
 } from "@camera-path/store";
+import { useSceneReviewActive } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { cn } from "@camera-path/ui-kit/lib/cn";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
@@ -27,6 +28,7 @@ export function DesktopCommentOverlay() {
   const { canEdit, userId } = useAuth();
   const owner = canEdit ? userId : null;
   const selection = useDesktopCommentSelection();
+  const review = useSceneReviewActive();
   const side = useDesktopCommentPanelSide();
   const pendingPosition = usePendingCommentConversionPosition(
     selection?.kind === "comment" ? selection.id : undefined,
@@ -137,7 +139,7 @@ export function DesktopCommentOverlay() {
             ? `desktop-comment-pin-${selection.id}`
             : undefined,
         onClose: () => closeDesktopComment(selection),
-        onDelete: canEdit && pin ? deletePin : undefined,
+        onDelete: canEdit && pin && !review ? deletePin : undefined,
         deleting: deletion.isPending,
       }}
     />

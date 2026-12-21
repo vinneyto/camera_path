@@ -5,6 +5,7 @@ import {
   SELECTABLE,
 } from "@camera-path/render-pipeline";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
 import { POINTER_BUTTON } from "@camera-path/ui-kit/constants";
 import { useThree } from "@react-three/fiber";
 import { useEffect, useEffectEvent } from "react";
@@ -25,6 +26,7 @@ export function SceneSelect({
   const mobile = useMobileScene();
   const get = useThree((state) => state.get);
   const canvas = useThree((state) => state.gl.domElement);
+  const editor = useOptionalEditorStoreApi();
   const notify = useEffectEvent(onSelect);
   const activate = useEffectEvent((id: string) => onActivate?.(id));
   useEffect(() => {
@@ -33,11 +35,15 @@ export function SceneSelect({
     configureInteractiveRaycasterLayers(raycaster);
     const pointers = new Set<number>();
     let start: PointerEvent | null = null;
+    let epoch: number | undefined;
     function cancel() {
       start = null;
       pointers.clear();
     }
     function down(event: PointerEvent) {
+      const state = editor?.getState();
+      if (state?.sceneReview) return cancel();
+      epoch = state?.sceneWriteEpoch;
       pointers.add(event.pointerId);
       start =
         pointers.size === 1 &&
@@ -61,6 +67,8 @@ export function SceneSelect({
       pointers.delete(event.pointerId);
       if (origin?.pointerId !== event.pointerId) return;
       start = null;
+      const state = editor?.getState();
+      if (state?.sceneReview || state?.sceneWriteEpoch !== epoch) return;
       const rect = canvas.getBoundingClientRect();
       if (
         event.button !== POINTER_BUTTON.primary ||
@@ -101,6 +109,6 @@ export function SceneSelect({
       target.removeEventListener("blur", cancel);
       cancel();
     };
-  }, [canvas, enabled, get, mobile]);
+  }, [canvas, enabled, get, mobile, editor]);
   return null;
 }
