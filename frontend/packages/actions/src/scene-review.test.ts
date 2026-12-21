@@ -83,4 +83,25 @@ describe("viewport scene review", () => {
     expect(actions.provideSceneReview(begin(), base, [])).toBe(false);
     expect(base.objects).toEqual([]);
   });
+
+  it("needs a frame after assets are ready and retires a confirmation when the side changes", () => {
+    const { actions, begin, store, base } = fixture();
+    const job = begin();
+    expect(actions.provideSceneReview(job, base, [], 52)).toBe(true);
+    const after = store.getState().sceneReview!.after!;
+    actions.recordSceneReviewFrame(after, false);
+    expect(actions.getReviewedScenePair(after)).toBeNull();
+    actions.recordSceneReviewFrame(after, true);
+    expect(actions.getReviewedScenePair(after)).toMatchObject({
+      revision: 52,
+      etag: '"7"',
+      pinId: "pin-a",
+    });
+    actions.invalidateSceneReviewFrame(after);
+    expect(actions.getReviewedScenePair(after)).toBeNull();
+    actions.recordSceneReviewFrame(after, true);
+    actions.setSceneReviewSide(job, "before");
+    actions.setSceneReviewSide(job, "after");
+    expect(actions.getReviewedScenePair(after)).toBeNull();
+  });
 });

@@ -102,7 +102,7 @@ export function SceneModels() {
   });
   const frameInitial = useEffectEvent(() => {
     if (
-      !!after ||
+      !!review ||
       !query.isSuccess ||
       mode !== "orbit" ||
       interrupted.current ||
@@ -149,7 +149,7 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision],
+    [clouds, mode, query.isSuccess, revision, review],
   );
   useEffect(() => {
     const ids = clouds.map((c) => c.id);

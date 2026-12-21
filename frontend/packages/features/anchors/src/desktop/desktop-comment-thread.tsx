@@ -2,7 +2,10 @@
 
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useCommentThread } from "@camera-path/api/resources/use-comment-thread";
-import { useSceneReviewActive } from "@camera-path/store";
+import {
+  useSceneReviewActive,
+  useSceneReviewAvailable,
+} from "@camera-path/store";
 import type { CommentPin } from "@camera-path/types/api";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
@@ -16,6 +19,7 @@ import {
   type FormEvent,
 } from "react";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
 import {
   DesktopCommentPanel,
@@ -49,6 +53,7 @@ export function DesktopCommentThread({
   const { attempt, deletedPin } = submission;
   const annotation = useCommentAnnotation();
   const review = useSceneReviewActive();
+  const canReview = useSceneReviewAvailable();
   const annotating = Boolean(
     annotation.frame || annotation.capturing || annotation.error,
   );
@@ -219,6 +224,13 @@ export function DesktopCommentThread({
               </Button>
             )}
           </div>
+        )}
+        {canReview && selection.kind === "comment" && thread && (
+          <CommentSceneReviewButton
+            selection={selection}
+            layout="desktop"
+            disabled={disabled || annotating || Boolean(attempt?.pending)}
+          />
         )}
         <MessageComposer
           inputRef={inputRef}

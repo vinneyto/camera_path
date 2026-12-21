@@ -60,6 +60,8 @@ export function inspectSource(
         "useDesktopCommentPanelSide",
         "useSceneInteraction",
         "useSceneReviewActive",
+        "useSceneReviewAvailable",
+        "useSceneReviewNotice",
         "useChatComposerState",
         "useProjectId",
         "useAssetId",

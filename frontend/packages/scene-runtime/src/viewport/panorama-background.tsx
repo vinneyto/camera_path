@@ -2,7 +2,7 @@
 
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useThree } from "@react-three/fiber";
-import { useEffectEvent, useLayoutEffect } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import {
   EquirectangularReflectionMapping,
   SRGBColorSpace,
@@ -14,16 +14,19 @@ const MESSAGE_ID = "scene.skybox";
 
 export function PanoramaBackground({
   url,
+  presentation,
   onReady,
   onError,
 }: {
   url: string | null;
+  presentation?: object;
   onReady?: () => void;
   onError?: (error: Error) => void;
 }) {
   const scene = useThree((state) => state.scene);
   const registerBackground = useOptionalRenderPipeline()?.registerBackground;
   const { setMessage } = useViewportServices();
+  const attached = useRef(false);
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
     if (onError) onError(new Error("Skybox image unavailable."));
@@ -68,6 +71,7 @@ export function PanoramaBackground({
             if (scene.background === loaded) scene.background = previous;
           };
         }
+        attached.current = true;
         ready();
       },
       undefined,
@@ -75,10 +79,14 @@ export function PanoramaBackground({
     );
     return () => {
       active = false;
+      attached.current = false;
       detach?.();
       texture.dispose();
       setMessage(MESSAGE_ID, null);
     };
   }, [registerBackground, scene, setMessage, url]);
+  useLayoutEffect(() => {
+    if (presentation && attached.current) ready();
+  }, [presentation]);
   return null;
 }

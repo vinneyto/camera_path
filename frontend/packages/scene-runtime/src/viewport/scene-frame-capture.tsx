@@ -2,7 +2,7 @@
 
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
-import { useLayoutEffect, useRef } from "react";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
@@ -21,6 +21,9 @@ export function SceneFrameCapture({
   const registerAfterRender = useOptionalRenderPipeline()?.registerAfterRender;
   const rendered = useRef(false);
   const reviewFrame = useRef<SceneReviewAfter | undefined>(undefined);
+  const reportReviewFrame = useEffectEvent((stamp: SceneReviewAfter) =>
+    onReviewFrame?.(stamp),
+  );
   useFrame(() => {
     // The global fiber callback also runs for other roots. Only consume a
     // WebGL request when this root actually ran its frame callbacks.
@@ -40,7 +43,11 @@ export function SceneFrameCapture({
       if (stamp) {
         // A late virtual frame must not feed the ordinary screenshot or view
         // owners, even after the HTML controls have already left review.
-        if (!lost) onReviewFrame?.(stamp);
+        if (
+          !lost &&
+          isUsableSceneView(readSceneFrameMetadata(gl.domElement, camera))
+        )
+          reportReviewFrame(stamp);
         return;
       }
       try {
@@ -72,6 +79,6 @@ export function SceneFrameCapture({
       unregister();
       disconnect();
     };
-  }, [frameCapture, get, registerAfterRender, onReviewFrame]);
+  }, [frameCapture, get, registerAfterRender]);
   return null;
 }

@@ -5,7 +5,10 @@ import { useCommentPinMutation } from "@camera-path/actions/mutations/comment-pi
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
-import { useSceneReviewActive } from "@camera-path/store";
+import {
+  useSceneReviewActive,
+  useSceneReviewAvailable,
+} from "@camera-path/store";
 import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-write-retirement";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
@@ -23,6 +26,7 @@ import { Ellipsis, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
@@ -48,6 +52,7 @@ export function MobilePointSheet({
 }) {
   const { canEdit } = useAuth();
   const review = useSceneReviewActive();
+  const canReview = useSceneReviewAvailable();
   const allowed = useSceneWriteGuard();
   const ref = useRef<HTMLElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -285,6 +290,23 @@ export function MobilePointSheet({
               )}
             </div>
           )}
+          {canEdit &&
+            canReview &&
+            selection.kind === "comment" &&
+            thread &&
+            !drawing &&
+            editDraft === null && (
+              <CommentSceneReviewButton
+                selection={selection}
+                layout="mobile"
+                disabled={
+                  busy ||
+                  annotation.capturing ||
+                  Boolean(annotation.error) ||
+                  Boolean(submission.attempt?.pending)
+                }
+              />
+            )}
           {canEdit && (
             <MobileCommentComposer
               selection={selection}

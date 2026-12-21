@@ -94,6 +94,22 @@ const assets = new Map([
 ]);
 
 describe("ordered comment scene diff", () => {
+  it("keeps the mounted source URL for the same file, not for a replacement", () => {
+    const same = { asset_id: "model", file_id: "primary" };
+    const canonical = { ...original, download_url: "/old-signature" };
+    expect(
+      foldCommentSceneDiff(
+        "project",
+        [canonical],
+        [{ op: "update_model", object_id: parent, changes: { asset: same } }],
+        assets,
+      )[0]?.download_url,
+    ).toBe("/old-signature");
+    expect(
+      foldCommentSceneDiff("project", [canonical], [ops[2]!], assets)[0]
+        ?.download_url,
+    ).toBe("/exact");
+  });
   it("uses exact files, project defaults and normalized transforms without mutating Before", () => {
     const before = Object.freeze([Object.freeze(original)]);
     const after = foldCommentSceneDiff("project", before, ops, assets);

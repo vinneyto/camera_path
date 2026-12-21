@@ -17,7 +17,6 @@ import {
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
-import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState, useProjectId } from "@camera-path/store";
@@ -48,7 +47,8 @@ export function SceneContents({
   const sceneObjects = useSceneModels();
   const review = useSceneReview();
   const after = review?.after ?? undefined;
-  const renderObjects = after?.objects ?? sceneObjects.data?.data;
+  const renderObjects =
+    after?.objects ?? review?.snapshot?.base.objects ?? sceneObjects.data?.data;
   const hasCustomLighting = renderObjects?.some(
     (object) => object.visible && object.light,
   );
@@ -56,9 +56,12 @@ export function SceneContents({
   const interactive = useCameraState().cameraMode === "orbit";
   const { canEdit, userId } = useAuth();
   useSceneReviewLifetime(canEdit, userId, depthSupported);
-  const { recordSceneReviewFrame, endSceneReview } = useEditorActions();
+  const {
+    recordSceneReviewFrame,
+    invalidateSceneReviewFrame,
+    setSceneReviewNotice,
+  } = useEditorActions();
   const store = useEditorStoreApi();
-  const viewport = useViewportServices();
   const query = useCompiledTrajectoryQuery(useProjectId());
   const trajectory = query.data ?? null;
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
@@ -70,6 +73,24 @@ export function SceneContents({
     values: typeof bounds;
   }>();
   if (reviewBounds && reviewBounds.stamp !== after) setReviewBounds(undefined);
+  const [panoramaReady, setPanoramaReady] = useState<SceneReviewAfter>();
+  if (panoramaReady && panoramaReady !== after) setPanoramaReady(undefined);
+  const presentedBounds =
+    reviewBounds?.stamp === after
+      ? (reviewBounds?.values ?? EMPTY_BOUNDS)
+      : EMPTY_BOUNDS;
+  const afterAssetsReady =
+    after &&
+    after.objects.every((object) => {
+      if (!object.visible || object.light) return true;
+      if (object.skybox) return panoramaReady === after;
+      for (let id = object.parent_id; id !== null;) {
+        const parent = after.objects.find((candidate) => candidate.id === id);
+        if (!parent?.visible) return true;
+        id = parent.parent_id;
+      }
+      return Object.hasOwn(presentedBounds, object.id);
+    });
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
     {},
   );
@@ -112,13 +133,10 @@ export function SceneContents({
           surfaceBounds: bounds,
           renderObjects,
           reviewAfter: after,
-          renderedSurfaceBounds: after
-            ? reviewBounds?.stamp === after
-              ? reviewBounds.values
-              : EMPTY_BOUNDS
-            : bounds,
+          renderedSurfaceBounds: after ? presentedBounds : bounds,
           reportReviewBounds: (stamp, id, value) => {
             if (store.getState().sceneReview?.after !== stamp) return;
+            if (!value) invalidateSceneReviewFrame(stamp);
             setReviewBounds((previous) => {
               const values =
                 previous?.stamp === stamp ? { ...previous.values } : {};
@@ -129,12 +147,11 @@ export function SceneContents({
           },
           failReview: (stamp, error) => {
             if (store.getState().sceneReview?.after !== stamp) return;
-            endSceneReview(stamp.intent);
-            viewport.setMessage("scene.review", {
-              text: error.message,
-              error: true,
-              aboveTimeline: true,
-            });
+            setSceneReviewNotice(stamp.intent, error.message);
+          },
+          reportReviewPanorama: (stamp) => {
+            if (store.getState().sceneReview?.after === stamp)
+              setPanoramaReady(stamp);
           },
           orbitTarget,
           setOrbitTarget,
@@ -146,7 +163,12 @@ export function SceneContents({
         <TrajectoryPoseProvider trajectory={trajectory}>
           <SceneFrameCapture
             after={after}
-            onReviewFrame={recordSceneReviewFrame}
+            onReviewFrame={(stamp) =>
+              recordSceneReviewFrame(
+                stamp,
+                stamp === after && !!afterAssetsReady,
+              )
+            }
           />
           <SceneHoverEffect />
           <SceneSelectEffect />

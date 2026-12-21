@@ -35,13 +35,20 @@ export type SceneReview = Readonly<{
   snapshot: Readonly<{
     base: SceneReviewBase;
     objects: readonly SceneObject[];
+    revision?: number;
   }> | null;
   after: SceneReviewAfter | null;
-  /** The presentation reached the renderer; this is not asset readiness. */
+  /** This presentation reached the renderer after required assets were ready. */
   rendered: boolean;
 }>;
+export type SceneReviewNotice = Readonly<{
+  kind: "pending" | "uncertain" | "applied" | "rejected" | "review";
+  text: string;
+}>;
 export interface EditorState {
+  sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
+  sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
@@ -63,7 +70,9 @@ export type EditorStoreApi = StoreApi<EditorState>;
 /** A fresh store per mounted project; no module-level singleton and no actions. */
 export function createEditorStore(): EditorStoreApi {
   return createStore<EditorState>(() => ({
+    sceneReviewAvailable: false,
     sceneReview: null,
+    sceneReviewNotice: null,
     sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },

@@ -14,7 +14,7 @@ export function ChatSidebar() {
   const history = useChatHistory();
   const mutation = useSendChatMessageMutation(useProjectId());
   const composer = useChatComposer({
-    pending: mutation.isPending || !!review,
+    pending: mutation.isPending || !!review || mutation.hasPausedMessage,
     onSend: async (id, message, onAccepted, files) => {
       await mutation
         .mutateAsync({
@@ -52,7 +52,11 @@ export function ChatSidebar() {
       anchors={anchorQuery.data?.data ?? []}
       messages={history.data?.data ?? []}
       composer={composer}
-      pending={mutation.isPending || !!review}
+      pending={mutation.isPending}
+      reviewLocked={!!review}
+      onResumeSaved={
+        mutation.hasPausedMessage ? mutation.resumeSavedMessage : undefined
+      }
       onUseJobImage={continueJobImage}
       onContinue={continueImage}
       error={

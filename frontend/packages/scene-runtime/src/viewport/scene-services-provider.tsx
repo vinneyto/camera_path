@@ -15,6 +15,7 @@ export interface SceneServices {
     bounds: SceneSurfaceReady["bounds"] | null,
   ) => void;
   failReview?: (after: SceneReviewAfter, error: Error) => void;
+  reportReviewPanorama?: (after: SceneReviewAfter) => void;
   viewer?: {
     objects: SceneObject[];
     expectAssets: (ids: string[]) => void;

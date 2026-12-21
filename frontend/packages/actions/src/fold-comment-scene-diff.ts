@@ -16,6 +16,7 @@ export function foldCommentSceneDiff(
   pinLinks: ReadonlySet<string> = new Set(),
 ): SceneObject[] {
   const objects = new Map(before.map((object) => [object.id, object]));
+  const canonical = new Map(objects);
   let skyboxSet = false;
 
   function resolveFile(ref: SceneDiffAsset, panorama = false) {
@@ -205,7 +206,18 @@ export function foldCommentSceneDiff(
     }
   }
 
-  return [...objects.values()].map((object, sort_order) =>
-    object.sort_order === sort_order ? object : { ...object, sort_order },
-  );
+  return [...objects.values()].map((object, sort_order) => {
+    const previous = canonical.get(object.id);
+    const download_url =
+      previous?.download_url &&
+      previous.library_asset_id === object.library_asset_id &&
+      previous.library_asset_file_id === object.library_asset_file_id &&
+      previous.format === object.format
+        ? previous.download_url
+        : object.download_url;
+    return object.sort_order === sort_order &&
+      object.download_url === download_url
+      ? object
+      : { ...object, sort_order, download_url };
+  });
 }
