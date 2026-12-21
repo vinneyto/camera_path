@@ -16,6 +16,10 @@ import {
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import {
+  REVIEWED_COMMENT_SESSION_HEADER,
+  REVIEWED_COMMENT_SUFFIX,
+} from "@camera-path/api/identity/reviewed-comment-session";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
 import type {
@@ -30,7 +34,7 @@ import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
 type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
   | { kind: "append"; pinId: string; body: CommentThreadMessageCreate }
-) & { serializedBody?: string };
+) & { serializedBody?: string; reviewedSessionId?: string };
 
 export function useSubmitCommentThreadMessage() {
   const projectId = useProjectId();
@@ -95,13 +99,20 @@ export function useSubmitCommentThreadMessage() {
       }
       wireRevisions.current.set(submission, expectedRevision);
       const session = client.getQueryData(editorSessionQueryKey);
+      const { reviewedSessionId } = submission;
+      const reviewed = reviewedSessionId !== undefined;
       try {
         const response =
           await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
-            url,
+            reviewed ? url + REVIEWED_COMMENT_SUFFIX : url,
             {
               method: "POST",
-              headers: { "If-Match": `"${expectedRevision}"` },
+              headers: {
+                "If-Match": `"${expectedRevision}"`,
+                ...(reviewed && {
+                  [REVIEWED_COMMENT_SESSION_HEADER]: reviewedSessionId,
+                }),
+              },
               body,
             },
           );

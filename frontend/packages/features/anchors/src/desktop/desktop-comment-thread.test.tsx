@@ -270,6 +270,7 @@ function setup({
     | "stale"
     | "missing"
     | "too-large"
+    | "session-unverified"
     | undefined;
   const threads = new Map<string, CommentThread>([
     [
@@ -301,6 +302,7 @@ function setup({
   const writes: {
     url: string;
     revision: string | null;
+    sessionId?: string;
     body: {
       text: string;
       position?: number[];
@@ -389,18 +391,28 @@ function setup({
         return receipt;
       }
       if (options.method === "POST") {
+        const headers = new Headers(options.headers);
+        const sessionId = headers.get("X-Camera-Path-Comment-Session");
+        const reviewed = input.endsWith("/reviewed-send");
+        expect(reviewed).toBe(sessionId !== null);
+        const destination = input.replace(/\/reviewed-send$/, "");
         wireBodies.push(String(options.body));
         const body = JSON.parse(
           String(options.body),
         ) as (typeof writes)[number]["body"];
         writes.push({
           url: input,
-          revision: new Headers(options.headers).get("If-Match"),
+          revision: headers.get("If-Match"),
+          ...(reviewed && sessionId && { sessionId }),
           body,
         });
         if (delayedWrite) await delayedWrite;
         const error = nextError;
         nextError = undefined;
+        if (error === "session-unverified") {
+          expect(reviewed).toBe(true);
+          return json({ code: "reviewed_comment_session_unverified" }, 409);
+        }
         if (error === "stale") {
           threads
             .get(pinA.id)!
@@ -451,7 +463,9 @@ function setup({
             thumbnail_url: null,
           }));
         }
-        const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
+        const pinId = destination.match(
+          /\/comment-pins\/([^/]+)\/thread$/,
+        )?.[1];
         const pin: CommentPin = pinId
           ? threads.get(pinId)!.pin
           : {
@@ -500,10 +514,16 @@ function setup({
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  function sessionFor(id: string, username = `${id}@example.test`) {
+  const sessionId = crypto.randomUUID();
+  function sessionFor(
+    id: string,
+    username = `${id}@example.test`,
+    stamp = sessionId,
+  ) {
     client.setQueryData(editorSessionQueryKey, {
       user_id: id,
       username,
+      session_id: stamp,
     });
   }
   sessionFor(identity.userId);
@@ -535,6 +555,7 @@ function setup({
   const mounted = render(view());
   return {
     client,
+    sessionId,
     sessionFor,
     holdDispatch() {
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -975,7 +996,9 @@ async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
     expect(test.writes).toHaveLength(fence === "queued" ? 4 : 3);
     const expected = test.writes[0];
     const confirmed = test.writes[2];
-    expect(confirmed.url).toBe(expected.url);
+    expect(expected.sessionId).toBeUndefined();
+    expect(confirmed.url).toBe(`${expected.url}/reviewed-send`);
+    expect(confirmed.sessionId).toBe(test.sessionId);
     expect(confirmed.revision).toBe('"5"');
     expect(confirmed.body.client_message_id).not.toBe(
       expected.body.client_message_id,
@@ -998,6 +1021,49 @@ async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
     restoreScreenshot();
   }
 }
+
+it("keeps a recovered reply after a missing or rejected binding without an automatic resend", async () => {
+  const test = setup({ observeProject: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  type("Keep this recovered reply");
+  fireEvent.change(screen.getByLabelText("Choose comment files"), {
+    target: {
+      files: [new File(["one"], "original.pdf", { type: "application/pdf" })],
+    },
+  });
+  await screen.findByRole("button", { name: "Remove original.pdf" });
+  test.fail("unsent");
+  fireEvent.click(send());
+  const retry = await screen.findByRole("button", {
+    name: "Retry original comment",
+  });
+  test.replyFromAnotherEditor(pinB.id, "New revision");
+  fireEvent.click(retry);
+  await screen.findByRole("region", { name: "Recovered reply" });
+  const review = () => screen.getByRole("region", { name: "Recovered reply" });
+  const confirm = () =>
+    within(review()).getByRole("button", { name: "Send recovered reply" });
+  act(() => test.sessionFor(identity.userId, undefined, ""));
+  fireEvent.click(confirm());
+  await screen.findByText(/Could not verify the editor session/);
+  expect(test.writes).toHaveLength(2);
+
+  act(() => test.sessionFor(identity.userId));
+  test.fail("session-unverified");
+  fireEvent.click(confirm());
+  await waitFor(() => expect(test.writes).toHaveLength(3));
+  await screen.findByText(/Could not verify the editor session/);
+  expect(test.writes[2].sessionId).toBe(test.sessionId);
+  expect(within(review()).getByText("Keep this recovered reply")).toBeTruthy();
+  expect(
+    within(review()).getByRole("list", { name: "Recovered files" }).textContent,
+  ).toBe("original.pdf");
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  expect(test.threads.get(pinA.id)?.messages).toHaveLength(2);
+});
 
 function mockScreenshot() {
   const noop = () => undefined;
@@ -1131,7 +1197,9 @@ it.each([
       );
       expect(test.writes).toHaveLength(3);
       const [original, , confirmed] = test.writes;
-      expect(confirmed.url).toBe(`${pinsUrl}/thread`);
+      expect(original.sessionId).toBeUndefined();
+      expect(confirmed.url).toBe(`${pinsUrl}/thread/reviewed-send`);
+      expect(confirmed.sessionId).toBe(test.sessionId);
       expect(confirmed.revision).toBe('"5"');
       expect(confirmed.body.client_message_id).not.toBe(
         original.body.client_message_id,

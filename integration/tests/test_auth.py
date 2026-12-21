@@ -128,6 +128,7 @@ def test_signed_in_password_change_with_email_mfa(backend):
     b = backend
     old_session = b.login()
     identity = b.request("GET", "/api/v1/auth/session").json()
+    old_session_id = identity.pop("session_id")
     pending = challenge(b)
     login_code = b.mail.code(b.email)
     new_password = b.password + "-new"
@@ -138,7 +139,10 @@ def test_signed_in_password_change_with_email_mfa(backend):
     changed = b.request("POST", path, json=data)
     assert changed.headers["cache-control"] == "no-store"
     b.token = changed.json()["access_token"]
-    assert b.request("GET", "/api/v1/auth/session").json() == identity
+    rotated = b.request("GET", "/api/v1/auth/session").json()
+    rotated_session_id = rotated.pop("session_id")
+    assert rotated_session_id != old_session_id
+    assert rotated == identity
     b.request(
         "GET", "/api/v1/auth/session", 401, headers={"Authorization": f"Bearer {old_session}"}
     )
@@ -151,7 +155,9 @@ def test_signed_in_password_change_with_email_mfa(backend):
     b.request("POST", "/api/v1/auth/login", 401, json={"username": b.email, "password": b.password})
     b.password = new_password
     b.login()
-    assert b.request("GET", "/api/v1/auth/session").json() == identity
+    reauthenticated = b.request("GET", "/api/v1/auth/session").json()
+    assert reauthenticated.pop("session_id") not in (old_session_id, rotated_session_id)
+    assert reauthenticated == identity
 
 
 @pytest.mark.skipif(not os.environ.get("CP_TEST_SLOW_AUTH"), reason="real cooldown/expiry; opt-in")

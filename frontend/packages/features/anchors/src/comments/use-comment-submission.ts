@@ -9,6 +9,7 @@ import {
   ApiError,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
+import { REVIEWED_COMMENT_SESSION_UNVERIFIED } from "@camera-path/api/identity/reviewed-comment-session";
 import { useEditorSessionCache } from "@camera-path/api/identity/use-editor-session-cache";
 import { useProjectId } from "@camera-path/store";
 import type {
@@ -229,6 +230,8 @@ export function useCommentSubmission<T extends Target>(
         assertDispatch?.();
         if (
           !ownsScope() ||
+          (submission.reviewedSessionId !== undefined &&
+            sessionCache.read()?.session_id !== submission.reviewedSessionId) ||
           (reviewedScope &&
             (activeScope.current !== reviewedScope ||
               sessionCache.read() !== reviewedScope.session))
@@ -290,6 +293,11 @@ export function useCommentSubmission<T extends Target>(
           (revisionConflict && submission.body.file_attachments?.length))
       ) {
         track(undefined);
+        if (
+          error instanceof ApiError &&
+          error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED
+        )
+          return "session-unverified";
         if (revisionConflict) {
           const stale = { selection, submission, pending: false };
           if (replay) trackReview(stale);
@@ -458,18 +466,25 @@ export function useCommentSubmission<T extends Target>(
       !targets(review, selection)
     )
       return;
+    const reviewedSessionId = reviewedScope.session.session_id;
     if (!allowed()) return "blocked";
+    if (!reviewedSessionId) return "session-unverified";
     // The exact receipt replay proved there was no write. Only this explicit
     // review can start a fresh submission, with a new UUID and a fresh ETag.
     const client_message_id = crypto.randomUUID();
     const previous = review.submission;
     const submission: Submission =
       previous.kind === "create"
-        ? { kind: "create", body: { ...previous.body, client_message_id } }
+        ? {
+            kind: "create",
+            body: { ...previous.body, client_message_id },
+            reviewedSessionId,
+          }
         : {
             kind: "append",
             pinId: previous.pinId,
             body: { ...previous.body, client_message_id },
+            reviewedSessionId,
           };
     submission.serializedBody = JSON.stringify(submission.body);
     let result;

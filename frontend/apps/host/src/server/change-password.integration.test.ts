@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { GET, POST } from "@/app/api/v1/[...path]/route";
 import { NextRequest } from "next/server";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,7 +10,7 @@ const origin = "https://camera-path.example";
 afterEach(() => vi.unstubAllEnvs());
 
 it.runIf(!!backend)(
-  "signs in with a temporary password and rotates the HttpOnly session on change",
+  "rotates the HttpOnly session and only forwards reviewed comments for the matching active session",
   async () => {
     vi.stubEnv("CAMERA_PATH_BACKEND_URL", backend);
     vi.stubEnv("NODE_ENV", "production");
@@ -73,6 +74,16 @@ it.runIf(!!backend)(
     expect(verified.status).toBe(200);
     expect(Object.keys(await verified.json())).toEqual(["expires_in"]);
     const cookie = verified.headers.get("set-cookie")!.split(";")[0];
+    const session = (active: string) =>
+      GET(new NextRequest(`${auth}/session`, { headers: { cookie: active } }));
+    const original = await session(cookie);
+    expect(original.status).toBe(200);
+    const originalSession = await original.json();
+    expect(Object.keys(originalSession).sort()).toEqual([
+      "session_id",
+      "user_id",
+      "username",
+    ]);
     const changed = await post("/change-password", payload, cookie);
     expect(changed.status).toBe(200);
     expect(Object.keys(await changed.json())).toEqual(["expires_in"]);
@@ -80,12 +91,70 @@ it.runIf(!!backend)(
     expect(replacement).toContain("HttpOnly");
     expect(replacement).toContain("Secure");
     expect(replacement).toContain("SameSite=strict");
-    expect(replacement.split(";")[0]).not.toBe(cookie);
+    const replacementCookie = replacement.split(";")[0];
+    expect(replacementCookie !== cookie).toBe(true);
     expect(await readFile(mailbox, "utf8")).toBe(contents);
-    const session = (active: string) =>
-      GET(new NextRequest(`${auth}/session`, { headers: { cookie: active } }));
     expect((await session(cookie)).status).toBe(401);
-    expect((await session(replacement.split(";")[0])).status).toBe(200);
+    const renewed = await session(replacementCookie);
+    expect(renewed.status).toBe(200);
+    const activeSession = await renewed.json();
+    expect(activeSession.user_id).toBe(originalSession.user_id);
+    expect(activeSession.session_id).not.toBe(originalSession.session_id);
+
+    const project = await POST(
+      new NextRequest(`${origin}/api/v1/projects`, {
+        method: "POST",
+        headers: {
+          origin,
+          cookie: replacementCookie,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ name: "Reviewed comment fixture" }),
+      }),
+    );
+    expect(project.status).toBe(201);
+    const pins = `${origin}/api/v1/projects/${(await project.json()).id}/comment-pins`;
+    const snapshot = await GET(new NextRequest(pins));
+    const etag = snapshot.headers.get("ETag")!;
+    expect(etag).toMatch(/^"\d+"$/);
+    const reviewed = (active: string, sessionId: string, text: string) =>
+      POST(
+        new NextRequest(`${pins}/thread/reviewed-send`, {
+          method: "POST",
+          headers: {
+            origin,
+            cookie: active,
+            "Content-Type": "application/json",
+            "If-Match": etag,
+            "X-Camera-Path-Comment-Session": sessionId,
+          },
+          body: JSON.stringify({
+            text,
+            position: [1, 2, 3],
+            client_message_id: randomUUID(),
+          }),
+        }),
+      );
+    for (const active of [cookie, replacementCookie]) {
+      const rejected = await reviewed(
+        active,
+        originalSession.session_id,
+        "Do not save",
+      );
+      expect(rejected.status).toBe(409);
+      expect(rejected.headers.get("Set-Cookie")).toBeNull();
+    }
+    const accepted = await reviewed(
+      replacementCookie,
+      activeSession.session_id,
+      "Save exactly once",
+    );
+    expect(accepted.status).toBe(201);
+    const readback = await GET(new NextRequest(pins));
+    expect(readback.headers.get("ETag")).toBe(accepted.headers.get("ETag"));
+    expect(
+      (await readback.json()).map(({ text }: { text: string }) => text),
+    ).toEqual(["Save exactly once"]);
     expect(
       (await post("/login", { username: email, password: temporary })).status,
     ).toBe(401);

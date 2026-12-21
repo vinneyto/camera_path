@@ -1470,7 +1470,7 @@ export const getGetEditorSessionUrl = () => {
 }
 
 /**
- * Validate the JWT and return the editor name and stable user ID.
+ * Validate the JWT and return the editor name, stable user ID and session ID.
  * @summary Read the editor session
  */
 export const getEditorSession = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getEditorSessionResponse> => {

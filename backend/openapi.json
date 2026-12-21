@@ -7025,6 +7025,12 @@
       },
       "SessionResponse": {
         "properties": {
+          "session_id": {
+            "description": "Non-credential identifier of this editor session.",
+            "format": "uuid4",
+            "title": "Session Id",
+            "type": "string"
+          },
           "user_id": {
             "title": "User Id",
             "type": "string"
@@ -7036,7 +7042,8 @@
         },
         "required": [
           "username",
-          "user_id"
+          "user_id",
+          "session_id"
         ],
         "title": "SessionResponse",
         "type": "object"
@@ -8320,7 +8327,7 @@
     },
     "/api/v1/auth/session": {
       "get": {
-        "description": "Validate the JWT and return the editor name and stable user ID.",
+        "description": "Validate the JWT and return the editor name, stable user ID and session ID.",
         "operationId": "getEditorSession",
         "responses": {
           "200": {

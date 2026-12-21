@@ -1,10 +1,11 @@
 from collections.abc import Callable
 from typing import Annotated, Any, Literal, TypeVar
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import UUID4, BaseModel, ConfigDict, Field, SecretStr
 from starlette.requests import HTTPConnection
 
 from camera_path.services.api_keys import (
@@ -251,6 +252,7 @@ def request_source(request: Request) -> str:
 class SessionResponse(BaseModel):
     username: str
     user_id: str
+    session_id: UUID4 = Field(description="Non-credential identifier of this editor session.")
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"], route_class=AuthenticatedRoute)
@@ -405,10 +407,13 @@ async def resend(
     response_model=SessionResponse,
     operation_id="getEditorSession",
     summary="Read the editor session",
-    description="Validate the JWT and return the editor name and stable user ID.",
+    description="Validate the JWT and return the editor name, stable user ID and session ID.",
 )
-async def current_session(actor: EditorActor) -> SessionResponse:
-    return SessionResponse(username=actor.username, user_id=actor.user_id)
+async def current_session(actor: EditorActor, response: Response) -> SessionResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return SessionResponse(
+        username=actor.username, user_id=actor.user_id, session_id=UUID(actor.session_id)
+    )
 
 
 @router.post(

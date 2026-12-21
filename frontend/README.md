@@ -57,6 +57,21 @@ the Scene Caddy configuration routes comment POSTs directly to the Next editor,
 not through the Library URL-issuing sidecar. A rejected upload keeps the draft;
 an uncertain result offers an exact replay, never a text-only retry.
 
+After an exact retry proves a recovered comment or reply was not saved, its
+explicit reviewed send uses the same-origin Next proxy's `POST` to the normal
+thread URL with `/reviewed-send` appended. `X-Camera-Path-Comment-Session` is
+required there and carries the `session_id` returned by `GET /api/v1/auth/session`
+for the editor who confirmed the send. This UUID identifies a session; it is
+not a credential. The proxy uses the HttpOnly cookie to check the active
+session with the backend before forwarding the comment and its original
+`If-Match` header. The binding is not forwarded. A rejected binding returns
+`409` (`reviewed_comment_session_unverified`) without sending the comment or
+clearing the browser session. An explicit retry of an unconfirmed reviewed
+send keeps its original binding, payload and message ID. Ordinary thread
+routes and direct API/agent-key authentication are unchanged. An older backend
+without `session_id` cannot accept reviewed sends; deploy the additive session
+response before enabling the updated frontend.
+
 Deploy the [comment-file API](../backend/docs/comment-file-attachments.md) before
 exposing this composer to editors. Older APIs reject the new field; previous
 messages without originals remain readable. Original images use the authenticated,

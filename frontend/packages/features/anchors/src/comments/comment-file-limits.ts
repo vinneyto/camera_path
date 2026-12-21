@@ -19,6 +19,8 @@ export const COMMENT_REQUEST_TOO_LARGE =
 export const COMMENT_SEND_ERRORS = {
   conflict: "The project changed. Review the latest data, then send again.",
   rejected: "The comment was not saved. Your draft is still here.",
+  "session-unverified":
+    "Could not verify the editor session. The comment was not sent; your draft is still here.",
   "too-large": `${COMMENT_REQUEST_TOO_LARGE} Your draft is still here.`,
   "invalid-files":
     "An attached file was rejected. Remove or replace it and send again. Your draft is still here.",
