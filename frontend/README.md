@@ -32,11 +32,12 @@ it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
 This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
-Ordinary geometry tools and comment screenshots use the saved scene. **Apply**
-in the thread saves only that pin's reviewed change and keeps the thread and
-files. It requires fresh matching scene/proposal revisions and a compatible
-proposal, not an After frame. Either comparison side can open the same
-confirmation. If its result cannot be verified, **Retry refresh** only
+Ordinary geometry tools and comment screenshots use the saved scene.
+**Apply changes** in the thread saves only that pin's reviewed change and keeps
+the thread and files. Editors can activate it directly from either comparison
+side, without a confirmation dialog or a switch to After. It requires fresh
+matching scene/proposal revisions and a compatible proposal, not an After
+frame. If its result cannot be verified, **Retry refresh** only
 reads the result. The header trash button deletes the thread and its pending
 proposal, not any saved scene changes.
 

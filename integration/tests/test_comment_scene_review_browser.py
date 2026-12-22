@@ -176,6 +176,22 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     initial = p.get("/scene-objects")
     tag = initial.headers["etag"]
     exact_thread = p.get(path).json()
+    if side is not None:
+        # A current pair is not authority: the server must deny the exact
+        # POST without an editor session, before the mounted editor attempts it.
+        editor.request(
+            "POST",
+            p.path + diff_path + "/apply",
+            401,
+            auth=False,
+            headers={"If-Match": tag},
+            json={"revision": draft["revision"]},
+        )
+        denied_scene = p.get("/scene-objects")
+        assert denied_scene.headers["etag"] == tag
+        assert denied_scene.json() == initial.json()
+        assert p.get(diff_path).json() == draft
+        assert p.get(other_path + "/scene-diff").json() == other_draft
     initial_token = editor.token
     restored_token = editor.login() if side is None and layout == "mobile" else ""
     if restored_token and restored_token == initial_token:
@@ -215,7 +231,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         timeout=160,
     )
     final = p.get("/scene-objects")
-    if os.environ.get("CP_REVIEW_CAPTURE_DIR"):
+    capture_pending = os.environ.get("CP_REVIEW_CAPTURE_PENDING") == "1"
+    if os.environ.get("CP_REVIEW_CAPTURE_DIR") and not capture_pending:
         assert side is not None, "Visual evidence must use the read-only comparison runner"
         assert final.headers["etag"] == tag
         assert final.json() == initial.json()
@@ -236,6 +253,10 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     assert exact["state"] == "applied" and exact["operations"] == []
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
+    if side is not None:
+        assert receipt["reviewed_scene_revision"] == int(tag.strip('"')) + int(not capture_pending)
+        assert receipt["applied_scene_revision"] == receipt["reviewed_scene_revision"] + 1
+        assert set(objects) == {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
     assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + int(side is None)}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread

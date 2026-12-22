@@ -29,6 +29,8 @@ import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-heig
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
+// Monotonic for this fixture page even if the frame probe effect restarts.
+let acknowledgedAfter = false;
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -50,7 +52,7 @@ function FrameProbe() {
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const { orbitTarget } = useSceneServices();
   useLayoutEffect(() => {
-    let acknowledgedAfter = !!store.getState().pendingScenePreview?.rendered;
+    acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });

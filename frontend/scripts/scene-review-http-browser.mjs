@@ -66,6 +66,12 @@ const assetRequested = Promise.withResolvers();
 const holdMesh = Promise.withResolvers();
 const holdStaleRefresh = Promise.withResolvers();
 const captureDir = process.env.CP_REVIEW_CAPTURE_DIR;
+const capturePending = process.env.CP_REVIEW_CAPTURE_PENDING === "1";
+assert.ok(!captureDir || side, "Capture requires a focused comparison case");
+assert.ok(
+  !capturePending || captureDir,
+  "Pending capture requires a capture directory",
+);
 const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
 const heldApply = Promise.withResolvers();
 const releaseApply = Promise.withResolvers();
@@ -87,6 +93,7 @@ let interveningEtag = etag;
 let captureHold;
 let captureRequested;
 let preflight;
+let applyResponse;
 let browser;
 
 function send(method, path, body, tag) {
@@ -168,7 +175,7 @@ async function run() {
       editorHeaders = {};
     }
     if (request.method() !== "GET") {
-      if (captureDir) {
+      if (captureDir && !capturePending) {
         unexpectedWrites.push([request.method(), path]);
         return route.abort("failed");
       } else if (
@@ -181,7 +188,7 @@ async function run() {
           etag: request.headers()["if-match"],
           body: request.postDataJSON(),
         });
-        if (side && attempts.length === 1) {
+        if (side && stale) {
           heldApply.resolve();
           await releaseApply.promise;
         }
@@ -225,6 +232,12 @@ async function run() {
     }
     if (path === applyPath) {
       attempts.at(-1).status = response.status();
+      if (applyResponse) {
+        const { arrived, release } = applyResponse;
+        applyResponse = undefined;
+        arrived.resolve();
+        await release.promise;
+      }
       if (dropResponse) {
         dropResponse = false;
         failReadback = true;
@@ -279,14 +292,40 @@ async function run() {
   const before = button("Before");
   const after = button("After");
   const apply = button("Apply changes");
-  const confirm = button("Apply reviewed changes");
   const retry = button("Retry refresh");
   const close = button(mobile ? "Close" : "Close comment");
   const ready = () => page.locator("button:enabled").and(apply).waitFor();
-  const save = async () => {
+  const assertNoModal = async () => {
+    // The existing mobile comment sheet is a nonmodal dialog, not a prompt.
+    const dialog = page
+      .getByRole("dialog")
+      .and(page.locator(":not(.mobile-point-sheet)"));
+    assert.equal(
+      await page.getByRole("alertdialog").or(dialog).count(),
+      0,
+      "Apply changes must dispatch directly without opening a dialog",
+    );
+  };
+  const save = async ({ key, rapid } = {}) => {
     await ready();
-    await interact(apply);
-    await interact(confirm);
+    if (rapid) {
+      await apply.evaluate((button) => {
+        // After the React root sees the trusted click but in the same event
+        // turn, repeat the native activation before waiting for a render.
+        function repeat(event) {
+          if (!event.isTrusted || !button.contains(event.target)) return;
+          document.removeEventListener("click", repeat);
+          button.click();
+          button.click();
+        }
+        document.addEventListener("click", repeat);
+      });
+    }
+    if (key) {
+      await apply.focus();
+      await page.keyboard.press(key);
+    } else await interact(apply);
+    await assertNoModal();
   };
   const read = (path) => send("GET", path);
 
@@ -319,6 +358,7 @@ async function run() {
       side,
       renderer,
       captureDir,
+      capturePending,
       captureTheme,
       primary,
       primaryDot,
@@ -326,7 +366,7 @@ async function run() {
       before,
       after,
       apply,
-      confirm,
+      assertNoModal,
       canvas,
       interact,
       ready,
@@ -340,6 +380,7 @@ async function run() {
       model,
       etag,
       revision,
+      proposalReads,
       attempts,
       deletes,
       unexpectedWrites,
@@ -349,6 +390,11 @@ async function run() {
       releaseApply,
       holdStaleRefresh,
       readInterveningEtag: () => interveningEtag,
+      holdApplyResponse: () =>
+        (applyResponse = {
+          arrived: Promise.withResolvers(),
+          release: Promise.withResolvers(),
+        }),
       holdPreflight: () =>
         (preflight = {
           arrived: Promise.withResolvers(),
@@ -679,16 +725,13 @@ async function run() {
       page.evaluate(async () => {
         await window.editor.capture();
       });
-    await interact(apply);
-    await confirm.waitFor();
     const beforeRenewal = [...meshReads];
     assert.ok(beforeRenewal.length > 0);
     assert.ok(beforeRenewal.every((lease) => lease === 1));
     await renew(2);
-    assert.equal(await confirm.isVisible(), true);
+    await ready();
+    await assertNoModal();
     assert.deepEqual(meshReads, beforeRenewal);
-    await page.keyboard.press("Escape");
-    await confirm.waitFor({ state: "hidden" });
     minimumLease = 2;
     const restored = page.waitForRequest(
       (request) => new URL(request.url()).pathname === meshPath,
@@ -718,7 +761,7 @@ async function run() {
     assert.deepEqual(unexpectedWrites, []);
     minimumLease = 0;
     console.log(
-      "desktop: same-file lease renewal kept confirmation, used the fresh URL on remount, and recovered from a 403 via pin invalidation with zero writes",
+      "desktop: same-file lease renewal kept Apply eligible, used the fresh URL on remount, and recovered from a 403 via pin invalidation with zero writes",
     );
   }
   const afterImage = await canvas.screenshot();
@@ -907,6 +950,10 @@ async function run() {
     );
     assert.equal(
       await guest.getByRole("button", { name: "Delete comment" }).count(),
+      0,
+    );
+    assert.equal(
+      await guest.getByRole("button", { name: "Apply changes" }).count(),
       0,
     );
     assert.equal(

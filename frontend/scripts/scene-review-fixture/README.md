@@ -75,10 +75,23 @@ hit targets and exercises touch taps and desktop keyboard focus.
 The focused `desktop-before`, `desktop-after`, `mobile-before` and
 `mobile-after` cases each start with two independent drafts in a fresh scene.
 They assert both themes' computed pressed colors, no Apply before Library
-metadata resolves, the unchanged confirmation, the selected side and frame
-while Apply is held, and no acknowledged After before dispatch. A held real
-proposal GET exercises a retired handle across a side round-trip. A real 409
-requires fresh review before one explicit Apply saves only the selected draft.
+metadata resolves, no writes on view or toggle, and direct click, keyboard or
+touch activation without a modal. They pin the selected side and frame while
+Apply is held and check no After acknowledgement before dispatch. A held real
+proposal GET exercises a retired intent across a side round-trip. A real 409
+requires fresh review; repeated activation during the new preflight and held
+response still commits only the selected draft once. Independent reads verify
+the exact saved inventory and both draft outcomes; an anonymous POST with the
+valid pair is denied without changing either draft or the scene.
+
+For native visual receipts from an exact-head checkout, set
+`CP_REVIEW_CAPTURE_DIR` to an existing private directory and select the focused
+cases only. This blocks browser writes and captures the enabled control from
+each selected side. `CP_REVIEW_CAPTURE_THEME` selects `dark` (default) or
+`light`. Separately opting into `CP_REVIEW_CAPTURE_PENDING=1` intentionally
+commits one disposable proposal per case while holding the real success
+response. That capture is labeled `pending-write` and verifies readback and
+reload. Never aim the fixture at shared data.
 
 ## Reviewed revision boundary
 
