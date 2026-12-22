@@ -1,0 +1,28 @@
+"use client";
+
+import { useDistanceMeasurements } from "@camera-path/api/resources";
+import { DistanceSegment } from "./distance-segment";
+import { MeasurementLabel } from "./measurement-label";
+import { Fragment } from "react";
+
+const DEFAULT_MEASUREMENT_TINT = "#38bdf8";
+
+export function DistanceMeasurementsScene() {
+  const { data } = useDistanceMeasurements();
+  if (data?.status !== 200) return null;
+
+  return data.data.map(({ id, start, end, midpoint, distance_m, tint }) => {
+    const color = tint ?? DEFAULT_MEASUREMENT_TINT;
+    return (
+      <Fragment key={id}>
+        <DistanceSegment start={start} end={end} tint={color} />
+        <MeasurementLabel
+          anchor={midpoint}
+          value={distance_m}
+          unit="m"
+          tint={color}
+        />
+      </Fragment>
+    );
+  });
+}

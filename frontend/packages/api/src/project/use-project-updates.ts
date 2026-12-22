@@ -12,7 +12,11 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled || typeof EventSource === "undefined") return;
 
-    const commentPinsKey = projectKeys.commentPins(projectId);
+    // These public viewport lists each track their own observed revision.
+    const viewportLists = [
+      projectKeys.commentPins(projectId),
+      projectKeys.distanceMeasurements(projectId),
+    ];
     const sceneQueries = [
       projectKeys.detail(projectId),
       getListSceneObjectsQueryKey(projectId),
@@ -113,10 +117,9 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
         ...(refreshScene ? sceneQueries : []).map((queryKey) =>
           client.invalidateQueries({ queryKey }, { throwOnError: true }),
         ),
-        // The scene observes the public pin list independently of any thread.
-        ...(cachedRevision(commentPinsKey) < revision
-          ? [catchUpQuery(commentPinsKey, revision)]
-          : []),
+        ...viewportLists
+          .filter((queryKey) => cachedRevision(queryKey) < revision)
+          .map((queryKey) => catchUpQuery(queryKey, revision)),
         ...activeThreads
           .filter(({ queryKey }) => cachedRevision(queryKey) < revision)
           .map(({ queryKey }) => catchUpQuery(queryKey, revision)),

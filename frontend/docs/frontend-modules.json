@@ -5961,6 +5961,7 @@
         "packages/api/src/resources/use-comment-updates.ts",
         "packages/api/src/resources/use-compiled-trajectory-resource.ts",
         "packages/api/src/resources/use-depth-of-field-timeline.ts",
+        "packages/api/src/resources/use-distance-measurements.ts",
         "packages/api/src/resources/use-job-resource.ts",
         "packages/api/src/resources/use-jobs-catalog.ts",
         "packages/api/src/resources/use-library-asset-resource.ts",
@@ -6322,6 +6323,24 @@
           ]
         },
         {
+          "name": "useListDistanceMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 14048,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-distance-measurements.ts",
+              "line": 7,
+              "column": 10,
+              "expression": "useListDistanceMeasurements(useProjectId())"
+            }
+          ]
+        },
+        {
           "name": "useListJobs",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -6537,6 +6556,12 @@
               "line": 5,
               "column": 44,
               "expression": "useProjectId(id)"
+            },
+            {
+              "file": "packages/api/src/resources/use-distance-measurements.ts",
+              "line": 7,
+              "column": 38,
+              "expression": "useProjectId()"
             },
             {
               "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
@@ -10199,6 +10224,51 @@
               "line": 13,
               "column": 20,
               "expression": "useSceneInteraction()"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "@camera-path/feature-measurements",
+      "kind": "feature",
+      "root": "packages/features/measurements",
+      "entrypoint": "packages/features/measurements/src/index.ts",
+      "files": [
+        "packages/features/measurements/src/index.ts",
+        "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+        "packages/features/measurements/src/scene/distance-segment.tsx",
+        "packages/features/measurements/src/scene/measurement-label.tsx"
+      ],
+      "slots": {
+        "project": {
+          "scene": [
+            {
+              "name": "DistanceMeasurementsScene",
+              "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+              "line": 10,
+              "column": 1
+            }
+          ]
+        }
+      },
+      "actions": [],
+      "selectors": [
+        {
+          "name": "useDistanceMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-distance-measurements.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+              "line": 11,
+              "column": 20,
+              "expression": "useDistanceMeasurements()"
             }
           ]
         }

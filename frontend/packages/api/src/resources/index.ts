@@ -3,6 +3,7 @@ export { useAnchors } from "./use-anchors";
 export { useChatHistory } from "./use-chat-history";
 export { useCompiledTrajectoryResource } from "./use-compiled-trajectory-resource";
 export { useDepthOfFieldTimeline } from "./use-depth-of-field-timeline";
+export { useDistanceMeasurements } from "./use-distance-measurements";
 export { useLibraryAssetResource } from "./use-library-asset-resource";
 export { useLibraryCatalog } from "./use-library-catalog";
 export { useJobsCatalog } from "./use-jobs-catalog";
