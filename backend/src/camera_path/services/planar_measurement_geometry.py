@@ -2,9 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from math import dist, fsum, hypot, isfinite
+from typing import TypeVar
 
-Point3 = tuple[float, float, float]
+_Scalar = TypeVar("_Scalar", float, Fraction)
+_Vector3 = tuple[_Scalar, _Scalar, _Scalar]
+Point3 = _Vector3[float]
 Point2 = tuple[float, float]
 Triangle = tuple[int, int, int]
 
@@ -36,7 +40,8 @@ def measure_planar_ring(ring: Sequence[Point3]) -> PlanarMeasurementGeometry:
     order and preserve its winding; vertices are not changed. The unsigned area
     is the sum of the 3D triangle areas in world units squared. The caller applies
     any linear unit scale squared. The world anchor is a centroid of a largest
-    usable triangle whose rounded coordinates still project strictly inside it.
+    usable triangle whose rounded coordinates still project strictly inside it,
+    checked exactly against the reference plane defined by the input vertices.
     Invalid or numerically unresolved geometry raises ``ValueError``. The hard
     vertex cap bounds the all-pairs checks and worst-case cubic ear clipping.
     """
@@ -54,7 +59,7 @@ def measure_planar_ring(ring: Sequence[Point3]) -> PlanarMeasurementGeometry:
     if not isfinite(extent):
         raise ValueError("ring extent is outside the finite float range")
     local = [(x / extent, y / extent, z / extent) for x, y, z in offsets]
-    u, v, normal = _plane_basis(local)
+    u, v, normal, plane_indices = _plane_basis(local)
     if any(abs(_dot(point, normal)) > PLANAR_RELATIVE_TOLERANCE for point in local):
         raise ValueError(f"ring is not planar within {PLANAR_RELATIVE_TOLERANCE:g} of its extent")
 
@@ -72,7 +77,7 @@ def measure_planar_ring(ring: Sequence[Point3]) -> PlanarMeasurementGeometry:
     )
     if not isfinite(area) or area <= 0:
         raise ValueError("ring area is outside the positive finite float range")
-    anchor = _interior_anchor(triangles, flat, local, origin, extent, u, v)
+    anchor = _interior_anchor(triangles, flat, points, origin, plane_indices)
     return PlanarMeasurementGeometry(triangles=triangles, area_world_sq=area, anchor=anchor)
 
 
@@ -86,27 +91,30 @@ def _finite_point(point: Point3, index: int) -> Point3:
     raise ValueError(f"ring vertex {index} must have three finite coordinates")
 
 
-def _subtract(a: Point3, b: Point3) -> Point3:
+def _subtract(a: _Vector3[_Scalar], b: _Vector3[_Scalar]) -> _Vector3[_Scalar]:
     return a[0] - b[0], a[1] - b[1], a[2] - b[2]
 
 
-def _dot(a: Point3, b: Point3) -> float:
+def _dot(a: _Vector3[_Scalar], b: _Vector3[_Scalar]) -> _Scalar:
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
-def _cross(a: Point3, b: Point3) -> Point3:
+def _cross(a: _Vector3[_Scalar], b: _Vector3[_Scalar]) -> _Vector3[_Scalar]:
     ax, ay, az = a
     bx, by, bz = b
     return ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
 
 
-def _plane_basis(points: Sequence[Point3]) -> tuple[Point3, Point3, Point3]:
+def _plane_basis(points: Sequence[Point3]) -> tuple[Point3, Point3, Point3, tuple[int, int]]:
     # Compare coordinates to break ties independently of winding and ring start.
-    u = max(points, key=lambda p: (hypot(*p), p))
+    first, u = max(enumerate(points), key=lambda item: (hypot(*item[1]), item[1]))
     ux, uy, uz = u
     length = hypot(*u)
     u = ux / length, uy / length, uz / length
-    nx, ny, nz = max((_cross(u, p) for p in points), key=lambda n: (hypot(*n), n))
+    second, (nx, ny, nz) = max(
+        ((index, _cross(u, point)) for index, point in enumerate(points)),
+        key=lambda item: (hypot(*item[1]), item[1], points[item[0]]),
+    )
     height = hypot(nx, ny, nz)
     if height <= _RESOLUTION:
         raise ValueError("ring is degenerate: vertices are collinear or nearly collinear")
@@ -115,7 +123,7 @@ def _plane_basis(points: Sequence[Point3]) -> tuple[Point3, Point3, Point3]:
     vx, vy, vz = _cross((nx, ny, nz), u)
     width = hypot(vx, vy, vz)
     v = vx / width, vy / width, vz / width
-    return u, v, _cross(u, v)
+    return u, v, _cross(u, v), (first, second)
 
 
 def _turn(a: Point2, b: Point2, c: Point2) -> float:
@@ -204,29 +212,34 @@ def _triangulate(points: Sequence[Point2]) -> tuple[Triangle, ...]:
     return (*triangles, (i, j, k))
 
 
+def _exact_point(point: Point3) -> _Vector3[Fraction]:
+    x, y, z = point
+    return Fraction(x), Fraction(y), Fraction(z)
+
+
 def _interior_anchor(
     triangles: Sequence[Triangle],
     flat: Sequence[Point2],
-    local: Sequence[Point3],
+    points: Sequence[Point3],
     origin: Point3,
-    extent: float,
-    u: Point3,
-    v: Point3,
+    plane_indices: tuple[int, int],
 ) -> Point3:
+    exact = [_exact_point(point) for point in points]
+    ref = _exact_point(origin)
+    first, second = plane_indices
+    normal = _cross(_subtract(exact[first], ref), _subtract(exact[second], ref))
     ranked = sorted(triangles, key=lambda t: abs(_turn(flat[t[0]], flat[t[1]], flat[t[2]])))
     for i, j, k in reversed(ranked):
-        a, b, c = local[i], local[j], local[k]
-        ox, oy, oz = origin
-        anchor = (
-            ox + (fsum((a[0], b[0], c[0])) / 3) * extent,
-            oy + (fsum((a[1], b[1], c[1])) / 3) * extent,
-            oz + (fsum((a[2], b[2], c[2])) / 3) * extent,
-        )
-        x, y, z = _subtract(anchor, origin)
-        point = x / extent, y / extent, z / extent
-        p = _dot(point, u), _dot(point, v)
-        fa, fb, fc = flat[i], flat[j], flat[k]
-        sides = _turn(fa, fb, p), _turn(fb, fc, p), _turn(fc, fa, p)
+        a, b, c = exact[i], exact[j], exact[k]
+        x, y, z = (float((av + bv + cv) / 3) for av, bv, cv in zip(a, b, c, strict=True))
+        anchor = x, y, z
+        p = _exact_point(anchor)
+        # The normal component of the cross product gives the projected turn
+        # without rounding the projection or introducing a world-unit epsilon.
+        sides = [
+            _dot(normal, _cross(_subtract(end, start), _subtract(p, start)))
+            for start, end in ((a, b), (b, c), (c, a))
+        ]
         if min(sides) > 0 or max(sides) < 0:
             return anchor
     raise ValueError("ring has no representable interior anchor at world-coordinate precision")

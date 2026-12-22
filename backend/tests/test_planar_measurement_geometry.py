@@ -1,5 +1,6 @@
 from collections import Counter
-from math import cos, dist, inf, nan, pi, sin, ulp
+from fractions import Fraction
+from math import cos, dist, inf, ldexp, nan, pi, sin, ulp
 
 import pytest
 
@@ -212,6 +213,29 @@ def test_rejects_polygon_without_a_representable_interior_anchor():
     ring = _xy_ring([(x, x), (x_next, x), (x_next, x_next), (x, x_next)])
     with pytest.raises(ValueError, match="interior anchor"):
         measure_planar_ring(ring)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("exponent", [-400, 0, 400])
+def test_rounded_anchor_stays_strictly_inside_oblique_notch(exponent, reverse):
+    flat = [(0, 0), (12, 0), (12, 5), (11, 5), (11, 1), (2, 1), (2, 5), (0, 5)]
+    base = 2**52
+    step = ldexp(1.0, exponent)
+
+    def world(x, y):
+        return (base + x) * step, (base + y) * step, (base + x + y) * step
+
+    def strictly_inside(anchor):
+        x, y, z = (Fraction(value) / Fraction(step) - base for value in anchor)
+        # Exact orthogonal projection to z = x + y, independent of the geometry basis.
+        correction = (z - x - y) / 3
+        x, y = x + correction, y + correction
+        return 0 < x < 12 and 0 < y < 5 and (y < 1 or x < 2 or x > 11)
+
+    ring = [world(*point) for point in (flat[::-1] if reverse else flat)]
+    assert not strictly_inside(world(8, 0))
+    assert strictly_inside(world(1, 2))  # This is not a genuinely unrepresentable ring.
+    assert strictly_inside(measure_planar_ring(ring).anchor)
 
 
 def test_vertex_limit_is_enforced_before_geometry_work():
