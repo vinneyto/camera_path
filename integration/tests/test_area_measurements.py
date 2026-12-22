@@ -99,6 +99,51 @@ def test_area_measurement_agent_cli_lifecycle(editor):
     b.request("GET", f"{path}/{measurement_id}", 404, auth=False)
 
 
+def test_area_vertex_replacement_persists_signed_zero_at_acknowledged_revision(editor):
+    b = editor
+    project = b.project()
+    path = project.path + SUFFIX
+    positive_zero_ring = [[0.0, 0, 0], [2, 0, 0], [0, 2, 0]]
+    saved = project.mutate("POST", SUFFIX, 201, json={"vertices": positive_zero_ring})
+    original = saved.json()
+    assert json.dumps(original["vertices"][0][0]) == "0.0"
+    assert saved.headers["etag"] == '"1"'
+    target = f"{path}/{original['id']}"
+
+    replacement = [[-0.0, 0, 0], *positive_zero_ring[1:]]
+    updated = b.request(
+        "PATCH",
+        target,
+        headers={"If-Match": saved.headers["etag"]},
+        json={"vertices": replacement, "tint": "#008899"},
+    )
+    acknowledged = updated.json()
+    etag = updated.headers["etag"]
+    assert etag == '"2"'
+    # Compare serialized floats: ordinary equality cannot distinguish +0.0 from -0.0.
+    expected_ring = json.dumps([[float(value) for value in point] for point in replacement])
+    assert json.dumps(acknowledged["vertices"]) == expected_ring
+    assert acknowledged["tint"] == "#008899"
+
+    def assert_reads_match_receipt():
+        item = b.request("GET", target, auth=False)
+        listed = b.request("GET", path, auth=False)
+        assert item.headers["etag"] == listed.headers["etag"] == etag
+        assert item.content == updated.content
+        assert json.dumps(listed.json()) == json.dumps([acknowledged])
+
+    assert_reads_match_receipt()
+    with closing(sqlite3.connect(b.directory / "db.sqlite3")) as db:
+        (stored_vertices,) = db.execute(
+            "SELECT vertices FROM area_measurements WHERE id = ?", (original["id"],)
+        ).fetchone()
+        assert json.dumps(json.loads(stored_vertices)) == expected_ring
+
+    b.stop()
+    b.start()
+    assert_reads_match_receipt()
+
+
 def test_invalid_and_stale_area_writes_preserve_row_and_revision(editor):
     b = editor
     project = b.project()

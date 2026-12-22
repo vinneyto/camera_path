@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, with_config
+from sqlalchemy.orm.attributes import flag_modified
 from typing_extensions import TypedDict
 
 from camera_path.models import new_id
@@ -143,6 +144,8 @@ class AreaMeasurementService:
             record = await self.repository.get_in_write(session, project_id, measurement_id)
             if "vertices" in changes:
                 _set_vertices(record, changes["vertices"])
+                # ORM equality treats -0.0 and 0.0 as equal, but their JSON differs.
+                flag_modified(record, "vertices")
             if "tint" in changes:
                 record.tint = changes["tint"]
             result = _measurement(record)
