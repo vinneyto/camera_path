@@ -1,6 +1,9 @@
 "use client";
 import { Button } from "./button";
 
+const sideClass =
+  "text-muted-foreground aria-pressed:bg-black aria-pressed:text-white aria-pressed:hover:bg-black aria-pressed:hover:text-white aria-pressed:disabled:opacity-100 [.dark_&]:aria-pressed:bg-white [.dark_&]:aria-pressed:text-black [.dark_&]:aria-pressed:hover:bg-white [.dark_&]:aria-pressed:hover:text-black";
+
 export function SceneComparison({
   before,
   disabled,
@@ -19,7 +22,8 @@ export function SceneComparison({
       <Button
         type="button"
         size="sm"
-        variant={before ? "secondary" : "ghost"}
+        variant="ghost"
+        className={sideClass}
         aria-pressed={before}
         disabled={disabled}
         onClick={() => onChange("before")}
@@ -29,7 +33,8 @@ export function SceneComparison({
       <Button
         type="button"
         size="sm"
-        variant={before ? "ghost" : "secondary"}
+        variant="ghost"
+        className={sideClass}
         aria-pressed={!before}
         disabled={disabled}
         onClick={() => onChange("after")}

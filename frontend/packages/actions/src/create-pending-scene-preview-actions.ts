@@ -140,13 +140,16 @@ export function createPendingScenePreviewActions(
     const proposal = draft?.discovery.proposals.find(
       ({ pin_id }) => pin_id === selection.id,
     );
+    const status = preview?.status.get(selection.id);
+    // The presentation identifies a current generation, not a render receipt.
+    // Either side reviews the same compatible proposal against the saved base.
     if (
       !draft ||
       !proposal ||
       preview?.presentation !== presentation ||
-      preview.before ||
-      !preview.rendered ||
-      preview.status.get(selection.id)?.state !== "included" ||
+      (preview.before && preview.before !== selection) ||
+      status?.state !== "included" ||
+      status.revision !== proposal.revision ||
       !isSelected(state, selection) ||
       !isPinCurrent(selection.id) ||
       state.sceneReview ||
