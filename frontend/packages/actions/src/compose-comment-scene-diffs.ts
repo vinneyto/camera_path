@@ -11,6 +11,8 @@ export type CommentSceneComposition = {
   before: readonly SceneObject[];
   afterRecreatedIds: ReadonlySet<string>;
   beforeRecreatedIds: ReadonlySet<string>;
+  afterPlacements: ReadonlyMap<string, string>;
+  beforePlacements: ReadonlyMap<string, string>;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
 };
 
@@ -38,6 +40,7 @@ export function composeCommentSceneDiffs(
     .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
   const status = new Map<string, CommentSceneProposalStatus>();
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
+  const origins = new Map<symbol, string>();
   const accepted: {
     proposal: CommentSceneProposal;
     trace: Target[];
@@ -113,6 +116,10 @@ export function composeCommentSceneDiffs(
     const { pin_id, revision, operations } = proposal;
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
+    operations.forEach((op, index) => {
+      if (op.op === "create_model")
+        origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
+    });
     const standaloneIds = new Map(originalIds);
     const standalone = tryFold(canonical, operations, (op, index, object) => {
       trace.push(target(standaloneIds, op, object));
@@ -178,11 +185,21 @@ export function composeCommentSceneDiffs(
         .map(([id]) => id),
     );
   }
+  function placements(ids: Identities) {
+    const result = new Map<string, string>();
+    for (const [id, birth] of ids) {
+      const origin = origins.get(birth);
+      if (origin) result.set(id, origin);
+    }
+    return result;
+  }
   return {
     before,
     after,
     beforeRecreatedIds: recreated(beforeIds),
     afterRecreatedIds: recreated(afterIds),
+    beforePlacements: placements(beforeIds),
+    afterPlacements: placements(afterIds),
     status,
   };
 }

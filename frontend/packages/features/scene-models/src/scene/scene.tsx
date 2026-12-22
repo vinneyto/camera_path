@@ -141,7 +141,12 @@ export function SceneModels() {
         presentation.recreatedIds?.has(cloud.id) ||
         sceneModelSourceKey(canonical) !== sceneModelSourceKey(cloud))
     )
-      return JSON.stringify(["review", cloud.id, sceneModelSourceKey(cloud)]);
+      return JSON.stringify([
+        "review",
+        cloud.project_id,
+        cloud.id,
+        presentation.draftPlacements?.get(cloud.id) ?? null,
+      ]);
     return placement.resourceKeyForCloud(cloud.id);
   }
   const raycast = useCloudPlacementRaycast(
@@ -277,6 +282,7 @@ export function SceneModels() {
             ? {
                 clouds: preparedClouds,
                 boundsSource: successor,
+                retry: handoff?.assetRetry,
                 resourceKeyForCloud: (id) =>
                   resourceKeyForCloud(
                     preparedById.get(id)!,

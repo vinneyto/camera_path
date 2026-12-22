@@ -22,6 +22,7 @@ export function GlbSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  retry,
   onReady,
   onLoading,
   onError,
@@ -37,7 +38,9 @@ export function GlbSceneObject({
   const [progress, setProgress] = useState<GaussianCloudLoadProgress | null>(
     null,
   );
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Error | null>(null);
+  const [loadRetry, setLoadRetry] = useState(retry);
+  if (failed && retry && retry !== loadRetry) setLoadRetry(retry);
   const notifyBounds = useEffectEvent(() => {
     if (bounds)
       onReady?.({ bounds: transformSceneObjectBounds(bounds, worldMatrix) });
@@ -45,6 +48,12 @@ export function GlbSceneObject({
   useEffect(() => {
     notifyBounds();
   }, [bounds, worldMatrix, effectiveVisible, cloud.id, boundsSource]);
+  const notifyFailure = useEffectEvent(() => {
+    if (failed) onError?.(failed);
+  });
+  useEffect(() => {
+    notifyFailure();
+  }, [failed, boundsSource]);
   return (
     <>
       <SceneObjectInteractor
@@ -63,20 +72,20 @@ export function GlbSceneObject({
             fileKey={`${cloud.library_asset_id}:${cloud.library_asset_file_id}`}
             sceneObjectId={cloud.id}
             url={cloud.download_url}
+            retry={loadRetry}
             selected={selected}
             onReady={({ bounds }) => {
               setBounds(bounds);
             }}
             onLoading={() => {
-              setFailed(false);
+              setFailed(null);
               setBounds(null);
               setProgress(null);
               onLoading?.();
             }}
             onError={(error) => {
               setBounds(null);
-              setFailed(true);
-              onError?.(error);
+              setFailed(error);
             }}
             onProgress={(progress) => {
               setProgress(progress);

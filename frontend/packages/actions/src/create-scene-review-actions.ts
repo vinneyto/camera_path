@@ -24,6 +24,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         projectId: string;
         readBase: () => SceneReviewBase | null;
         isCurrent: (pinId: string) => boolean;
+        refreshAssets?: (
+          signal: AbortSignal,
+          ownsCandidate: () => boolean,
+          rediscover: boolean,
+        ) => Promise<void>;
         disconnect: () => void;
       }
     | undefined;
@@ -42,6 +47,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     () => scope?.readBase(),
     (pinId) => scope?.isCurrent(pinId) ?? false,
     getSceneReviewEditor,
+    (signal, ownsCandidate, rediscover) => {
+      if (!scope?.refreshAssets)
+        throw new Error("Scene refresh is unavailable.");
+      return scope.refreshAssets(signal, ownsCandidate, rediscover);
+    },
   );
 
   function failSceneReview(intent: SceneReviewIntent, text: string) {
@@ -160,6 +170,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       projectId: string,
       readBase: () => SceneReviewBase | null,
       isCurrent: (pinId: string) => boolean = () => true,
+      refreshAssets?: NonNullable<typeof scope>["refreshAssets"],
     ) {
       scope?.disconnect();
       const unsubscribe = store.subscribe((state, previous) => {
@@ -173,6 +184,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         projectId,
         readBase,
         isCurrent,
+        refreshAssets,
         disconnect() {
           if (scope !== lease) return;
           scope = undefined;

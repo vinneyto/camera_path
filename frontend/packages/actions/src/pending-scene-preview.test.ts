@@ -25,7 +25,14 @@ const proposal = (
   ],
 });
 
-it.each(["takeover", "editor switch", "project switch"])(
+it.each([
+  "takeover",
+  "editor switch",
+  "project switch",
+  "asset candidate switch",
+  "asset editor switch",
+  "asset renderer switch",
+])(
   "binds the display bridge to the verified read and current generation: %s",
   async (ending) => {
     const store = createEditorStore();
@@ -39,7 +46,16 @@ it.each(["takeover", "editor switch", "project switch"])(
     session("editor");
     const authority = actions.connectSceneReviewAuthority("p", client);
     let base: SceneReviewBase = { objects: [], etag: '"7"' };
-    const viewport = actions.connectSceneReview("p", () => base);
+    const assetRead = Promise.withResolvers<void>();
+    const refreshAssets = vi.fn<
+      (signal: AbortSignal, current: () => boolean) => Promise<void>
+    >(() => assetRead.promise);
+    const viewport = actions.connectSceneReview(
+      "p",
+      () => base,
+      undefined,
+      refreshAssets,
+    );
     const access = actions.getSceneReviewEditor("p")!;
     const selection = { kind: "comment", id: "a" } as const;
     const first = proposal("a");
@@ -86,7 +102,16 @@ it.each(["takeover", "editor switch", "project switch"])(
     await readStarted.promise;
     expect(actions.getPendingReviewedPair(visible, selection)).toBeNull();
     expect(handoff()).toMatchObject({ held: visible });
-    const saved = Array.from(pair.objects);
+    const mesh = {
+      ...pair.objects[0]!,
+      id: "mesh",
+      format: "glb" as const,
+      primitive: null,
+      library_asset_id: "asset",
+      library_asset_file_id: "file",
+      download_url: "/mesh.glb",
+    };
+    const saved = [...pair.objects, mesh];
     base = { objects: saved, etag: '"8"' };
     viewport.checkCanonical();
     const unverified = publish([other]);
@@ -115,7 +140,43 @@ it.each(["takeover", "editor switch", "project switch"])(
       actions.completeSceneApplyHandoff(unverified);
       expect(handoff()?.successor).toBe(current);
       actions.completeSceneApplyHandoff(current);
-      expect(current.objects.map(({ name }) => name)).toEqual(["a", "b"]);
+      expect(current.objects.map(({ id }) => id)).toEqual([
+        objectId,
+        "mesh",
+        other.operations[0]!.object_id,
+      ]);
+    } else if (ending.startsWith("asset ")) {
+      expect(handoff()?.successor).toBe(unverified);
+      actions.failSceneApplyAsset(unverified, mesh);
+      actions.failSceneApplyAsset(unverified, mesh);
+      expect(refreshAssets).toHaveBeenCalledOnce();
+      const [signal, ownsCandidate] = refreshAssets.mock.calls[0]!;
+      expect(ownsCandidate()).toBe(true);
+      expect(handoff()?.assetRecovery).toBe("refreshing");
+      const retired = handoff()!;
+      if (ending === "asset candidate switch") {
+        publish([{ ...other, revision: 2 }]);
+      } else if (ending === "asset editor switch") {
+        session("another");
+        session("editor");
+      } else {
+        viewport.disconnect();
+        actions.connectSceneReview("p", () => base).disconnect();
+      }
+      expect(signal.aborted).toBe(true);
+      expect(ownsCandidate()).toBe(false);
+      assetRead.resolve();
+      await assetRead.promise;
+      await actions.retrySceneApplyAssets(retired);
+      expect(refreshAssets).toHaveBeenCalledOnce();
+      expect(handoff()?.assetRetry).toBeUndefined();
+      if (ending === "asset candidate switch") {
+        const current = handoff()!.successor!;
+        expect(current).not.toBe(unverified);
+        expect(handoff()?.assetRecovery).toBe("retry");
+        expect(actions.failSceneApplyAsset(unverified, mesh)).toBe(false);
+        actions.completeSceneApplyHandoff(current);
+      }
     }
     expect(handoff()).toBeNull();
     viewport.disconnect();

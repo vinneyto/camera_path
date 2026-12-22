@@ -16,6 +16,7 @@ export interface SceneServices {
     heldBase: SceneReviewBase;
     successor?: ScenePresentation;
     successorObjects?: readonly SceneObject[];
+    assetRetry?: object;
   };
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
   reportPresentationBounds?: (

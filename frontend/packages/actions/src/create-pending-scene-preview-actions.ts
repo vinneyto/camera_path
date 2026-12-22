@@ -4,6 +4,7 @@ import type {
   EditorStoreApi,
   SavedReviewSelection,
   ScenePresentation,
+  SceneApplyHandoff,
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type {
@@ -27,6 +28,13 @@ export function createPendingScenePreviewActions(
   readBase: () => SceneReviewBase | null | undefined,
   isPinCurrent: (id: string) => boolean,
   editor: (projectId: string) => SceneApplyAccess | undefined,
+  refreshAssets: (
+    signal: AbortSignal,
+    ownsCandidate: () => boolean,
+    rediscover: boolean,
+  ) => Promise<void> = async () => {
+    throw new Error("Scene refresh is unavailable.");
+  },
 ) {
   let snapshot:
     | {
@@ -44,6 +52,8 @@ export function createPendingScenePreviewActions(
         pair: ReviewedScenePair;
         access: SceneApplyAccess;
         verified?: SceneReviewBase;
+        triedAssetRecovery?: boolean;
+        assetRefresh?: AbortController;
       }
     | undefined;
   const rejected = new Map<
@@ -59,15 +69,30 @@ export function createPendingScenePreviewActions(
       store.setState({
         pendingScenePreview: null,
         sceneApplyHandoff: sceneApplyHandoff
-          ? { ...sceneApplyHandoff, successor: undefined }
+          ? withSuccessor(sceneApplyHandoff, undefined)
           : null,
       });
   }
 
   function clearSceneApplyHandoff() {
+    handoff?.assetRefresh?.abort();
     handoff = undefined;
     if (store.getState().sceneApplyHandoff)
       store.setState({ sceneApplyHandoff: null });
+  }
+
+  function withSuccessor(
+    active: SceneApplyHandoff,
+    successor: ScenePresentation | undefined,
+  ) {
+    if (active.successor === successor) return active;
+    handoff?.assetRefresh?.abort();
+    if (handoff) handoff.assetRefresh = undefined;
+    return {
+      ...active,
+      successor,
+      assetRecovery: active.assetRecovery ? ("retry" as const) : undefined,
+    };
   }
 
   function candidate() {
@@ -96,7 +121,65 @@ export function createPendingScenePreviewActions(
     if (!active) return;
     const successor = candidate();
     if (successor !== active.successor)
-      store.setState({ sceneApplyHandoff: { ...active, successor } });
+      store.setState({ sceneApplyHandoff: withSuccessor(active, successor) });
+  }
+
+  async function recoverAssets(active: SceneApplyHandoff, automatic: boolean) {
+    const job = handoff;
+    if (
+      store.getState().sceneApplyHandoff !== active ||
+      !job?.verified ||
+      editor(job.access.projectId) !== job.access ||
+      job.assetRefresh ||
+      (automatic ? !active.successor : active.assetRecovery !== "retry") ||
+      active.successor !== candidate()
+    )
+      return;
+    job.triedAssetRecovery = true;
+    const refresh = new AbortController();
+    job.assetRefresh = refresh;
+    const ownsCandidate = () => {
+      const currentHandoff = store.getState().sceneApplyHandoff;
+      return (
+        handoff === job &&
+        job.assetRefresh === refresh &&
+        !refresh.signal.aborted &&
+        editor(job.access.projectId) === job.access &&
+        currentHandoff?.held === active.held &&
+        currentHandoff.successor === active.successor
+      );
+    };
+    store.setState({
+      sceneApplyHandoff: { ...active, assetRecovery: "refreshing" },
+    });
+    try {
+      await refreshAssets(
+        AbortSignal.any([
+          refresh.signal,
+          job.access.signal,
+          AbortSignal.timeout(10_000),
+        ]),
+        ownsCandidate,
+        !active.successor,
+      );
+      if (!ownsCandidate()) return;
+      // Re-sample leases and restart failed loads only, even when the server
+      // issues the identical URL (e.g. the local Library).
+      store.setState({
+        sceneApplyHandoff: {
+          ...active,
+          assetRecovery: active.successor ? undefined : "retry",
+          assetRetry: {},
+        },
+      });
+    } catch {
+      if (ownsCandidate())
+        store.setState({
+          sceneApplyHandoff: { ...active, assetRecovery: "retry" },
+        });
+    } finally {
+      if (job.assetRefresh === refresh) job.assetRefresh = undefined;
+    }
   }
 
   function current() {
@@ -138,6 +221,19 @@ export function createPendingScenePreviewActions(
     );
   }
 
+  function isSavedFile(
+    saved: SceneObject | undefined,
+    object: SceneObject,
+  ): saved is SceneObject {
+    return (
+      !!saved &&
+      saved.id === object.id &&
+      saved.library_asset_id === object.library_asset_id &&
+      saved.library_asset_file_id === object.library_asset_file_id &&
+      saved.format === object.format
+    );
+  }
+
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
     const { access, base, discovery, assets, combined } = snapshot;
@@ -172,6 +268,8 @@ export function createPendingScenePreviewActions(
           objects: counterfactual?.before ?? combined.after,
           recreatedIds:
             counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+          draftPlacements:
+            counterfactual?.beforePlacements ?? combined.afterPlacements,
         },
         status,
         before: effectiveBefore,
@@ -328,6 +426,29 @@ export function createPendingScenePreviewActions(
       if (active?.successor === successor && candidate() === successor)
         clearSceneApplyHandoff();
     },
+    failSceneApplyAsset(successor: ScenePresentation, object: SceneObject) {
+      const active = store.getState().sceneApplyHandoff;
+      const job = handoff;
+      if (
+        !job ||
+        active?.successor !== successor ||
+        candidate() !== successor ||
+        !object.library_asset_file_id ||
+        successor.recreatedIds?.has(object.id) ||
+        !snapshot?.base.objects.some((saved) => isSavedFile(saved, object))
+      )
+        return false;
+      if (job.assetRefresh) return true;
+      if (!job.triedAssetRecovery) void recoverAssets(active, true);
+      else if (active.assetRecovery !== "retry")
+        store.setState({
+          sceneApplyHandoff: { ...active, assetRecovery: "retry" },
+        });
+      return true;
+    },
+    retrySceneApplyAssets(active: SceneApplyHandoff) {
+      return recoverAssets(active, false);
+    },
     renewPendingSceneAssets(
       assets: ReadonlyMap<string, LibraryAsset>,
       access: SceneApplyAccess,
@@ -350,7 +471,10 @@ export function createPendingScenePreviewActions(
       draft.assets = assets;
       return true;
     },
-    readPendingSceneRenderObjects(presentation: ScenePresentation) {
+    readPendingSceneRenderObjects(
+      presentation: ScenePresentation,
+      canonical?: SceneReviewBase,
+    ) {
       const draft = snapshot;
       if (
         !draft ||
@@ -358,8 +482,19 @@ export function createPendingScenePreviewActions(
         store.getState().pendingScenePreview?.presentation !== presentation
       )
         return presentation.objects;
+      const base =
+        canonical && samePendingSceneBase(canonical, draft.base)
+          ? canonical
+          : draft.base;
+      const saved = new Map(base.objects.map((object) => [object.id, object]));
       return presentation.objects.map((object) => {
-        const url = fileFor(draft.assets, object)?.download_url;
+        const canonical = saved.get(object.id);
+        const url =
+          isSavedFile(canonical, object) &&
+          !presentation.recreatedIds?.has(object.id) &&
+          canonical.download_url
+            ? canonical.download_url
+            : fileFor(draft.assets, object)?.download_url;
         return url && url !== object.download_url
           ? { ...object, download_url: url }
           : object;
@@ -471,13 +606,8 @@ export function createPendingScenePreviewActions(
       if (
         !draft ||
         preview?.presentation !== presentation ||
-        draft.base.objects.some(
-          (saved) =>
-            saved.id === object.id &&
-            saved.library_asset_id === object.library_asset_id &&
-            saved.library_asset_file_id === object.library_asset_file_id &&
-            saved.format === object.format,
-        )
+        (!presentation.recreatedIds?.has(object.id) &&
+          draft.base.objects.some((saved) => isSavedFile(saved, object)))
       )
         return;
       if (!fileFor(draft.assets, object)) return;

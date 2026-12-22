@@ -14,6 +14,10 @@ const {
   pin,
   otherPin,
   otherModel,
+  gaussianId,
+  gaussianPath,
+  replacementId,
+  replacementPath,
   conflictPin,
   conflictModel,
   conflictDraft,
@@ -44,6 +48,8 @@ const pinPath = (id) => `${projectPath}/comment-pins/${id}`;
 const diffPath = (id) => `${pinPath(id)}/thread/scene-diff`;
 const applyPath = `${diffPath(pin)}/apply`;
 const renderer = process.env.CP_REVIEW_RENDERER ?? "webgl";
+// Tile rendering under SwiftShader is substantially slower with a live PLY.
+const compactGaussian = renderer === "webgpu" && Boolean(gaussianId);
 const root = new URL("../", import.meta.url);
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -72,6 +78,19 @@ const holdSavedScene = Promise.withResolvers();
 const savedSceneRequested = Promise.withResolvers();
 const holdSavedMesh = Promise.withResolvers();
 const savedMeshRequested = Promise.withResolvers();
+const holdRecoveredMesh = Promise.withResolvers();
+const holdManualMesh = Promise.withResolvers();
+const duplicateGaussian = Promise.withResolvers();
+const holdDuplicateGaussian = Promise.withResolvers();
+const replacementRequested = Promise.withResolvers();
+const failReplacement = Promise.withResolvers();
+const canonicalDownloads = [];
+const gaussianDownloads = [];
+const replacementDownloads = [];
+const renewedSceneReads = [];
+const exhaustsRecovery = side === "handoff-asset-exhaustion";
+const assetRecovery = side === "handoff-asset-recovery" || exhaustsRecovery;
+let replacementLease = "first";
 const holdDiscovery = Promise.withResolvers();
 const discoveryResponded = Promise.withResolvers();
 const holdStaleRefresh = Promise.withResolvers();
@@ -83,7 +102,9 @@ assert.ok(
   "Pending capture requires a capture directory",
 );
 assert.ok(
-  !captureDir || !handoff || (capturePending && side === "handoff"),
+  !captureDir ||
+    !handoff ||
+    (capturePending && (side === "handoff" || assetRecovery)),
   "Handoff capture requires explicit disposable Apply opt-in",
 );
 const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
@@ -139,7 +160,9 @@ async function run() {
   const page = await browser.newPage({
     viewport: mobile
       ? { width: 393, height: 852 }
-      : { width: 1100, height: 680 },
+      : compactGaussian
+        ? { width: 960, height: 560 }
+        : { width: 1100, height: 680 },
     hasTouch: mobile,
     isMobile: mobile,
     deviceScaleFactor: 1,
@@ -149,7 +172,7 @@ async function run() {
       localStorage.setItem("camera-path-theme", theme);
     }, captureTheme);
   }
-  page.setDefaultTimeout(25000);
+  page.setDefaultTimeout(compactGaussian ? 65000 : 25000);
   page.on("pageerror", (error) => {
     errors.push(error.message);
     console.error(error.message);
@@ -158,6 +181,28 @@ async function run() {
     const request = route.request();
     const url = new URL(request.url());
     const { pathname: path } = url;
+    if (path === gaussianPath) {
+      const lease = url.searchParams.get("review_gaussian_lease");
+      gaussianDownloads.push(lease);
+      if (lease) {
+        duplicateGaussian.resolve();
+        await holdDuplicateGaussian.promise;
+      }
+      url.searchParams.delete("review_gaussian_lease");
+    }
+    if (path === replacementPath) {
+      const lease = url.searchParams.get("review_gaussian_lease");
+      replacementDownloads.push(lease);
+      if (lease === "first") {
+        replacementRequested.resolve();
+        await failReplacement.promise;
+        return route.fulfill({
+          status: 503,
+          body: "Fixture: new PLY lease failed",
+        });
+      }
+      url.searchParams.delete("review_gaussian_lease");
+    }
     if (path === assetPath) {
       assetRequested.resolve();
       await holdAsset.promise;
@@ -167,6 +212,23 @@ async function run() {
       if (handoff && !url.searchParams.has("review_fixture_lease")) {
         savedMeshRequested.resolve();
         await holdSavedMesh.promise;
+        if (assetRecovery) {
+          const lease = url.searchParams.get("review_canonical_lease");
+          canonicalDownloads.push(lease);
+          if (canonicalDownloads.length === 1)
+            return route.fulfill({
+              status: 503,
+              body: "Transient committed GLB error",
+            });
+          await holdRecoveredMesh.promise;
+          if (exhaustsRecovery && canonicalDownloads.length === 2)
+            return route.fulfill({
+              status: 503,
+              body: "Fixture: automatic retry also failed",
+            });
+          if (exhaustsRecovery) await holdManualMesh.promise;
+          url.searchParams.delete("review_canonical_lease");
+        }
       } else if (!mobile) {
         const lease = Number(url.searchParams.get("review_fixture_lease"));
         meshReads.push(lease);
@@ -296,6 +358,33 @@ async function run() {
     }
     if (response.headers()["content-type"]?.startsWith("application/json")) {
       let body = await response.text();
+      if (path === scenePath && attempts[0]?.status === 200 && response.ok()) {
+        const objects = JSON.parse(body);
+        if (assetRecovery && canonicalDownloads.length > 0) {
+          renewedSceneReads.push(response.headers().etag);
+          const mesh = objects.find(({ id }) => id === meshId);
+          const lease = new URL(mesh.download_url, backend);
+          lease.searchParams.set("review_canonical_lease", "1");
+          mesh.download_url = lease.href;
+        }
+        if (gaussianId) {
+          const gaussian = objects.find(
+            ({ id, library_asset_id }) =>
+              id === gaussianId || library_asset_id === replacementId,
+          );
+          if (gaussian) {
+            const lease = new URL(gaussian.download_url, backend);
+            lease.searchParams.set(
+              "review_gaussian_lease",
+              gaussian.library_asset_id === replacementId
+                ? replacementLease
+                : "2",
+            );
+            gaussian.download_url = lease.href;
+          }
+        }
+        body = JSON.stringify(objects);
+      }
       if (handoff && path === discovery && attempts[0]?.status === 200) {
         assert.deepEqual(
           JSON.parse(body).proposals.map(({ pin_id }) => pin_id),
@@ -388,7 +477,9 @@ async function run() {
 
   await page.goto(url, { waitUntil: "commit", timeout: 90000 });
   await page.bringToFront();
-  await expectFrame(0, false, false, { timeout: 45000 });
+  await expectFrame(0, false, false, {
+    timeout: compactGaussian ? 80000 : 45000,
+  });
   await page.waitForFunction(() => window.readReviewFrame().meshReady);
   const canvas = await page.locator("canvas").elementHandle();
   assert.equal((await frame()).backend, renderer);
@@ -415,12 +506,28 @@ async function run() {
     await ready();
     const models = (entry, id) =>
       entry.visibleModels.filter((model) => model.id === id);
+    if (gaussianId) {
+      await page.waitForFunction(
+        (id) =>
+          window
+            .readReviewFrame()
+            .visibleModels.some(
+              (model) => model.id === id && model.gaussianOwner,
+            ),
+        gaussianId,
+      );
+      assert.ok(gaussianDownloads.length > 0);
+      assert.ok(gaussianDownloads.every((lease) => lease === null));
+    }
+    // Measure against the already attached owner, not renderer initialization.
+    const healthyGaussianDownloads = [...gaussianDownloads];
     const visible = await frame();
     const previewOwner = models(visible, meshId)[0].owner;
     const mountedFrames = () => page.evaluate(() => window.reviewFrames);
     let start = (await mountedFrames()).length;
     async function sample(label, { expectedOwner, takeover = false } = {}) {
-      const minimum = (await mountedFrames()).length + 5;
+      const minimum =
+        (await mountedFrames()).length + (compactGaussian ? 2 : 5);
       await page.waitForFunction(
         (minimum) => window.reviewFrames.length >= minimum,
         minimum,
@@ -465,6 +572,12 @@ async function run() {
           models(observed, otherModel)[0].owner,
           models(visible, otherModel)[0].owner,
         );
+        if (gaussianId)
+          assert.deepEqual(
+            models(observed, gaussianId),
+            models(visible, gaussianId),
+            `${label}: renewal disturbed the unchanged visible Gaussian owner`,
+          );
       }
       assert.equal(
         await canvas.evaluate(
@@ -670,10 +783,75 @@ async function run() {
       2,
       "canonical loader has started without exposing a second owner",
     );
+    const stagedOwner = loading.meshOwnerIds.find(
+      (owner) => owner !== previewOwner,
+    );
+    assert.ok(stagedOwner);
     if (captureDir)
       await page.screenshot({ path: `${captureDir}/desktop-handoff-held.png` });
     holdSavedMesh.resolve();
-    await page.waitForFunction(
+    if (assetRecovery) {
+      try {
+        await page.waitForRequest(
+          (request) =>
+            new URL(request.url()).searchParams.has("review_canonical_lease"),
+          { timeout: 8000 },
+        );
+      } catch (error) {
+        assert.fail(
+          `Committed GLB did not retry after 503 (canonical downloads=${JSON.stringify(canonicalDownloads)}, fresh scene GETs=${renewedSceneReads.length}): ${error.message}`,
+        );
+      }
+      assert.equal(
+        (await sampleHeld("refreshed canonical GLB still held after 503")).held,
+        true,
+      );
+      assert.deepEqual(canonicalDownloads, [null, "1"]);
+      assert.deepEqual(renewedSceneReads, [committed.headers.get("etag")]);
+      await interact(other);
+      await apply.waitFor();
+      assert.equal(await apply.isDisabled(), true);
+      if (captureDir)
+        await page.screenshot({
+          path: `${captureDir}/desktop-handoff-recovering.png`,
+        });
+      holdRecoveredMesh.resolve();
+      if (exhaustsRecovery) {
+        const retryAssets = button("Retry assets");
+        await retryAssets.waitFor();
+        assert.equal(
+          (await sampleHeld("automatic retry exhausted")).held,
+          true,
+        );
+        assert.deepEqual(canonicalDownloads, [null, "1"]);
+        assert.equal(renewedSceneReads.length, 1);
+        assert.equal(await apply.isDisabled(), true);
+        const manuallyRequested = page.waitForRequest((request) =>
+          new URL(request.url()).searchParams.has("review_canonical_lease"),
+        );
+        await interact(retryAssets);
+        await manuallyRequested;
+        assert.equal(
+          (await sampleHeld("explicit read-only retry held")).held,
+          true,
+        );
+        assert.deepEqual(
+          canonicalDownloads,
+          [null, "1", "1"],
+          "explicit recovery must also retry an unchanged lease",
+        );
+        assert.deepEqual(
+          renewedSceneReads,
+          Array(2).fill(committed.headers.get("etag")),
+        );
+        holdManualMesh.resolve();
+        await retryAssets.waitFor({ state: "hidden" });
+      }
+      console.log(
+        `${side}/${renderer}: failed and renewed canonical GLB GET leases ${JSON.stringify(canonicalDownloads)}; scene rereads ${renewedSceneReads.length}`,
+      );
+    }
+    const takeover = page.waitForFunction(
       ({ meshId, previewOwner }) =>
         window
           .readReviewFrame()
@@ -683,10 +861,119 @@ async function run() {
           ),
       { meshId, previewOwner },
     );
+    await Promise.race([
+      takeover,
+      duplicateGaussian.promise.then(() => {
+        assert.fail(
+          "An unchanged PLY renewal started an extra download before canonical takeover",
+        );
+      }),
+    ]);
     const final = await sample("canonical takeover", { takeover: true });
-    assert.notEqual(models(final, meshId)[0].owner, previewOwner);
+    assert.equal(models(final, meshId)[0].owner, stagedOwner);
     assert.equal(final.meshOwners, 1);
     assert.equal(final.held, false);
+    if (assetRecovery)
+      assert.deepEqual(
+        canonicalDownloads,
+        exhaustsRecovery ? [null, "1", "1"] : [null, "1"],
+        "takeover must not remount and fetch the committed file again",
+      );
+    if (gaussianId)
+      assert.deepEqual(
+        gaussianDownloads,
+        healthyGaussianDownloads,
+        "same-file PLY renewed without any second transfer",
+      );
+    if (assetRecovery || gaussianId) {
+      if (!assetRecovery) {
+        // The narrow software-GPU viewport can put the unrelated pin behind
+        // the former thread. Dismiss that thread through the real control.
+        if (await close.isVisible()) await interact(close);
+        await interact(other);
+      }
+      await ready();
+      console.log(
+        `${side}/${renderer}: one visible owner per model across takeover, unrelated Apply eligible`,
+      );
+    }
+    if (gaussianId) {
+      // Positive control: replace the placement through independent saved
+      // scene CRUD. Its failed first lease must not poison the new owner.
+      const removed = await send(
+        "DELETE",
+        `${scenePath}/${gaussianId}`,
+        undefined,
+        committed.headers.get("etag"),
+      );
+      assert.equal(removed.status, 204);
+      const changed = await send(
+        "POST",
+        scenePath,
+        { library_asset_id: replacementId, position: [0, -0.3, 0] },
+        removed.headers.get("etag"),
+      );
+      assert.equal(changed.status, 201);
+      const replacementPlacement = (await changed.json()).id;
+      const firstFailed = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === replacementPath,
+      );
+      await page.evaluate(() => window.refreshReviewCanonical());
+      await replacementRequested.promise;
+      await page.waitForFunction(
+        (id) =>
+          !window
+            .readReviewFrame()
+            .visibleModels.some(
+              (model) => model.id === id && model.gaussianOwner,
+            ),
+        gaussianId,
+      );
+      replacementLease = "fresh";
+      await page.evaluate(() => window.refreshReviewCanonical());
+      await page.evaluate(async () => {
+        for (let frame = 0; frame < 5; frame++)
+          await new Promise(requestAnimationFrame);
+      });
+      assert.deepEqual(
+        replacementDownloads,
+        ["first"],
+        "Renewing an in-flight lease must not start another transfer yet",
+      );
+      failReplacement.resolve();
+      assert.equal((await firstFailed).status(), 503);
+      await page.waitForFunction(
+        ({ id, oldOwner }) =>
+          window
+            .readReviewFrame()
+            .visibleModels.some(
+              (model) =>
+                model.id === id &&
+                model.gaussianOwner &&
+                model.gaussianOwner !== oldOwner,
+            ),
+        {
+          id: replacementPlacement,
+          oldOwner: models(visible, gaussianId)[0].gaussianOwner,
+        },
+      );
+      const observedReplacement = await frame();
+      assert.deepEqual(models(observedReplacement, gaussianId), []);
+      const afterReplacement = models(
+        observedReplacement,
+        replacementPlacement,
+      );
+      assert.equal(afterReplacement.length, 1);
+      assert.notEqual(
+        afterReplacement[0].owner,
+        models(visible, gaussianId)[0].owner,
+      );
+      assert.deepEqual(gaussianDownloads, healthyGaussianDownloads);
+      assert.deepEqual(replacementDownloads, ["first", "fresh"]);
+      console.log(
+        `${side}/${renderer}: true replacement loaded only on its renewed lease after a failed first transfer`,
+      );
+    }
     if (captureDir)
       await page.screenshot({
         path: `${captureDir}/desktop-handoff-takeover.png`,
@@ -1321,6 +1608,10 @@ try {
 } finally {
   holdAsset.resolve();
   holdMesh.resolve();
+  holdRecoveredMesh.resolve();
+  holdManualMesh.resolve();
+  holdDuplicateGaussian.resolve();
+  failReplacement.resolve();
   holdStaleRefresh.resolve();
   releaseApply.resolve();
   for (const context of browser?.contexts() ?? []) {

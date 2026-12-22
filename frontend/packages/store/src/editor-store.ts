@@ -29,6 +29,7 @@ export type SceneReviewBase = Readonly<{
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
   recreatedIds?: ReadonlySet<string>;
+  draftPlacements?: ReadonlyMap<string, string>;
 }>;
 export type SceneReviewAfter = ScenePresentation &
   Readonly<{
@@ -39,6 +40,8 @@ export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
   base: SceneReviewBase;
   successor?: ScenePresentation;
+  assetRecovery?: "refreshing" | "retry";
+  assetRetry?: object;
 }>;
 export type CommentSceneProposalStatus = { revision: number } & (
   | { state: "included" }

@@ -28,6 +28,7 @@ export interface CloudSceneObjectProps extends Omit<
   hoverable?: boolean;
   selectable?: boolean;
   boundsSource?: object;
+  retry?: object;
 }
 
 export function CloudSceneObject({
@@ -41,6 +42,7 @@ export function CloudSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  retry,
   resourceKey,
   onReady,
   onLoading,
@@ -63,19 +65,29 @@ export function CloudSceneObject({
   }, [cloud.download_url, cloud.format]);
   const initialWorldMatrix = worldMatrix.toArray();
   const [bounds, setBounds] = useState<SceneSurfaceBounds | null>(null);
+  const identity = resourceKey ?? source;
   const [load, setLoad] = useState<{
-    source: typeof source;
-    status: "loading" | "ready" | "error";
+    identity: typeof identity;
+    status: "loading" | "ready";
     progress: GaussianCloudLoadProgress | null;
+    error?: Error;
   } | null>(null);
-  const loading = load?.source !== source || load.status === "loading";
+  const loading =
+    load?.identity !== identity || (!load.error && load.status === "loading");
   const notifyBounds = useEffectEvent(() => {
-    if (bounds && load?.source === source && load.status === "ready")
+    if (bounds && load?.identity === identity && load.status === "ready")
       onReady?.({ bounds: transformSceneObjectBounds(bounds, worldMatrix) });
   });
   useEffect(() => {
     notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible, boundsSource, source]);
+  }, [bounds, worldMatrix, effectiveVisible, boundsSource, identity]);
+  const error = load?.identity === identity ? load.error : undefined;
+  const notifyFailure = useEffectEvent(() => {
+    if (error) onError?.(error);
+  });
+  useEffect(() => {
+    notifyFailure();
+  }, [error, boundsSource]);
   return (
     <>
       <SceneObjectInteractor
@@ -95,24 +107,25 @@ export function CloudSceneObject({
             name={cloud.id}
             sceneObjectId={cloud.id}
             resourceKey={resourceKey}
+            retry={retry}
             initialWorldMatrix={initialWorldMatrix}
             source={source}
             hovered={hovered}
             selected={selected}
             onReady={(surface) => {
               setBounds(surface.bounds);
-              setLoad({ source, status: "ready", progress: null });
+              setLoad({ identity, status: "ready", progress: null });
             }}
             onLoading={() => {
               setBounds(null);
-              setLoad({ source, status: "loading", progress: null });
+              setLoad({ identity, status: "loading", progress: null });
               onLoading?.();
             }}
             onProgress={(progress) => {
               setLoad((current) => ({
-                source,
+                identity,
                 status:
-                  current?.source === source && current.status === "ready"
+                  current?.identity === identity && current.status === "ready"
                     ? "ready"
                     : "loading",
                 progress,
@@ -121,8 +134,7 @@ export function CloudSceneObject({
             }}
             onError={(error) => {
               setBounds(null);
-              setLoad({ source, status: "error", progress: null });
-              onError?.(error);
+              setLoad({ identity, status: "loading", progress: null, error });
             }}
           />
         )}
@@ -130,7 +142,7 @@ export function CloudSceneObject({
       {loading && effectiveVisible && (
         <CloudLoadingRing
           position={new Vector3().setFromMatrixPosition(worldMatrix).toArray()}
-          progress={load?.source === source ? load.progress : null}
+          progress={load?.identity === identity ? load.progress : null}
         />
       )}
     </>

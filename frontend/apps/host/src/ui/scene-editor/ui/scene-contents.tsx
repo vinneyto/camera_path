@@ -71,6 +71,7 @@ export function SceneContents({
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
     failPendingSceneAsset,
+    failSceneApplyAsset,
     readPendingSceneRenderObjects,
     completeSceneApplyHandoff,
   } = useEditorActions();
@@ -86,12 +87,26 @@ export function SceneContents({
   const virtual = handoff?.held ?? normalPreview;
   const successor = handoff?.successor;
   const after = review?.after ?? virtual;
-  // Sample transport leases on entry/restoration, not on unrelated renders.
-  // A URL refresh must leave the current surface and reviewed stamp intact.
+  const canonicalObjects = sceneObjects.data?.data;
+  const canonicalEtag = sceneObjects.data?.headers.get("ETag");
+  // Sample saved leases when their query changes, without minting a new
+  // presentation. Proposal-only leases are sampled on entry/restoration.
   const replacement = successor ?? normalPreview;
   const replacementObjects = useMemo(
-    () => replacement && readPendingSceneRenderObjects(replacement),
-    [replacement, readPendingSceneRenderObjects],
+    () =>
+      replacement &&
+      readPendingSceneRenderObjects(
+        replacement,
+        canonicalObjects && canonicalEtag
+          ? { objects: canonicalObjects, etag: canonicalEtag }
+          : undefined,
+      ),
+    [
+      replacement,
+      readPendingSceneRenderObjects,
+      canonicalObjects,
+      canonicalEtag,
+    ],
   );
   const heldObjects = useMemo(
     () => virtual && readPendingSceneRenderObjects(virtual),
@@ -106,7 +121,6 @@ export function SceneContents({
     sceneObjects.data?.data;
   // Readiness belongs to this exact request and committed canonical snapshot,
   // never to retained framing bounds or the replaced preview asset's ID.
-  const canonicalObjects = sceneObjects.data?.data;
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest && !review && !handoff && canonicalObjects
@@ -233,6 +247,7 @@ export function SceneContents({
                 heldBase: handoff.base,
                 successor,
                 successorObjects: successor && replacementObjects,
+                assetRetry: handoff.assetRetry,
               }
             : undefined,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
@@ -249,7 +264,14 @@ export function SceneContents({
             });
           },
           failReview: (stamp, error, object) => {
-            const active = store.getState().sceneReview?.after;
+            const state = store.getState();
+            if (
+              object &&
+              state.sceneApplyHandoff?.successor === stamp &&
+              failSceneApplyAsset(stamp, object)
+            )
+              return;
+            const active = state.sceneReview?.after;
             if (active && active === stamp)
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);

@@ -3,6 +3,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
 import {
   getListSceneObjectsQueryKey,
+  listSceneObjects,
   type listSceneObjectsResponse,
   type listCommentPinsResponse,
   type getCommentThreadResponse,
@@ -12,6 +13,7 @@ import {
   getLatestObservedProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
+import { samePendingSceneBase } from "@camera-path/actions/same-pending-scene-base";
 import { useProjectId } from "@camera-path/store";
 import { useThree } from "@react-three/fiber";
 import { useQueryClient } from "@tanstack/react-query";
@@ -65,6 +67,43 @@ export function useSceneReviewLifetime(
     }
     let lease: ReturnType<typeof actions.connectSceneReview> | undefined;
     let stopDiscovery: (() => void) | undefined;
+    async function refreshAssets(
+      signal: AbortSignal,
+      ownsCandidate: () => boolean,
+      rediscover: boolean,
+    ) {
+      signal.throwIfAborted();
+      const scene = await listSceneObjects(projectId, {
+        signal,
+        cache: "no-store",
+      });
+      signal.throwIfAborted();
+      if (!ownsCandidate()) return;
+      const etag = scene.headers.get("ETag");
+      const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
+      const previous = readBase();
+      if (
+        scene.status !== 200 ||
+        !etag ||
+        !revision ||
+        !Number.isSafeInteger(Number(revision)) ||
+        scene.data.some((object) => object.project_id !== projectId) ||
+        (previous?.etag === etag &&
+          !samePendingSceneBase(previous, { etag, objects: scene.data }))
+      )
+        throw new Error("Could not refresh the saved scene assets.");
+      await client.cancelQueries({ queryKey: key, exact: true });
+      signal.throwIfAborted();
+      if (!usable || !ownsCandidate()) return;
+      if (Number(revision) < getLatestObservedProjectRevision(projectId))
+        throw new Error("The saved scene changed during refresh.");
+      client.setQueryData(key, scene);
+      if (rediscover && ownsCandidate())
+        void client.invalidateQueries({
+          queryKey: projectKeys.commentPins(projectId),
+          refetchType: "none",
+        });
+    }
     const disconnect = () => {
       usable = false;
       stopDiscovery?.();
@@ -83,7 +122,12 @@ export function useSceneReviewLifetime(
         lease = undefined;
         access = editor?.subject === userId ? editor : undefined;
         if (access) {
-          lease = actions.connectSceneReview(projectId, readBase, ownsPin);
+          lease = actions.connectSceneReview(
+            projectId,
+            readBase,
+            ownsPin,
+            refreshAssets,
+          );
           stopDiscovery = connectPendingScenePreview(
             projectId,
             client,

@@ -10,7 +10,7 @@ import pytest
 import test_comment_annotations
 from conftest import ROOT
 from test_comment_threads import CREATE, note, pin_thread
-from test_library import upload
+from test_library import gaussian_ply, upload
 from test_library_bounds import glb_triangle
 from test_scene_skybox import _png
 
@@ -32,6 +32,9 @@ capture = test_comment_annotations.capture
         ("desktop", "handoff-rejected"),
         ("desktop", "handoff-switch"),
         ("desktop", "handoff-project"),
+        ("desktop", "handoff-asset-recovery"),
+        ("desktop", "handoff-asset-exhaustion"),
+        ("desktop", "handoff-gaussian-lease"),
     ],
     ids=[
         "desktop",
@@ -45,6 +48,9 @@ capture = test_comment_annotations.capture
         "desktop-handoff-rejected",
         "desktop-handoff-switch",
         "desktop-handoff-project",
+        "desktop-handoff-asset-recovery",
+        "desktop-handoff-asset-exhaustion",
+        "desktop-handoff-gaussian-lease",
     ],
 )
 def test_scene_review_browser_http(editor, layout, side, capture):
@@ -97,6 +103,22 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         201,
         json={"primitive": '{"type":"cube","color":"#55aa66"}', "position": [3, 0, 0]},
     ).json()["id"]
+    gaussian_fixture = {}
+    if side == "handoff-gaussian-lease":
+        gaussian = upload(editor, gaussian_ply((-0.15, 0, 0), (0.15, 0, 0), (0, 0.15, 0)))
+        replacement = upload(editor, gaussian_ply((-0.2, 0, 0), (0.2, 0, 0), (0, 0.2, 0)))
+        placement = p.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"library_asset_id": gaussian["id"], "position": [0, -0.3, 0]},
+        ).json()
+        gaussian_fixture = {
+            "gaussianId": placement["id"],
+            "gaussianPath": urlsplit(placement["download_url"]).path,
+            "replacementId": replacement["id"],
+            "replacementPath": urlsplit(replacement["download_url"]).path,
+        }
     skybox_id = str(uuid4())
     other_model = str(uuid4())
     prefix_model = str(uuid4())
@@ -235,6 +257,7 @@ def test_scene_review_browser_http(editor, layout, side, capture):
                 "otherPin": other["id"],
                 "otherModel": other_model,
                 **conflict_fixture,
+                **gaussian_fixture,
                 "model": model["id"],
                 "asset": skybox["id"],
                 "meshAsset": mesh["id"],
@@ -255,7 +278,9 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         cwd=ROOT / "frontend",
         env=env,
         check=True,
-        timeout=160,
+        timeout=300
+        if gaussian_fixture and os.environ.get("CP_REVIEW_RENDERER") == "webgpu"
+        else 160,
     )
     final = p.get("/scene-objects")
     if next_project and next_model is not None:
@@ -290,8 +315,19 @@ def test_scene_review_browser_http(editor, layout, side, capture):
             not capture_pending and not handoff
         )
         assert receipt["applied_scene_revision"] == receipt["reviewed_scene_revision"] + 1
-        assert set(objects) == {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
-    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + int(side is None)}"'
+        expected = {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
+        if gaussian_fixture:
+            assert gaussian_fixture["gaussianId"] not in objects
+            replaced = [
+                o
+                for o in objects.values()
+                if o["library_asset_id"] == gaussian_fixture["replacementId"]
+            ]
+            assert len(replaced) == 1
+            expected.add(replaced[0]["id"])
+        assert set(objects) == expected
+    after_apply = 2 if gaussian_fixture else int(side is None)
+    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + after_apply}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread
     assert p.get(other_path + "/scene-diff").json() == other_draft

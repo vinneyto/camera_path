@@ -7,7 +7,10 @@ import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
-import { getListCommentPinsQueryKey } from "@camera-path/api/client/generated/client";
+import {
+  getListCommentPinsQueryKey,
+  getListSceneObjectsQueryKey,
+} from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
@@ -45,6 +48,11 @@ Object.assign(window, {
     client.invalidateQueries({
       queryKey: getListCommentPinsQueryKey(projectId),
     }),
+  refreshReviewCanonical: () =>
+    client.invalidateQueries({
+      queryKey: getListSceneObjectsQueryKey(projectId),
+      exact: true,
+    }),
 });
 
 function FrameProbe() {
@@ -69,7 +77,7 @@ function FrameProbe() {
     const read = () => {
       let x: number | undefined;
       let meshReady = false;
-      let meshOwners = 0;
+      const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
       scene.traverse((object) => {
         if (typeof object.userData.sceneObjectID === "string")
@@ -78,23 +86,35 @@ function FrameProbe() {
           x = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
         if (object.userData.sceneObjectID === params.get("mesh")) {
-          meshOwners++;
+          meshOwnerIds.push(object.uuid);
           object.traverseVisible((child) => {
             if (child.type === "Mesh") meshReady = true;
           });
         }
       });
-      const visibleModels: { id: string; owner: string; meshCount: number }[] =
-        [];
+      const visibleModels: {
+        id: string;
+        owner: string;
+        meshCount: number;
+        gaussianOwner?: string;
+      }[] = [];
       if (traceHandoff)
         scene.traverseVisible((object) => {
           const id = object.userData.sceneObjectID;
           if (typeof id !== "string") return;
           let meshCount = 0;
+          let gaussianOwner: string | undefined;
           object.traverseVisible((child) => {
             if (child.type === "Mesh") meshCount++;
+            if (child !== object && child.name === id)
+              gaussianOwner = child.uuid;
           });
-          visibleModels.push({ id, owner: object.uuid, meshCount });
+          visibleModels.push({
+            id,
+            owner: object.uuid,
+            meshCount,
+            gaussianOwner,
+          });
         });
       return {
         project: activeProject,
@@ -110,7 +130,8 @@ function FrameProbe() {
         target: orbitTarget,
         viewMatrix: frameCapture.readView()?.view_matrix,
         meshReady,
-        meshOwners,
+        meshOwners: meshOwnerIds.length,
+        meshOwnerIds,
         held: !!store.getState().sceneApplyHandoff,
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),

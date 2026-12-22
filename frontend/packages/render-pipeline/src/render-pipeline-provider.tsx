@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useLayoutEffect,
+  useMemo,
   useRef,
   type PropsWithChildren,
 } from "react";
@@ -248,18 +249,34 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     [rebuildOutput],
   );
 
-  const value: RenderPipelineContextValue = {
-    camera,
-    enableAreaMeasurements,
-    enableSelectionOutline,
-    setSelectionOutlineColor,
-    registerBackground,
-    getOpaqueViewDepth,
-    registerAfterRender,
-    registerEffect,
-    registerLayer,
-    renderer,
-  };
+  // The Gaussian backend owns GPU resources for this imperative context.
+  // A provider rerender is not a new renderer, camera or pipeline lease.
+  const value = useMemo<RenderPipelineContextValue>(
+    () => ({
+      camera,
+      enableAreaMeasurements,
+      enableSelectionOutline,
+      setSelectionOutlineColor,
+      registerBackground,
+      getOpaqueViewDepth,
+      registerAfterRender,
+      registerEffect,
+      registerLayer,
+      renderer,
+    }),
+    [
+      camera,
+      enableAreaMeasurements,
+      enableSelectionOutline,
+      setSelectionOutlineColor,
+      registerBackground,
+      getOpaqueViewDepth,
+      registerAfterRender,
+      registerEffect,
+      registerLayer,
+      renderer,
+    ],
+  );
 
   useLayoutEffect(() => {
     const sceneLayers = new Layers();

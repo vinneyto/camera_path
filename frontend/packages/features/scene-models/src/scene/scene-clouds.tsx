@@ -47,7 +47,7 @@ interface SceneCloudsProps {
     | "onReady"
     | "onLoading"
     | "onError"
-  >;
+  > & { retry?: object };
 }
 const ROOT_MATRIX = new Matrix4();
 const ROOT_ROTATION = new Quaternion();
@@ -104,13 +104,8 @@ export function SceneClouds({
   );
   function owner(cloud: SceneObject, resourceKey: string | undefined) {
     return JSON.stringify([
-      resourceKey ?? cloud.id,
+      resourceKey ?? [cloud.project_id, cloud.id],
       sceneModelSourceKey(cloud),
-      // Unlike GLB, the unkeyed cloud loader uses the URL as its lease.
-      resourceKey === undefined &&
-      (cloud.format === "ply" || cloud.format === "sog")
-        ? cloud.download_url
-        : null,
     ]);
   }
   const entries = displayClouds.map((cloud) => ({
@@ -122,12 +117,12 @@ export function SceneClouds({
   const displayedKeys =
     preparing &&
     new Set(entries.map(({ cloud, resourceKey }) => owner(cloud, resourceKey)));
-  const preparedKeys = new Set<string>();
+  const preparedByKey = new Map<string, SceneObject>();
   for (const cloud of preparing?.clouds ?? []) {
     if (!preparedTransforms?.get(cloud.id)?.visible) continue;
     const resourceKey = preparing?.resourceKeyForCloud(cloud.id);
     const key = owner(cloud, resourceKey);
-    preparedKeys.add(key);
+    preparedByKey.set(key, cloud);
     if (!displayedKeys?.has(key))
       entries.push({ cloud, resourceKey, preview: false, hidden: true });
   }
@@ -149,7 +144,8 @@ export function SceneClouds({
     .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
     .map(({ cloud, resourceKey, preview, hidden }) => {
       const key = owner(cloud, resourceKey);
-      const forIncoming = preparedKeys.has(key) ? preparing : undefined;
+      const incoming = !preview ? preparedByKey.get(key) : undefined;
+      const forIncoming = incoming ? preparing : undefined;
       const space = hidden ? preparedTransforms! : transforms;
       const shown = !hidden && space.get(cloud.id)!.visible;
       const live =
@@ -165,7 +161,11 @@ export function SceneClouds({
       return (
         <Component
           key={key}
-          cloud={cloud}
+          cloud={
+            incoming && incoming.download_url !== cloud.download_url
+              ? { ...cloud, download_url: incoming.download_url }
+              : cloud
+          }
           worldMatrix={space.get(cloud.id)!.matrix}
           parentMatrix={
             cloud.parent_id ? space.get(cloud.parent_id)!.matrix : ROOT_MATRIX
@@ -181,7 +181,8 @@ export function SceneClouds({
           hoverable={live && !readOnly}
           selectable={live && !readOnly}
           boundsSource={forIncoming?.boundsSource ?? boundsSource}
-          resourceKey={resourceKey === undefined ? undefined : key}
+          resourceKey={key}
+          retry={forIncoming?.retry}
           raycastable={live && shown && interactive}
           onReady={
             preview
