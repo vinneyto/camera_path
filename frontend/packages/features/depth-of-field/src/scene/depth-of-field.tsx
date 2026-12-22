@@ -3,7 +3,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import { MathUtils, Raycaster, Vector2, Vector3 } from "three";
 import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
-import { perspectiveDepthToViewZ, uniform } from "three/tsl";
+import { perspectiveDepthToViewZ, rtt, uniform } from "three/tsl";
 import { PerspectiveCamera, type Node } from "three/webgpu";
 
 import type { ResolvedDepthOfFieldFocus } from "@camera-path/trajectory-math";
@@ -23,6 +23,8 @@ interface DepthOfFieldProps {
 
 interface DisposableDepthOfFieldNode extends Node<"vec4"> {
   dispose(): void;
+  // In Three r185, DoF's dispose() omits this blur created during setup().
+  _CoCBlurredMaterial: { colorNode: { dispose(): void } | null };
 }
 
 interface FloatUniformNode extends Node<"float"> {
@@ -33,7 +35,6 @@ interface DepthOfFieldResources {
   focusDistance: FloatUniformNode;
   focusTargetDistance: number;
   lastAutofocusTime: number;
-  outputNodes: DisposableDepthOfFieldNode[];
   pointer: Vector2;
   principalPoint: Vector3;
   raycaster: Raycaster;
@@ -53,14 +54,12 @@ export function DepthOfField({ bokeh, focalLength, focus }: DepthOfFieldProps) {
     }
     const focusDistance = uniform(1) as FloatUniformNode;
     const focalLengthNode = uniform(focalLength) as FloatUniformNode;
-    const outputNodes: DisposableDepthOfFieldNode[] = [];
     const raycaster = new Raycaster();
     raycaster.layers.set(DEPTH_OF_FIELD_AUTOFOCUS_LAYER);
     const resources: DepthOfFieldResources = {
       focusDistance,
       focusTargetDistance: 1,
       lastAutofocusTime: -Infinity,
-      outputNodes,
       pointer: new Vector2(),
       principalPoint: new Vector3(),
       raycaster,
@@ -68,26 +67,36 @@ export function DepthOfField({ bokeh, focalLength, focus }: DepthOfFieldProps) {
       focusPoint: new Vector3(),
     };
     resourcesRef.current = resources;
-    const unregister = registerEffect((input, sceneDepth) => {
+    const unregister = registerEffect((input, sceneDepth, onDispose) => {
       const viewDepth = perspectiveDepthToViewZ(
         sceneDepth,
         uniform(camera.near),
         uniform(camera.far),
       );
+      // Own the RTT that dof() would implicitly create for the composed input.
+      const inputTexture = rtt(input);
+      // Three r185's RTTNode inherits Node.dispose(), which frees neither.
+      const { _quadMesh } = inputTexture as typeof inputTexture & {
+        _quadMesh: { material: { dispose(): void } };
+      };
       const output = dof(
-        input,
+        inputTexture,
         viewDepth,
         focusDistance,
         focalLengthNode,
         bokeh,
       ) as unknown as DisposableDepthOfFieldNode;
-      outputNodes.push(output);
+      onDispose(() => {
+        output._CoCBlurredMaterial.colorNode?.dispose();
+        output.dispose();
+        _quadMesh.material.dispose();
+        inputTexture.renderTarget?.dispose();
+      });
       return output;
     });
     return () => {
       resourcesRef.current = null;
       unregister();
-      for (const output of outputNodes) output.dispose();
     };
   }, [bokeh, camera, focalLength, registerEffect]);
 

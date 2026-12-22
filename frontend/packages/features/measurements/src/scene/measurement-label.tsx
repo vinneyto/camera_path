@@ -11,6 +11,7 @@ interface MeasurementLabelProps {
   value: number;
   unit: "m" | "m²";
   tint: string;
+  placement?: "above" | "center";
 }
 
 export function MeasurementLabel({
@@ -18,7 +19,11 @@ export function MeasurementLabel({
   value,
   unit,
   tint,
+  placement = "above",
 }: MeasurementLabelProps) {
+  // Hide floating-point noise from the server's triangle area sum in the label
+  // only. Keep the saved scalar and distance label formatting unchanged.
+  const displayValue = unit === "m²" ? Number(value.toPrecision(15)) : value;
   return (
     <Html
       position={anchor}
@@ -27,10 +32,10 @@ export function MeasurementLabel({
     >
       <span
         data-measurement-label
-        className="pointer-events-none absolute bottom-1.5 left-0 -translate-x-1/2 select-none whitespace-nowrap rounded-md border bg-slate-950/95 px-2 py-1 text-xs leading-none font-semibold text-white tabular-nums shadow-sm"
+        className={`pointer-events-none absolute left-0 -translate-x-1/2 select-none whitespace-nowrap rounded-md border bg-slate-950/95 px-2 py-1 text-xs leading-none font-semibold text-white tabular-nums shadow-sm ${placement === "center" ? "top-0 -translate-y-1/2" : "bottom-1.5"}`}
         style={{ borderColor: tint }}
       >
-        {`${value} ${unit}`}
+        {`${displayValue} ${unit}`}
       </span>
     </Html>
   );

@@ -408,6 +408,19 @@ class DistanceMeasurementRecord(ProjectChildRecord, Base):
     tint: Mapped[str | None] = mapped_column(Text)
 
 
+class AreaMeasurementRecord(ProjectChildRecord, Base):
+    __tablename__ = "area_measurements"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    vertices: Mapped[list[list[float]]] = mapped_column(JSON, nullable=False)
+    tint: Mapped[str | None] = mapped_column(Text)
+    # Materialize the server-derived geometry with the ring so public reads do
+    # not triangulate every polygon. Store world units, not converted units.
+    triangles: Mapped[list[list[int]]] = mapped_column(JSON, nullable=False)
+    area_world_sq: Mapped[float] = mapped_column(Float, nullable=False)
+    anchor: Mapped[list[float]] = mapped_column(JSON, nullable=False)
+
+
 class TrajectorySegmentRecord(ProjectChildRecord, Base):
     __tablename__ = "trajectory_segments"
     __table_args__ = (

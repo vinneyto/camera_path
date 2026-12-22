@@ -15,6 +15,8 @@ export interface RenderPipelineEffectOptions {
 export type RenderPipelineEffectTransform = (
   input: Node<"vec4">,
   sceneDepth: Node<"float">,
+  /** Register cleanup for resources owned by this invocation, not its inputs. */
+  onDispose: (dispose: () => void) => void,
 ) => Node<"vec4">;
 
 export interface SceneRenderPipeline {
@@ -34,6 +36,7 @@ export interface SceneRenderPipeline {
 }
 
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
+  enableAreaMeasurements: () => () => void;
   enableSelectionOutline: () => () => void;
   setSelectionOutlineColor: (color: string) => void;
 }

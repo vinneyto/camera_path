@@ -5955,6 +5955,7 @@
         "packages/api/src/resources/subscribe-to-comment-events.ts",
         "packages/api/src/resources/use-aim-timeline.ts",
         "packages/api/src/resources/use-anchors.ts",
+        "packages/api/src/resources/use-area-measurements.ts",
         "packages/api/src/resources/use-chat-history.ts",
         "packages/api/src/resources/use-comment-pins.ts",
         "packages/api/src/resources/use-comment-thread.ts",
@@ -6022,7 +6023,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8054,
+            "line": 8698,
             "column": 1
           },
           "usages": [
@@ -6046,7 +6047,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12279,
+            "line": 12923,
             "column": 1
           },
           "usages": [
@@ -6064,7 +6065,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 17584,
+            "line": 18228,
             "column": 1
           },
           "usages": [
@@ -6088,7 +6089,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8423,
+            "line": 9067,
             "column": 1
           },
           "usages": [
@@ -6112,7 +6113,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4378,
+            "line": 4381,
             "column": 1
           },
           "usages": [
@@ -6130,7 +6131,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5966,
+            "line": 5969,
             "column": 1
           },
           "usages": [
@@ -6148,7 +6149,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9539,
+            "line": 10183,
             "column": 1
           },
           "usages": [
@@ -6172,7 +6173,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9908,
+            "line": 10552,
             "column": 1
           },
           "usages": [
@@ -6196,7 +6197,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7047,
+            "line": 7050,
             "column": 1
           },
           "usages": [
@@ -6214,7 +6215,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15192,
+            "line": 15836,
             "column": 1
           },
           "usages": [
@@ -6238,7 +6239,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 17453,
+            "line": 18097,
             "column": 1
           },
           "usages": [
@@ -6262,7 +6263,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7297,
+            "line": 7300,
             "column": 1
           },
           "usages": [
@@ -6281,12 +6282,30 @@
           ]
         },
         {
+          "name": "useListAreaMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 7943,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-area-measurements.ts",
+              "line": 7,
+              "column": 10,
+              "expression": "useListAreaMeasurements(useProjectId())"
+            }
+          ]
+        },
+        {
           "name": "useListChatMessages",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11002,
+            "line": 11646,
             "column": 1
           },
           "usages": [
@@ -6310,7 +6329,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11495,
+            "line": 12139,
             "column": 1
           },
           "usages": [
@@ -6328,7 +6347,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14185,
+            "line": 14829,
             "column": 1
           },
           "usages": [
@@ -6346,7 +6365,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3991,
+            "line": 3994,
             "column": 1
           },
           "usages": [
@@ -6364,7 +6383,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5510,
+            "line": 5513,
             "column": 1
           },
           "usages": [
@@ -6382,7 +6401,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14952,
+            "line": 15596,
             "column": 1
           },
           "usages": [
@@ -6400,7 +6419,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6684,
+            "line": 6687,
             "column": 1
           },
           "usages": [
@@ -6424,7 +6443,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15942,
+            "line": 16586,
             "column": 1
           },
           "usages": [
@@ -6442,7 +6461,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16444,
+            "line": 17088,
             "column": 1
           },
           "usages": [
@@ -6520,6 +6539,12 @@
               "line": 6,
               "column": 32,
               "expression": "useProjectId(id)"
+            },
+            {
+              "file": "packages/api/src/resources/use-area-measurements.ts",
+              "line": 7,
+              "column": 34,
+              "expression": "useProjectId()"
             },
             {
               "file": "packages/api/src/resources/use-chat-history.ts",
@@ -9601,7 +9626,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1638,
+            "line": 1641,
             "column": 1
           },
           "usages": [
@@ -9619,7 +9644,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 251,
+            "line": 254,
             "column": 1
           },
           "usages": [
@@ -10236,6 +10261,8 @@
       "entrypoint": "packages/features/measurements/src/index.ts",
       "files": [
         "packages/features/measurements/src/index.ts",
+        "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+        "packages/features/measurements/src/scene/area-surface.tsx",
         "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
         "packages/features/measurements/src/scene/distance-segment.tsx",
         "packages/features/measurements/src/scene/measurement-label.tsx"
@@ -10248,12 +10275,36 @@
               "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
               "line": 10,
               "column": 1
+            },
+            {
+              "name": "AreaMeasurementsScene",
+              "file": "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+              "line": 10,
+              "column": 1
             }
           ]
         }
       },
       "actions": [],
       "selectors": [
+        {
+          "name": "useAreaMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-area-measurements.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+              "line": 11,
+              "column": 20,
+              "expression": "useAreaMeasurements()"
+            }
+          ]
+        },
         {
           "name": "useDistanceMeasurements",
           "kind": "api-hook",
@@ -10747,7 +10798,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7047,
+            "line": 7050,
             "column": 1
           },
           "usages": [
@@ -14082,8 +14133,10 @@
       "entrypoint": "packages/render-pipeline/src/index.ts",
       "files": [
         "packages/render-pipeline/src/composite-depth-tested-premultiplied-over.ts",
+        "packages/render-pipeline/src/composite-pre-splat-areas.ts",
         "packages/render-pipeline/src/composite-premultiplied-over.ts",
         "packages/render-pipeline/src/configure-interactive-raycaster-layers.ts",
+        "packages/render-pipeline/src/create-depth-tested-decoration-materials.ts",
         "packages/render-pipeline/src/create-perspective-view-depth-node.ts",
         "packages/render-pipeline/src/create-render-pipeline-events.ts",
         "packages/render-pipeline/src/create-webgl-selection-outline.ts",

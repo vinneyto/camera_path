@@ -16,6 +16,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
     const viewportLists = [
       projectKeys.commentPins(projectId),
       projectKeys.distanceMeasurements(projectId),
+      projectKeys.areaMeasurements(projectId),
     ];
     const sceneQueries = [
       projectKeys.detail(projectId),

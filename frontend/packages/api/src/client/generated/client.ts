@@ -35,6 +35,9 @@ import type {
   ApiKeyIssued,
   ApiKeySummary,
   ApplyCommentSceneDiff,
+  AreaMeasurement,
+  AreaMeasurementCreate,
+  AreaMeasurementUpdate,
   AttemptRequest,
   CameraKeyframe,
   CameraKeyframeCreate,
@@ -7855,6 +7858,647 @@ export const useReplaceAnchorWithAsset = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getReplaceAnchorWithAssetMutationOptions(options), queryClient);
+    }
+
+export type listAreaMeasurementsResponse200 = {
+  data: AreaMeasurement[]
+  status: 200
+}
+
+export type listAreaMeasurementsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listAreaMeasurementsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listAreaMeasurementsResponseSuccess = (listAreaMeasurementsResponse200) & {
+  headers: Headers;
+};
+export type listAreaMeasurementsResponseError = (listAreaMeasurementsResponse404 | listAreaMeasurementsResponse422) & {
+  headers: Headers;
+};
+
+export type listAreaMeasurementsResponse = (listAreaMeasurementsResponseSuccess | listAreaMeasurementsResponseError)
+
+export const getListAreaMeasurementsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/area-measurements`
+}
+
+/**
+ * List saved planar measurements at the current project revision.
+ * @summary List area measurements
+ */
+export const listAreaMeasurements = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listAreaMeasurementsResponse> => {
+
+  return orvalFetch<listAreaMeasurementsResponse>(getListAreaMeasurementsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAreaMeasurementsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/area-measurements`
+    ] as const;
+    }
+
+
+export const getListAreaMeasurementsQueryOptions = <TData = Awaited<ReturnType<typeof listAreaMeasurements>>, TError = ErrorResponse | HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAreaMeasurementsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAreaMeasurements>>> = ({ signal }) => listAreaMeasurements(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAreaMeasurementsQueryResult = NonNullable<Awaited<ReturnType<typeof listAreaMeasurements>>>
+export type ListAreaMeasurementsQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useListAreaMeasurements<TData = Awaited<ReturnType<typeof listAreaMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAreaMeasurements>>,
+          TError,
+          Awaited<ReturnType<typeof listAreaMeasurements>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAreaMeasurements<TData = Awaited<ReturnType<typeof listAreaMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAreaMeasurements>>,
+          TError,
+          Awaited<ReturnType<typeof listAreaMeasurements>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAreaMeasurements<TData = Awaited<ReturnType<typeof listAreaMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List area measurements
+ */
+
+export function useListAreaMeasurements<TData = Awaited<ReturnType<typeof listAreaMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAreaMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAreaMeasurementsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createAreaMeasurementResponse201 = {
+  data: AreaMeasurement
+  status: 201
+}
+
+export type createAreaMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createAreaMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createAreaMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type createAreaMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createAreaMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type createAreaMeasurementResponseSuccess = (createAreaMeasurementResponse201) & {
+  headers: Headers;
+};
+export type createAreaMeasurementResponseError = (createAreaMeasurementResponse401 | createAreaMeasurementResponse404 | createAreaMeasurementResponse409 | createAreaMeasurementResponse422 | createAreaMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type createAreaMeasurementResponse = (createAreaMeasurementResponseSuccess | createAreaMeasurementResponseError)
+
+export const getCreateAreaMeasurementUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/area-measurements`
+}
+
+/**
+ * Save a simple, planar world-space ring and optional tint. Returns the original vertices and server-derived triangles, area and interior anchor.
+ * @summary Create an area measurement
+ */
+export const createAreaMeasurement = async (projectId: string,
+    areaMeasurementCreate: AreaMeasurementCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createAreaMeasurementResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createAreaMeasurementResponse>(getCreateAreaMeasurementUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(areaMeasurementCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateAreaMeasurementMutationKey = () => ['createAreaMeasurement'] as const;
+
+export const getCreateAreaMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAreaMeasurement>>, TError,CreateAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAreaMeasurement>>, TError,CreateAreaMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getCreateAreaMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAreaMeasurement>>, CreateAreaMeasurementMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createAreaMeasurement(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAreaMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof createAreaMeasurement>>>
+    export type CreateAreaMeasurementMutationBody = AreaMeasurementCreate
+    export type CreateAreaMeasurementMutationError = void | ErrorResponse
+    export type CreateAreaMeasurementMutationVariables = {projectId: string;data: AreaMeasurementCreate}
+
+    /**
+ * @summary Create an area measurement
+ */
+export const useCreateAreaMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAreaMeasurement>>, TError,CreateAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAreaMeasurement>>,
+        TError,
+        CreateAreaMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateAreaMeasurementMutationOptions(options), queryClient);
+    }
+
+export type deleteAreaMeasurementResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteAreaMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteAreaMeasurementResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteAreaMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteAreaMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteAreaMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type deleteAreaMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type deleteAreaMeasurementResponseSuccess = (deleteAreaMeasurementResponse204) & {
+  headers: Headers;
+};
+export type deleteAreaMeasurementResponseError = (deleteAreaMeasurementResponse401 | deleteAreaMeasurementResponse403 | deleteAreaMeasurementResponse404 | deleteAreaMeasurementResponse409 | deleteAreaMeasurementResponse422 | deleteAreaMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type deleteAreaMeasurementResponse = (deleteAreaMeasurementResponseSuccess | deleteAreaMeasurementResponseError)
+
+export const getDeleteAreaMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/area-measurements/${measurementId}`
+}
+
+/**
+ * Delete the saved measurement without changing scene objects or camera controls.
+ * @summary Delete an area measurement
+ */
+export const deleteAreaMeasurement = async (projectId: string,
+    measurementId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteAreaMeasurementResponse> => {
+
+  return orvalFetch<deleteAreaMeasurementResponse>(getDeleteAreaMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteAreaMeasurementMutationKey = () => ['deleteAreaMeasurement'] as const;
+
+export const getDeleteAreaMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAreaMeasurement>>, TError,DeleteAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteAreaMeasurement>>, TError,DeleteAreaMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getDeleteAreaMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteAreaMeasurement>>, DeleteAreaMeasurementMutationVariables> = (props) => {
+          const {projectId,measurementId} = props ?? {};
+
+          return  deleteAreaMeasurement(projectId,measurementId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteAreaMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof deleteAreaMeasurement>>>
+
+    export type DeleteAreaMeasurementMutationError = void | ErrorResponse
+    export type DeleteAreaMeasurementMutationVariables = {projectId: string;measurementId: string}
+
+    /**
+ * @summary Delete an area measurement
+ */
+export const useDeleteAreaMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAreaMeasurement>>, TError,DeleteAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteAreaMeasurement>>,
+        TError,
+        DeleteAreaMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteAreaMeasurementMutationOptions(options), queryClient);
+    }
+
+export type getAreaMeasurementResponse200 = {
+  data: AreaMeasurement
+  status: 200
+}
+
+export type getAreaMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getAreaMeasurementResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getAreaMeasurementResponseSuccess = (getAreaMeasurementResponse200) & {
+  headers: Headers;
+};
+export type getAreaMeasurementResponseError = (getAreaMeasurementResponse404 | getAreaMeasurementResponse422) & {
+  headers: Headers;
+};
+
+export type getAreaMeasurementResponse = (getAreaMeasurementResponseSuccess | getAreaMeasurementResponseError)
+
+export const getGetAreaMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/area-measurements/${measurementId}`
+}
+
+/**
+ * Read the saved ordered vertices and server-derived triangles, area and anchor.
+ * @summary Get an area measurement
+ */
+export const getAreaMeasurement = async (projectId: string,
+    measurementId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getAreaMeasurementResponse> => {
+
+  return orvalFetch<getAreaMeasurementResponse>(getGetAreaMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAreaMeasurementQueryKey = (projectId: string,
+    measurementId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/area-measurements/${measurementId}`
+    ] as const;
+    }
+
+
+export const getGetAreaMeasurementQueryOptions = <TData = Awaited<ReturnType<typeof getAreaMeasurement>>, TError = ErrorResponse | HTTPValidationError>(projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAreaMeasurementQueryKey(projectId,measurementId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAreaMeasurement>>> = ({ signal }) => getAreaMeasurement(projectId,measurementId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && measurementId !== null && measurementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAreaMeasurementQueryResult = NonNullable<Awaited<ReturnType<typeof getAreaMeasurement>>>
+export type GetAreaMeasurementQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useGetAreaMeasurement<TData = Awaited<ReturnType<typeof getAreaMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAreaMeasurement>>,
+          TError,
+          Awaited<ReturnType<typeof getAreaMeasurement>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAreaMeasurement<TData = Awaited<ReturnType<typeof getAreaMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAreaMeasurement>>,
+          TError,
+          Awaited<ReturnType<typeof getAreaMeasurement>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAreaMeasurement<TData = Awaited<ReturnType<typeof getAreaMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get an area measurement
+ */
+
+export function useGetAreaMeasurement<TData = Awaited<ReturnType<typeof getAreaMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAreaMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAreaMeasurementQueryOptions(projectId,measurementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type updateAreaMeasurementResponse200 = {
+  data: AreaMeasurement
+  status: 200
+}
+
+export type updateAreaMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateAreaMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type updateAreaMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type updateAreaMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateAreaMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type updateAreaMeasurementResponseSuccess = (updateAreaMeasurementResponse200) & {
+  headers: Headers;
+};
+export type updateAreaMeasurementResponseError = (updateAreaMeasurementResponse401 | updateAreaMeasurementResponse404 | updateAreaMeasurementResponse409 | updateAreaMeasurementResponse422 | updateAreaMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type updateAreaMeasurementResponse = (updateAreaMeasurementResponseSuccess | updateAreaMeasurementResponseError)
+
+export const getUpdateAreaMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/area-measurements/${measurementId}`
+}
+
+/**
+ * Replace the whole ordered ring, change tint, or both, without changing the saved ID. Ring replacement recalculates geometry; null tint restores the default display.
+ * @summary Update an area measurement
+ */
+export const updateAreaMeasurement = async (projectId: string,
+    measurementId: string,
+    areaMeasurementUpdate: AreaMeasurementUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateAreaMeasurementResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateAreaMeasurementResponse>(getUpdateAreaMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(areaMeasurementUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateAreaMeasurementMutationKey = () => ['updateAreaMeasurement'] as const;
+
+export const getUpdateAreaMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAreaMeasurement>>, TError,UpdateAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAreaMeasurement>>, TError,UpdateAreaMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getUpdateAreaMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAreaMeasurement>>, UpdateAreaMeasurementMutationVariables> = (props) => {
+          const {projectId,measurementId,data} = props ?? {};
+
+          return  updateAreaMeasurement(projectId,measurementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAreaMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof updateAreaMeasurement>>>
+    export type UpdateAreaMeasurementMutationBody = AreaMeasurementUpdate
+    export type UpdateAreaMeasurementMutationError = void | ErrorResponse
+    export type UpdateAreaMeasurementMutationVariables = {projectId: string;measurementId: string;data: AreaMeasurementUpdate}
+
+    /**
+ * @summary Update an area measurement
+ */
+export const useUpdateAreaMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAreaMeasurement>>, TError,UpdateAreaMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAreaMeasurement>>,
+        TError,
+        UpdateAreaMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateAreaMeasurementMutationOptions(options), queryClient);
     }
 
 export type deleteAimTimelineResponse204 = {

@@ -15,6 +15,7 @@ from camera_path.persistence.records import CommentPinRecord, ProjectRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
+from camera_path.repositories.area_measurement import AreaMeasurementRepository
 from camera_path.repositories.camera_track import CameraTrackRepository
 from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.repositories.depth_of_field_timeline import DepthOfFieldTimelineRepository
@@ -94,6 +95,7 @@ class ProjectService(ServiceBase):
             ).all()
             await SceneObjectRepository.clear_project(session, project_id)
             await DistanceMeasurementRepository.clear_project(session, project_id)
+            await AreaMeasurementRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
             )

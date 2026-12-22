@@ -20,6 +20,7 @@ export {
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
   RENDER_PIPELINE_SCENE_LAYER,
   RENDER_PIPELINE_DECORATION_LAYER,
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
 } from "./render-pipeline-scene-layers";
 export type {
   RenderPipelineContextValue,
@@ -30,5 +31,6 @@ export type {
 } from "./render-pipeline-types";
 
 export { useOpaqueDepthLines } from "./use-opaque-depth-lines";
+export { createDepthTestedDecorationMaterials } from "./create-depth-tested-decoration-materials";
 export { MeshSelectionOutline } from "./mesh-selection-outline";
 export { registerMeshOutlineDepth } from "./register-mesh-outline-depth";
