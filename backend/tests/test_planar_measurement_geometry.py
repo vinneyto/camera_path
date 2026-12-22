@@ -39,14 +39,17 @@ def _inside_triangle(p, a, b, c):
 
 def _inside_ring(p, ring):
     x, y = p
-    return (
-        sum(
-            (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay)
-            for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1], strict=True)
-        )
-        % 2
-        == 1
-    )
+    inside = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:] + ring[:1], strict=True):
+        if (
+            min(ax, bx) <= x <= max(ax, bx)
+            and min(ay, by) <= y <= max(ay, by)
+            and _det((ax, ay), (bx, by), p) == 0
+        ):
+            return False
+        if (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay):
+            inside = not inside
+    return inside
 
 
 def _triangle_area(a, b, c):
@@ -81,10 +84,6 @@ def _assert_triangulation(
     assert {edge for edge, count in edges.items() if count == 1} == outline
     assert all(count in (1, 2) for count in edges.values())
     assert _inside_ring(anchor_2d, flat_ring)
-    assert any(
-        _inside_triangle(anchor_2d, *(flat_ring[index] for index in triangle))
-        for triangle in result.triangles
-    )
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -213,6 +212,24 @@ def test_rejects_polygon_without_a_representable_interior_anchor():
     ring = _xy_ring([(x, x), (x_next, x), (x_next, x_next), (x, x_next)])
     with pytest.raises(ValueError, match="interior anchor"):
         measure_planar_ring(ring)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("start", range(5))
+def test_rounded_anchor_can_lie_on_internal_diagonal(start, reverse):
+    flat = [(0, 1), (0, 0), (1, 0), (1, 1), (2, 4)]
+    if reverse:
+        flat.reverse()
+    flat = flat[start:] + flat[:start]
+    base = 2**52
+    ring = _xy_ring([(float(base + x), float(base + y)) for x, y in flat])
+
+    # The only representable interior point falls on a triangulation seam
+    # for some input orders, but it never lies on the original outline.
+    result = measure_planar_ring(ring)
+    assert result.anchor == (base + 1, base + 2, 0)
+    anchor_2d = tuple(Fraction(value) - base for value in result.anchor[:2])
+    _assert_triangulation(result, ring, flat, 2.5, anchor_2d=anchor_2d)
 
 
 @pytest.mark.parametrize("reverse", [False, True])

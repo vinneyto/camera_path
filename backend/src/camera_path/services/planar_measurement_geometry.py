@@ -40,8 +40,8 @@ def measure_planar_ring(ring: Sequence[Point3]) -> PlanarMeasurementGeometry:
     order and preserve its winding; vertices are not changed. The unsigned area
     is the sum of the 3D triangle areas in world units squared. The caller applies
     any linear unit scale squared. The world anchor is a centroid of a largest
-    usable triangle whose rounded coordinates still project strictly inside it,
-    checked exactly against the reference plane defined by the input vertices.
+    usable triangle whose rounded coordinates still project strictly inside the
+    original outline, checked exactly in the reference plane.
     Invalid or numerically unresolved geometry raises ``ValueError``. The hard
     vertex cap bounds the all-pairs checks and worst-case cubic ear clipping.
     """
@@ -217,6 +217,28 @@ def _exact_point(point: Point3) -> _Vector3[Fraction]:
     return Fraction(x), Fraction(y), Fraction(z)
 
 
+def _strictly_inside_outline(
+    p: tuple[int, int], denominator: int, outline: Sequence[tuple[int, int]]
+) -> bool:
+    """Test p / denominator against an outline in integer coordinates."""
+    x, y = p
+    inside = False
+    for i, (bx, end_y) in enumerate(outline):
+        ax, start_y = outline[i - 1]
+        ay, by = start_y * denominator, end_y * denominator
+        if not min(ay, by) <= y <= max(ay, by):
+            continue
+        ax, bx = ax * denominator, bx * denominator
+        turn = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+        if turn == 0 and min(ax, bx) <= x <= max(ax, bx):
+            return False
+        # Use a half-open y interval at vertices and the turn sign to tell
+        # which side of p the crossing lies on without dividing.
+        if (ay > y) != (by > y) and (turn > 0) == (by > ay):
+            inside = not inside
+    return inside
+
+
 def _interior_anchor(
     triangles: Sequence[Triangle],
     flat: Sequence[Point2],
@@ -227,19 +249,27 @@ def _interior_anchor(
     exact = [_exact_point(point) for point in points]
     ref = _exact_point(origin)
     first, second = plane_indices
-    normal = _cross(_subtract(exact[first], ref), _subtract(exact[second], ref))
+    u, v = _subtract(exact[first], ref), _subtract(exact[second], ref)
+
+    def project(p: _Vector3[Fraction]) -> tuple[Fraction, Fraction]:
+        offset = _subtract(p, ref)
+        return _dot(offset, u), _dot(offset, v)
+
+    # Dot products with two independent in-plane vectors preserve the
+    # projection's topology without normalizing or rounding the coordinates.
+    projected = [project(p) for p in exact]
+    # All projected coordinates are dyadic. Clear their power-of-two
+    # denominators once so the per-edge checks use only integer arithmetic.
+    scale = max(max(x.denominator, y.denominator) for x, y in projected)
+    outline = [(int(x * scale), int(y * scale)) for x, y in projected]
     ranked = sorted(triangles, key=lambda t: abs(_turn(flat[t[0]], flat[t[1]], flat[t[2]])))
     for i, j, k in reversed(ranked):
         a, b, c = exact[i], exact[j], exact[k]
         x, y, z = (float((av + bv + cv) / 3) for av, bv, cv in zip(a, b, c, strict=True))
         anchor = x, y, z
-        p = _exact_point(anchor)
-        # The normal component of the cross product gives the projected turn
-        # without rounding the projection or introducing a world-unit epsilon.
-        sides = [
-            _dot(normal, _cross(_subtract(end, start), _subtract(p, start)))
-            for start, end in ((a, b), (b, c), (c, a))
-        ]
-        if min(sides) > 0 or max(sides) < 0:
+        px, py = project(_exact_point(anchor))
+        denominator = max(px.denominator, py.denominator)
+        p = int(px * (denominator * scale)), int(py * (denominator * scale))
+        if _strictly_inside_outline(p, denominator, outline):
             return anchor
     raise ValueError("ring has no representable interior anchor at world-coordinate precision")
