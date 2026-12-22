@@ -22,6 +22,8 @@ export interface CommentThreadCreate {
      * @maxItems 4
      */
   file_attachments?: CommentFileUpload[];
+  /** ID of another readable project; no name or URL is accepted. */
+  linked_project_id?: string | null;
   /**
      * @minItems 3
      * @maxItems 3

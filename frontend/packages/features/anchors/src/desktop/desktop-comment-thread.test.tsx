@@ -69,6 +69,82 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 const projectId = "thread-project";
 const root = `/api/v1/projects/${projectId}`;
 const pinsUrl = `${root}/comment-pins`;
+const linkedProjects = [
+  { id: projectId, name: "Current project" },
+  { id: "184a49c9-1547-4e31-bd6f-4ade6460e99d", name: "Reference one" },
+  { id: "d7e8ce39-47f0-47a3-8f25-d03783b0e98f", name: "Reference two" },
+];
+
+function chooseAttachment(name: string) {
+  const trigger = screen.getByRole("button", { name: "Add attachment" });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+it("opens one keyboard-accessible attachment menu without submitting the comment", async () => {
+  const scene = setup();
+  scene.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Attach file" })).toBeNull();
+  const trigger = screen.getByRole("button", { name: "Add attachment" });
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  expect(
+    await screen.findByRole("menuitem", { name: "Screenshot" }),
+  ).toBeTruthy();
+  expect(screen.getByRole("menuitem", { name: "Attach file" })).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Link another project" }),
+  );
+  const picker = await screen.findByRole("dialog", {
+    name: "Link another project",
+  });
+  const first = await within(picker).findByRole("button", {
+    name: "Reference one",
+  });
+  expect(within(picker).queryByText("Current project")).toBeNull();
+  fireEvent.click(first);
+  expect(
+    screen
+      .getByText("Reference one")
+      .closest('[aria-label="Pending project link"]'),
+  ).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  chooseAttachment("Link another project");
+  const cancel = await screen.findByRole("button", { name: "Cancel" });
+  fireEvent.keyDown(cancel, { key: "Escape" });
+  expect(
+    screen.queryByRole("dialog", { name: "Link another project" }),
+  ).toBeNull();
+  expect(
+    within(
+      screen.getByRole("group", { name: "Pending project link" }),
+    ).getByText("Reference one"),
+  ).toBeTruthy();
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference two" }));
+  expect(screen.queryByText("Reference one")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove project link" }));
+  expect(
+    screen.queryByRole("group", { name: "Pending project link" }),
+  ).toBeNull();
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference two" }));
+  expect(scene.writes).toEqual([]);
+  type("See this project");
+  fireEvent.click(send());
+  const link = await screen.findByRole("link", { name: "Reference two" });
+  expect(link.getAttribute("href")).toBe(`/projects/${linkedProjects[2].id}`);
+  expect(scene.writes[0].body).toMatchObject({
+    text: "See this project",
+    linked_project_id: linkedProjects[2].id,
+  });
+  expect(scene.writes[0].body).not.toHaveProperty("linked_project");
+  expect(
+    screen.queryByRole("group", { name: "Pending project link" }),
+  ).toBeNull();
+});
 const pinA: CommentPin = {
   id: "pin-a",
   position: [1, 0, 0],
@@ -310,6 +386,7 @@ function setup({
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
       file_attachments?: CommentFileUpload[];
+      linked_project_id?: string;
       scene_view?: CommentSceneView;
     };
   }[] = [];
@@ -332,6 +409,7 @@ function setup({
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
         reads.push(input);
+        if (input === "/api/v1/projects") return json(linkedProjects);
         if (input === pinsUrl) {
           if (delayedPinRefresh) await delayedPinRefresh;
           return failPinRefresh
@@ -447,11 +525,16 @@ function setup({
             ? json({ ...saved, pin: threads.get(saved.pin.id)!.pin }, 201)
             : json({ code: "not_found", detail: "Comment pin not found" }, 404);
         }
-        const saved = {
+        const saved: CommentThreadMessage = {
           ...message(`msg-${writes.length}`, body.text),
           author_id: identity.userId,
         };
         if (body.scene_view) saved.scene_view = body.scene_view;
+        const linked = linkedProjects.find(
+          ({ id }) => id === body.linked_project_id,
+        );
+        if (linked)
+          saved.linked_project = { project_id: linked.id, name: linked.name };
         if (body.file_attachments) {
           saved.file_attachments = body.file_attachments.map((file, i) => ({
             filename: file.filename,
@@ -843,7 +926,7 @@ async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
       },
     });
     await screen.findByRole("button", { name: "Remove original.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -1136,7 +1219,7 @@ it.each([
       });
       await screen.findByRole("button", { name: "Remove plan.pdf" });
       if (screenshot) {
-        fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+        chooseAttachment("Screenshot");
         await screen.findByLabelText("Annotation canvas");
       }
       test.fail("unsent");
@@ -2338,7 +2421,7 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
   stubScreenshotRaster();
   const test = setup({ capture: true });
   test.create();
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByLabelText("Annotation canvas");
   type("  ");
   expect(send().disabled).toBe(true);
@@ -2365,7 +2448,7 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   const test = setup({ capture: true });
   test.create();
   type("Screenshot with drawing");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   const canvas =
     await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
@@ -2455,7 +2538,7 @@ it("keeps comment text when closing a captured frame and sends nothing", async (
   const test = setup({ capture: true });
   test.create();
   type("Draft stays open");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByLabelText("Annotation canvas");
   expect(send().disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
@@ -2469,7 +2552,7 @@ it("blocks a text-only fallback when the viewport cannot supply a frame", async 
   const test = setup();
   test.create();
   type("Draft with failed capture");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByRole("alert");
   expect(send().disabled).toBe(true);
   fireEvent.submit(send().form!);
@@ -2512,7 +2595,7 @@ it.each(["network", "stale"] as const)(
     test.open(pinA.id);
     await screen.findByText("Editor reply A");
     type("Annotated reply");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -2561,7 +2644,7 @@ it.each(["network", "stale"] as const)(
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
     test.readOnly();
     expect(screen.queryByRole("img", { name: "Scene annotation" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add attachment" })).toBeNull();
   },
 );
 
@@ -2586,7 +2669,7 @@ it.each(["draft", "thread"] as const)(
       await screen.findByText("Editor reply A");
     }
     type("Unsaved annotation");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     const layer = canvas.closest("[data-scene-annotation]")!;
     const edge = layer.querySelector("[data-annotation-edge]")!;
@@ -2617,7 +2700,7 @@ it.each(["saved", "draft"] as const)(
     }
     const selected = test.store.getState().sceneInteraction.selectedTarget;
     type("Keep this draft on the first Escape");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     await screen.findByLabelText("Annotation canvas");
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
@@ -2703,7 +2786,6 @@ it.each([false, true])(
     const gate = Promise.withResolvers<void>();
     const capturedX = 581;
     const rightDockLeft = 438;
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: HTMLElement) {
@@ -2711,7 +2793,7 @@ it.each([false, true])(
           return new DOMRect(12, 12, 350, 560);
         if (this.dataset.commentPanelSide === "right")
           return new DOMRect(rightDockLeft, 12, 350, 560);
-        return originalRect.call(this);
+        return new DOMRect();
       });
     try {
       const test = setup({
@@ -2732,7 +2814,7 @@ it.each([false, true])(
       expect(capturedX).toBeGreaterThan(rightDockLeft + 16);
       expect(capturedX).toBeGreaterThan(362 + 16);
       type("Draft drawing");
-      fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+      chooseAttachment("Screenshot");
       await screen.findByText("Capturing scene…");
       expect(moveRight.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(moveRight);

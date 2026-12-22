@@ -77,6 +77,7 @@ export * from './commentFileUpload';
 export * from './commentPin';
 export * from './commentPinCreate';
 export * from './commentPinUpdate';
+export * from './commentProjectLink';
 export * from './commentSceneDiff';
 export * from './commentSceneDiffReceipt';
 export * from './commentSceneDiffState';

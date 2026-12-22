@@ -6433,7 +6433,7 @@
               "file": "packages/api/src/resources/use-projects-catalog.ts",
               "line": 4,
               "column": 17,
-              "expression": "useListProjects()"
+              "expression": "useListProjects(\n    refreshOnMount\n      ? { query: { staleTime: 0, refetchOnMount: \"always\" } }\n      : undefined,\n  )"
             }
           ]
         },
@@ -6662,10 +6662,13 @@
         "packages/features/anchors/src/comments/annotation-canvas.tsx",
         "packages/features/anchors/src/comments/annotation-marker-overlays.tsx",
         "packages/features/anchors/src/comments/annotation-toolbar.tsx",
+        "packages/features/anchors/src/comments/comment-attachment-menu.tsx",
         "packages/features/anchors/src/comments/comment-file-limits.ts",
         "packages/features/anchors/src/comments/comment-file-original.tsx",
         "packages/features/anchors/src/comments/comment-history.tsx",
         "packages/features/anchors/src/comments/comment-image-lightbox.tsx",
+        "packages/features/anchors/src/comments/comment-project-draft.tsx",
+        "packages/features/anchors/src/comments/comment-project-picker.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
         "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
         "packages/features/anchors/src/comments/comment-submission-review.tsx",
@@ -7450,7 +7453,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 132,
+              "line": 144,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -7462,7 +7465,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-comment-composer.tsx",
-              "line": 58,
+              "line": 68,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -7560,7 +7563,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-history.tsx",
-              "line": 18,
+              "line": 19,
               "column": 22,
               "expression": "useAuth()"
             },
@@ -7668,7 +7671,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 61,
+              "line": 63,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },
@@ -7713,6 +7716,24 @@
               "line": 8,
               "column": 16,
               "expression": "useProjectGenerationJobs(projectId)"
+            }
+          ]
+        },
+        {
+          "name": "useProjectsCatalog",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-projects-catalog.ts",
+            "line": 3,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/anchors/src/comments/comment-project-picker.tsx",
+              "line": 18,
+              "column": 19,
+              "expression": "useProjectsCatalog(true)"
             }
           ]
         },
@@ -8027,6 +8048,12 @@
           "statePaths": [],
           "usages": [
             {
+              "file": "packages/features/anchors/src/comments/comment-project-picker.tsx",
+              "line": 17,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
               "line": 52,
               "column": 21,
@@ -8090,7 +8117,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 64,
+              "line": 66,
               "column": 18,
               "expression": "useSceneReviewActive()"
             },
@@ -8115,7 +8142,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 65,
+              "line": 67,
               "column": 21,
               "expression": "useSceneReviewAvailable()"
             },

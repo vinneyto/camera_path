@@ -12498,7 +12498,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Create a pin, its first message, optional private original files, and optional screenshot atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
@@ -12870,7 +12870,7 @@ export const getGetCommentThreadUrl = (projectId: string,
 }
 
 /**
- * Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.
+ * Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. A project reference is returned only while the target is readable.
  * @summary Read a comment thread
  */
 export const getCommentThread = async (projectId: string,
@@ -13029,7 +13029,7 @@ export const getAppendCommentThreadMessageUrl = (projectId: string,
 }
 
 /**
- * Append a message with optional private original files and an optional screenshot atomically to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
+ * Append a message with optional originals, screenshot and project reference atomically to an active pin. The server derives attribution from the authenticated client. Retry as the same actor with the identical body, client_message_id and original or current If-Match.
  * @summary Append a message to a comment thread
  */
 export const appendCommentThreadMessage = async (projectId: string,

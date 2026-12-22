@@ -277,7 +277,8 @@ async def delete_comment_pin(
     summary="Read a comment thread",
     description="Read the pin (including workflow status) and its private messages in posting "
     "order. "
-    "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown.",
+    "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. "
+    "A project reference is returned only while the target is readable.",
     responses={404: {"description": "Project or pin not found."}},
 )
 @comment_client_authenticated
@@ -442,7 +443,7 @@ async def remove_comment_annotation(
     operation_id="createCommentThread",
     summary="Create a pin with its first thread message",
     description="Create a pin, its first message, optional private original files, and "
-    "optional screenshot atomically. "
+    "optional screenshot and project reference atomically. "
     "Retry the identical body with the same client_message_id and original or current If-Match "
     "to get the stored IDs and current state without a second write.",
     status_code=201,
@@ -464,7 +465,7 @@ async def create_comment_thread(
     "/{pin_id}/thread",
     operation_id="appendCommentThreadMessage",
     summary="Append a message to a comment thread",
-    description="Append a message with optional private original files and an optional screenshot "
+    description="Append a message with optional originals, screenshot and project reference "
     "atomically to an active pin. The server "
     "derives attribution from the authenticated client. Retry as the same actor with the "
     "identical body, client_message_id and original or current If-Match.",

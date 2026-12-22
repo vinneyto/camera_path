@@ -175,7 +175,13 @@ export function MobilePointSheet({
           role="dialog"
           aria-label={name}
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || review || busy || confirmDelete)
+            if (
+              event.key !== "Escape" ||
+              event.defaultPrevented ||
+              review ||
+              busy ||
+              confirmDelete
+            )
               return;
             event.stopPropagation();
             if (drawing || annotation.capturing || annotation.error)
@@ -339,6 +345,7 @@ export function MobilePointSheet({
                 review || mutating || (pinId !== undefined && !thread),
               )}
               hidden={editDraft !== null}
+              menuZIndex={SHEET_Z_INDEX + 1}
             />
           )}
           {canEdit && editDraft !== null && (

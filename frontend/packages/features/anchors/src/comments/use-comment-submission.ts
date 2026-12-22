@@ -283,6 +283,12 @@ export function useCommentSubmission<T extends Target>(
       const revisionConflict =
         error instanceof ApiError &&
         error.payload?.code === "revision_conflict";
+      // The server checks receipts before validating the target. An exact
+      // replay can return an accepted message without its now-unreadable link.
+      const linkUnavailable =
+        error instanceof ApiError &&
+        error.payload?.code === "reference_conflict" &&
+        error.payload.detail === "Linked project is unavailable";
       // For file submissions the wire ETag is fixed, and the backend checks a
       // matching receipt before evaluating staleness. A revision conflict on
       // that exact replay means it did not commit. A fresh explicit send can
@@ -290,9 +296,11 @@ export function useCommentSubmission<T extends Target>(
       if (
         rejected &&
         (!replay ||
+          linkUnavailable ||
           (revisionConflict && submission.body.file_attachments?.length))
       ) {
         track(undefined);
+        if (linkUnavailable) return "project-unavailable";
         if (
           error instanceof ApiError &&
           error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED
@@ -332,6 +340,7 @@ export function useCommentSubmission<T extends Target>(
     text: string,
     annotation?: CommentAnnotationCreate,
     files?: CommentFileUpload[],
+    linkedProjectId?: string,
   ) {
     const previous = current.current;
     if (
@@ -347,6 +356,7 @@ export function useCommentSubmission<T extends Target>(
     if (previous) {
       if (
         !matches(previous, selection, text) ||
+        previous.submission.body.linked_project_id !== linkedProjectId ||
         previous.submission.body.file_attachments !== files
       )
         return "blocked";
@@ -358,6 +368,7 @@ export function useCommentSubmission<T extends Target>(
       stale &&
       matches(stale, selection, text) &&
       stale.submission.body.annotation === annotation &&
+      stale.submission.body.linked_project_id === linkedProjectId &&
       stale.submission.body.file_attachments === files
     ) {
       // New review, same immutable content and UUID. Use a new wrapper so
@@ -373,6 +384,7 @@ export function useCommentSubmission<T extends Target>(
       ...(annotation && { annotation }),
       ...(sceneView && { scene_view: sceneView }),
       ...(files?.length && { file_attachments: files }),
+      ...(linkedProjectId && { linked_project_id: linkedProjectId }),
     };
     const submission: Submission =
       selection.kind === "surface"
@@ -532,11 +544,17 @@ export function useCommentSubmission<T extends Target>(
       attempt?.pending === true && targets(attempt, selection),
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
-    blocks: (selection: T, text: string, files?: CommentFileUpload[]) =>
+    blocks: (
+      selection: T,
+      text: string,
+      files?: CommentFileUpload[],
+      linkedProjectId?: string,
+    ) =>
       review !== undefined ||
       (attempt !== undefined &&
         (attempt.retired === true ||
           !matches(attempt, selection, text) ||
+          attempt.submission.body.linked_project_id !== linkedProjectId ||
           attempt.submission.body.file_attachments !== files)),
   };
 }

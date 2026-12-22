@@ -24,6 +24,7 @@ interface MessageComposerProps {
   onChange: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   content?: ReactNode;
+  inlineActions?: ReactNode;
   actions?: readonly MessageComposerAction[];
   inputRef?: Ref<HTMLTextAreaElement>;
   maxLength?: number;
@@ -41,6 +42,7 @@ export function MessageComposer({
   onChange,
   onSubmit,
   content,
+  inlineActions,
   actions,
   inputRef,
   maxLength,
@@ -82,6 +84,7 @@ export function MessageComposer({
           value={message}
         />
         <div className="flex items-center justify-end gap-1.5 px-1.5 pb-1.5">
+          {inlineActions}
           {actions?.map((action) => (
             <Button
               key={action.id}

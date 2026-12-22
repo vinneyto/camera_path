@@ -16,7 +16,8 @@ export function CommentSubmissionReview({
   onDiscard: () => void;
   disabled?: boolean;
 }) {
-  const { text, file_attachments, annotation } = review.submission.body;
+  const { text, file_attachments, annotation, linked_project_id } =
+    review.submission.body;
   const initial = review.submission.kind === "create";
   const label = initial ? "comment draft" : "reply";
   return (
@@ -37,6 +38,9 @@ export function CommentSubmissionReview({
       <p className="max-h-24 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
         {text}
       </p>
+      {linked_project_id && (
+        <p className="wrap-anywhere">Linked project ID: {linked_project_id}</p>
+      )}
       {file_attachments?.length ? (
         <ul aria-label="Recovered files" className="wrap-anywhere">
           {file_attachments.map(({ filename }, index) => (

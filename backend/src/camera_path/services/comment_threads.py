@@ -14,6 +14,7 @@ from camera_path.persistence.comment_annotations import (
     CommentMessageAttachmentRecord as MessageLink,
 )
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
+from camera_path.persistence.comment_threads import CommentProjectLinkRecord
 from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
@@ -55,6 +56,12 @@ from camera_path.services.comment_pins import (
     scoped_pin,
     to_pin,
 )
+from camera_path.services.comment_project_links import (
+    CommentProjectLink,
+    comment_project_link,
+    readable_comment_project_links,
+    require_linkable_project,
+)
 from camera_path.services.comment_scene_view import CommentSceneView
 from camera_path.services.io import blocking_io
 from camera_path.services.library_storage import LibraryStorageError
@@ -78,6 +85,9 @@ class CommentThreadMessageCreate(BaseModel):
         max_length=MAX_COMMENT_FILES,
         description="Private original raster/PDF files, independent of the optional screenshot. "
         "Maximum 12 MiB combined decoded size. Published only with the message.",
+    )
+    linked_project_id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")] | None = Field(
+        default=None, description="ID of another readable project; no name or URL is accepted."
     )
 
     @model_validator(mode="after")
@@ -108,6 +118,11 @@ class CommentThreadMessage(BaseModel):
     attachments: list[CommentAttachment] = Field(max_length=1)
     file_attachments: list[CommentFileAttachment] = Field(
         default_factory=list, max_length=MAX_COMMENT_FILES, exclude_if=lambda value: not value
+    )
+    linked_project: CommentProjectLink | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The currently readable project reference, omitted if absent or unavailable.",
     )
     annotation: CommentAnnotation | None = None
     scene_view: CommentSceneView | None = Field(
@@ -154,6 +169,7 @@ def to_message(
     message: Message,
     annotation: Attachment | None,
     files: list[CommentFileAttachment],
+    linked_project: CommentProjectLink | None,
 ) -> CommentThreadMessage:
     attachment = to_attachment(annotation) if annotation is not None else None
     return CommentThreadMessage(
@@ -167,6 +183,7 @@ def to_message(
         scene_view=message.scene_view,
         attachments=[attachment] if attachment is not None else [],
         file_attachments=files,
+        linked_project=linked_project,
         annotation=attachment,
     )
 
@@ -177,9 +194,10 @@ def to_submission(
     annotation: Attachment | None,
     text: str,
     files: list[CommentFileAttachment],
+    linked_project: CommentProjectLink | None,
 ) -> CommentThreadSubmission:
     return CommentThreadSubmission(
-        pin=to_pin(pin, text), message=to_message(message, annotation, files)
+        pin=to_pin(pin, text), message=to_message(message, annotation, files, linked_project)
     )
 
 
@@ -211,6 +229,7 @@ class CommentThreads:
     async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
         originals = ready_comment_files()
         original = originals.c
+        links = readable_comment_project_links().subquery()
         async with self.sessions() as session:
             # Keep the thread, pin and revision in one read snapshot.
             rows = (
@@ -222,6 +241,8 @@ class CommentThreads:
                             Message,
                             Attachment,
                             initial_text_projection(),
+                            links.c.project_id,
+                            links.c.name,
                             *descriptor_columns(original),
                         )
                         .outerjoin(
@@ -232,6 +253,7 @@ class CommentThreads:
                         )
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
+                    .outerjoin(links, links.c.message_id == Message.id)
                     .outerjoin(
                         originals,
                         (original.project_id == Pin.project_id)
@@ -251,11 +273,16 @@ class CommentThreads:
         if pin is None:
             raise KeyError(pin_id)
         messages = {}
-        for _, _, message, screenshot, _, *original_metadata in rows:
+        for _, _, message, screenshot, _, target_id, target_name, *original_metadata in rows:
             if message is None:
                 continue
             if message.id not in messages:
-                messages[message.id] = to_message(message, screenshot, [])
+                link = (
+                    CommentProjectLink(project_id=target_id, name=target_name)
+                    if target_id is not None
+                    else None
+                )
+                messages[message.id] = to_message(message, screenshot, [], link)
             if original_metadata[0] is not None:
                 messages[message.id].file_attachments.append(file_descriptor(*original_metadata))
         return CommentThread(pin=to_pin(pin, text), messages=list(messages.values())), revision
@@ -306,7 +333,7 @@ class CommentThreads:
             mode="json", exclude={"annotation", "attachments", "file_attachments"}
         )
         # Omitted and explicit null both use the digest from before these optional fields.
-        for optional in ("scene_object_id", "scene_view"):
+        for optional in ("scene_object_id", "scene_view", "linked_project_id"):
             if fields.get(optional) is None:
                 fields.pop(optional, None)
         annotation = data.screenshot
@@ -428,13 +455,19 @@ class CommentThreads:
                 if saved is None:
                     raise KeyError(receipt.message_id)
                 files = await self.files.for_message(session, project_id, receipt.message_id)
-                return to_submission(*saved, files), current
+                link = await comment_project_link(session, receipt.message_id)
+                return to_submission(*saved, files, link), current
 
             revision = await advance_project_revision(session, project_id, expected)
             if (data.screenshot is not None and staged is None) or (
                 data.file_attachments and originals is None
             ):
                 raise ReferenceConflictError("Attachment submission must be retried in full")
+            link = (
+                await require_linkable_project(session, project_id, data.linked_project_id)
+                if data.linked_project_id is not None
+                else None
+            )
             if isinstance(data, CommentThreadCreate):
                 pin, message = await insert_pin(
                     session,
@@ -463,6 +496,12 @@ class CommentThreads:
                     author_kind="local_agent" if isinstance(actor, ApprovedLocalAgent) else None,
                 )
             owner = None
+            if link is not None:
+                # The FK points to readable metadata; the target row is never modified.
+                await session.flush()  # The message has no ORM relationship to order inserts.
+                session.add(
+                    CommentProjectLinkRecord(message_id=message.id, project_id=link.project_id)
+                )
             if data.scene_view is not None:
                 message.scene_view = data.scene_view.model_dump(mode="json")
             if staged is not None:
@@ -485,4 +524,4 @@ class CommentThreads:
             )
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
         self.events.publish_committed(*events)
-        return to_submission(pin, message, owner, text, files), revision
+        return to_submission(pin, message, owner, text, files, link), revision

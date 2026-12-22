@@ -3,13 +3,16 @@
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import type { CommentProjectLink } from "@camera-path/types/api";
 import {
   MAX_COMMENT_TEXT_LENGTH,
   type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Camera, X } from "lucide-react";
-import { useState, type Ref } from "react";
+import { X } from "lucide-react";
+import { useRef, useState, type Ref } from "react";
+import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
+import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
@@ -25,6 +28,7 @@ export function MobileCommentComposer({
   inputRef,
   blocked,
   hidden,
+  menuZIndex,
 }: {
   selection: MobilePointSelection;
   submission: CommentSubmission<MobilePointSelection>;
@@ -32,17 +36,23 @@ export function MobileCommentComposer({
   inputRef?: Ref<HTMLTextAreaElement>;
   blocked: boolean;
   hidden: boolean;
+  menuZIndex: number;
 }) {
   const { events } = useViewportServices();
   const [message, setMessage] = useState(() =>
     selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
   );
   const [sendError, setSendError] = useState<string>();
+  const [projectLink, setProjectLink] = useState<CommentProjectLink>();
+  const attachmentTrigger = useRef<HTMLButtonElement>(null);
   const { attempt, deletedPin, review } = submission;
   const reviewingThisPin = submission.isReviewTarget(selection);
+  const attachmentsLocked =
+    blocked || submission.ownsAttempt(selection) || reviewingThisPin;
   const files = useCommentFileDraft(
-    blocked || submission.ownsAttempt(selection) || reviewingThisPin,
+    attachmentsLocked,
     () => setSendError(undefined),
+    attachmentTrigger,
   );
   const text = message.trim();
   const canSend =
@@ -67,11 +77,13 @@ export function MobileCommentComposer({
         text,
         attachment,
         files.uploads,
+        projectLink?.project_id,
       );
       if (result === "saved") {
         setMessage((current) => (current.trim() === text ? "" : current));
         annotation.cancel();
         files.clear();
+        setProjectLink(undefined);
       } else if (result in COMMENT_SEND_ERRORS) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
@@ -99,8 +111,12 @@ export function MobileCommentComposer({
       annotation.cancel();
       if (files.uploads === attempt?.submission.body.file_attachments)
         files.clear();
-    } else if (result === "conflict")
-      setSendError(COMMENT_SEND_ERRORS.conflict);
+      if (
+        projectLink?.project_id === attempt?.submission.body.linked_project_id
+      )
+        setProjectLink(undefined);
+    } else if (result === "conflict" || result === "project-unavailable")
+      setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
   async function sendRecoveredComment() {
@@ -111,10 +127,12 @@ export function MobileCommentComposer({
       result === "saved" &&
       body &&
       body.file_attachments === files.uploads &&
+      body.linked_project_id === projectLink?.project_id &&
       text === body.text
     ) {
       setMessage((current) => (current.trim() === body.text ? "" : current));
       files.clear();
+      setProjectLink(undefined);
       annotation.cancel();
     } else if (result && result in COMMENT_SEND_ERRORS) {
       setSendError(
@@ -144,27 +162,34 @@ export function MobileCommentComposer({
             /* Retired draft; preserve the authored input. */
           });
         }}
-        actions={[
-          {
-            id: "annotate",
-            label: "Screenshot",
-            icon: <Camera className="size-4" />,
-            disabled:
-              blocked ||
-              Boolean(
-                attempt ||
-                reviewingThisPin ||
-                annotation.frame ||
-                annotation.capturing,
-              ),
-            preserveFocus: true,
-            onClick: () => {
+        inlineActions={
+          <CommentAttachmentMenu
+            triggerRef={attachmentTrigger}
+            locked={hidden || attachmentsLocked}
+            screenshotDisabled={Boolean(
+              attempt || annotation.frame || annotation.capturing,
+            )}
+            fileDisabled={files.pickerDisabled}
+            onScreenshot={() => {
               events.emit("stopOrbitInertia", undefined);
               void annotation.start();
-            },
-          },
-          files.action,
-          ...(!annotation.frame && (annotation.capturing || annotation.error)
+            }}
+            onScreenshotFocus={() =>
+              attachmentTrigger.current?.form
+                ?.querySelector("textarea")
+                ?.focus({ preventScroll: true })
+            }
+            onFile={files.open}
+            project={projectLink}
+            onProject={(next) => {
+              setSendError(undefined);
+              setProjectLink(next);
+            }}
+            menuZIndex={menuZIndex}
+          />
+        }
+        actions={
+          !annotation.frame && (annotation.capturing || annotation.error)
             ? [
                 {
                   id: "cancel-annotation",
@@ -174,8 +199,8 @@ export function MobileCommentComposer({
                   onClick: annotation.cancel,
                 },
               ]
-            : []),
-        ]}
+            : []
+        }
         content={
           <>
             {first && (
@@ -195,6 +220,17 @@ export function MobileCommentComposer({
               </p>
             )}
             {files.content}
+            {projectLink && (
+              <CommentProjectDraft
+                name={projectLink.name}
+                locked={attachmentsLocked}
+                onRemove={() => {
+                  attachmentTrigger.current?.focus({ preventScroll: true });
+                  setSendError(undefined);
+                  setProjectLink(undefined);
+                }}
+              />
+            )}
             {review && (
               <CommentSubmissionReview
                 review={review}
