@@ -235,6 +235,7 @@ export function SceneModels() {
         boundsSource={presented}
         interactionDisabled={!!review || !!capture}
         canonicalGeometry={canonicalGeometry}
+        occludeCommentPlacement={canPickMobilePoint || canPickDesktopComment}
         transformInteraction={review || capture ? undefined : transform}
         transformEditable={
           canEdit &&

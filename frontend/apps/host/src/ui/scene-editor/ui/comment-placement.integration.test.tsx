@@ -117,7 +117,7 @@ afterEach(() => {
 });
 
 it.each(["touch", "mouse"] as const)(
-  "places a %s comment on the nearest visible object behind the editor grid, with grid-only fallback",
+  "places a %s comment on saved models and grid without clicking through a preview",
   async (pointerType) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(downloadSceneFile).mockResolvedValue(terrainGlb());
@@ -160,7 +160,13 @@ it.each(["touch", "mouse"] as const)(
     const move = vi.fn();
     const onReady = vi.fn();
     const onError = vi.fn();
-    function PlacementScene({ clouds }: { clouds: SceneObject[] }) {
+    function PlacementScene({
+      clouds,
+      previewId,
+    }: {
+      clouds: SceneObject[];
+      previewId?: string;
+    }) {
       useCommentPlacementShortcut(canvas);
       const { activeTool } = useEditorTool();
       const desktopPlacement = !mobile && activeTool === "comment";
@@ -177,6 +183,8 @@ it.each(["touch", "mouse"] as const)(
           />
           <SceneClouds
             clouds={clouds}
+            canonicalGeometry={(id) => id !== previewId}
+            occludeCommentPlacement={mobile || desktopPlacement}
             preview={null}
             placed={null}
             resourceKeyForCloud={() => undefined}
@@ -193,11 +201,11 @@ it.each(["touch", "mouse"] as const)(
         </>
       );
     }
-    async function render(clouds: SceneObject[]) {
+    async function render(clouds: SceneObject[], previewId?: string) {
       await act(async () => {
         root.render(
           <EditorTestHost>
-            <PlacementScene clouds={clouds} />
+            <PlacementScene clouds={clouds} previewId={previewId} />
           </EditorTestHost>,
         );
       });
@@ -281,6 +289,24 @@ it.each(["touch", "mouse"] as const)(
           normal: [0, 1, 0],
         });
       }
+      await place(terrain.id, glb.point);
+      // The grid is not an escape hatch around a preview, even when the grid
+      // itself is closer than both the preview and the saved model.
+      for (const y of [-0.25, -0.75]) {
+        await render([{ ...cube, position: [0, y, 0] }, terrain], cube.id);
+        const [front] = physicalHits();
+        expect(front.point.y).toBeCloseTo(Math.max(y + 0.5, 0));
+        await pointer("pointerdown");
+        if (mobile)
+          await act(async () => vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS));
+        await pointer("pointerup");
+        expect(selectMobile).not.toHaveBeenCalled();
+        expect(selectDesktop).not.toHaveBeenCalled();
+      }
+      // Ineligible objects behind the saved hit, or hidden, must not occlude.
+      await render([cube, terrain], cube.id);
+      await place(terrain.id, glb.point);
+      await render([{ ...cube, visible: false }, terrain], cube.id);
       await place(terrain.id, glb.point);
       await render([cube, { ...terrain, visible: false }]);
       const primitive = physicalHits().find(

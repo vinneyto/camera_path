@@ -11,6 +11,7 @@ import {
 } from "@camera-path/scene-runtime/surface";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { SceneObject } from "@camera-path/types/api";
+import type { ThreeElements } from "@react-three/fiber";
 import { CloudLoadingRing } from "./cloud-loading-ring";
 import { transformSceneObjectBounds } from "./transform-scene-object-bounds";
 
@@ -28,6 +29,10 @@ export interface CloudSceneObjectProps extends Omit<
   hoverable?: boolean;
   selectable?: boolean;
   boundsSource?: object;
+  commentPlacementOccluder?: Pick<
+    ThreeElements["group"],
+    "userData" | "onPointerDown" | "onPointerMove" | "onPointerUp"
+  >;
 }
 
 export function CloudSceneObject({
@@ -41,6 +46,7 @@ export function CloudSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  commentPlacementOccluder,
   resourceKey,
   onReady,
   onLoading,
@@ -79,6 +85,7 @@ export function CloudSceneObject({
   return (
     <>
       <SceneObjectInteractor
+        {...commentPlacementOccluder}
         model={cloud}
         worldMatrix={worldMatrix}
         parentMatrix={parentMatrix}

@@ -8,6 +8,7 @@ import { CloudSceneObject } from "@camera-path/feature-scene-models/scene/cloud-
 import type { PlacementPreview } from "@camera-path/feature-scene-models/scene/use-cloud-placement-interaction";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { SceneObject } from "@camera-path/types/api";
+import type { ThreeEvent } from "@react-three/fiber";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
@@ -17,6 +18,7 @@ interface SceneCloudsProps {
   readOnly?: boolean;
   interactionDisabled?: boolean;
   canonicalGeometry?: (id: string) => boolean;
+  occludeCommentPlacement?: boolean;
   boundsSource?: object;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
@@ -48,6 +50,7 @@ export function SceneClouds({
   readOnly = false,
   interactionDisabled = false,
   canonicalGeometry,
+  occludeCommentPlacement = false,
   boundsSource,
   transformInteraction,
   transformEditable = false,
@@ -103,6 +106,17 @@ export function SceneClouds({
         preview: true,
       });
   }
+  function blockCommentPlacement(event: ThreeEvent<PointerEvent>) {
+    const pointer = event.nativeEvent;
+    if (
+      !pointer.isPrimary ||
+      (pointer.type !== "pointermove" && pointer.button !== 0)
+    )
+      return;
+    event.stopPropagation();
+    const pointerOut = surfaceEvents.onPointerOut;
+    if (typeof pointerOut === "function") pointerOut(event);
+  }
   // A resource keeps one React/R3F owner throughout preview -> saved cloud.
   // Mounting a second primitive for the same object loses R3F pointer registration.
   return entries
@@ -112,10 +126,21 @@ export function SceneClouds({
         resourceKey ?? cloud.id,
         sceneModelSourceKey(cloud),
       ]);
+      const { visible, matrix } = transforms.get(cloud.id)!;
       const live =
         !preview &&
         !interactionDisabled &&
         (canonicalGeometry?.(cloud.id) ?? true);
+      // Register displayed noncanonical geometry in the same R3F hit order
+      // as saved surfaces. It may stop placement but must not emit a hit or
+      // become a target for other tools' raycasts.
+      const occludes =
+        !live &&
+        !preview &&
+        !interactionDisabled &&
+        interactive &&
+        visible &&
+        occludeCommentPlacement;
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -125,7 +150,7 @@ export function SceneClouds({
         <Component
           key={owner}
           cloud={cloud}
-          worldMatrix={transforms.get(cloud.id)!.matrix}
+          worldMatrix={matrix}
           parentMatrix={
             cloud.parent_id
               ? transforms.get(cloud.parent_id)!.matrix
@@ -138,12 +163,26 @@ export function SceneClouds({
           }
           transformInteraction={live ? transformInteraction : undefined}
           transformEditable={live && transformEditable}
-          effectiveVisible={transforms.get(cloud.id)!.visible}
+          effectiveVisible={visible}
           hoverable={live && !readOnly}
           selectable={live && !readOnly}
           boundsSource={boundsSource}
           resourceKey={resourceKey === undefined ? undefined : owner}
-          raycastable={live && transforms.get(cloud.id)!.visible && interactive}
+          raycastable={live && visible && interactive}
+          commentPlacementOccluder={
+            occludes
+              ? {
+                  userData: { commentPlacementOccluder: true },
+                  onPointerDown: blockCommentPlacement,
+                  onPointerMove: surfaceEvents.onSurfacePointerMove
+                    ? blockCommentPlacement
+                    : undefined,
+                  onPointerUp: surfaceEvents.onSurfacePointerUp
+                    ? blockCommentPlacement
+                    : undefined,
+                }
+              : undefined
+          }
           onReady={
             preview ? undefined : (surface) => onReady(cloud.id, surface)
           }

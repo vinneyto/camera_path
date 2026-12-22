@@ -72,6 +72,19 @@ The single comparison group stays centered above it, and on touch above the
 portaled sheet (including when the viewport shrinks). The test checks button
 hit targets and exercises touch taps and desktop keyboard focus.
 
+## Comment placement over a pending preview
+
+```bash
+CP_TEST_PLACEMENT_PREVIEW=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml integration/tests/test_comment_placement_preview_browser.py
+```
+
+The mounted host uses the real desktop modifier/click and emulated touch hold
+with synthetic meshes backed by the disposable API. It checks preview
+continuity, blocked hits (including an occluded saved model), the unchanged
+saved placement ID, and independent HTTP and SQLite readback. Set
+`CP_PLACEMENT_CAPTURE` to a private output directory to capture PNGs instead
+of submitting; that run rejects all browser writes.
+
 ## Reviewed revision boundary
 
 - Pair discovery with the exact canonical scene array and quoted project ETag
