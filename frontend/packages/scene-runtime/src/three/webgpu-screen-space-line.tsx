@@ -2,9 +2,9 @@
 import { useThree } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
-import { Line2NodeMaterial } from "three/webgpu";
 
 import { createWebGpuScreenSpaceLine } from "@camera-path/scene-runtime/three/create-webgpu-screen-space-line";
+import { createWebGpuScreenSpaceLineMaterial } from "@camera-path/scene-runtime/three/create-webgpu-screen-space-line-material";
 import { getLine2RaycastThreshold } from "@camera-path/scene-runtime/three/get-line2-raycast-threshold";
 import { normalizeScreenSpaceLinePoints } from "@camera-path/scene-runtime/three/normalize-screen-space-line-points";
 import type { ScreenSpaceLineProps } from "@camera-path/scene-runtime/three/screen-space-line";
@@ -51,14 +51,12 @@ export function WebGpuScreenSpaceLine({
       return;
     }
 
-    const material = new Line2NodeMaterial({
+    const material = createWebGpuScreenSpaceLineMaterial({
       color,
       depthTest,
       depthWrite,
       linewidth: width,
-      toneMapped: false,
       transparent,
-      worldUnits: false,
     });
     lineRef.current.material = material;
 

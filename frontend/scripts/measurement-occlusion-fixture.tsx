@@ -6,11 +6,12 @@ import {
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
 import { addAfterEffect, Canvas, useThree } from "@react-three/fiber";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
-  LineSegments,
+  DoubleSide,
+  Layers,
   Raycaster,
   Vector2,
   Vector3,
@@ -19,11 +20,30 @@ import {
 import { vec4 } from "three/tsl";
 import { DistanceSegment } from "../packages/features/measurements/src/scene/distance-segment";
 
-const webgpu = location.search === "?webgpu";
-const camera = { position: [0, 0, 6] as const, fov: 60, near: 1, far: 20 };
+const params = new URLSearchParams(location.search);
+const webgpu = params.get("renderer") === "webgpu";
+const dpr = window.devicePixelRatio;
+const cameraHeight = 0.4;
+const camera = {
+  position: [0, cameraHeight, 6] as const,
+  fov: 60,
+  near: 1,
+  far: 20,
+  zoom: Number(params.get("zoom")),
+};
 const sampleXs = [-0.38, -0.07, 0.07, 0.38];
+const decorationLayers = new Layers();
+decorationLayers.set(RENDER_PIPELINE_DECORATION_LAYER);
 
-function FrameProbe({ showDepth }: { showDepth: boolean }) {
+function FrameProbe({
+  showDepth,
+  sampleY,
+  caseKey,
+}: {
+  showDepth: boolean;
+  sampleY: number;
+  caseKey: string;
+}) {
   const { camera: activeCamera, gl, invalidate, raycaster, scene } = useThree();
   const pipeline = useOptionalRenderPipeline();
   const registerEffect = pipeline?.registerEffect;
@@ -43,8 +63,9 @@ function FrameProbe({ showDepth }: { showDepth: boolean }) {
         ),
     );
   }, [registerEffect, showDepth]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const target = Object.assign(window, {
+      measurementCaseReady: caseKey,
       captureMeasurementFrame: () =>
         new Promise((resolve) => {
           const cleanup = registerAfterRender(() => {
@@ -55,7 +76,7 @@ function FrameProbe({ showDepth }: { showDepth: boolean }) {
             const samples = sampleXs.map((x) => {
               // Every line depth uses the same screen projection; measure both
               // plane interior and clear portions away from its silhouette edges.
-              const p = new Vector3(x * 6, 0.45, 0).project(activeCamera);
+              const p = new Vector3(x * 6, sampleY, 0).project(activeCamera);
               pick.setFromCamera(new Vector2(p.x, p.y), activeCamera);
               pick.layers.mask = raycaster.layers.mask;
               const hits = pick
@@ -67,9 +88,15 @@ function FrameProbe({ showDepth }: { showDepth: boolean }) {
                 ? pick.intersectObject(line).length
                 : null;
               const realLineHits: Intersection[] = [];
-              if (line instanceof LineSegments) {
+              if (line) {
+                // Bypass only the instance's no-op, not the geometry's native
+                // hit test (which uses the actual rendered line resolution).
                 pick.params.Line = { threshold: 0.01 };
-                LineSegments.prototype.raycast.call(line, pick, realLineHits);
+                Object.getPrototypeOf(line).raycast.call(
+                  line,
+                  pick,
+                  realLineHits,
+                );
               }
               return {
                 pixel: [
@@ -89,8 +116,18 @@ function FrameProbe({ showDepth }: { showDepth: boolean }) {
     });
     return () => {
       Reflect.deleteProperty(target, "captureMeasurementFrame");
+      Reflect.deleteProperty(target, "measurementCaseReady");
     };
-  }, [activeCamera, gl, invalidate, raycaster, registerAfterRender, scene]);
+  }, [
+    activeCamera,
+    gl,
+    invalidate,
+    raycaster,
+    registerAfterRender,
+    sampleY,
+    scene,
+    caseKey,
+  ]);
   return null;
 }
 
@@ -98,31 +135,55 @@ function Fixture() {
   const [state, setState] = useState<{
     lineZ: number | null;
     showDepth: boolean;
+    showGrid: boolean;
   }>({
     lineZ: null,
     showDepth: false,
+    showGrid: false,
   });
   useEffect(() => {
     const target = Object.assign(window, {
-      setMeasurementCase: (lineZ: number | null, showDepth: boolean) =>
-        flushSync(() => setState({ lineZ, showDepth })),
+      setMeasurementCase: (
+        lineZ: number | null,
+        showDepth: boolean,
+        showGrid: boolean,
+      ) => flushSync(() => setState({ lineZ, showDepth, showGrid })),
     });
     return () => {
       Reflect.deleteProperty(target, "setMeasurementCase");
     };
   }, []);
-  const { lineZ, showDepth } = state;
-  const span = lineZ === null ? 0 : 6 - lineZ;
+  const { lineZ, showDepth, showGrid } = state;
+  const span = 6 - (lineZ ?? 2);
+  const lineY = showGrid ? 0 : cameraHeight + 0.075 * span;
+  const sampleY = cameraHeight + ((lineY - cameraHeight) * 6) / span;
   const content = (
     <>
-      <mesh name="opaque-plane">
+      <mesh name="opaque-plane" position={[0, cameraHeight, 0]}>
         <planeGeometry args={[2.4, 2]} />
         <meshBasicMaterial color="#777777" toneMapped={false} />
       </mesh>
+      {/* Match the reference grid's translucent, depth-writing WebGPU plane. */}
+      {showGrid && (
+        <mesh
+          layers={decorationLayers}
+          rotation={[-Math.PI / 2, 0, 0]}
+          renderOrder={webgpu ? -2 : -3}
+        >
+          <planeGeometry args={[40, 40]} />
+          <meshBasicMaterial
+            color="#777777"
+            opacity={0.09}
+            transparent
+            depthWrite={webgpu}
+            side={DoubleSide}
+          />
+        </mesh>
+      )}
       {lineZ !== null && (
         <DistanceSegment
-          start={[-0.55 * span, 0.075 * span, lineZ]}
-          end={[0.55 * span, 0.075 * span, lineZ]}
+          start={[-0.55 * span, lineY, lineZ]}
+          end={[0.55 * span, lineY, lineZ]}
           tint="#ff2020"
         />
       )}
@@ -139,17 +200,21 @@ function Fixture() {
           />
         </mesh>
       )}
-      <FrameProbe showDepth={showDepth} />
+      <FrameProbe
+        showDepth={showDepth}
+        sampleY={sampleY}
+        caseKey={JSON.stringify([lineZ, showDepth, showGrid])}
+      />
     </>
   );
   return webgpu ? (
-    <RenderPipelineCanvas camera={camera} dpr={1} frameloop="demand">
+    <RenderPipelineCanvas camera={camera} dpr={dpr} frameloop="demand">
       {content}
     </RenderPipelineCanvas>
   ) : (
     <Canvas
       camera={camera}
-      dpr={1}
+      dpr={dpr}
       frameloop="demand"
       onCreated={configureWebGlViewport}
     >

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { forgetProjectRevision } from "@camera-path/api/client/orval-fetch";
+import { RENDER_PIPELINE_DECORATION_LAYER } from "@camera-path/render-pipeline";
 import { featureSlots } from "@host/composition/feature-slots";
 import { Slot, SlotProvider, type FeatureSlots } from "@camera-path/slots";
 import { ResourceScopeProvider } from "@camera-path/store";
@@ -7,17 +8,13 @@ import type { DistanceMeasurement } from "@camera-path/types/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode, type PropsWithChildren } from "react";
-import {
-  LineSegments,
-  LineBasicMaterial,
-  Raycaster,
-  Scene,
-  Vector3,
-} from "three";
+import { Raycaster, Scene, Vector3 } from "three";
+import { Line2 } from "three/addons/lines/Line2.js";
 import { afterEach, expect, it, vi } from "vitest";
 
 const viewport = vi.hoisted(() => ({
   scene: null as Scene | null,
+  gl: {},
   invalidate: vi.fn(),
 }));
 vi.mock("@react-three/fiber", async (original) => ({
@@ -71,8 +68,16 @@ function mount(client: QueryClient, id = projectId) {
 function segment() {
   expect(viewport.scene?.children).toHaveLength(1);
   const [line] = viewport.scene!.children;
-  expect(line).toBeInstanceOf(LineSegments);
-  return line as LineSegments<LineSegments["geometry"], LineBasicMaterial>;
+  expect(line).toBeInstanceOf(Line2);
+  return line as Line2;
+}
+
+function endpoints(line: Line2) {
+  return ["instanceStart", "instanceEnd"].map((name) => {
+    const attribute = line.geometry.getAttribute(name);
+    expect(attribute.count).toBe(1);
+    return new Vector3().fromBufferAttribute(attribute, 0).toArray();
+  });
 }
 
 afterEach(() => {
@@ -101,16 +106,19 @@ it("renders the server value, server anchor and exact endpoints with no editing 
     ),
   ).toBeNull();
   const line = segment();
-  expect(Array.from(line.geometry.getAttribute("position").array)).toEqual([
-    ...saved.start,
-    ...saved.end,
-  ]);
+  expect(endpoints(line)).toEqual([saved.start, saved.end]);
   expect(line.material.color.getHexString()).toBe("ce3377");
+  expect(line.material.linewidth).toBe(3);
+  expect(line.material.worldUnits).toBe(false);
+  expect(line.material.depthTest).toBe(true);
+  expect(line.material.depthWrite).toBe(false);
   const point = new Vector3(1.5, 0, 2);
   const ray = new Raycaster(
     point.clone().add(new Vector3(0, 2, 0)),
     new Vector3(0, -1, 0),
   );
+  ray.layers.set(RENDER_PIPELINE_DECORATION_LAYER);
+  expect(ray.layers.test(line.layers)).toBe(true);
   expect(ray.intersectObject(line)).toEqual([]);
   expect(
     fetch.mock.calls
@@ -153,9 +161,7 @@ it("updates geometry and tint and removes the annotation on refresh or project s
   expect(
     label.closest("[data-world-position]")?.getAttribute("data-world-position"),
   ).toBe("4,5,6");
-  expect(Array.from(segment().geometry.getAttribute("position").array)).toEqual(
-    [...moved.start, ...moved.end],
-  );
+  expect(endpoints(segment())).toEqual([moved.start, moved.end]);
   expect(geometryDisposed).toHaveBeenCalledTimes(1);
   expect(materialDisposed).toHaveBeenCalledTimes(1);
 

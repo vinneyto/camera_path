@@ -2,8 +2,10 @@ import { Line2 } from "three/addons/lines/webgpu/Line2.js";
 
 export type WebGpuScreenSpaceLine = Line2 & { raycastThreshold: number };
 
-export function createWebGpuScreenSpaceLine(): WebGpuScreenSpaceLine {
-  const line = new Line2() as WebGpuScreenSpaceLine;
+export function createWebGpuScreenSpaceLine(
+  ...args: ConstructorParameters<typeof Line2>
+): WebGpuScreenSpaceLine {
+  const line = new Line2(...args) as WebGpuScreenSpaceLine;
   line.raycastThreshold = 0;
   const raycast = line.raycast.bind(line);
 

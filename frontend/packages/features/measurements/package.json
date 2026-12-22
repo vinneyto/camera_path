@@ -8,6 +8,7 @@
   "dependencies": {
     "@camera-path/api": "*",
     "@camera-path/render-pipeline": "*",
+    "@camera-path/scene-runtime": "*",
     "@camera-path/slots": "*",
     "@camera-path/types": "*",
     "@react-three/drei": "^10.7.8",

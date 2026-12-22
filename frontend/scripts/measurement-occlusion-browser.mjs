@@ -14,6 +14,9 @@ assert.ok(
   "Set CP_MEASUREMENT_RENDERER to webgpu or webgl",
 );
 const out = process.env.CP_MEASUREMENT_EVIDENCE;
+const dpr = Number(process.env.CP_MEASUREMENT_DPR ?? 1);
+const zoom = Number(process.env.CP_MEASUREMENT_ZOOM ?? 1);
+assert.ok(dpr >= 1 && dpr <= 2 && zoom >= 1 && zoom <= 1.65);
 if (out) await mkdir(out, { recursive: true });
 const { outputFiles } = await build({
   absWorkingDir: fileURLToPath(new URL("../", import.meta.url)),
@@ -51,7 +54,7 @@ try {
     args,
   });
   const viewport = { width: 720, height: 480 };
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport, deviceScaleFactor: dpr });
   if (renderer === "webgpu") {
     await page.addInitScript(() => {
       const requestAdapter = navigator.gpu.requestAdapter.bind(navigator.gpu);
@@ -83,15 +86,26 @@ try {
     )
       errors.push(message.text());
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/?${renderer}`);
+  await page.goto(
+    `http://127.0.0.1:${server.address().port}/?renderer=${renderer}&zoom=${zoom}`,
+  );
   await page.waitForFunction(
     () => window.setMeasurementCase && window.captureMeasurementFrame,
   );
 
-  const capture = async (label, lineZ, showDepth = false) => {
-    const { image, pixels, samples } = await page.evaluate(
-      async ({ lineZ, showDepth }) => {
-        window.setMeasurementCase(lineZ, showDepth);
+  const capture = async (label, lineZ, showDepth = false, showGrid = false) => {
+    await page.evaluate(
+      ([lineZ, showDepth, showGrid]) => {
+        window.setMeasurementCase(lineZ, showDepth, showGrid);
+      },
+      [lineZ, showDepth, showGrid],
+    );
+    await page.waitForFunction(
+      (key) => window.measurementCaseReady === key,
+      JSON.stringify([lineZ, showDepth, showGrid]),
+    );
+    const { image, pixels, samples, raster } = await page.evaluate(
+      async (dpr) => {
         const { image, samples } = await window.captureMeasurementFrame();
         const bitmap = await createImageBitmap(
           await (await fetch(image)).blob(),
@@ -114,18 +128,37 @@ try {
               data[i] - Math.max(data[i + 1], data[i + 2]),
             );
           }
+          const radius = Math.ceil(5 * dpr);
+          const rows = ctx.getImageData(
+            Math.round(x),
+            Math.round(y) - radius,
+            1,
+            2 * radius + 1,
+          ).data;
+          // Measure the entire cross section, weighting partial pixels by
+          // coverage. Canvas readback returns straight (not premultiplied) RGB.
+          const profile = Array.from({ length: rows.length / 4 }, (_, n) => {
+            const [r, g, b, a] = rows.subarray(n * 4, n * 4 + 4);
+            return (Math.max(0, r - Math.max(g, b)) * a) / 255;
+          });
+          const peak = Math.max(...profile);
           return {
             maxRedChroma,
+            widthDevicePx:
+              peak === 0 ? 0 : profile.reduce((a, b) => a + b) / peak,
+            coloredRows: profile.filter((chroma) => chroma > 35).length,
             center: Array.from(
               ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data,
             ),
           };
         });
+        const raster = [bitmap.width, bitmap.height];
         bitmap.close();
-        return { image, pixels, samples };
+        return { image, pixels, samples, raster };
       },
-      { lineZ, showDepth },
+      dpr,
     );
+    assert.deepEqual(raster, [viewport.width * dpr, viewport.height * dpr]);
     const png = Buffer.from(image.split(",")[1], "base64");
     if (out) await writeFile(join(out, `${renderer}-${label}.png`), png);
     const observation = {
@@ -133,6 +166,7 @@ try {
       lineZ,
       pixels,
       samples,
+      raster,
       sha256: createHash("sha256").update(png).digest("hex"),
     };
     console.log(JSON.stringify(observation));
@@ -151,7 +185,8 @@ try {
       adapter,
       browser: browser.version(),
       viewport,
-      dpr: 1,
+      dpr,
+      zoom,
     }),
   );
   const baseline = await capture("model-only", null);
@@ -159,6 +194,22 @@ try {
   const behind = await capture("line-behind", -2);
   const depthBefore = await capture("depth-model-only", null, true);
   const depthAfter = await capture("depth-line-in-front", 2, true);
+  const gridFront = await capture("grid-line-in-front", 2, false, true);
+  // The line is behind the opaque plane, but the translucent grid is close
+  // enough to contribute a nearer resolved depth at part of the stroke.
+  const gridBehind = await capture("grid-line-behind", -0.08, false, true);
+  const gridDepthBefore = await capture(
+    "depth-grid-model-only",
+    null,
+    true,
+    true,
+  );
+  const gridDepthAfter = await capture(
+    "depth-grid-line-in-front",
+    2,
+    true,
+    true,
+  );
   assert.deepEqual(errors, []);
   const mask = ({ pixels }) =>
     pixels.map(({ maxRedChroma }) => maxRedChroma > 35);
@@ -179,6 +230,12 @@ try {
     mask(behind),
     [true, false, false, true],
     "a behind line is visible only outside the mesh",
+  );
+  assert.ok(
+    behind.pixels.every(
+      ({ widthDevicePx }, i) => !interior[i] || widthDevicePx === 0,
+    ),
+    "the hidden line must not leak red even at its edges",
   );
   const depthCenters = depthBefore.pixels.map(({ center: [r, g, b, a] }) =>
     a !== 255
@@ -201,7 +258,12 @@ try {
     depthBefore.sha256,
     "the foreground decoration never writes shared scene/model depth",
   );
-  for (const { samples } of [front, behind]) {
+  assert.equal(
+    gridDepthAfter.sha256,
+    gridDepthBefore.sha256,
+    "coplanar grid ordering still must not affect shared scene/model depth",
+  );
+  for (const { samples } of [front, behind, gridFront, gridBehind]) {
     assert.deepEqual(
       samples.map(({ hits }) => hits),
       [[], ["opaque-plane"], ["opaque-plane"], []],
@@ -219,8 +281,29 @@ try {
     [true, true, true, true],
     "a foreground line stays visible through the projected mesh interior",
   );
+  assert.deepEqual(mask(gridBehind), [true, false, false, true]);
+  assert.ok(
+    gridBehind.pixels.every(
+      ({ widthDevicePx }, i) => !interior[i] || widthDevicePx === 0,
+    ),
+  );
+  for (const { label, pixels } of [front, gridFront]) {
+    for (const [i, { widthDevicePx, coloredRows }] of pixels.entries()) {
+      // The existing WebGPU compositor compares one resolved depth against
+      // resolved color. Over opaque pixels it can drop a partially covered AA
+      // edge row; the clear samples still measure the full rasterized width.
+      const minDevicePx =
+        3 * dpr - (renderer === "webgpu" && interior[i] ? 1 : 0.45);
+      assert.ok(
+        coloredRows >= 3 * dpr &&
+          widthDevicePx >= minDevicePx &&
+          widthDevicePx / dpr <= 3.45,
+        `${label}: expected ~3 CSS px at DPR ${dpr}, zoom ${zoom}; measured ${widthDevicePx} device px across ${coloredRows} colored rows`,
+      );
+    }
+  }
   console.log(
-    `PASS ${renderer}: opaque occlusion, shared depth isolation and no picking`,
+    `PASS ${renderer}: 3 CSS px, opaque occlusion, shared depth isolation and no picking`,
   );
 } finally {
   await browser?.close();
