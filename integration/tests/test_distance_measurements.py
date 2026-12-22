@@ -104,6 +104,17 @@ def test_distance_measurement_agent_cli_lifecycle(editor):
     assert run("listDistanceMeasurements") == {"data": [], "etag": deleted["etag"]}
     b.request("GET", f"{path}/{measurement_id}", 404, auth=False)
 
+    saved = run("createDistanceMeasurement", "--if-match", deleted["etag"], data=GEOMETRY)
+    reset = run("resetProject", "--if-match", saved["etag"])
+    assert reset["data"]["id"] == project.id
+    assert int(reset["etag"].strip('"')) == int(saved["etag"].strip('"')) + 1
+    assert run("listDistanceMeasurements") == {"data": [], "etag": reset["etag"]}
+    assert run("deleteProject", "--if-match", reset["etag"]) == {
+        "data": None,
+        "etag": reset["etag"],
+    }
+    b.request("GET", project.path, 404, auth=False)
+
 
 def test_distance_measurement_rejections_leave_snapshot_and_revision_unchanged(editor):
     b = editor

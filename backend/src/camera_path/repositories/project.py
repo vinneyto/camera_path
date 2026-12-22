@@ -135,14 +135,24 @@ class ProjectRepository:
             .outerjoin(segments, segments.c.project_id == ProjectRecord.id)
         )
 
-    async def delete(self, project_id: str) -> None:
+    async def delete(self, project_id: str, *, expected_revision: int | None = None) -> None:
         await self.initialize()
         async with self.session_factory.begin() as session:
-            result = await session.execute(
-                delete(ProjectRecord).where(ProjectRecord.id == project_id)
-            )
-            if result.rowcount == 0:
-                raise ProjectNotFoundError(project_id)
+            statement = delete(ProjectRecord).where(ProjectRecord.id == project_id)
+            if expected_revision is not None:
+                statement = statement.where(ProjectRecord.revision == expected_revision)
+            result = await session.execute(statement)
+            if result.rowcount == 1:
+                return
+            if expected_revision is not None:
+                current = await session.scalar(
+                    select(ProjectRecord.revision).where(ProjectRecord.id == project_id)
+                )
+                if current is not None:
+                    raise RevisionConflictError(
+                        f"expected revision {expected_revision}, current revision is {current}"
+                    )
+            raise ProjectNotFoundError(project_id)
 
     async def commit(
         self, draft: Project, expected_revision: int, *, clear_clouds: bool = False

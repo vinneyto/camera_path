@@ -246,11 +246,13 @@ async def update_project(
 )
 @client_authenticated
 async def delete_project(
-    project_id: str, service: ProjectServiceDep, _guard: MutationGuard
+    project_id: str, service: ProjectServiceDep, request: Request, _guard: MutationGuard
 ) -> Response:
-    project = await service.get_project(project_id)
-    await service.delete_project(project_id)
-    return _deleted(project)
+    expected_revision = request.state.project_write_revision
+    await service.delete_project(project_id, expected_revision=expected_revision)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    set_revision_etag(response, expected_revision)
+    return response
 
 
 @router.post(
@@ -266,10 +268,13 @@ async def delete_project(
 async def reset_project(
     project_id: str,
     service: ProjectServiceDep,
+    request: Request,
     response: Response,
     _guard: MutationGuard,
 ) -> ProjectMetadata:
-    project = await service.reset_project(project_id)
+    project = await service.reset_project(
+        project_id, expected_revision=request.state.project_write_revision
+    )
     _with_revision(response, project)
     return _metadata(project)
 
