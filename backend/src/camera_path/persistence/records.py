@@ -391,6 +391,23 @@ class ScenePointRecord(ProjectChildRecord, Base):
     )
 
 
+class DistanceMeasurementRecord(ProjectChildRecord, Base):
+    __tablename__ = "distance_measurements"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    start: Mapped[Vector3] = composite(
+        mapped_column("start_x", Float, nullable=False),
+        mapped_column("start_y", Float, nullable=False),
+        mapped_column("start_z", Float, nullable=False),
+    )
+    end: Mapped[Vector3] = composite(
+        mapped_column("end_x", Float, nullable=False),
+        mapped_column("end_y", Float, nullable=False),
+        mapped_column("end_z", Float, nullable=False),
+    )
+    tint: Mapped[str | None] = mapped_column(Text)
+
+
 class TrajectorySegmentRecord(ProjectChildRecord, Base):
     __tablename__ = "trajectory_segments"
     __table_args__ = (

@@ -4,7 +4,11 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { getListSceneObjectsQueryKey } from "../client/generated/client";
+import {
+  getListDistanceMeasurementsQueryKey,
+  getListSceneObjectsQueryKey,
+  useListDistanceMeasurements,
+} from "../client/generated/client";
 import { forgetProjectRevision } from "../client/orval-fetch";
 import { useCommentThread } from "../resources/use-comment-thread";
 import { projectKeys } from "./project-keys";
@@ -49,6 +53,7 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
     projectKeys.detail(id),
     getListSceneObjectsQueryKey(id),
     projectKeys.commentPins(id),
+    getListDistanceMeasurementsQueryKey(id),
     projectKeys.anchors(id),
     projectKeys.scenePoints(id),
     projectKeys.segments(id),
@@ -94,6 +99,61 @@ it("refreshes scene queries only when a reconnect advances the loaded revision",
   unmount();
   expect(third.readyState).toBe(ProjectEventSource.CLOSED);
   client.clear();
+});
+
+it("catches up a delayed measurement list for only the stream's project", async () => {
+  vi.stubGlobal("EventSource", ProjectEventSource);
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  const id = "measured-project";
+  const other = "unrelated-project";
+  const response = (revision: number) =>
+    Response.json([], { headers: { ETag: `"${revision}"` } });
+  const first = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockImplementation(() => Promise.resolve(response(5)));
+  vi.stubGlobal("fetch", fetch);
+  // Current project metadata does not prove the delayed measurement GET caught up.
+  client.setQueryData(projectKeys.detail(id), {
+    headers: new Headers({ ETag: '"5"' }),
+  });
+  const otherKey = getListDistanceMeasurementsQueryKey(other);
+  client.setQueryData(otherKey, {
+    data: [],
+    headers: new Headers({ ETag: '"2"' }),
+  });
+  const wrapper = ({ children }: PropsWithChildren) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result, unmount } = renderHook(
+    () => {
+      useProjectUpdates(id, true);
+      useListDistanceMeasurements(other);
+      return useListDistanceMeasurements(id);
+    },
+    { wrapper },
+  );
+  try {
+    expect(fetch).toHaveBeenCalledTimes(1);
+    act(() => ProjectEventSource.latest.revision(5));
+    await act(async () => first.resolve(response(4)));
+    await waitFor(() =>
+      expect(result.current.data?.headers.get("ETag")).toBe('"5"'),
+    );
+    act(() => ProjectEventSource.latest.revision(5));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `/api/v1/projects/${id}/distance-measurements`,
+      `/api/v1/projects/${id}/distance-measurements`,
+    ]);
+    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false);
+  } finally {
+    unmount();
+    client.clear();
+    forgetProjectRevision(id);
+  }
 });
 
 it.each([

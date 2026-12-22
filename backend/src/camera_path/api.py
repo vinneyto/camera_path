@@ -25,6 +25,10 @@ from camera_path.repositories import (
     RevisionConflictError,
 )
 from camera_path.repositories.auth import AuthRepository
+from camera_path.repositories.distance_measurement import (
+    DistanceMeasurementNotFoundError,
+    DistanceMeasurementRepository,
+)
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -39,6 +43,7 @@ from camera_path.routers.comment_events import comment_event_router
 from camera_path.routers.comment_pins import router as comment_pin_router
 from camera_path.routers.comment_scene_diff import router as comment_scene_diff_router
 from camera_path.routers.dependencies import PreconditionRequiredError
+from camera_path.routers.distance_measurements import router as distance_measurement_router
 from camera_path.routers.inference import router as inference_router
 from camera_path.routers.jobs import router as jobs_router
 from camera_path.routers.library import router as library_router
@@ -66,6 +71,7 @@ from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
 from camera_path.services.comment_scene_diffs import CommentSceneDiffs
 from camera_path.services.comment_threads import CommentThreads
+from camera_path.services.distance_measurements import DistanceMeasurementService
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
@@ -282,6 +288,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
                 },
             },
             {"name": "Scene objects", "description": "Project scene graph and local transforms."},
+            {"name": "Distance measurements", "description": "Saved world-space distances."},
             {"name": "Profile", "description": "Settings of the current user."},
             {"name": "API keys", "description": "Issue and revoke agent and worker keys."},
         ],
@@ -321,6 +328,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.pass_job_service = pass_job_service
     application.state.library_service = library_service
     application.state.scene_object_service = scene_object_service
+    application.state.distance_measurement_service = DistanceMeasurementService(
+        DistanceMeasurementRepository(project_repository.session_factory)
+    )
     application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
@@ -390,6 +400,15 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         return JSONResponse(
             status_code=422,
             content=_error_content(request, "invalid_geometry", str(error)),
+        )
+
+    @application.exception_handler(DistanceMeasurementNotFoundError)
+    async def measurement_not_found(
+        request: Request, error: DistanceMeasurementNotFoundError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content=_error_content(request, "not_found", str(error)),
         )
 
     @application.exception_handler(RevisionConflictError)
@@ -474,6 +493,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(chat_attachment_router, prefix=API_PREFIX)
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
+    application.include_router(distance_measurement_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
     application.include_router(comment_scene_diff_router, prefix=API_PREFIX)
     application.include_router(

@@ -18,6 +18,7 @@ from camera_path.repositories.anchor import AnchorRepository
 from camera_path.repositories.camera_track import CameraTrackRepository
 from camera_path.repositories.chat_message import ChatMessageRepository
 from camera_path.repositories.depth_of_field_timeline import DepthOfFieldTimelineRepository
+from camera_path.repositories.distance_measurement import DistanceMeasurementRepository
 from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import OrientationTimelineRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
@@ -64,18 +65,23 @@ class ProjectService(ServiceBase):
             record.name = draft.name
         return draft
 
-    async def delete_project(self, project_id: str) -> None:
-        await self.repository.delete(project_id)
+    async def delete_project(
+        self, project_id: str, *, expected_revision: int | None = None
+    ) -> None:
+        await self.repository.delete(project_id, expected_revision=expected_revision)
 
-    async def reset_project(self, project_id: str) -> Project:
+    async def reset_project(
+        self, project_id: str, *, expected_revision: int | None = None
+    ) -> Project:
         current = await self.repository.get(project_id)
+        expected = current.revision if expected_revision is None else expected_revision
         draft = Project(
             id=current.id,
             name=current.name,
             revision=current.revision,
             cover_version=current.cover_version,
         )
-        async with self._transaction(draft, current.revision) as session:
+        async with self._transaction(draft, expected) as session:
             visible_ids = (
                 await session.scalars(
                     select(CommentPinRecord.id)
@@ -87,6 +93,7 @@ class ProjectService(ServiceBase):
                 )
             ).all()
             await SceneObjectRepository.clear_project(session, project_id)
+            await DistanceMeasurementRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
             )

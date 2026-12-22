@@ -26,7 +26,7 @@ same Linux host. Keep the key out of command text, environment variables and log
 Every client operation has a named command matching its OpenAPI `operationId`.
 Run `camera-path-agent operations` for the JSON catalogue, or
 `camera-path-agent COMMAND --help` for a command's arguments. The catalogue
-covers projects, scene objects and points, anchors, trajectories, timelines,
+covers projects, scene objects and points, distance measurements, anchors, trajectories, timelines,
 chat, library assets, jobs and viewer settings. Deletions and project resets
 require a key with explicit permission from the editor. Use the editor's account tools for login, MFA
 and API key management, and a Worker key for the inference protocol.
@@ -58,6 +58,20 @@ or the named timeline commands. Upload commands accept optional metadata from
 `uploadChatAttachment` and `downloadLibraryAsset --asset-id "$ASSET_ID" > asset.ply`. Other commands
 that return bytes include `getChatAttachmentContent`, `getJobImage` and
 `streamJobStatus`.
+
+To author a world-space distance, read the project's current revision with
+`listDistanceMeasurements --project-id "$PROJECT_ID" --with-etag`. Then use:
+
+```sh
+printf '%s\n' '{"start":[1,2,3],"end":[1,5,7]}' |
+  camera-path-agent createDistanceMeasurement --project-id "$PROJECT_ID" \
+    --if-match "$ETAG" --json - --with-etag
+```
+
+Use the returned `id` as `--measurement-id` with `getDistanceMeasurement`,
+`updateDistanceMeasurement`, and `deleteDistanceMeasurement`. Edits take only
+`start`, `end`, and/or `tint`; delete needs the existing destructive grant. The API
+supplies `distance_m` and `midpoint` using nominal world units, not physical calibration.
 
 Private comment thread, workflow and annotation operations are marked `self-issued-local-client`
 in `operations`. They require an active local issuer key; an editor-issued API key cannot use

@@ -1,0 +1,19 @@
+{
+  "name": "@camera-path/feature-measurements",
+  "version": "0.0.0",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@camera-path/api": "*",
+    "@camera-path/render-pipeline": "*",
+    "@camera-path/scene-runtime": "*",
+    "@camera-path/slots": "*",
+    "@camera-path/types": "*",
+    "@react-three/drei": "^10.7.8",
+    "@react-three/fiber": "^9.7.0",
+    "react": "^19.2.8",
+    "three": "^0.185.1"
+  }
+}

@@ -5961,6 +5961,7 @@
         "packages/api/src/resources/use-comment-updates.ts",
         "packages/api/src/resources/use-compiled-trajectory-resource.ts",
         "packages/api/src/resources/use-depth-of-field-timeline.ts",
+        "packages/api/src/resources/use-distance-measurements.ts",
         "packages/api/src/resources/use-job-resource.ts",
         "packages/api/src/resources/use-jobs-catalog.ts",
         "packages/api/src/resources/use-library-asset-resource.ts",
@@ -6021,7 +6022,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8051,
+            "line": 8054,
             "column": 1
           },
           "usages": [
@@ -6045,7 +6046,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12276,
+            "line": 12279,
             "column": 1
           },
           "usages": [
@@ -6063,7 +6064,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16940,
+            "line": 17584,
             "column": 1
           },
           "usages": [
@@ -6087,7 +6088,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8420,
+            "line": 8423,
             "column": 1
           },
           "usages": [
@@ -6111,7 +6112,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4375,
+            "line": 4378,
             "column": 1
           },
           "usages": [
@@ -6129,7 +6130,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5963,
+            "line": 5966,
             "column": 1
           },
           "usages": [
@@ -6147,7 +6148,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9536,
+            "line": 9539,
             "column": 1
           },
           "usages": [
@@ -6171,7 +6172,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9905,
+            "line": 9908,
             "column": 1
           },
           "usages": [
@@ -6195,7 +6196,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7044,
+            "line": 7047,
             "column": 1
           },
           "usages": [
@@ -6213,7 +6214,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14548,
+            "line": 15192,
             "column": 1
           },
           "usages": [
@@ -6237,7 +6238,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16809,
+            "line": 17453,
             "column": 1
           },
           "usages": [
@@ -6261,7 +6262,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7294,
+            "line": 7297,
             "column": 1
           },
           "usages": [
@@ -6285,7 +6286,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10999,
+            "line": 11002,
             "column": 1
           },
           "usages": [
@@ -6309,7 +6310,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11492,
+            "line": 11495,
             "column": 1
           },
           "usages": [
@@ -6322,12 +6323,30 @@
           ]
         },
         {
+          "name": "useListDistanceMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 14185,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-distance-measurements.ts",
+              "line": 7,
+              "column": 10,
+              "expression": "useListDistanceMeasurements(useProjectId())"
+            }
+          ]
+        },
+        {
           "name": "useListJobs",
           "kind": "api-hook",
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3988,
+            "line": 3991,
             "column": 1
           },
           "usages": [
@@ -6345,7 +6364,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5507,
+            "line": 5510,
             "column": 1
           },
           "usages": [
@@ -6363,7 +6382,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14308,
+            "line": 14952,
             "column": 1
           },
           "usages": [
@@ -6381,7 +6400,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6681,
+            "line": 6684,
             "column": 1
           },
           "usages": [
@@ -6405,7 +6424,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15298,
+            "line": 15942,
             "column": 1
           },
           "usages": [
@@ -6423,7 +6442,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15800,
+            "line": 16444,
             "column": 1
           },
           "usages": [
@@ -6537,6 +6556,12 @@
               "line": 5,
               "column": 44,
               "expression": "useProjectId(id)"
+            },
+            {
+              "file": "packages/api/src/resources/use-distance-measurements.ts",
+              "line": 7,
+              "column": 38,
+              "expression": "useProjectId()"
             },
             {
               "file": "packages/api/src/resources/use-lidar-timeline-resource.ts",
@@ -9576,7 +9601,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1635,
+            "line": 1638,
             "column": 1
           },
           "usages": [
@@ -9594,7 +9619,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 248,
+            "line": 251,
             "column": 1
           },
           "usages": [
@@ -10205,6 +10230,51 @@
       ]
     },
     {
+      "name": "@camera-path/feature-measurements",
+      "kind": "feature",
+      "root": "packages/features/measurements",
+      "entrypoint": "packages/features/measurements/src/index.ts",
+      "files": [
+        "packages/features/measurements/src/index.ts",
+        "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+        "packages/features/measurements/src/scene/distance-segment.tsx",
+        "packages/features/measurements/src/scene/measurement-label.tsx"
+      ],
+      "slots": {
+        "project": {
+          "scene": [
+            {
+              "name": "DistanceMeasurementsScene",
+              "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+              "line": 10,
+              "column": 1
+            }
+          ]
+        }
+      },
+      "actions": [],
+      "selectors": [
+        {
+          "name": "useDistanceMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-distance-measurements.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
+              "line": 11,
+              "column": 20,
+              "expression": "useDistanceMeasurements()"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "@camera-path/feature-playback",
       "kind": "feature",
       "root": "packages/features/playback",
@@ -10677,7 +10747,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7044,
+            "line": 7047,
             "column": 1
           },
           "usages": [
@@ -14124,6 +14194,9 @@
         "packages/scene-runtime/src/surface/ui/use-gaussian-rendering-backend.ts",
         "packages/scene-runtime/src/three/center-weighted-autofocus-pattern.ts",
         "packages/scene-runtime/src/three/create-screen-space-line-geometry.ts",
+        "packages/scene-runtime/src/three/create-screen-space-pixel-line.ts",
+        "packages/scene-runtime/src/three/create-webgl-screen-space-pixel-line.ts",
+        "packages/scene-runtime/src/three/create-webgpu-screen-space-line-material.ts",
         "packages/scene-runtime/src/three/create-webgpu-screen-space-line.ts",
         "packages/scene-runtime/src/three/for-each-center-weighted-autofocus-ray.ts",
         "packages/scene-runtime/src/three/get-camera-forward-ndc.ts",

@@ -115,6 +115,9 @@
       "@camera-path/feature-playback/*": ["./packages/features/playback/src/*"],
       "@camera-path/feature-lidar": ["./packages/features/lidar/src/index.ts"],
       "@camera-path/feature-lidar/*": ["./packages/features/lidar/src/*"],
+      "@camera-path/feature-measurements": [
+        "./packages/features/measurements/src/index.ts"
+      ],
       "@camera-path/feature-library": [
         "./packages/features/library/src/index.ts"
       ],

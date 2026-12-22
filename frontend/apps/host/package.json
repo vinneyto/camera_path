@@ -16,6 +16,7 @@
     "@camera-path/feature-identity": "*",
     "@camera-path/feature-library": "*",
     "@camera-path/feature-lidar": "*",
+    "@camera-path/feature-measurements": "*",
     "@camera-path/feature-playback": "*",
     "@camera-path/feature-projects": "*",
     "@camera-path/feature-renderer-preferences": "*",

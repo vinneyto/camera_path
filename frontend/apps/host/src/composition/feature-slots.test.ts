@@ -12,6 +12,7 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "SceneModels",
     "SceneLights",
     "AnchorsScene",
+    "DistanceMeasurementsScene",
     "TrajectoryScene",
     "DepthOfFieldScene",
     "LidarScene",
