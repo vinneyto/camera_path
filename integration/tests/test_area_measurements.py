@@ -99,18 +99,28 @@ def test_area_measurement_agent_cli_lifecycle(editor):
     b.request("GET", f"{path}/{measurement_id}", 404, auth=False)
 
 
-def test_area_vertex_replacement_persists_signed_zero_at_acknowledged_revision(editor):
+@pytest.mark.parametrize(
+    ("first_vertex", "replacement_vertex", "anchor_z"),
+    [
+        pytest.param([0.0, 0, 0], [-0.0, 0, 0], "0.0", id="vertex-sign"),
+        pytest.param([0, 0, 5e-324], [0, 0, -5e-324], "-0.0", id="anchor-sign"),
+    ],
+)
+def test_area_vertex_replacement_persists_signed_zero_at_acknowledged_revision(
+    editor, first_vertex, replacement_vertex, anchor_z
+):
     b = editor
     project = b.project()
     path = project.path + SUFFIX
-    positive_zero_ring = [[0.0, 0, 0], [2, 0, 0], [0, 2, 0]]
-    saved = project.mutate("POST", SUFFIX, 201, json={"vertices": positive_zero_ring})
+    tail = [[2, 0, 0], [0, 2, 0]]
+    saved = project.mutate("POST", SUFFIX, 201, json={"vertices": [first_vertex, *tail]})
     original = saved.json()
-    assert json.dumps(original["vertices"][0][0]) == "0.0"
+    assert json.dumps(original["vertices"][0]) == json.dumps(list(map(float, first_vertex)))
+    assert json.dumps(original["anchor"][2]) == "0.0"
     assert saved.headers["etag"] == '"1"'
     target = f"{path}/{original['id']}"
 
-    replacement = [[-0.0, 0, 0], *positive_zero_ring[1:]]
+    replacement = [replacement_vertex, *tail]
     updated = b.request(
         "PATCH",
         target,
@@ -121,27 +131,59 @@ def test_area_vertex_replacement_persists_signed_zero_at_acknowledged_revision(e
     etag = updated.headers["etag"]
     assert etag == '"2"'
     # Compare serialized floats: ordinary equality cannot distinguish +0.0 from -0.0.
-    expected_ring = json.dumps([[float(value) for value in point] for point in replacement])
-    assert json.dumps(acknowledged["vertices"]) == expected_ring
+    assert json.dumps(acknowledged["vertices"]) == json.dumps(
+        [list(map(float, point)) for point in replacement]
+    )
+    assert json.dumps(acknowledged["anchor"][2]) == anchor_z
     assert acknowledged["tint"] == "#008899"
 
-    def assert_reads_match_receipt():
+    def stored_geometry():
+        with closing(sqlite3.connect(b.directory / "db.sqlite3")) as db:
+            return db.execute(
+                "SELECT vertices, triangles, area_world_sq, anchor "
+                "FROM area_measurements WHERE id = ?",
+                (original["id"],),
+            ).fetchone()
+
+    def read_payloads(revision):
         item = b.request("GET", target, auth=False)
         listed = b.request("GET", path, auth=False)
-        assert item.headers["etag"] == listed.headers["etag"] == etag
-        assert item.content == updated.content
-        assert json.dumps(listed.json()) == json.dumps([acknowledged])
+        assert item.headers["etag"] == listed.headers["etag"] == revision
+        return {"item": item.content, "list": json.dumps(listed.json())}
 
-    assert_reads_match_receipt()
-    with closing(sqlite3.connect(b.directory / "db.sqlite3")) as db:
-        (stored_vertices,) = db.execute(
-            "SELECT vertices FROM area_measurements WHERE id = ?", (original["id"],)
-        ).fetchone()
-        assert json.dumps(json.loads(stored_vertices)) == expected_ring
+    def readback():
+        vertices, triangles, area, anchor = stored_geometry()
+        return {
+            **read_payloads(etag),
+            "SQLite": [json.dumps(json.loads(value)) for value in (vertices, triangles, anchor)]
+            + [area],
+        }
 
+    before_restart = readback()
     b.stop()
     b.start()
-    assert_reads_match_receipt()
+    after_restart = readback()
+    expected = {
+        "item": updated.content,
+        "list": json.dumps([acknowledged]),
+        "SQLite": [json.dumps(acknowledged[key]) for key in ("vertices", "triangles", "anchor")]
+        + [acknowledged["area_m2"]],  # Default conversion is 1 world unit = 1 metre.
+    }
+    assert {"live": before_restart, "restarted": after_restart} == {
+        "live": expected,
+        "restarted": expected,
+    }
+
+    stored_before_tint = stored_geometry()
+    tinted = b.request("PATCH", target, headers={"If-Match": etag}, json={"tint": None})
+    assert tinted.headers["etag"] == '"3"'
+    expected_tinted = {**acknowledged, "tint": None}
+    assert json.dumps(tinted.json()) == json.dumps(expected_tinted)
+    assert read_payloads(tinted.headers["etag"]) == {
+        "item": tinted.content,
+        "list": json.dumps([expected_tinted]),
+    }
+    assert stored_geometry() == stored_before_tint
 
 
 def test_invalid_and_stale_area_writes_preserve_row_and_revision(editor):

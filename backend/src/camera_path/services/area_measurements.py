@@ -146,6 +146,7 @@ class AreaMeasurementService:
                 _set_vertices(record, changes["vertices"])
                 # ORM equality treats -0.0 and 0.0 as equal, but their JSON differs.
                 flag_modified(record, "vertices")
+                flag_modified(record, "anchor")
             if "tint" in changes:
                 record.tint = changes["tint"]
             result = _measurement(record)
