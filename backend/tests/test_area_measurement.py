@@ -53,6 +53,30 @@ def test_create_does_not_accept_derived_or_foreign_fields(field):
         AreaMeasurementCreate.model_validate({"vertices": TILTED, field: None})
 
 
+@pytest.mark.parametrize("value", [2**53 + 1, -(2**53 + 1), 2**1023 + 1, 2**1024, -(2**1024)])
+def test_area_input_rejects_inexact_integer_coordinates(value):
+    with pytest.raises(ValidationError, match="exactly representable in binary64") as raised:
+        AreaMeasurementCreate.model_validate({"vertices": [TILTED[0], [4, 2, value], *TILTED[2:]]})
+    assert raised.value.errors()[0]["loc"] == ("vertices", 1, 2)
+
+
+@pytest.mark.parametrize("value", [2**53 - 1, 2**53, 2**53 + 2, -(2**53 + 2), 2**1023, 0.1])
+def test_area_input_preserves_exact_integers_and_ordinary_floats(value):
+    admitted = AreaMeasurementCreate.model_validate({"vertices": [[value, 2, 3], *TILTED[1:]]})
+    assert isinstance(admitted.vertices[0][0], float)
+    assert admitted.vertices[0][0] == value
+
+
+@pytest.mark.parametrize("value", [True, "1", float("inf"), -float("inf"), float("nan")])
+def test_area_input_still_rejects_non_numeric_and_nonfinite_coordinates(value):
+    with pytest.raises(ValidationError) as raised:
+        AreaMeasurementCreate.model_validate({"vertices": [[value, 2, 3], *TILTED[1:]]})
+    assert raised.value.errors()[0]["loc"] == ("vertices", 0, 0)
+    assert raised.value.errors()[0]["type"] == (
+        "float_type" if isinstance(value, (bool, str)) else "finite_number"
+    )
+
+
 def test_area_schema_describes_bounds_tolerance_and_read_only_fields():
     vertices = AreaMeasurementCreate.model_json_schema()["properties"]["vertices"]
     assert (vertices["minItems"], vertices["maxItems"]) == (3, 128)

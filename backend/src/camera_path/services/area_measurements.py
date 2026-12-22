@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, with_config
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 from camera_path.models import new_id
@@ -16,33 +16,49 @@ from camera_path.services.planar_measurement_geometry import (
 from camera_path.services.revisions import advance_project_revision
 from camera_path.trajectory import GeometryError
 
-Vertices = Annotated[
-    list[WorldPoint],
-    Field(
-        min_length=3,
-        max_length=MAX_PLANAR_RING_VERTICES,
-        description=(
-            "Ordered finite world XYZ vertices of one simple, implicitly closed ring. "
-            "Do not repeat the first vertex. Concavity and either winding are allowed; "
-            "holes, edge touches, intersections and overlap are not allowed. "
-            f"Planarity tolerance is {PLANAR_RELATIVE_TOLERANCE:g} times the ring extent "
-            "(farthest distance from the lexicographically first vertex)."
-        ),
+
+def _admit_area_coordinate(value: object) -> object:
+    # Leave floats and invalid non-integers (including bool) to the existing strict validator.
+    if type(value) is not int:
+        return value
+    try:
+        coordinate = float(value)
+        # Python compares the float to the full integer without rounding the integer again.
+        if coordinate == value:
+            return coordinate
+    except OverflowError:
+        pass
+    raise ValueError("Integer coordinate must be exactly representable in binary64")
+
+
+AreaInputCoordinate = Annotated[Coordinate, BeforeValidator(_admit_area_coordinate)]
+AreaInputPoint = tuple[AreaInputCoordinate, AreaInputCoordinate, AreaInputCoordinate]
+_VERTICES_FIELD = Field(
+    min_length=3,
+    max_length=MAX_PLANAR_RING_VERTICES,
+    description=(
+        "Ordered finite world XYZ vertices of one simple, implicitly closed ring. "
+        "Do not repeat the first vertex. Concavity and either winding are allowed; "
+        "holes, edge touches, intersections and overlap are not allowed. "
+        f"Planarity tolerance is {PLANAR_RELATIVE_TOLERANCE:g} times the ring extent "
+        "(farthest distance from the lexicographically first vertex)."
     ),
-]
+)
+InputVertices = Annotated[list[AreaInputPoint], _VERTICES_FIELD]
+Vertices = Annotated[list[WorldPoint], _VERTICES_FIELD]
 Index = Annotated[int, Field(ge=0, lt=MAX_PLANAR_RING_VERTICES)]
 
 
 class AreaMeasurementCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    vertices: Vertices
+    vertices: InputVertices
     tint: Tint | None = Field(default=None, description="Optional #RRGGBB display tint.")
 
 
 @with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
 class AreaMeasurementUpdate(TypedDict, total=False):
-    vertices: Vertices
+    vertices: InputVertices
     tint: Annotated[Tint | None, Field(description="Use null to clear the display tint.")]
 
 

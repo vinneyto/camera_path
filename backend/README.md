@@ -70,6 +70,9 @@ delete flow and the same project `If-Match`, permissions, and `project-revision`
 Create with `{"vertices":[[1,2,3],[4,2,3],[4,5,7],[1,5,7]]}` for a tilted 15 m² rectangle. The
 optional `tint` is `#RRGGBB` or `null`. Patch the entire `vertices` ring, the `tint` (null clears
 it), or both. The server assigns a stable `id` and preserves the exact vertex coordinates and order.
+Coordinates use finite binary64 numbers. JSON integer tokens must be exactly representable in
+binary64; otherwise the write returns `422` with the offending coordinate. Decimal and exponent
+tokens retain normal binary64 parsing.
 
 Submit 3–128 distinct, finite world XYZ vertices in boundary order. The ring is implicitly closed;
 do not repeat the first vertex. Either winding and concavity are allowed, but holes, overlaps,

@@ -158,6 +158,43 @@ def test_invalid_and_stale_area_writes_preserve_row_and_revision(editor):
     assert project.get().headers["etag"] == etag
 
 
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+def test_inexact_integer_area_write_preserves_last_good_ring_and_revision(editor, method):
+    b = editor
+    project = b.project()
+    path = project.path + SUFFIX
+    left, right = 9007199254740992, 9007199254740996
+    exact = [[left, 0, 0], [right, 0, 0], [right, 4, 0], [left, 4, 0]]
+    saved = project.mutate("POST", SUFFIX, 201, json={"vertices": exact})
+    assert saved.json()["vertices"] == exact and saved.json()["area_m2"] == 16
+    item_suffix = f"{SUFFIX}/{saved.json()['id']}"
+    target = project.path + item_suffix
+    if method == "PATCH":
+        exact = [[left, 0, 0], [right, 0, 0], [right, 2.5, 0], [left, 2.5, 0]]
+        saved = project.mutate("PATCH", item_suffix, json={"vertices": exact})
+        assert saved.json()["vertices"] == exact and saved.json()["area_m2"] == 10
+    etag = saved.headers["etag"]
+
+    # This width-3 ring previously rounded to width 4 before geometry validation.
+    inexact = [[left + 1, 0, 0], [right, 0, 0], [right, 4, 0], [left + 1, 4, 0]]
+    payload = {"vertices": inexact, "tint": "#008899"}
+    rejected = b.request(
+        method, path if method == "POST" else target, 422, headers={"If-Match": etag}, json=payload
+    ).json()
+    assert rejected["code"] == "validation_error"
+    fields = rejected["field_errors"]
+    assert [field["location"] for field in fields] == [
+        ["body", "vertices", 0, 0],
+        ["body", "vertices", 3, 0],
+    ]
+    assert all("exactly representable in binary64" in field["message"] for field in fields)
+
+    for url, expected in ((target, saved.json()), (path, [saved.json()])):
+        read = b.request("GET", url, auth=False)
+        assert read.json() == expected and read.headers["etag"] == etag
+    assert project.get().headers["etag"] == etag
+
+
 def test_area_permission_and_project_scope_with_atomic_reset_and_cascade(editor):
     b = editor
     project, other = b.project(), b.project()
