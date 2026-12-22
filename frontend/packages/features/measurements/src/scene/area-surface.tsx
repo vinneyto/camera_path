@@ -1,0 +1,72 @@
+"use client";
+
+import {
+  createDepthTestedDecorationMaterials,
+  RENDER_PIPELINE_DECORATION_LAYER,
+  useOptionalRenderPipeline,
+} from "@camera-path/render-pipeline";
+import type { AreaMeasurement } from "@camera-path/types/api";
+import { useThree } from "@react-three/fiber";
+import { useEffect } from "react";
+import {
+  BufferGeometry,
+  Float32BufferAttribute,
+  LineSegments,
+  Mesh,
+} from "three";
+
+type AreaSurfaceProps = Pick<AreaMeasurement, "vertices" | "triangles"> & {
+  tint: string;
+};
+
+export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
+  const scene = useThree((state) => state.scene);
+  const invalidate = useThree((state) => state.invalidate);
+  const getOpaqueViewDepth = useOptionalRenderPipeline()?.getOpaqueViewDepth;
+
+  useEffect(() => {
+    const positions = vertices.flat();
+    const fillGeometry = new BufferGeometry();
+    fillGeometry.setAttribute(
+      "position",
+      new Float32BufferAttribute(positions, 3),
+    );
+    fillGeometry.setIndex(triangles.flat());
+    const outlineGeometry = new BufferGeometry();
+    outlineGeometry.setAttribute(
+      "position",
+      new Float32BufferAttribute(positions, 3),
+    );
+    outlineGeometry.setIndex(
+      vertices.flatMap((_, i) => [i, (i + 1) % vertices.length]),
+    );
+
+    const materials = createDepthTestedDecorationMaterials(
+      { color: tint, fillOpacity: 0.24, outlineOpacity: 0.82 },
+      getOpaqueViewDepth,
+    );
+    const fill = new Mesh(fillGeometry, materials.fill);
+    fill.name = "area-measurement-fill";
+    const outline = new LineSegments(outlineGeometry, materials.outline);
+    outline.name = "area-measurement-outline";
+    outline.renderOrder = 1;
+
+    for (const object of [fill, outline]) {
+      object.layers.set(RENDER_PIPELINE_DECORATION_LAYER);
+      object.raycast = () => undefined;
+    }
+    scene.add(fill, outline);
+    invalidate();
+
+    return () => {
+      scene.remove(fill, outline);
+      fillGeometry.dispose();
+      outlineGeometry.dispose();
+      materials.fill.dispose();
+      materials.outline.dispose();
+      invalidate();
+    };
+  }, [getOpaqueViewDepth, invalidate, scene, tint, triangles, vertices]);
+
+  return null;
+}

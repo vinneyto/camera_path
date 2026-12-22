@@ -45,16 +45,14 @@ const saved: DistanceMeasurement = {
 
 function mount(client: QueryClient, id = projectId) {
   const features: readonly FeatureSlots[] = featureSlots;
-  const measurement = features.filter((feature) =>
-    feature.project?.scene?.some(
-      ({ name }) => name === "DistanceMeasurementsScene",
-    ),
-  );
+  const distanceScene = features
+    .flatMap((feature) => feature.project?.scene ?? [])
+    .filter(({ name }) => name === "DistanceMeasurementsScene");
   return (
     <StrictMode>
       <QueryClientProvider client={client}>
         <ResourceScopeProvider projectId={id}>
-          <SlotProvider features={measurement}>
+          <SlotProvider features={[{ project: { scene: distanceScene } }]}>
             <Slot name="project.scene" />
             <Slot name="project.toolbar" />
             <Slot name="project.sceneOverlay" />

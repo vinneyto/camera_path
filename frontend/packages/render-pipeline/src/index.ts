@@ -30,5 +30,6 @@ export type {
 } from "./render-pipeline-types";
 
 export { useOpaqueDepthLines } from "./use-opaque-depth-lines";
+export { createDepthTestedDecorationMaterials } from "./create-depth-tested-decoration-materials";
 export { MeshSelectionOutline } from "./mesh-selection-outline";
 export { registerMeshOutlineDepth } from "./register-mesh-outline-depth";

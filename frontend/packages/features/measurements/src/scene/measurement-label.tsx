@@ -19,6 +19,9 @@ export function MeasurementLabel({
   unit,
   tint,
 }: MeasurementLabelProps) {
+  // Hide floating-point noise from the server's triangle area sum in the label
+  // only. Keep the saved scalar and distance label formatting unchanged.
+  const displayValue = unit === "m²" ? Number(value.toPrecision(15)) : value;
   return (
     <Html
       position={anchor}
@@ -30,7 +33,7 @@ export function MeasurementLabel({
         className="pointer-events-none absolute bottom-1.5 left-0 -translate-x-1/2 select-none whitespace-nowrap rounded-md border bg-slate-950/95 px-2 py-1 text-xs leading-none font-semibold text-white tabular-nums shadow-sm"
         style={{ borderColor: tint }}
       >
-        {`${value} ${unit}`}
+        {`${displayValue} ${unit}`}
       </span>
     </Html>
   );

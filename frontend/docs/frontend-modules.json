@@ -5955,6 +5955,7 @@
         "packages/api/src/resources/subscribe-to-comment-events.ts",
         "packages/api/src/resources/use-aim-timeline.ts",
         "packages/api/src/resources/use-anchors.ts",
+        "packages/api/src/resources/use-area-measurements.ts",
         "packages/api/src/resources/use-chat-history.ts",
         "packages/api/src/resources/use-comment-pins.ts",
         "packages/api/src/resources/use-comment-thread.ts",
@@ -6281,6 +6282,24 @@
           ]
         },
         {
+          "name": "useListAreaMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/client/generated/client.ts",
+            "line": 7942,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/api/src/resources/use-area-measurements.ts",
+              "line": 7,
+              "column": 10,
+              "expression": "useListAreaMeasurements(useProjectId())"
+            }
+          ]
+        },
+        {
           "name": "useListChatMessages",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -6520,6 +6539,12 @@
               "line": 6,
               "column": 32,
               "expression": "useProjectId(id)"
+            },
+            {
+              "file": "packages/api/src/resources/use-area-measurements.ts",
+              "line": 7,
+              "column": 34,
+              "expression": "useProjectId()"
             },
             {
               "file": "packages/api/src/resources/use-chat-history.ts",
@@ -10236,6 +10261,8 @@
       "entrypoint": "packages/features/measurements/src/index.ts",
       "files": [
         "packages/features/measurements/src/index.ts",
+        "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+        "packages/features/measurements/src/scene/area-surface.tsx",
         "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
         "packages/features/measurements/src/scene/distance-segment.tsx",
         "packages/features/measurements/src/scene/measurement-label.tsx"
@@ -10248,12 +10275,36 @@
               "file": "packages/features/measurements/src/scene/distance-measurements-scene.tsx",
               "line": 10,
               "column": 1
+            },
+            {
+              "name": "AreaMeasurementsScene",
+              "file": "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+              "line": 10,
+              "column": 1
             }
           ]
         }
       },
       "actions": [],
       "selectors": [
+        {
+          "name": "useAreaMeasurements",
+          "kind": "api-hook",
+          "package": "@camera-path/api",
+          "definition": {
+            "file": "packages/api/src/resources/use-area-measurements.ts",
+            "line": 6,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/features/measurements/src/scene/area-measurements-scene.tsx",
+              "line": 11,
+              "column": 20,
+              "expression": "useAreaMeasurements()"
+            }
+          ]
+        },
         {
           "name": "useDistanceMeasurements",
           "kind": "api-hook",
@@ -14084,6 +14135,7 @@
         "packages/render-pipeline/src/composite-depth-tested-premultiplied-over.ts",
         "packages/render-pipeline/src/composite-premultiplied-over.ts",
         "packages/render-pipeline/src/configure-interactive-raycaster-layers.ts",
+        "packages/render-pipeline/src/create-depth-tested-decoration-materials.ts",
         "packages/render-pipeline/src/create-perspective-view-depth-node.ts",
         "packages/render-pipeline/src/create-render-pipeline-events.ts",
         "packages/render-pipeline/src/create-webgl-selection-outline.ts",
