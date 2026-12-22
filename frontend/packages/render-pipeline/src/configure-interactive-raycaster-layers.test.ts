@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { WIDGET_PICK_LAYER } from "./scene-interaction-layers";
 import { configureInteractiveRaycasterLayers } from "./configure-interactive-raycaster-layers";
 import {
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
   RENDER_PIPELINE_OVERLAY_LAYER,
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
   RENDER_PIPELINE_SCENE_LAYER,
@@ -25,6 +26,7 @@ test("enables scene and overlay picking without enabling debug layers", () => {
   for (const layer of [
     2,
     RENDER_PIPELINE_DECORATION_LAYER,
+    RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
     WIDGET_PICK_LAYER,
   ]) {
     object.layers.set(layer);

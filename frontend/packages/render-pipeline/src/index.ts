@@ -20,6 +20,7 @@ export {
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
   RENDER_PIPELINE_SCENE_LAYER,
   RENDER_PIPELINE_DECORATION_LAYER,
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
 } from "./render-pipeline-scene-layers";
 export type {
   RenderPipelineContextValue,

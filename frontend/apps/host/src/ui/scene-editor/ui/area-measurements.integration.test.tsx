@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { featureSlots } from "@host/composition/feature-slots";
-import { RENDER_PIPELINE_DECORATION_LAYER } from "@camera-path/render-pipeline";
+import {
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
+  RENDER_PIPELINE_DECORATION_LAYER,
+  type RenderPipelineContextValue,
+} from "@camera-path/render-pipeline";
 import { Slot, SlotProvider, type FeatureSlots } from "@camera-path/slots";
 import { ResourceScopeProvider } from "@camera-path/store";
 import type { AreaMeasurement } from "@camera-path/types/api";
@@ -18,11 +22,20 @@ import {
   type LineBasicMaterial,
   type MeshBasicMaterial,
 } from "three";
+import { float } from "three/tsl";
 import { afterEach, expect, it, vi } from "vitest";
 
 const viewport = vi.hoisted(() => ({
   scene: null as Scene | null,
   invalidate: vi.fn(),
+  pipeline: null as Pick<
+    RenderPipelineContextValue,
+    "enableAreaMeasurements" | "getOpaqueViewDepth"
+  > | null,
+}));
+vi.mock("@camera-path/render-pipeline", async (original) => ({
+  ...(await original<typeof import("@camera-path/render-pipeline")>()),
+  useOptionalRenderPipeline: () => viewport.pipeline,
 }));
 vi.mock("@react-three/fiber", async (original) => ({
   ...(await original<typeof import("@react-three/fiber")>()),
@@ -82,6 +95,7 @@ function mount(client: QueryClient, id = projectId) {
 
 afterEach(() => {
   cleanup();
+  viewport.pipeline = null;
   vi.unstubAllGlobals();
 });
 
@@ -188,6 +202,47 @@ it("keeps a translated unit square intact in world space", async () => {
       );
       expect(worldVertices).toEqual(translated.vertices);
     }
+  } finally {
+    client.clear();
+  }
+});
+
+it("keeps the WebGPU area pass active only while its non-pickable areas are mounted", async () => {
+  const scene = new Scene();
+  viewport.scene = scene;
+  let active = 0;
+  viewport.pipeline = {
+    enableAreaMeasurements: () => {
+      active++;
+      return () => {
+        active--;
+      };
+    },
+    getOpaqueViewDepth: () => float(100),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      Response.json(
+        url === listKey(projectId)[0]
+          ? [saved, { ...saved, id: "area-2" }]
+          : [],
+      ),
+    ),
+  );
+  const client = new QueryClient();
+  try {
+    const view = render(mount(client));
+    await screen.findAllByText("12.3456789012345 m²");
+    expect(active).toBe(2);
+    expect(scene.children).toHaveLength(4);
+    const layer = 1 << RENDER_PIPELINE_AREA_MEASUREMENT_LAYER;
+    expect(scene.children.every((object) => object.layers.mask === layer)).toBe(
+      true,
+    );
+    view.unmount();
+    expect(active).toBe(0);
+    expect(scene.children).toEqual([]);
   } finally {
     client.clear();
   }

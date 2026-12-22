@@ -2,6 +2,7 @@
 
 import {
   createDepthTestedDecorationMaterials,
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
   RENDER_PIPELINE_DECORATION_LAYER,
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
@@ -22,7 +23,13 @@ type AreaSurfaceProps = Pick<AreaMeasurement, "vertices" | "triangles"> & {
 export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
-  const getOpaqueViewDepth = useOptionalRenderPipeline()?.getOpaqueViewDepth;
+  const pipeline = useOptionalRenderPipeline();
+  const getOpaqueViewDepth = pipeline?.getOpaqueViewDepth;
+  const enableAreaMeasurements = pipeline?.enableAreaMeasurements;
+  const layer = pipeline
+    ? RENDER_PIPELINE_AREA_MEASUREMENT_LAYER
+    : RENDER_PIPELINE_DECORATION_LAYER;
+  useEffect(() => enableAreaMeasurements?.(), [enableAreaMeasurements]);
 
   useEffect(() => {
     const origin = vertices[0];
@@ -58,7 +65,7 @@ export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
 
     for (const object of [fill, outline]) {
       object.position.set(...origin);
-      object.layers.set(RENDER_PIPELINE_DECORATION_LAYER);
+      object.layers.set(layer);
       object.raycast = () => undefined;
     }
     scene.add(fill, outline);
@@ -72,7 +79,7 @@ export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
       materials.outline.dispose();
       invalidate();
     };
-  }, [getOpaqueViewDepth, invalidate, scene, tint, triangles, vertices]);
+  }, [getOpaqueViewDepth, invalidate, layer, scene, tint, triangles, vertices]);
 
   return null;
 }

@@ -20,6 +20,7 @@ import {
 } from "three/webgpu";
 
 import { compositeDepthTestedPremultipliedOver } from "./composite-depth-tested-premultiplied-over";
+import { compositePreSplatAreas } from "./composite-pre-splat-areas";
 import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
 import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
@@ -28,6 +29,7 @@ import {
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
   RENDER_PIPELINE_SCENE_LAYER,
   RENDER_PIPELINE_DECORATION_LAYER,
+  RENDER_PIPELINE_AREA_MEASUREMENT_LAYER,
 } from "./render-pipeline-scene-layers";
 import type {
   RenderPipelineContextValue,
@@ -39,6 +41,7 @@ import type {
 } from "./render-pipeline-types";
 
 interface PipelineResources {
+  areaMeasurements: ReturnType<typeof scenePass>;
   background: ReturnType<typeof scenePass>;
   backgroundScene: Scene;
   opaque: ReturnType<typeof scenePass>;
@@ -66,6 +69,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
   }, []);
   const nextSequenceRef = useRef(0);
   const resourcesRef = useRef<PipelineResources | null>(null);
+  const areaMeasurementCount = useRef(0);
   const selectionOutlineCount = useRef(0);
   const enableSelectionOutline = useCallback(() => {
     selectionOutlineCount.current++;
@@ -95,12 +99,19 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       (left, right) =>
         left.order - right.order || left.sequence - right.sequence,
     );
-    let output: Node<"vec4"> = compositeDepthTestedPremultipliedOver(
-      resources.opaque,
-      resources.preSplatTransparent,
-      resources.opaque.getViewZNode(),
-      resources.preSplatTransparent.getViewZNode(),
-    );
+    let output: Node<"vec4"> =
+      areaMeasurementCount.current > 0
+        ? compositePreSplatAreas(
+            resources.opaque,
+            resources.preSplatTransparent,
+            resources.areaMeasurements,
+          )
+        : compositeDepthTestedPremultipliedOver(
+            resources.opaque,
+            resources.preSplatTransparent,
+            resources.opaque.getViewZNode(),
+            resources.preSplatTransparent.getViewZNode(),
+          );
     // Keep selection changes out of graph rebuilds and composite under splats.
     output = compositePremultipliedOver(
       output,
@@ -142,6 +153,14 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     );
     resources.pipeline.needsUpdate = true;
   }, []);
+
+  const enableAreaMeasurements = useCallback(() => {
+    // Keep the extra pass out of the render graph when no area is mounted.
+    if (++areaMeasurementCount.current === 1) rebuildOutput();
+    return () => {
+      if (--areaMeasurementCount.current === 0) rebuildOutput();
+    };
+  }, [rebuildOutput]);
 
   const registerBackground = useCallback(
     (texture: Texture) => {
@@ -217,6 +236,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
 
   const value: RenderPipelineContextValue = {
     camera,
+    enableAreaMeasurements,
     enableSelectionOutline,
     setSelectionOutlineColor,
     registerBackground,
@@ -235,6 +255,8 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     const preSplatLayers = new Layers();
     preSplatLayers.set(RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER);
     preSplatLayers.enable(RENDER_PIPELINE_DECORATION_LAYER);
+    const areaLayers = new Layers();
+    areaLayers.set(RENDER_PIPELINE_AREA_MEASUREMENT_LAYER);
 
     const opaque = scenePass(scene, camera);
     opaque.opaque = true;
@@ -245,6 +267,11 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     preSplatTransparent.opaque = false;
     preSplatTransparent.transparent = true;
     preSplatTransparent.setLayers(preSplatLayers);
+
+    const areaMeasurements = scenePass(scene, camera);
+    areaMeasurements.opaque = false;
+    areaMeasurements.transparent = true;
+    areaMeasurements.setLayers(areaLayers);
 
     const transparent = scenePass(scene, camera);
     transparent.opaque = false;
@@ -267,6 +294,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     if (outlineColor.current !== null)
       selectionOutline.setColor(outlineColor.current);
     resourcesRef.current = {
+      areaMeasurements,
       background,
       backgroundScene,
       opaque,
@@ -284,6 +312,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       background.dispose();
       opaque.dispose();
       preSplatTransparent.dispose();
+      areaMeasurements.dispose();
       transparent.dispose();
       overlay.dispose();
     };

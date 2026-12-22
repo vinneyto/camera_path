@@ -14133,6 +14133,7 @@
       "entrypoint": "packages/render-pipeline/src/index.ts",
       "files": [
         "packages/render-pipeline/src/composite-depth-tested-premultiplied-over.ts",
+        "packages/render-pipeline/src/composite-pre-splat-areas.ts",
         "packages/render-pipeline/src/composite-premultiplied-over.ts",
         "packages/render-pipeline/src/configure-interactive-raycaster-layers.ts",
         "packages/render-pipeline/src/create-depth-tested-decoration-materials.ts",
