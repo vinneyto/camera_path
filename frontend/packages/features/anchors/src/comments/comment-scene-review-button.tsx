@@ -103,7 +103,7 @@ export function CommentSceneReviewButton({
           disabled={!ready}
           onClick={() => setConfirmation(stamp)}
         >
-          Apply
+          Apply changes
         </Button>
       )}
       {included && !preview?.rendered && !preview?.before && !blocked && (

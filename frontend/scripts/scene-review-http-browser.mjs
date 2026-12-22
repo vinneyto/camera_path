@@ -246,7 +246,7 @@ try {
   const dot = conflicted.locator("[data-comment-conflict]");
   const before = button("Before");
   const after = button("After");
-  const apply = button("Apply");
+  const apply = button("Apply changes");
   const confirm = button("Apply reviewed changes");
   const retry = button("Retry refresh");
   const close = button(mobile ? "Close" : "Close comment");
