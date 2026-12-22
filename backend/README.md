@@ -54,14 +54,39 @@ returns `project_id`, `start`, `end`, `tint`, `distance_m` and `midpoint`. In th
 do not submit a distance, label, or label position in a write.
 
 The unit convention is **nominal 1 world unit = 1 metre**. There is no project-wide physical
-calibration; Library and scene placement scales are transforms, not calibration. Length and
-future area use the same world-to-metric conversion (`m` and `m²`, respectively).
+calibration; Library and scene placement scales are transforms, not calibration. Length and area
+use the same world-to-metric conversion (`m` and `m²`, respectively).
 
 Reads are public like scene-object reads. Editor sessions and agent keys can create and update;
 agent deletion requires the existing destructive grant. All successful responses have the
 project `ETag` (including `204` on delete). Writes require `If-Match` and advance the shared
 project revision atomically; rejected writes do not. Project reset and deletion remove its
 measurements. The SQLite schema downgrade refuses to discard saved measurements.
+
+### Area measurements
+
+`/api/v1/projects/{project_id}/area-measurements` supports the same create, list, get, patch, and
+delete flow and the same project `If-Match`, permissions, and `project-revision` SSE as distance.
+Create with `{"vertices":[[1,2,3],[4,2,3],[4,5,7],[1,5,7]]}` for a tilted 15 m² rectangle. The
+optional `tint` is `#RRGGBB` or `null`. Patch the entire `vertices` ring, the `tint` (null clears
+it), or both. The server assigns a stable `id` and preserves the exact vertex coordinates and order.
+
+Submit 3–128 distinct, finite world XYZ vertices in boundary order. The ring is implicitly closed;
+do not repeat the first vertex. Either winding and concavity are allowed, but holes, overlaps,
+crossings, edge touches, and degenerate rings are not. Planarity allows a maximum orthogonal
+residual of `1e-8 * extent` from the reference plane, with no absolute allowance. The extent is the
+farthest distance from the lexicographically first vertex; the reference plane follows that longest
+direction and the point farthest off its line. Projected resolution for separation, contact, and
+triangle altitude is `1e-12 * extent`. Accepted vertices are not snapped or reordered. Unresolvable
+geometry returns `422` with an explanation and leaves the prior measurement and revision unchanged.
+
+Responses include `id`, `project_id`, `vertices`, `tint`, and three server-only values: `triangles`
+(triples of zero-based indices into `vertices`, retaining ring winding), `area_m2` (sum of 3D
+triangle areas in nominal square metres), and `anchor` (world XYZ whose projection is strictly
+inside the outline). Do not send derived values or label text in writes. Agent CLI operation names
+are `createAreaMeasurement`, `listAreaMeasurements`, `getAreaMeasurement`, `updateAreaMeasurement`,
+and `deleteAreaMeasurement`. Project reset removes that project's rings in its existing transaction;
+project deletion cascades. The area migration refuses to downgrade while saved rings exist.
 
 ### Comment pin threads
 

@@ -7,13 +7,10 @@ from typing_extensions import TypedDict
 from camera_path.models import new_id
 from camera_path.persistence.records import DistanceMeasurementRecord, Vector3
 from camera_path.repositories.distance_measurement import DistanceMeasurementRepository
+from camera_path.services.measurement_types import Coordinate, Tint, WorldPoint
 from camera_path.services.measurement_units import world_to_metric
 from camera_path.services.revisions import advance_project_revision
 from camera_path.trajectory import GeometryError
-
-Coordinate = Annotated[float, Field(strict=True, allow_inf_nan=False)]
-WorldPoint = tuple[Coordinate, Coordinate, Coordinate]
-Tint = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
 class DistanceMeasurementCreate(BaseModel):

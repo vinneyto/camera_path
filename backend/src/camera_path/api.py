@@ -24,6 +24,10 @@ from camera_path.repositories import (
     ProjectNotFoundError,
     RevisionConflictError,
 )
+from camera_path.repositories.area_measurement import (
+    AreaMeasurementNotFoundError,
+    AreaMeasurementRepository,
+)
 from camera_path.repositories.auth import AuthRepository
 from camera_path.repositories.distance_measurement import (
     DistanceMeasurementNotFoundError,
@@ -36,6 +40,7 @@ from camera_path.repositories.user_settings import UserSettingsRepository
 from camera_path.request_logging import RequestFailureLogging, log_request_failure
 from camera_path.routers.api import router as business_router
 from camera_path.routers.api_keys import router as api_key_router
+from camera_path.routers.area_measurements import router as area_measurement_router
 from camera_path.routers.auth import router as auth_router
 from camera_path.routers.chat_attachments import router as chat_attachment_router
 from camera_path.routers.cli_auth import router as cli_auth_router
@@ -63,6 +68,7 @@ from camera_path.services import (
 )
 from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
+from camera_path.services.area_measurements import AreaMeasurementService
 from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
 from camera_path.services.cli_auth import CliAuthService
@@ -331,6 +337,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.distance_measurement_service = DistanceMeasurementService(
         DistanceMeasurementRepository(project_repository.session_factory)
     )
+    application.state.area_measurement_service = AreaMeasurementService(
+        AreaMeasurementRepository(project_repository.session_factory)
+    )
     application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
@@ -403,8 +412,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         )
 
     @application.exception_handler(DistanceMeasurementNotFoundError)
+    @application.exception_handler(AreaMeasurementNotFoundError)
     async def measurement_not_found(
-        request: Request, error: DistanceMeasurementNotFoundError
+        request: Request, error: DistanceMeasurementNotFoundError | AreaMeasurementNotFoundError
     ) -> JSONResponse:
         return JSONResponse(
             status_code=404,
@@ -494,6 +504,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.include_router(jobs_router, prefix=API_PREFIX)
     application.include_router(scene_object_router, prefix=API_PREFIX)
     application.include_router(distance_measurement_router, prefix=API_PREFIX)
+    application.include_router(area_measurement_router, prefix=API_PREFIX)
     application.include_router(comment_pin_router, prefix=API_PREFIX)
     application.include_router(comment_scene_diff_router, prefix=API_PREFIX)
     application.include_router(
