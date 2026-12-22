@@ -19,7 +19,10 @@ import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
-import type { CommentSubmission } from "../comments/use-comment-submission";
+import type {
+  CommentLinkEdit,
+  CommentSubmission,
+} from "../comments/use-comment-submission";
 
 export function MobileCommentComposer({
   selection,
@@ -47,6 +50,14 @@ export function MobileCommentComposer({
   const attachmentTrigger = useRef<HTMLButtonElement>(null);
   const { attempt, deletedPin, review } = submission;
   const reviewingThisPin = submission.isReviewTarget(selection);
+  if (
+    reviewingThisPin &&
+    review?.unavailableLink &&
+    projectLink &&
+    projectLink.project_id === review.submission.body.linked_project_id &&
+    projectLink.name !== "Unavailable project"
+  )
+    setProjectLink({ ...projectLink, name: "Unavailable project" });
   const attachmentsLocked =
     blocked || submission.ownsAttempt(selection) || reviewingThisPin;
   const files = useCommentFileDraft(
@@ -84,7 +95,10 @@ export function MobileCommentComposer({
         annotation.cancel();
         files.clear();
         setProjectLink(undefined);
-      } else if (result in COMMENT_SEND_ERRORS) {
+      } else if (
+        result !== "project-unavailable" &&
+        result in COMMENT_SEND_ERRORS
+      ) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -115,14 +129,13 @@ export function MobileCommentComposer({
         projectLink?.project_id === attempt?.submission.body.linked_project_id
       )
         setProjectLink(undefined);
-    } else if (result === "conflict" || result === "project-unavailable")
-      setSendError(COMMENT_SEND_ERRORS[result]);
+    } else if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
-  async function sendRecoveredComment() {
+  async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
     const body = review?.submission.body;
-    const result = await submission.sendReviewedComment(selection);
+    const result = await submission.sendReviewedComment(selection, repair);
     if (
       result === "saved" &&
       body &&
@@ -134,11 +147,17 @@ export function MobileCommentComposer({
       files.clear();
       setProjectLink(undefined);
       annotation.cancel();
-    } else if (result && result in COMMENT_SEND_ERRORS) {
+    } else if (
+      !repair &&
+      result &&
+      result !== "project-unavailable" &&
+      result in COMMENT_SEND_ERRORS
+    ) {
       setSendError(
         COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
       );
     }
+    return result;
   }
 
   return (
@@ -235,10 +254,14 @@ export function MobileCommentComposer({
               <CommentSubmissionReview
                 review={review}
                 disabled={blocked}
+                pending={submission.isSubmitting(selection)}
                 onSend={
                   reviewingThisPin
                     ? () => void sendRecoveredComment()
                     : undefined
+                }
+                onRepair={
+                  reviewingThisPin && !hidden ? sendRecoveredComment : undefined
                 }
                 onDiscard={submission.discardReview}
               />

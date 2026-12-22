@@ -38,7 +38,10 @@ import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
-import type { CommentSubmission } from "../comments/use-comment-submission";
+import type {
+  CommentLinkEdit,
+  CommentSubmission,
+} from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
   selection: DesktopCommentSelection;
@@ -84,6 +87,14 @@ export function DesktopCommentThread({
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
   const reviewingThisPin = submission.isReviewTarget(selection);
+  if (
+    reviewingThisPin &&
+    replyReview?.unavailableLink &&
+    projectLink &&
+    projectLink.project_id === replyReview.submission.body.linked_project_id &&
+    projectLink.name !== "Unavailable project"
+  )
+    setProjectLink({ ...projectLink, name: "Unavailable project" });
   const attachmentsLocked =
     !!review ||
     disabled ||
@@ -174,7 +185,10 @@ export function DesktopCommentThread({
         annotation.cancel();
         files.clear();
         setProjectLink(undefined);
-      } else if (result in COMMENT_SEND_ERRORS) {
+      } else if (
+        result !== "project-unavailable" &&
+        result in COMMENT_SEND_ERRORS
+      ) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -220,14 +234,13 @@ export function DesktopCommentThread({
         projectLink?.project_id === attempt?.submission.body.linked_project_id
       )
         setProjectLink(undefined);
-    } else if (result === "conflict" || result === "project-unavailable")
-      setSendError(COMMENT_SEND_ERRORS[result]);
+    } else if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
-  async function sendRecoveredComment() {
+  async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
     const body = replyReview?.submission.body;
-    const result = await submission.sendReviewedComment(selection);
+    const result = await submission.sendReviewedComment(selection, repair);
     if (
       result === "saved" &&
       body &&
@@ -235,15 +248,21 @@ export function DesktopCommentThread({
       body.linked_project_id === projectLink?.project_id &&
       message.trim() === body.text
     ) {
-      setMessage("");
+      setMessage((current) => (current.trim() === body.text ? "" : current));
       files.clear();
       setProjectLink(undefined);
       annotation.cancel();
-    } else if (result && result in COMMENT_SEND_ERRORS) {
+    } else if (
+      !repair &&
+      result &&
+      result !== "project-unavailable" &&
+      result in COMMENT_SEND_ERRORS
+    ) {
       setSendError(
         COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
       );
     }
+    return result;
   }
 
   if (!canEdit) {
@@ -402,12 +421,14 @@ export function DesktopCommentThread({
               {replyReview && (
                 <CommentSubmissionReview
                   review={replyReview}
-                  disabled={!!review || disabled}
+                  disabled={!!review || (pinId !== undefined && !thread)}
+                  pending={submitting}
                   onSend={
                     reviewingThisPin
                       ? () => void sendRecoveredComment()
                       : undefined
                   }
+                  onRepair={reviewingThisPin ? sendRecoveredComment : undefined}
                   onDiscard={submission.discardReview}
                 />
               )}

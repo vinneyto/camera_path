@@ -38,11 +38,17 @@ export type CommentAttempt<T extends Target = Target> = {
   pending: boolean;
   assertDispatch?: () => void;
   retired?: boolean;
+  unavailableLink?: true;
 };
 
 export type CommentSubmission<T extends Target> = ReturnType<
   typeof useCommentSubmission<T>
 >;
+export type CommentLinkEdit = {
+  text: string;
+  projectId?: string;
+  assertOpen: () => void;
+};
 
 export function useCommentSubmission<T extends Target>(
   owner: string | null,
@@ -65,8 +71,9 @@ export function useCommentSubmission<T extends Target>(
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
-  // Hide the review controls while a fresh attempt owns the send UI.
-  const review = attempt ? undefined : recovered;
+  // Keep the repair editor mounted during its explicit Send, including on
+  // definitive failures that leave its current edits available for another Send.
+  const review = attempt && !recovered?.unavailableLink ? undefined : recovered;
   const retiredDrafts = useRef(new WeakSet<T>());
   useLayoutEffect(
     () =>
@@ -194,6 +201,7 @@ export function useCommentSubmission<T extends Target>(
     submission: Submission,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
+    assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
     const previous = current.current;
@@ -228,6 +236,7 @@ export function useCommentSubmission<T extends Target>(
     try {
       const saved = await mutation.submit(submission, () => {
         assertDispatch?.();
+        assertRepairOpen?.();
         if (
           !ownsScope() ||
           (submission.reviewedSessionId !== undefined &&
@@ -286,7 +295,9 @@ export function useCommentSubmission<T extends Target>(
       // The server checks receipts before validating the target. An exact
       // replay can return an accepted message without its now-unreadable link.
       const linkUnavailable =
+        Boolean(submission.body.linked_project_id) &&
         error instanceof ApiError &&
+        error.status === 409 &&
         error.payload?.code === "reference_conflict" &&
         error.payload.detail === "Linked project is unavailable";
       // For file submissions the wire ETag is fixed, and the backend checks a
@@ -300,7 +311,17 @@ export function useCommentSubmission<T extends Target>(
           (revisionConflict && submission.body.file_attachments?.length))
       ) {
         track(undefined);
-        if (linkUnavailable) return "project-unavailable";
+        if (linkUnavailable) {
+          // Keep the immutable content (including encoded attachments), but
+          // do not let this rejected request become another exact retry.
+          trackReview({
+            selection,
+            submission,
+            pending: false,
+            unavailableLink: true,
+          });
+          return "project-unavailable";
+        }
         if (
           error instanceof ApiError &&
           error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED
@@ -467,7 +488,7 @@ export function useCommentSubmission<T extends Target>(
     }
   }
 
-  async function sendReviewedComment(selection: T) {
+  async function sendReviewedComment(selection: T, repair?: CommentLinkEdit) {
     const reviewedScope = activeScope.current;
     if (
       !review ||
@@ -475,7 +496,8 @@ export function useCommentSubmission<T extends Target>(
       !reviewedScope?.session ||
       !ownsScope() ||
       current.current ||
-      !targets(review, selection)
+      !targets(review, selection) ||
+      Boolean(review.unavailableLink) !== Boolean(repair)
     )
       return;
     const reviewedSessionId = reviewedScope.session.session_id;
@@ -483,25 +505,59 @@ export function useCommentSubmission<T extends Target>(
     if (!reviewedSessionId) return "session-unverified";
     // The exact receipt replay proved there was no write. Only this explicit
     // review can start a fresh submission, with a new UUID and a fresh ETag.
-    const client_message_id = crypto.randomUUID();
     const previous = review.submission;
+    const text = repair ? repair.text.trim() : previous.body.text;
+    if (
+      !text ||
+      text.length > MAX_COMMENT_TEXT_LENGTH ||
+      (repair && repair.projectId === previous.body.linked_project_id)
+    )
+      return "blocked";
+    const freshFields = {
+      text,
+      client_message_id: crypto.randomUUID(),
+      linked_project_id: repair
+        ? repair.projectId
+        : previous.body.linked_project_id,
+    };
+    const transport = {
+      reviewedSessionId,
+      canonicalSessionBoundSend: Boolean(repair),
+    };
     const submission: Submission =
       previous.kind === "create"
         ? {
             kind: "create",
-            body: { ...previous.body, client_message_id },
-            reviewedSessionId,
+            body: { ...previous.body, ...freshFields },
+            ...transport,
           }
         : {
             kind: "append",
             pinId: previous.pinId,
-            body: { ...previous.body, client_message_id },
-            reviewedSessionId,
+            body: { ...previous.body, ...freshFields },
+            ...transport,
           };
     submission.serializedBody = JSON.stringify(submission.body);
+    if (
+      repair &&
+      new TextEncoder().encode(submission.serializedBody).byteLength >
+        MAX_COMMENT_REQUEST_BYTES
+    )
+      return "too-large";
     let result;
     try {
-      result = await send(review.selection, submission, false, reviewedScope);
+      result = await send(
+        review.selection,
+        submission,
+        false,
+        reviewedScope,
+        repair &&
+          (() => {
+            repair.assertOpen();
+            if (currentReview.current !== review)
+              throw new Error("This recovered draft is no longer active.");
+          }),
+      );
     } catch (error) {
       if (error instanceof CommentDispatchBlockedError) return "blocked";
       throw error;
@@ -531,7 +587,12 @@ export function useCommentSubmission<T extends Target>(
     },
     dismissDeletedPin: () => setDeletedPin(false),
     discardReview: () => {
-      if (ownsScope() && review && currentReview.current === review)
+      if (
+        ownsScope() &&
+        review &&
+        currentReview.current === review &&
+        !current.current
+      )
         trackReview(undefined);
     },
     isReviewTarget: (selection: T) =>

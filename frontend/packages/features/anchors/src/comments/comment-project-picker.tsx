@@ -7,17 +7,21 @@ import { Button } from "@camera-path/ui-kit";
 
 export function CommentProjectPicker({
   selected,
+  excluded,
   onSelect,
   onCancel,
 }: {
   selected?: string;
+  excluded?: string;
   onSelect: (project: CommentProjectLink) => void;
   onCancel: () => void;
 }) {
   const projectId = useProjectId();
   const catalog = useProjectsCatalog(true);
   const projects =
-    catalog.data?.data.filter(({ id }) => id !== projectId) ?? [];
+    catalog.data?.data.filter(
+      ({ id }) => id !== projectId && id !== excluded,
+    ) ?? [];
 
   return (
     <>

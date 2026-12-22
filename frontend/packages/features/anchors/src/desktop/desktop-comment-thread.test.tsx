@@ -50,7 +50,7 @@ import { useLayoutEffect } from "react";
 import { PerspectiveCamera, Vector3 } from "three";
 import { readSceneFrameMetadata } from "@camera-path/scene-runtime/viewport/read-scene-frame-metadata";
 import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { MobilePointOverlay } from "../mobile/mobile-point-overlay";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
@@ -347,7 +347,9 @@ function setup({
     | "missing"
     | "too-large"
     | "session-unverified"
+    | "other-reference-conflict"
     | undefined;
+  const availableProjects = [...linkedProjects];
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -409,7 +411,7 @@ function setup({
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
         reads.push(input);
-        if (input === "/api/v1/projects") return json(linkedProjects);
+        if (input === "/api/v1/projects") return json(availableProjects);
         if (input === pinsUrl) {
           if (delayedPinRefresh) await delayedPinRefresh;
           return failPinRefresh
@@ -472,7 +474,7 @@ function setup({
         const headers = new Headers(options.headers);
         const sessionId = headers.get("X-Camera-Path-Comment-Session");
         const reviewed = input.endsWith("/reviewed-send");
-        expect(reviewed).toBe(sessionId !== null);
+        if (reviewed) expect(sessionId).not.toBeNull();
         const destination = input.replace(/\/reviewed-send$/, "");
         wireBodies.push(String(options.body));
         const body = JSON.parse(
@@ -481,14 +483,14 @@ function setup({
         writes.push({
           url: input,
           revision: headers.get("If-Match"),
-          ...(reviewed && sessionId && { sessionId }),
+          ...(sessionId && { sessionId }),
           body,
         });
         if (delayedWrite) await delayedWrite;
         const error = nextError;
         nextError = undefined;
         if (error === "session-unverified") {
-          expect(reviewed).toBe(true);
+          expect(sessionId).not.toBeNull();
           return json({ code: "reviewed_comment_session_unverified" }, 409);
         }
         if (error === "stale") {
@@ -521,18 +523,43 @@ function setup({
         }
         if (previous) {
           const { saved } = previous;
-          return threads.has(saved.pin.id)
-            ? json({ ...saved, pin: threads.get(saved.pin.id)!.pin }, 201)
-            : json({ code: "not_found", detail: "Comment pin not found" }, 404);
+          if (!threads.has(saved.pin.id))
+            return json(
+              { code: "not_found", detail: "Comment pin not found" },
+              404,
+            );
+          const current = threads.get(saved.pin.id)!;
+          return json(
+            {
+              pin: current.pin,
+              message: current.messages.find(
+                ({ id }) => id === saved.message.id,
+              ),
+            },
+            201,
+          );
         }
+        const linked = availableProjects.find(
+          ({ id }) => id === body.linked_project_id,
+        );
+        if (error === "other-reference-conflict")
+          return json(
+            { code: "reference_conflict", detail: "Another conflict" },
+            409,
+          );
+        if (body.linked_project_id && !linked)
+          return json(
+            {
+              code: "reference_conflict",
+              detail: "Linked project is unavailable",
+            },
+            409,
+          );
         const saved: CommentThreadMessage = {
           ...message(`msg-${writes.length}`, body.text),
           author_id: identity.userId,
         };
         if (body.scene_view) saved.scene_view = body.scene_view;
-        const linked = linkedProjects.find(
-          ({ id }) => id === body.linked_project_id,
-        );
         if (linked)
           saved.linked_project = { project_id: linked.id, name: linked.name };
         if (body.file_attachments) {
@@ -774,6 +801,15 @@ function setup({
     },
     fail(error: NonNullable<typeof nextError>) {
       nextError = error;
+    },
+    removeFirstReference() {
+      availableProjects.splice(1, 1);
+      for (const thread of threads.values()) {
+        for (const entry of thread.messages) {
+          if (entry.linked_project?.project_id === linkedProjects[1].id)
+            delete entry.linked_project;
+        }
+      }
     },
     deletePin(id: string) {
       expect(threads.delete(id)).toBe(true);
@@ -1146,6 +1182,171 @@ it("keeps a recovered reply after a missing or rejected binding without an autom
     screen.queryByRole("button", { name: "Retry original comment" }),
   ).toBeNull();
   expect(test.threads.get(pinA.id)?.messages).toHaveLength(2);
+});
+
+it.each(["exact retry", "reviewed resend"] as const)(
+  "repairs the original draft after a definitive link rejection on %s",
+  async (path) => {
+    const screenshot = path === "reviewed resend";
+    if (screenshot) onTestFinished(mockScreenshot());
+    const test = setup({ observeProject: true, capture: screenshot });
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("Keep this text and PDF");
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [
+          new File(["original bytes"], "original.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+    await screen.findByRole("button", { name: "Remove original.pdf" });
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    if (screenshot) {
+      chooseAttachment("Screenshot");
+      await screen.findByLabelText("Annotation canvas");
+    }
+    test.fail("unsent");
+    fireEvent.click(send());
+    const retry = () =>
+      screen.getByRole("button", { name: "Retry original comment" });
+    await screen.findByRole("button", { name: "Retry original comment" });
+    if (path === "reviewed resend") {
+      test.replyFromAnotherEditor(pinB.id, "New revision");
+      fireEvent.click(retry());
+      await screen.findByRole("button", { name: "Send recovered reply" });
+    }
+    fireEvent.click(closeComment());
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("A newer draft in the same composer");
+    test.removeFirstReference();
+    if (path === "exact retry") {
+      test.fail("other-reference-conflict");
+      const currentRetry = retry();
+      fireEvent.click(currentRetry);
+      await waitFor(() => expect(retry()).not.toBe(currentRetry));
+      expect(
+        screen.queryByRole("button", { name: "Edit recovered reply" }),
+      ).toBeNull();
+      expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+      fireEvent.click(retry());
+      await waitFor(() => expect(test.wireBodies[2]).toBe(test.wireBodies[0]));
+    } else {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send recovered reply" }),
+      );
+    }
+    await screen.findByRole("button", { name: "Edit recovered reply" });
+    expect(test.writes).toHaveLength(3);
+    expect(test.threads.get(pinA.id)?.messages).toHaveLength(2);
+    expect(field().value).toBe("A newer draft in the same composer");
+    test.open(pinB.id);
+    expect(
+      screen.queryByRole("button", { name: "Edit recovered reply" }),
+    ).toBeNull();
+    fireEvent.click(closeComment());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reopen original comment" }),
+    );
+    await screen.findByText("Editor reply A");
+    type("Keep this newer text too");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit recovered reply" }),
+    );
+    const repair = screen.getByRole("dialog", { name: "Edit recovered reply" });
+    expect(within(repair).getByRole<HTMLTextAreaElement>("textbox").value).toBe(
+      "Keep this text and PDF",
+    );
+    expect(within(repair).getByText("original.pdf")).toBeTruthy();
+    expect(
+      Boolean(
+        within(repair).queryByRole("img", {
+          name: "Recovered annotated screenshot",
+        }),
+      ),
+    ).toBe(screenshot);
+    expect(within(repair).queryByText("Reference one")).toBeNull();
+    const repairSend = within(repair).getByRole<HTMLButtonElement>("button", {
+      name: "Send comment",
+    });
+    expect(repairSend.disabled).toBe(true);
+    if (path === "exact retry") {
+      fireEvent.click(
+        within(repair).getByRole("button", { name: "Remove project link" }),
+      );
+    } else {
+      fireEvent.click(
+        within(repair).getByRole("button", { name: "Replace project link" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Reference two" }),
+      );
+    }
+    expect(test.writes).toHaveLength(3);
+    act(() => test.sessionFor(identity.userId, undefined, ""));
+    fireEvent.click(repairSend);
+    await within(repair).findByText(/Could not verify the editor session/);
+    expect(test.writes).toHaveLength(3);
+    act(() => test.sessionFor(identity.userId));
+    fireEvent.click(repairSend);
+    await screen.findByRole("link", { name: "Download original.pdf" });
+    expect(field().value).toBe("Keep this newer text too");
+    expect(test.writes).toHaveLength(4);
+    const [original, , rejected, fresh] = test.writes;
+    expect(fresh).toEqual({
+      url: original.url,
+      revision: path === "exact retry" ? '"4"' : '"5"',
+      sessionId: test.sessionId,
+      body: {
+        ...original.body,
+        client_message_id: expect.any(String),
+        linked_project_id:
+          path === "exact retry" ? undefined : linkedProjects[2].id,
+      },
+    });
+    expect(fresh.body.client_message_id).not.toBe(
+      original.body.client_message_id,
+    );
+    expect(fresh.body.client_message_id).not.toBe(
+      rejected.body.client_message_id,
+    );
+    expect(test.threads.get(pinA.id)?.messages.map(({ text }) => text)).toEqual(
+      [pinA.text, "Editor reply A", "Keep this text and PDF"],
+    );
+  },
+);
+
+it("keeps exact receipt recovery when the original linked reply committed before losing its response", async () => {
+  const test = setup({ observeProject: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  type("Already committed");
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference one" }));
+  test.fail("network");
+  fireEvent.click(send());
+  const retryName = { name: "Retry original comment" };
+  await screen.findByRole("button", retryName);
+  fireEvent.click(closeComment());
+  test.removeFirstReference();
+  test.open(pinA.id);
+  fireEvent.click(screen.getByRole("button", retryName));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", retryName)).toBeNull(),
+  );
+  expect(screen.queryByRole("region", { name: "Recovered reply" })).toBeNull();
+  expect(test.wireBodies).toEqual([test.wireBodies[0], test.wireBodies[0]]);
+  const replies = test.threads
+    .get(pinA.id)
+    ?.messages.filter(({ text }) => text === "Already committed");
+  expect(replies).toHaveLength(1);
+  expect(replies?.[0].linked_project).toBeUndefined();
 });
 
 function mockScreenshot() {

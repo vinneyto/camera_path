@@ -11,8 +11,12 @@ const sessionId = "00000000-0000-4000-8000-000000000001";
 const replacementId = "00000000-0000-4000-8000-000000000002";
 const bindingHeader = "X-Camera-Path-Comment-Session";
 
-function reviewedRequest(headers: Record<string, string>, path = threadPath) {
-  return new NextRequest(`${origin}${path}/reviewed-send`, {
+function reviewedRequest(
+  headers: Record<string, string>,
+  path = threadPath,
+  suffix = "/reviewed-send",
+) {
+  return new NextRequest(`${origin}${path}${suffix}`, {
     method: "POST",
     headers: {
       origin,
@@ -36,9 +40,14 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it.each([threadPath, "/api/v1/projects/p/comment-pins/thread"])(
-  "checks the exact cookie session before forwarding %s with unchanged revision and stream",
-  async (path) => {
+it.each([
+  [threadPath, "/reviewed-send"],
+  ["/api/v1/projects/p/comment-pins/thread", "/reviewed-send"],
+  [threadPath, ""],
+  ["/api/v1/projects/p/comment-pins/thread", ""],
+])(
+  "checks the exact cookie session before forwarding %s%s with unchanged revision and stream",
+  async (path, suffix) => {
     fetchMock
       .mockResolvedValueOnce(Response.json({ session_id: sessionId }))
       .mockResolvedValueOnce(
@@ -47,6 +56,7 @@ it.each([threadPath, "/api/v1/projects/p/comment-pins/thread"])(
     const request = reviewedRequest(
       { [bindingHeader]: sessionId, Authorization: "Bearer ignored" },
       path,
+      suffix,
     );
     const response = await POST(request);
     expect(response.status).toBe(201);
@@ -157,6 +167,19 @@ it("forwards an ordinary comment without a session preflight or binding", async 
   const [[url, options]] = fetchMock.mock.calls;
   expect(String(url)).toBe(`${backend}${threadPath}`);
   expect(new Headers(options?.headers).get("If-Match")).toBe('"6"');
+});
+
+it("does not forward a repaired comment using a replacement cookie session", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({ session_id: replacementId }));
+  const response = await POST(
+    reviewedRequest({ [bindingHeader]: sessionId }, threadPath, ""),
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({
+    code: "reviewed_comment_session_unverified",
+  });
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("keeps the JWT in a Secure HttpOnly cookie and returns only session metadata to the UI", async () => {
