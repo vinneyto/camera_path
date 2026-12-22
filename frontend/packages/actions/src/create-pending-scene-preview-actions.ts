@@ -18,6 +18,7 @@ import {
 } from "./compose-comment-scene-diffs";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { samePendingSceneBase } from "./same-pending-scene-base";
+import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
 import type {
   ReviewedScenePair,
   SceneApplyAccess,
@@ -110,7 +111,7 @@ export function createPendingScenePreviewActions(
       ) ||
       draft.discovery.scene_revision < Number(verified.etag.slice(1, -1)) ||
       (draft.base.etag === verified.etag &&
-        !samePendingSceneBase(verified, draft.base))
+        !sameSceneApplyHandoffBase(verified, draft.base))
     )
       return;
     return pendingScenePreview?.presentation;
@@ -162,6 +163,9 @@ export function createPendingScenePreviewActions(
         ownsCandidate,
         !active.successor,
       );
+      // Publishing new availability retires the ordinary preview and may
+      // stage a new successor. Let that renderer use the new lease; never
+      // send a retry token or set recovery state on behalf of the retired one.
       if (!ownsCandidate()) return;
       // Re-sample leases and restart failed loads only, even when the server
       // issues the identical URL (e.g. the local Library).

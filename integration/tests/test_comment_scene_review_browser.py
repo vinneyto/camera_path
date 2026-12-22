@@ -37,6 +37,7 @@ capture = test_comment_annotations.capture
         ("desktop", "handoff-panorama-recovery"),
         ("desktop", "handoff-panorama-exhaustion"),
         ("desktop", "handoff-panorama-prefailed"),
+        ("desktop", "handoff-panorama-null-lease"),
         ("desktop", "handoff-crossed-panorama-lease"),
         ("desktop", "handoff-gaussian-lease"),
     ],
@@ -57,6 +58,7 @@ capture = test_comment_annotations.capture
         "desktop-handoff-panorama-recovery",
         "desktop-handoff-panorama-exhaustion",
         "desktop-handoff-panorama-prefailed",
+        "desktop-handoff-panorama-null-lease",
         "desktop-handoff-crossed-panorama-lease",
         "desktop-handoff-gaussian-lease",
     ],
@@ -128,7 +130,11 @@ def test_scene_review_browser_http(editor, layout, side, capture):
             "replacementPath": urlsplit(replacement["download_url"]).path,
         }
     skybox_id = str(uuid4())
-    unchanged_panorama = side in ("handoff-crossed-panorama-lease", "handoff-panorama-prefailed")
+    unchanged_panorama = side in (
+        "handoff-crossed-panorama-lease",
+        "handoff-panorama-prefailed",
+        "handoff-panorama-null-lease",
+    )
     panorama_recovery = side in ("handoff-panorama-recovery", "handoff-panorama-exhaustion")
     if handoff:
         # Mesh-only handoffs share a saved panorama. The panorama fault lanes

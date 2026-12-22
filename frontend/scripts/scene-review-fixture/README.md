@@ -88,6 +88,15 @@ with the staged GLB before unrelated Apply re-enables. No panorama edit or
 lease change is made; independent HTTP reads verify the exact saved placement,
 applied receipt and untouched proposal.
 
+`desktop-handoff-panorama-null-lease` instead makes only the browser's scene
+responses omit the saved panorama URL until **Retry assets**. The first
+automatic read still has a null lease at the committed ETag. Reads with a
+changed saved object or a different ETag do not start an image GET. A correct
+read at the committed ETag starts one actual image GET; holding its response
+proves that unrelated Apply still waits for the rendered successor. The WebGL
+frame trace confirms the recovered texture was drawn. Independent HTTP
+readback verifies the one Apply and original panorama placement.
+
 Both layouts mount a measured, nonzero timeline backed by a saved trajectory.
 The single comparison group stays centered above it, and on touch above the
 portaled sheet (including when the viewport shrinks). The test checks button

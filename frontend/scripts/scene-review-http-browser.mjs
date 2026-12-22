@@ -100,6 +100,10 @@ const exhaustsPanorama = side === "handoff-panorama-exhaustion";
 const panoramaRecovery =
   side === "handoff-panorama-recovery" || exhaustsPanorama;
 const prefailedPanorama = side === "handoff-panorama-prefailed";
+const nullPanoramaLease = side === "handoff-panorama-null-lease";
+const unreadySavedPanorama = prefailedPanorama || nullPanoramaLease;
+let nullLeaseReply = "missing";
+const nullLeaseReads = [];
 const panoramaDownloads = [];
 const panoramaValidationReads = [];
 const canonicalPanoramaGets = [];
@@ -127,7 +131,7 @@ assert.ok(
       (side === "handoff" ||
         assetRecovery ||
         panoramaRecovery ||
-        prefailedPanorama)),
+        unreadySavedPanorama)),
   "Handoff capture requires explicit disposable Apply opt-in",
 );
 const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
@@ -220,7 +224,7 @@ async function run() {
         url.searchParams.delete("review_panorama_renewed");
       }
       if (
-        (panoramaRecovery || prefailedPanorama) &&
+        (panoramaRecovery || unreadySavedPanorama) &&
         !url.searchParams.has("review_panorama_preview")
       ) {
         assert.equal(image, true, "fault the committed renderer image only");
@@ -228,7 +232,10 @@ async function run() {
         const read = panoramaReads[index];
         read?.requested.resolve();
         await read?.release.promise;
-        if (index === 0 || (index === 1 && exhaustsPanorama))
+        if (
+          (index === 0 && !nullPanoramaLease) ||
+          (index === 1 && exhaustsPanorama)
+        )
           return route.fulfill({
             status: 503,
             body: "Fixture: committed panorama unavailable",
@@ -267,6 +274,7 @@ async function run() {
       if (handoff && !url.searchParams.has("review_fixture_lease")) {
         savedMeshRequested.resolve();
         await holdSavedMesh.promise;
+        if (nullPanoramaLease) canonicalDownloads.push(url.search);
         if (assetRecovery) {
           const lease = url.searchParams.get("review_canonical_lease");
           canonicalDownloads.push(lease);
@@ -413,6 +421,31 @@ async function run() {
     }
     if (response.headers()["content-type"]?.startsWith("application/json")) {
       let body = await response.text();
+      let responseHeaders;
+      if (nullPanoramaLease && path === scenePath && response.ok()) {
+        const objects = JSON.parse(body);
+        const skybox = objects.find(
+          (object) => object.skybox && object.library_asset_id === asset,
+        );
+        assert.ok(skybox?.download_url);
+        let tag = response.headers().etag;
+        const mode = nullLeaseReply;
+        if (mode === "missing") skybox.download_url = null;
+        if (mode === "changed-object") skybox.name = "Wrong saved skybox";
+        if (mode === "wrong-revision") {
+          tag = `"${Number(tag.slice(1, -1)) + 1}"`;
+          responseHeaders = { ...response.headers(), etag: tag };
+        }
+        nullLeaseReads.push({
+          mode,
+          tag,
+          method: request.method(),
+          lease:
+            skybox.download_url &&
+            new URL(skybox.download_url, backend).pathname,
+        });
+        body = JSON.stringify(objects);
+      }
       if (path === scenePath && attempts[0]?.status === 200 && response.ok()) {
         const objects = JSON.parse(body);
         if (
@@ -497,6 +530,7 @@ async function run() {
       }
       return route.fulfill({
         response,
+        headers: responseHeaders,
         body: body.replaceAll(`${backend}/`, "/"),
       });
     }
@@ -600,7 +634,7 @@ async function run() {
   await expectFrame(1.4, true, false);
   if (handoff) {
     holdMesh.resolve();
-    if (prefailedPanorama) {
+    if (unreadySavedPanorama) {
       // The exact composition drew, but a failed saved asset cannot acknowledge
       // a complete After. Ordinary composed Apply does not require that ack.
       await page.waitForFunction(
@@ -616,7 +650,7 @@ async function run() {
         meshId,
       );
       assert.equal((await frame()).acknowledgedAfter, false);
-      assert.equal(canonicalPanoramaGets.length, 1);
+      assert.equal(canonicalPanoramaGets.length, nullPanoramaLease ? 0 : 1);
     } else {
       await page.waitForFunction(
         () => window.readReviewFrame().acknowledgedAfter,
@@ -644,7 +678,7 @@ async function run() {
     const visible = await frame();
     const previewPanoramaDownloads = [...panoramaDownloads];
     if (renderer === "webgl") {
-      if (prefailedPanorama) assert.equal(visible.panorama, null);
+      if (unreadySavedPanorama) assert.equal(visible.panorama, null);
       else {
         assert.ok(visible.panorama?.url.startsWith(panoramaPath));
         assert.equal(
@@ -670,7 +704,7 @@ async function run() {
       for (const observed of frames) {
         const owner = models(observed, meshId)[0]?.owner;
         if (
-          (crossedPanoramaLease || prefailedPanorama) &&
+          (crossedPanoramaLease || unreadySavedPanorama) &&
           takeover &&
           owner === previewOwner
         )
@@ -682,7 +716,7 @@ async function run() {
         // The frame callback can clear the store before React swaps the owners.
         // Compare what this frame drew, not when the handoff flag changed.
         if (renderer === "webgl") {
-          if (prefailedPanorama) {
+          if (unreadySavedPanorama) {
             // The recovered shared skybox can render before the GLB swaps,
             // but the successor must never draw without it.
             if (takeover && observed.panorama) {
@@ -962,11 +996,11 @@ async function run() {
       2,
       "canonical loader has started without exposing a second owner",
     );
-    const stagedOwner = loading.meshOwnerIds.find(
+    let stagedOwner = loading.meshOwnerIds.find(
       (owner) => owner !== previewOwner,
     );
     assert.ok(stagedOwner);
-    if (captureDir && !panoramaRecovery)
+    if (captureDir && !panoramaRecovery && !nullPanoramaLease)
       await page.screenshot({ path: `${captureDir}/desktop-handoff-held.png` });
     holdSavedMesh.resolve();
     if (assetRecovery) {
@@ -1033,6 +1067,82 @@ async function run() {
       console.log(
         `${side}/${renderer}: failed and renewed canonical GLB GET leases ${JSON.stringify(canonicalDownloads)}; scene rereads ${renewedSceneReads.length}`,
       );
+    }
+    if (nullPanoramaLease) {
+      const retryAssets = button("Retry assets");
+      const committedTag = committed.headers.get("etag");
+      await retryAssets.waitFor();
+      assert.equal(
+        (await sampleHeld("automatic retry still has no lease")).held,
+        true,
+      );
+      assert.ok(
+        nullLeaseReads.filter(
+          ({ tag, lease }) => tag === committedTag && lease === null,
+        ).length >= 2,
+        "both authoritative readback and automatic revalidation must lack the lease",
+      );
+      // The top-center handoff notice can cover the old panel's close button.
+      if (await close.isVisible()) await close.press("Enter");
+      await other.press("Enter");
+      await apply.waitFor();
+      assert.equal(await apply.isDisabled(), true);
+      assert.deepEqual(canonicalPanoramaGets, []);
+      if (captureDir)
+        await page.screenshot({
+          path: `${captureDir}/desktop-handoff-held.png`,
+        });
+      const retryWith = async (mode, tag) => {
+        const start = nullLeaseReads.length;
+        nullLeaseReply = mode;
+        const read = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === scenePath,
+        );
+        await interact(retryAssets);
+        assert.equal((await read).status(), 200);
+        assert.deepEqual(nullLeaseReads.slice(start), [
+          { mode, tag, method: "GET", lease: panoramaPath },
+        ]);
+        return start;
+      };
+      for (const [mode, tag] of [
+        ["changed-object", committedTag],
+        ["wrong-revision", `"${Number(committedTag.slice(1, -1)) + 1}"`],
+      ]) {
+        const start = await retryWith(mode, tag);
+        await retryAssets.waitFor();
+        const rejected = await sampleHeld(`reject ${mode}`);
+        assert.equal(rejected.held, true);
+        assert.equal(rejected.revision, Number(committedTag.slice(1, -1)));
+        assert.equal(await apply.isDisabled(), true);
+        assert.deepEqual(canonicalPanoramaGets, []);
+        assert.equal(nullLeaseReads.length, start + 1, "no recovery loop");
+      }
+      const start = await retryWith("recovered", committedTag);
+      const requested = await Promise.race([
+        panoramaReads[0].requested.promise.then(() => true),
+        sleep(12000, false, { ref: false }),
+      ]);
+      assert.ok(
+        requested,
+        `same-revision recovered lease did not start an image GET (committed ETag ${committedTag}; Apply POSTs=${attempts.length}, image GETs=${canonicalPanoramaGets.length}, unrelated Apply disabled=${await apply.isDisabled()})`,
+      );
+      const preparing = await sampleHeld("recovered image bytes held");
+      assert.equal(preparing.held, true);
+      assert.equal(preparing.meshOwners, 2);
+      // Availability invalidates ordinary review and rebuilds the successor.
+      // The newly staged owner, not the retired one, must draw at takeover.
+      stagedOwner = preparing.meshOwnerIds.find(
+        (owner) => owner !== previewOwner,
+      );
+      assert.ok(stagedOwner);
+      assert.equal(await apply.isDisabled(), true, "a URL is not readiness");
+      assert.equal(nullLeaseReads.length, start + 1, "no recovery loop");
+      if (captureDir)
+        await page.screenshot({
+          path: `${captureDir}/desktop-handoff-recovering.png`,
+        });
+      panoramaReads[0].release.resolve();
     }
     if (panoramaRecovery || prefailedPanorama) {
       const retryAssets = button("Retry assets");
@@ -1143,11 +1253,25 @@ async function run() {
     assert.equal(final.held, false);
     assert.deepEqual(
       panoramaDownloads,
-      prefailedPanorama
+      unreadySavedPanorama
         ? canonicalPanoramaGets
         : [...previewPanoramaDownloads, ...canonicalPanoramaGets],
       "no panorama reload or duplicate takeover request",
     );
+    if (nullPanoramaLease) {
+      assert.deepEqual(canonicalPanoramaGets, [panoramaPath]);
+      assert.deepEqual(panoramaValidationReads, []);
+      assert.ok(
+        canonicalDownloads.length >= 1 &&
+          canonicalDownloads.length <= 2 &&
+          canonicalDownloads.every((query) => query === ""),
+        "only the original and the recomposed successor may stage the saved GLB",
+      );
+      assert.equal(await button("Retry assets").count(), 0);
+      console.log(
+        `${side}/${renderer}: rejected changed object and wrong ETag; exact committed ETag restored null lease, one panorama image GET, ${canonicalDownloads.length} staged GLB GET(s), one Apply POST and canonical takeover`,
+      );
+    }
     if (prefailedPanorama) {
       assert.equal(canonicalPanoramaGets.length, 2);
       assert.deepEqual(panoramaValidationReads, []);
@@ -1205,7 +1329,12 @@ async function run() {
         healthyGaussianDownloads,
         "same-file PLY renewed without any second transfer",
       );
-    if (assetRecovery || gaussianId || panoramaRecovery || prefailedPanorama) {
+    if (
+      assetRecovery ||
+      gaussianId ||
+      panoramaRecovery ||
+      unreadySavedPanorama
+    ) {
       if (gaussianId) {
         // The narrow software-GPU viewport can put the unrelated pin behind
         // the former thread. Dismiss that thread through the real control.

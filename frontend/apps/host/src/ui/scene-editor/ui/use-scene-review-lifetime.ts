@@ -3,7 +3,6 @@ import { useEditorActions } from "@camera-path/actions";
 import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
 import {
   getListSceneObjectsQueryKey,
-  listSceneObjects,
   type listSceneObjectsResponse,
   type listCommentPinsResponse,
   type getCommentThreadResponse,
@@ -13,7 +12,8 @@ import {
   getLatestObservedProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { projectKeys } from "@camera-path/api/project/project-keys";
-import { samePendingSceneBase } from "@camera-path/actions/same-pending-scene-base";
+import { sameSceneApplyHandoffBase } from "@camera-path/actions/same-scene-apply-handoff-base";
+import { readSceneApplyAssetLeases } from "@camera-path/api/resources/read-scene-apply-asset-leases";
 import { useProjectId } from "@camera-path/store";
 import { useThree } from "@react-three/fiber";
 import { useQueryClient } from "@tanstack/react-query";
@@ -73,29 +73,29 @@ export function useSceneReviewLifetime(
       rediscover: boolean,
     ) {
       signal.throwIfAborted();
-      const scene = await listSceneObjects(projectId, {
-        signal,
-        cache: "no-store",
-      });
+      const previous = readBase();
+      if (!previous) throw new Error("The saved scene changed during refresh.");
+      const scene = await readSceneApplyAssetLeases(projectId, signal);
       signal.throwIfAborted();
       if (!ownsCandidate()) return;
       const etag = scene.headers.get("ETag");
-      const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
-      const previous = readBase();
       if (
-        scene.status !== 200 ||
         !etag ||
-        !revision ||
-        !Number.isSafeInteger(Number(revision)) ||
+        !Number.isSafeInteger(Number(etag.slice(1, -1))) ||
         scene.data.some((object) => object.project_id !== projectId) ||
-        (previous?.etag === etag &&
-          !samePendingSceneBase(previous, { etag, objects: scene.data }))
+        !sameSceneApplyHandoffBase(previous, { etag, objects: scene.data })
       )
         throw new Error("Could not refresh the saved scene assets.");
       await client.cancelQueries({ queryKey: key, exact: true });
       signal.throwIfAborted();
       if (!usable || !ownsCandidate()) return;
-      if (Number(revision) < getLatestObservedProjectRevision(projectId))
+      // An intervening canonical read can install newer leases before rediscovery
+      // stages a successor. Don't overwrite that cache with this older sample.
+      const current = readBase();
+      if (
+        current?.etag !== previous.etag ||
+        current.objects !== previous.objects
+      )
         throw new Error("The saved scene changed during refresh.");
       client.setQueryData(key, scene);
       if (rediscover && ownsCandidate())

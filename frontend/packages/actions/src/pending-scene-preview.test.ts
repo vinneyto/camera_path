@@ -30,6 +30,7 @@ it.each([
   "editor switch",
   "project switch",
   "asset candidate switch",
+  "asset lease availability",
   "asset editor switch",
   "asset renderer switch",
 ])(
@@ -109,7 +110,7 @@ it.each([
       primitive: null,
       library_asset_id: "asset",
       library_asset_file_id: "file",
-      download_url: "/mesh.glb",
+      download_url: ending === "asset lease availability" ? null : "/mesh.glb",
     };
     const saved = [...pair.objects, mesh];
     base = { objects: saved, etag: '"8"' };
@@ -156,6 +157,36 @@ it.each([
       const retired = handoff()!;
       if (ending === "asset candidate switch") {
         publish([{ ...other, revision: 2 }]);
+      } else if (ending === "asset lease availability") {
+        // The authoritative object hasn't changed, but ordinary review still
+        // has to retire its old availability snapshot before recomposing.
+        const renewed = { ...mesh, download_url: "/mesh.glb" };
+        base = {
+          ...base,
+          objects: [...pair.objects, renewed],
+        };
+        viewport.checkCanonical();
+        expect(store.getState().pendingScenePreview).toBeNull();
+        expect(handoff()?.successor).toBeUndefined();
+        const exact = base;
+        for (const badBase of [
+          { ...exact, etag: '"7"' },
+          {
+            ...exact,
+            objects: [
+              ...pair.objects,
+              { ...renewed, library_asset_file_id: "different" },
+            ],
+          },
+        ]) {
+          base = badBase;
+          const invalid = publish([other]);
+          expect(handoff()?.successor).toBeUndefined();
+          actions.completeSceneApplyHandoff(invalid);
+          expect(handoff()?.held).toBe(visible);
+        }
+        base = exact;
+        publish([other]);
       } else if (ending === "asset editor switch") {
         session("another");
         session("editor");
@@ -170,11 +201,19 @@ it.each([
       await actions.retrySceneApplyAssets(retired);
       expect(refreshAssets).toHaveBeenCalledOnce();
       expect(handoff()?.assetRetry).toBeUndefined();
-      if (ending === "asset candidate switch") {
+      if (
+        ending === "asset candidate switch" ||
+        ending === "asset lease availability"
+      ) {
         const current = handoff()!.successor!;
+        expect(current).toBe(
+          store.getState().pendingScenePreview!.presentation,
+        );
         expect(current).not.toBe(unverified);
         expect(handoff()?.assetRecovery).toBe("retry");
         expect(actions.failSceneApplyAsset(unverified, mesh)).toBe(false);
+        actions.completeSceneApplyHandoff(unverified);
+        expect(handoff()?.successor).toBe(current);
         actions.completeSceneApplyHandoff(current);
       }
     }
