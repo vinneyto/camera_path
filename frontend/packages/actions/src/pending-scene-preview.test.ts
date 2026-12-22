@@ -1,6 +1,7 @@
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { createEditorStore } from "@camera-path/store";
+import type { SceneReviewBase } from "@camera-path/store/editor-store";
 import type { CommentSceneProposal } from "@camera-path/types/api";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
@@ -23,6 +24,104 @@ const proposal = (
     },
   ],
 });
+
+it.each(["takeover", "editor switch", "project switch"])(
+  "binds the display bridge to the verified read and current generation: %s",
+  async (ending) => {
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const client = new QueryClient();
+    const session = (user_id: string) =>
+      client.setQueryData(editorSessionQueryKey, {
+        user_id,
+        username: user_id,
+      });
+    session("editor");
+    const authority = actions.connectSceneReviewAuthority("p", client);
+    let base: SceneReviewBase = { objects: [], etag: '"7"' };
+    const viewport = actions.connectSceneReview("p", () => base);
+    const access = actions.getSceneReviewEditor("p")!;
+    const selection = { kind: "comment", id: "a" } as const;
+    const first = proposal("a");
+    const other = proposal("b", "b30c7871-dab0-480d-ab15-e462a2f9f3c7");
+    function publish(proposals: CommentSceneProposal[]) {
+      expect(
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: Number(base.etag.slice(1, -1)),
+            proposals,
+            protected_object_ids: [],
+          },
+          new Map(),
+          access,
+        ),
+      ).toBe(true);
+      return store.getState().pendingScenePreview!.presentation;
+    }
+    const handoff = () => store.getState().sceneApplyHandoff;
+    actions.selectMobilePoint(selection);
+    const visible = publish([first, other]);
+    actions.recordSceneReviewFrame(visible, true);
+    const pair = actions.getPendingReviewedPair(visible, selection)!;
+    const get = Promise.withResolvers<void>();
+    const readStarted = Promise.withResolvers<void>();
+    const send = vi.fn(async () => ({
+      revision: 1,
+      reviewed_scene_revision: 7,
+      applied_scene_revision: 8,
+    }));
+    const dispatch = actions.dispatchPendingSceneApply(
+      visible,
+      selection,
+      send,
+      async (_pair, _ack, _editor, verify) => {
+        readStarted.resolve();
+        await get.promise;
+        verify?.(base);
+        return "applied";
+      },
+      access,
+    );
+    await readStarted.promise;
+    expect(actions.getPendingReviewedPair(visible, selection)).toBeNull();
+    expect(handoff()).toMatchObject({ held: visible });
+    const saved = Array.from(pair.objects);
+    base = { objects: saved, etag: '"8"' };
+    viewport.checkCanonical();
+    const unverified = publish([other]);
+    actions.completeSceneApplyHandoff(unverified);
+    expect(handoff()?.successor).toBeUndefined();
+    if (ending === "editor switch") {
+      session("another");
+      session("editor");
+    } else if (ending === "project switch") {
+      viewport.disconnect();
+      const next = actions.connectSceneReview("other", () => ({
+        etag: '"8"',
+        objects: [],
+      }));
+      next.disconnect();
+    }
+    get.resolve();
+    await dispatch;
+    expect(send).toHaveBeenCalledOnce();
+    if (ending === "takeover") {
+      expect(handoff()?.successor).toBe(unverified);
+      // The exact earlier candidate's renderer receipt cannot release a newer candidate.
+      base = { objects: saved, etag: '"9"' };
+      viewport.checkCanonical();
+      const current = publish([other]);
+      actions.completeSceneApplyHandoff(unverified);
+      expect(handoff()?.successor).toBe(current);
+      actions.completeSceneApplyHandoff(current);
+      expect(current.objects.map(({ name }) => name)).toEqual(["a", "b"]);
+    }
+    expect(handoff()).toBeNull();
+    viewport.disconnect();
+    authority();
+  },
+);
 
 it("composes before selection, compares just the selected proposal, and rejects retired frames", async () => {
   const store = createEditorStore();
@@ -97,6 +196,7 @@ it("composes before selection, compares just the selected proposal, and rejects 
   const response = Promise.withResolvers<never>();
   const send = vi.fn(() => response.promise);
   const recover = vi.fn();
+  const presentationAtDispatch = preview().presentation;
   const dispatch = actions.dispatchPendingSceneApply(
     preview().presentation,
     selection,
@@ -108,8 +208,11 @@ it("composes before selection, compares just the selected proposal, and rejects 
   // POST is in flight. A 409 must still fence this exact pair on republish.
   expect(send).toHaveBeenCalledOnce();
   actions.clearPendingScenePreview();
+  expect(store.getState().pendingScenePreview).toBeNull();
+  expect(store.getState().sceneApplyHandoff?.held).toBe(presentationAtDispatch);
   response.reject(new ApiError("Rejected by the server", 409));
   await dispatch;
+  expect(store.getState().sceneApplyHandoff).toBeNull();
   publish(compatible);
   expect(preview().status.get("a")).toMatchObject({
     state: "canonical-conflict",
@@ -214,6 +317,7 @@ it("applies only the exact current Before proposal without acknowledging any Aft
     expect(preview().before).toBe(selection);
     expect(preview().presentation).toBe(presentation);
     expect(preview().rendered).toBe(false);
+    expect(store.getState().sceneApplyHandoff).toBeNull();
     response.reject(new ApiError("Rejected by the server", 409));
     await pending;
     expect(refresh).not.toHaveBeenCalled();

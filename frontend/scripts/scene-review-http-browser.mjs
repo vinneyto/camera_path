@@ -9,6 +9,8 @@ import { createServer } from "vite";
 assert.equal(process.env.CP_TEST_REVIEW_HTTP, "1");
 const {
   project,
+  nextProject,
+  nextModel,
   pin,
   otherPin,
   otherModel,
@@ -64,6 +66,14 @@ const mobile = layout === "mobile";
 const holdAsset = Promise.withResolvers();
 const assetRequested = Promise.withResolvers();
 const holdMesh = Promise.withResolvers();
+const handoff = side?.startsWith("handoff");
+const losesAck = side === "handoff-lost";
+const holdSavedScene = Promise.withResolvers();
+const savedSceneRequested = Promise.withResolvers();
+const holdSavedMesh = Promise.withResolvers();
+const savedMeshRequested = Promise.withResolvers();
+const holdDiscovery = Promise.withResolvers();
+const discoveryResponded = Promise.withResolvers();
 const holdStaleRefresh = Promise.withResolvers();
 const captureDir = process.env.CP_REVIEW_CAPTURE_DIR;
 const capturePending = process.env.CP_REVIEW_CAPTURE_PENDING === "1";
@@ -71,6 +81,10 @@ assert.ok(!captureDir || side, "Capture requires a focused comparison case");
 assert.ok(
   !capturePending || captureDir,
   "Pending capture requires a capture directory",
+);
+assert.ok(
+  !captureDir || !handoff || (capturePending && side === "handoff"),
+  "Handoff capture requires explicit disposable Apply opt-in",
 );
 const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
 const heldApply = Promise.withResolvers();
@@ -85,10 +99,11 @@ const assetPath = `/api/v1/library/${asset}`;
 const meshAssetPath = `/api/v1/library/${meshAsset}`;
 let issuedLease = 1;
 let minimumLease = 1;
-let stale = side ? !captureDir : !mobile;
+let stale = side ? !handoff && !captureDir : !mobile;
 let dropRequest = !side && !mobile;
 let dropResponse = !side && mobile;
 let failReadback = false;
+let failExactReceipt = false;
 let interveningEtag = etag;
 let captureHold;
 let captureRequested;
@@ -149,7 +164,10 @@ async function run() {
     }
     if (path === meshPath) {
       await holdMesh.promise;
-      if (!mobile) {
+      if (handoff && !url.searchParams.has("review_fixture_lease")) {
+        savedMeshRequested.resolve();
+        await holdSavedMesh.promise;
+      } else if (!mobile) {
         const lease = Number(url.searchParams.get("review_fixture_lease"));
         meshReads.push(lease);
         if (lease < minimumLease) return route.fulfill({ status: 403 });
@@ -160,6 +178,13 @@ async function run() {
       captureRequested.resolve();
       await captureHold.promise;
     }
+    if (handoff && attempts[0]?.status === 200) {
+      if (path === scenePath && request.method() === "GET") {
+        savedSceneRequested.resolve();
+        await holdSavedScene.promise;
+      }
+      if (path === discovery) await holdDiscovery.promise;
+    }
     if (
       attempts[0]?.status === 409 &&
       request.method() === "GET" &&
@@ -168,6 +193,17 @@ async function run() {
       await holdStaleRefresh.promise;
     if (request.method() === "GET" && path.endsWith("/scene-diff"))
       proposalReads.push(path);
+    if (
+      failExactReceipt &&
+      request.method() === "GET" &&
+      path === diffPath(pin)
+    ) {
+      failExactReceipt = false;
+      return route.fulfill({
+        status: 500,
+        json: { detail: "Fixture: receipt read unavailable" },
+      });
+    }
     const expire =
       failReadback && request.method() === "GET" && path === diffPath(pin);
     if (expire) {
@@ -175,7 +211,7 @@ async function run() {
       editorHeaders = {};
     }
     if (request.method() !== "GET") {
-      if (captureDir && !capturePending) {
+      if (captureDir && !capturePending && !handoff) {
         unexpectedWrites.push([request.method(), path]);
         return route.abort("failed");
       } else if (
@@ -188,6 +224,15 @@ async function run() {
           etag: request.headers()["if-match"],
           body: request.postDataJSON(),
         });
+        if (side === "handoff-rejected") {
+          heldApply.resolve();
+          await releaseApply.promise;
+          attempts.at(-1).status = 503;
+          return route.fulfill({
+            status: 503,
+            json: { detail: "Fixture: Apply not dispatched upstream" },
+          });
+        }
         if (side && stale) {
           heldApply.resolve();
           await releaseApply.promise;
@@ -238,6 +283,10 @@ async function run() {
         arrived.resolve();
         await release.promise;
       }
+      if (losesAck) {
+        failExactReceipt = true;
+        return route.abort("failed");
+      }
       if (dropResponse) {
         dropResponse = false;
         failReadback = true;
@@ -247,6 +296,13 @@ async function run() {
     }
     if (response.headers()["content-type"]?.startsWith("application/json")) {
       let body = await response.text();
+      if (handoff && path === discovery && attempts[0]?.status === 200) {
+        assert.deepEqual(
+          JSON.parse(body).proposals.map(({ pin_id }) => pin_id),
+          [otherPin],
+        );
+        discoveryResponded.resolve();
+      }
       if (!mobile && path === meshAssetPath && response.ok()) {
         const metadata = JSON.parse(body);
         const file = metadata.files.find(
@@ -267,6 +323,7 @@ async function run() {
   };
   await page.route(`${origin}/api/v1/**`, (route) => proxy(route, true));
   const query = new URLSearchParams({ project, model, mesh: meshId, renderer });
+  if (handoff) query.set("handoff", "");
   const url = `${origin}/scripts/scene-review-fixture/http.html?${query}`;
   const frame = () => page.evaluate(() => window.readReviewFrame());
   const expectFrame = (x, other, conflict, options) =>
@@ -349,6 +406,296 @@ async function run() {
   }
   holdAsset.resolve();
   await expectFrame(1.4, true, false);
+  if (handoff) {
+    holdMesh.resolve();
+    await page.waitForFunction(
+      () => window.readReviewFrame().acknowledgedAfter,
+    );
+    await interact(primary);
+    await ready();
+    const models = (entry, id) =>
+      entry.visibleModels.filter((model) => model.id === id);
+    const visible = await frame();
+    const previewOwner = models(visible, meshId)[0].owner;
+    const mountedFrames = () => page.evaluate(() => window.reviewFrames);
+    let start = (await mountedFrames()).length;
+    async function sample(label, { expectedOwner, takeover = false } = {}) {
+      const minimum = (await mountedFrames()).length + 5;
+      await page.waitForFunction(
+        (minimum) => window.reviewFrames.length >= minimum,
+        minimum,
+      );
+      const frames = (await mountedFrames()).slice(start);
+      start += frames.length;
+      let takenOver = false;
+      for (const observed of frames) {
+        assert.equal(observed.x, 1.4, `${label}: applied move snapped back`);
+        for (const id of [model, meshId, otherModel, untouched]) {
+          const entry = models(observed, id);
+          assert.equal(
+            entry.length,
+            1,
+            `${label}: expected exactly one visible ${id}`,
+          );
+          assert.ok(
+            entry[0].meshCount > 0,
+            `${label}: visible owner has no attached mesh`,
+          );
+        }
+        const owner = models(observed, meshId)[0].owner;
+        if (expectedOwner) assert.equal(owner, expectedOwner, label);
+        if (takeover) {
+          if (owner !== previewOwner) takenOver = true;
+          else
+            assert.equal(
+              takenOver,
+              false,
+              "preview revived after canonical takeover",
+            );
+        }
+        assert.equal(
+          models(observed, model)[0].owner,
+          models(visible, model)[0].owner,
+        );
+        assert.equal(
+          models(observed, untouched)[0].owner,
+          models(visible, untouched)[0].owner,
+        );
+        assert.equal(
+          models(observed, otherModel)[0].owner,
+          models(visible, otherModel)[0].owner,
+        );
+      }
+      assert.equal(
+        await canvas.evaluate(
+          (node) => node === document.querySelector("canvas"),
+        ),
+        true,
+      );
+      return frames.at(-1);
+    }
+    const sampleHeld = (label) =>
+      sample(label, { expectedOwner: previewOwner });
+    if (captureDir)
+      await page.screenshot({
+        path: `${captureDir}/desktop-handoff-preview.png`,
+      });
+    if (side === "handoff-rejected") {
+      await save();
+      await heldApply.promise;
+      assert.equal(
+        (await sampleHeld("definitive rejection not yet delivered")).held,
+        true,
+      );
+      releaseApply.resolve();
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "The proposal was not applied" })
+        .waitFor();
+      await ready();
+      assert.equal(
+        (await sampleHeld("ordinary draft restored after rejection")).held,
+        false,
+      );
+      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 503 }]);
+      assert.deepEqual(unexpectedWrites, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    applyResponse = {
+      arrived: Promise.withResolvers(),
+      release: Promise.withResolvers(),
+    };
+    const response = applyResponse;
+    await save();
+    await response.arrived.promise;
+    const committed = await read(scenePath);
+    assert.equal(committed.status, 200);
+    assert.notEqual(committed.headers.get("etag"), etag);
+    assert.equal((await (await read(diffPath(pin))).json()).state, "applied");
+    assert.equal(
+      (await (await read(diffPath(otherPin))).json()).state,
+      "draft",
+    );
+    assert.equal((await sampleHeld("POST ack and discovery held")).held, true);
+    if (side === "handoff-project") {
+      await page.evaluate((id) => window.switchReviewProject(id), nextProject);
+      await page.waitForFunction(
+        ({ nextProject, nextModel }) => {
+          const observed = window.readReviewFrame();
+          return (
+            observed.project === nextProject &&
+            observed.visibleModels.some(
+              ({ id, meshCount }) => id === nextModel && meshCount > 0,
+            )
+          );
+        },
+        { nextProject, nextModel },
+      );
+      const start = (await mountedFrames()).length;
+      const late = page.waitForResponse((response) =>
+        response.url().endsWith(applyPath),
+      );
+      response.release.resolve();
+      holdDiscovery.resolve();
+      holdSavedScene.resolve();
+      holdSavedMesh.resolve();
+      assert.equal((await late).status(), 200);
+      await page.waitForFunction(
+        (minimum) => window.reviewFrames.length >= minimum,
+        start + 6,
+      );
+      for (const observed of (await mountedFrames()).slice(start)) {
+        assert.equal(observed.project, nextProject);
+        assert.equal(observed.held, false);
+        assert.deepEqual(
+          observed.visibleModels.map(({ id }) => id),
+          [nextModel],
+        );
+      }
+      assert.equal(await retry.count(), 0);
+      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(unexpectedWrites, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    if (side === "handoff-switch") {
+      const previous = await page.evaluate(() => window.readReviewSession());
+      // The fixture API admits only one editor account. Exchange the browser
+      // credential for guest access, then restore the editor in a new session.
+      editorHeaders = {};
+      await page.evaluate(() => window.refreshReviewSession());
+      await page.waitForFunction(
+        () =>
+          window.readReviewSession() === null && !window.readReviewFrame().held,
+      );
+      const sessionSwitch = (await mountedFrames()).length;
+      const late = page.waitForResponse((response) =>
+        response.url().endsWith(applyPath),
+      );
+      response.release.resolve();
+      holdDiscovery.resolve();
+      holdSavedScene.resolve();
+      holdSavedMesh.resolve();
+      assert.equal((await late).status(), 200);
+      await page.waitForFunction(
+        ({ meshId, previewOwner }) =>
+          window
+            .readReviewFrame()
+            .visibleModels.some(
+              ({ id, owner, meshCount }) =>
+                id === meshId && owner !== previewOwner && meshCount > 0,
+            ),
+        { meshId, previewOwner },
+      );
+      await page.waitForFunction(
+        (minimum) => window.reviewFrames.length >= minimum,
+        sessionSwitch + 6,
+      );
+      assert.equal(await retry.count(), 0);
+      assert.ok(
+        (await mountedFrames())
+          .slice(sessionSwitch)
+          .every(
+            (observed) => !observed.ids.includes(otherModel) && !observed.held,
+          ),
+      );
+      editorHeaders = {
+        Authorization: `Bearer ${process.env.CP_REVIEW_HTTP_RESTORED_TOKEN}`,
+      };
+      await page.evaluate(() => window.refreshReviewSession());
+      await page.waitForFunction(({ user_id, session_id }) => {
+        const current = window.readReviewSession();
+        return (
+          current?.user_id === user_id && current.session_id !== session_id
+        );
+      }, previous);
+      await retry.waitFor();
+      await interact(retry);
+      await page
+        .getByText("Scene proposal applied.", { exact: true })
+        .waitFor();
+      const afterSwitch = (await mountedFrames()).slice(sessionSwitch);
+      assert.ok(afterSwitch.length > 0);
+      assert.ok(afterSwitch.every((observed) => !observed.held));
+      assert.equal(await retry.count(), 0);
+      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(unexpectedWrites, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    if (!losesAck) {
+      void page.evaluate(() => window.refreshReviewPins());
+      holdDiscovery.resolve();
+      await discoveryResponded.promise;
+      await savedSceneRequested.promise;
+      assert.equal(
+        (await sampleHeld("real discovery retired proposal, project GET held"))
+          .held,
+        true,
+      );
+    }
+    response.release.resolve();
+    holdSavedScene.resolve();
+    if (losesAck) {
+      await retry.waitFor();
+      assert.equal(
+        (await sampleHeld("lost ack; receipt GET failed")).held,
+        true,
+      );
+      const reads = proposalReads.length;
+      await interact(retry);
+      await page
+        .getByText("Scene proposal applied.", { exact: true })
+        .waitFor();
+      assert.ok(proposalReads.length > reads);
+      assert.equal(
+        (
+          await sampleHeld(
+            "committed exact receipt and project GET ready, discovery held",
+          )
+        ).held,
+        true,
+      );
+      holdDiscovery.resolve();
+      await discoveryResponded.promise;
+    }
+    await savedMeshRequested.promise;
+    const loading = await sampleHeld(
+      "authoritative GET complete, committed GLB held",
+    );
+    assert.equal(loading.held, true);
+    assert.equal(
+      loading.meshOwners,
+      2,
+      "canonical loader has started without exposing a second owner",
+    );
+    if (captureDir)
+      await page.screenshot({ path: `${captureDir}/desktop-handoff-held.png` });
+    holdSavedMesh.resolve();
+    await page.waitForFunction(
+      ({ meshId, previewOwner }) =>
+        window
+          .readReviewFrame()
+          .visibleModels.some(
+            ({ id, owner, meshCount }) =>
+              id === meshId && owner !== previewOwner && meshCount > 0,
+          ),
+      { meshId, previewOwner },
+    );
+    const final = await sample("canonical takeover", { takeover: true });
+    assert.notEqual(models(final, meshId)[0].owner, previewOwner);
+    assert.equal(final.meshOwners, 1);
+    assert.equal(final.held, false);
+    if (captureDir)
+      await page.screenshot({
+        path: `${captureDir}/desktop-handoff-takeover.png`,
+      });
+    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+    assert.deepEqual(unexpectedWrites, []);
+    assert.deepEqual(errors, []);
+    return;
+  }
   if (side) {
     await verifyComparison({
       page,

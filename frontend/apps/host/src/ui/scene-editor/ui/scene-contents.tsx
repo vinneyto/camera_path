@@ -7,6 +7,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { useEditorTool, useUserSettings } from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
+import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import {
@@ -56,6 +57,7 @@ export function SceneContents({
   const sceneObjects = useSceneModels();
   const review = useSceneReview();
   const pending = usePendingScenePreview();
+  const ownedHandoff = useSceneApplyHandoff();
   const { activeTool } = useEditorTool();
   const pixelRequest = useSyncExternalStore(
     frameCapture.observePixelRequest,
@@ -63,14 +65,16 @@ export function SceneContents({
     () => undefined,
   );
   const { canEdit, userId } = useAuth();
+  const handoff = canEdit ? ownedHandoff : null;
   const {
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
     failPendingSceneAsset,
     readPendingSceneRenderObjects,
+    completeSceneApplyHandoff,
   } = useEditorActions();
-  const virtual =
+  const normalPreview =
     canEdit &&
     !review &&
     !activeTool &&
@@ -79,13 +83,22 @@ export function SceneContents({
     pending.presentation.objects !== sceneObjects.data?.data
       ? pending.presentation
       : undefined;
+  const virtual = handoff?.held ?? normalPreview;
+  const successor = handoff?.successor;
   const after = review?.after ?? virtual;
   // Sample transport leases on entry/restoration, not on unrelated renders.
   // A URL refresh must leave the current surface and reviewed stamp intact.
-  const virtualObjects = useMemo(
+  const replacement = successor ?? normalPreview;
+  const replacementObjects = useMemo(
+    () => replacement && readPendingSceneRenderObjects(replacement),
+    [replacement, readPendingSceneRenderObjects],
+  );
+  const heldObjects = useMemo(
     () => virtual && readPendingSceneRenderObjects(virtual),
     [virtual, readPendingSceneRenderObjects],
   );
+  const virtualObjects =
+    virtual === replacement ? replacementObjects : heldObjects;
   const renderObjects =
     virtualObjects ??
     after?.objects ??
@@ -96,10 +109,10 @@ export function SceneContents({
   const canonicalObjects = sceneObjects.data?.data;
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
-      pixelRequest && !review && canonicalObjects
+      pixelRequest && !review && !handoff && canonicalObjects
         ? { objects: canonicalObjects }
         : undefined,
-    [pixelRequest, review, canonicalObjects],
+    [pixelRequest, review, handoff, canonicalObjects],
   );
   const presented = after ?? capture;
   const hasCustomLighting = renderObjects?.some(
@@ -119,27 +132,54 @@ export function SceneContents({
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
   >({});
-  const [assetBounds, setAssetBounds] = useState<{
-    stamp: ScenePresentation;
-    values: typeof bounds;
-  }>();
-  if (assetBounds && assetBounds.stamp !== presented) setAssetBounds(undefined);
-  const [panoramaReady, setPanoramaReady] = useState<ScenePresentation>();
-  if (panoramaReady && panoramaReady !== presented) setPanoramaReady(undefined);
-  const presentedBounds =
-    assetBounds?.stamp === presented
-      ? (assetBounds?.values ?? EMPTY_BOUNDS)
-      : EMPTY_BOUNDS;
+  // The held display and the hidden incoming owners have distinct receipts.
+  const [assetBounds, setAssetBounds] = useState(
+    new Map<ScenePresentation, typeof bounds>(),
+  );
+  const [panoramas, setPanoramas] = useState(new Set<ScenePresentation>());
+  if (
+    [...assetBounds.keys()].some(
+      (stamp) => stamp !== presented && stamp !== successor,
+    )
+  )
+    setAssetBounds(
+      new Map(
+        [...assetBounds].filter(
+          ([stamp]) => stamp === presented || stamp === successor,
+        ),
+      ),
+    );
+  if (
+    [...panoramas].some((stamp) => stamp !== presented && stamp !== successor)
+  )
+    setPanoramas(
+      new Set(
+        [...panoramas].filter(
+          (stamp) => stamp === presented || stamp === successor,
+        ),
+      ),
+    );
+  const presentedBounds = presented
+    ? (assetBounds.get(presented) ?? EMPTY_BOUNDS)
+    : EMPTY_BOUNDS;
   const assetsReady =
     !!presented &&
+    areSceneAssetsReady(presented, presentedBounds, panoramas.has(presented));
+  const successorReady =
+    !!successor &&
     areSceneAssetsReady(
-      presented,
-      presentedBounds,
-      panoramaReady === presented,
+      successor,
+      assetBounds.get(successor) ?? EMPTY_BOUNDS,
+      panoramas.has(successor),
     );
 
   function ownsPresentation(stamp: ScenePresentation) {
     const state = store.getState();
+    if (state.sceneApplyHandoff)
+      return (
+        state.sceneApplyHandoff.held === stamp ||
+        state.sceneApplyHandoff.successor === stamp
+      );
     return stamp === capture
       ? pixelRequest === frameCapture.readPixelRequest() && !state.sceneReview
       : (state.sceneReview?.after ??
@@ -188,16 +228,24 @@ export function SceneContents({
           renderObjects,
           reviewAfter: after,
           capturePresentation: capture,
+          applyHandoff: handoff
+            ? {
+                heldBase: handoff.base,
+                successor,
+                successorObjects: successor && replacementObjects,
+              }
+            : undefined,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
           reportPresentationBounds: (stamp, id, value) => {
             if (!ownsPresentation(stamp)) return;
             if (!value && stamp === after) invalidateSceneReviewFrame(stamp);
             setAssetBounds((previous) => {
-              const values =
-                previous?.stamp === stamp ? { ...previous.values } : {};
+              const prior = previous.get(stamp);
+              if (!value && !prior?.[id]) return previous;
+              const values = { ...prior };
               if (value) values[id] = value;
               else delete values[id];
-              return { stamp, values };
+              return new Map(previous).set(stamp, values);
             });
           },
           failReview: (stamp, error, object) => {
@@ -207,7 +255,10 @@ export function SceneContents({
             else if (object) failPendingSceneAsset(stamp, object);
           },
           reportPresentationPanorama: (stamp) => {
-            if (ownsPresentation(stamp)) setPanoramaReady(stamp);
+            if (ownsPresentation(stamp))
+              setPanoramas((previous) =>
+                previous.has(stamp) ? previous : new Set(previous).add(stamp),
+              );
           },
           orbitTarget,
           setOrbitTarget,
@@ -226,9 +277,14 @@ export function SceneContents({
             after={after}
             readOnlyReview={!!review}
             pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
-            onReviewFrame={(stamp) =>
-              recordSceneReviewFrame(stamp, stamp === after && assetsReady)
-            }
+            readyHandoff={successorReady ? successor : undefined}
+            onHandoffFrame={(stamp) => {
+              if (stamp === successor && successorReady)
+                completeSceneApplyHandoff(stamp);
+            }}
+            onReviewFrame={(stamp) => {
+              if (stamp === after) recordSceneReviewFrame(stamp, assetsReady);
+            }}
           />
           <SceneHoverEffect />
           <SceneSelectEffect />

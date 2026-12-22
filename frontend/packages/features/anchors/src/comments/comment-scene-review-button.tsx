@@ -5,6 +5,7 @@ import {
   useEditorTool,
   usePendingScenePreview,
   usePlaybackState,
+  useSceneApplyHandoff,
   useSceneReviewNotice,
 } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
@@ -24,6 +25,7 @@ export function CommentSceneReviewButton({
   const actions = useEditorActions();
   const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
+  const handoff = useSceneApplyHandoff();
   const { confirm } = useCommentSceneReview();
   const { cameraMode } = useCameraState();
   const { playing } = usePlaybackState();
@@ -34,6 +36,7 @@ export function CommentSceneReviewButton({
   const applying = useRef(false);
   const blocked =
     disabled ||
+    !!handoff ||
     checking ||
     cameraMode !== "orbit" ||
     playing ||

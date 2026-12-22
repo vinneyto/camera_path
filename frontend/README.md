@@ -37,9 +37,11 @@ Ordinary geometry tools and comment screenshots use the saved scene.
 the thread and files. Editors can activate it directly from either comparison
 side, without a confirmation dialog or a switch to After. It requires fresh
 matching scene/proposal revisions and a compatible proposal, not an After
-frame. If its result cannot be verified, **Retry refresh** only
-reads the result. The header trash button deletes the thread and its pending
-proposal, not any saved scene changes.
+frame. If a comparison was already on screen, it stays visible during Apply
+until the saved scene and its render assets can replace it. The held display
+is not another review or a way to edit the scene. If the result cannot be
+verified, **Retry refresh** only reads the result. The header trash button
+deletes the thread and its pending proposal, not any saved scene changes.
 
 ## Comment annotations
 

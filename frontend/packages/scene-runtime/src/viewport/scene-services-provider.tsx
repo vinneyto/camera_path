@@ -1,6 +1,9 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
-import type { ScenePresentation } from "@camera-path/store/editor-store";
+import type {
+  ScenePresentation,
+  SceneReviewBase,
+} from "@camera-path/store/editor-store";
 import type { Vec3 } from "@camera-path/types/project";
 import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
@@ -9,6 +12,11 @@ export interface SceneServices {
   renderObjects?: readonly SceneObject[];
   reviewAfter?: ScenePresentation;
   capturePresentation?: ScenePresentation;
+  applyHandoff?: {
+    heldBase: SceneReviewBase;
+    successor?: ScenePresentation;
+    successorObjects?: readonly SceneObject[];
+  };
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
   reportPresentationBounds?: (
     presentation: ScenePresentation,

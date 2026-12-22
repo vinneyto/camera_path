@@ -8,6 +8,7 @@ export function SceneSkybox() {
     renderObjects,
     reviewAfter,
     capturePresentation,
+    applyHandoff,
     failReview,
     reportPresentationPanorama,
   } = useSceneServices();
@@ -15,16 +16,43 @@ export function SceneSkybox() {
   const skybox = renderObjects?.find(
     (object) => object.skybox && object.visible,
   );
-  return skybox ? (
+  const successor = applyHandoff?.successor;
+  const incoming = applyHandoff?.successorObjects?.find(
+    (object) => object.skybox && object.visible,
+  );
+  const key = ({
+    id,
+    library_asset_id,
+    library_asset_file_id,
+    download_url,
+  }: NonNullable<typeof skybox>) =>
+    JSON.stringify([id, library_asset_id, library_asset_file_id, download_url]);
+  const same = skybox && incoming && key(skybox) === key(incoming);
+  return [
+    ...(skybox ? [{ object: skybox, visible: true, staged: same }] : []),
+    ...(incoming && !same
+      ? [{ object: incoming, visible: false, staged: true }]
+      : []),
+  ].map(({ object, visible, staged }) => (
     <PanoramaBackground
-      url={skybox.download_url}
-      presentation={presentation}
-      onReady={
-        presentation && (() => reportPresentationPanorama?.(presentation))
-      }
+      key={key(object)}
+      url={object.download_url}
+      visible={visible}
+      presentation={visible ? presentation : undefined}
+      preparing={staged ? successor : undefined}
+      onReady={() => {
+        if (visible && presentation) reportPresentationPanorama?.(presentation);
+        if (staged && successor) reportPresentationPanorama?.(successor);
+      }}
       onError={
-        reviewAfter && ((error) => failReview?.(reviewAfter, error, skybox))
+        reviewAfter || staged
+          ? (error) => {
+              if (visible && reviewAfter)
+                failReview?.(reviewAfter, error, object);
+              if (staged && successor) failReview?.(successor, error, object);
+            }
+          : undefined
       }
     />
-  ) : null;
+  ));
 }

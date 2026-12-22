@@ -27,11 +27,35 @@ capture = test_comment_annotations.capture
         ("desktop", "after"),
         ("mobile", "before"),
         ("mobile", "after"),
+        ("desktop", "handoff"),
+        ("desktop", "handoff-lost"),
+        ("desktop", "handoff-rejected"),
+        ("desktop", "handoff-switch"),
+        ("desktop", "handoff-project"),
     ],
-    ids=["desktop", "mobile", "desktop-before", "desktop-after", "mobile-before", "mobile-after"],
+    ids=[
+        "desktop",
+        "mobile",
+        "desktop-before",
+        "desktop-after",
+        "mobile-before",
+        "mobile-after",
+        "desktop-handoff",
+        "desktop-handoff-lost",
+        "desktop-handoff-rejected",
+        "desktop-handoff-switch",
+        "desktop-handoff-project",
+    ],
 )
 def test_scene_review_browser_http(editor, layout, side, capture):
     p = editor.project(f"Review {layout}")
+    handoff = bool(side and side.startswith("handoff"))
+    next_project = editor.project("Independent project") if side == "handoff-project" else None
+    next_model = (
+        next_project.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'})
+        if next_project
+        else None
+    )
     anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
     p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
     removed = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
@@ -193,7 +217,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         assert p.get(diff_path).json() == draft
         assert p.get(other_path + "/scene-diff").json() == other_draft
     initial_token = editor.token
-    restored_token = editor.login() if side is None and layout == "mobile" else ""
+    restore_editor = (side is None and layout == "mobile") or side == "handoff-switch"
+    restored_token = editor.login() if restore_editor else ""
     if restored_token and restored_token == initial_token:
         raise AssertionError("Expected a separate sign-in")
     env = {
@@ -204,6 +229,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
             {
                 "backend": editor.url,
                 "project": p.id,
+                "nextProject": next_project.id if next_project else None,
+                "nextModel": next_model.json()["id"] if next_model is not None else None,
                 "pin": pin["id"],
                 "otherPin": other["id"],
                 "otherModel": other_model,
@@ -231,9 +258,14 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         timeout=160,
     )
     final = p.get("/scene-objects")
+    if next_project and next_model is not None:
+        alternate = next_project.get("/scene-objects")
+        assert alternate.headers["etag"] == next_model.headers["etag"]
+        assert alternate.json() == [next_model.json()]
     capture_pending = os.environ.get("CP_REVIEW_CAPTURE_PENDING") == "1"
-    if os.environ.get("CP_REVIEW_CAPTURE_DIR") and not capture_pending:
-        assert side is not None, "Visual evidence must use the read-only comparison runner"
+    if side == "handoff-rejected" or (
+        os.environ.get("CP_REVIEW_CAPTURE_DIR") and not capture_pending and not handoff
+    ):
         assert final.headers["etag"] == tag
         assert final.json() == initial.json()
         assert p.get(diff_path).json() == draft
@@ -254,7 +286,9 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
     if side is not None:
-        assert receipt["reviewed_scene_revision"] == int(tag.strip('"')) + int(not capture_pending)
+        assert receipt["reviewed_scene_revision"] == int(tag.strip('"')) + int(
+            not capture_pending and not handoff
+        )
         assert receipt["applied_scene_revision"] == receipt["reviewed_scene_revision"] + 1
         assert set(objects) == {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
     assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + int(side is None)}"'

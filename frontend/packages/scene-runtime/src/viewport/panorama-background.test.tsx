@@ -66,14 +66,36 @@ it.each(["WebGL", "WebGPU"])(
       },
     );
     const view = render(<PanoramaBackground url="/first.png" />);
-    view.rerender(<PanoramaBackground url="/second.png" />);
+    const staged = {};
+    const ready = vi.fn();
+    view.rerender(
+      <PanoramaBackground
+        url="/second.png"
+        visible={false}
+        preparing={staged}
+        onReady={ready}
+      />,
+    );
     requests[0].success();
     expect(requests[0].texture.dispose).toHaveBeenCalledOnce();
     expect(scene.background).toBeNull();
     if (renderer === "WebGPU")
       expect(runtime.registerBackground).not.toHaveBeenCalled();
     requests[1].success();
+    expect(ready).toHaveBeenCalledOnce();
     expect(requests[1].texture.mapping).toBe(EquirectangularReflectionMapping);
+    expect(scene.background).toBeNull();
+    if (renderer === "WebGPU")
+      expect(runtime.registerBackground).not.toHaveBeenCalled();
+    view.rerender(
+      <PanoramaBackground
+        url="/second.png"
+        presentation={staged}
+        onReady={ready}
+      />,
+    );
+    expect(requests).toHaveLength(2);
+    expect(ready).toHaveBeenCalledTimes(2);
     if (renderer === "WebGL")
       expect(scene.background).toBe(requests[1].texture);
     else {

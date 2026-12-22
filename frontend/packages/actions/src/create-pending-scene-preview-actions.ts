@@ -38,6 +38,14 @@ export function createPendingScenePreviewActions(
         failedAssets: readonly SceneObject[];
       }
     | undefined;
+  let drawn: ScenePresentation | undefined;
+  let handoff:
+    | {
+        pair: ReviewedScenePair;
+        access: SceneApplyAccess;
+        verified?: SceneReviewBase;
+      }
+    | undefined;
   const rejected = new Map<
     string,
     { etag: string; revision: number; reason: string }
@@ -45,8 +53,50 @@ export function createPendingScenePreviewActions(
 
   function clearPendingScenePreview() {
     snapshot = undefined;
-    if (store.getState().pendingScenePreview)
-      store.setState({ pendingScenePreview: null });
+    drawn = undefined;
+    const { pendingScenePreview, sceneApplyHandoff } = store.getState();
+    if (pendingScenePreview || sceneApplyHandoff?.successor)
+      store.setState({
+        pendingScenePreview: null,
+        sceneApplyHandoff: sceneApplyHandoff
+          ? { ...sceneApplyHandoff, successor: undefined }
+          : null,
+      });
+  }
+
+  function clearSceneApplyHandoff() {
+    handoff = undefined;
+    if (store.getState().sceneApplyHandoff)
+      store.setState({ sceneApplyHandoff: null });
+  }
+
+  function candidate() {
+    const { pendingScenePreview } = store.getState();
+    const job = handoff;
+    const verified = job?.verified;
+    const draft = current();
+    if (
+      !job ||
+      !verified ||
+      !draft ||
+      draft.access !== job.access ||
+      draft.discovery.proposals.some(
+        ({ pin_id }) => pin_id === job.pair.pinId,
+      ) ||
+      draft.discovery.scene_revision < Number(verified.etag.slice(1, -1)) ||
+      (draft.base.etag === verified.etag &&
+        !samePendingSceneBase(verified, draft.base))
+    )
+      return;
+    return pendingScenePreview?.presentation;
+  }
+
+  function updateHandoffCandidate() {
+    const active = store.getState().sceneApplyHandoff;
+    if (!active) return;
+    const successor = candidate();
+    if (successor !== active.successor)
+      store.setState({ sceneApplyHandoff: { ...active, successor } });
   }
 
   function current() {
@@ -128,6 +178,7 @@ export function createPendingScenePreviewActions(
         rendered: false,
       },
     });
+    updateHandoffCandidate();
   }
 
   function getPendingReviewedPair(
@@ -145,6 +196,7 @@ export function createPendingScenePreviewActions(
     // Either side reviews the same compatible proposal against the saved base.
     if (
       !draft ||
+      !!handoff ||
       !proposal ||
       preview?.presentation !== presentation ||
       (preview.before && preview.before !== selection) ||
@@ -241,6 +293,41 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    clearSceneApplyHandoff,
+    holdAppliedPresentation(
+      pair: ReviewedScenePair,
+      access: SceneApplyAccess,
+      presentation: ScenePresentation,
+    ) {
+      const draft = current();
+      if (
+        !draft ||
+        draft.access !== access ||
+        drawn !== presentation ||
+        store.getState().pendingScenePreview?.presentation !== presentation
+      )
+        return;
+      const job = { pair, access };
+      handoff = job;
+      store.setState({
+        sceneApplyHandoff: { held: presentation, base: draft.base },
+      });
+      return {
+        verified(base: SceneReviewBase) {
+          if (handoff !== job || !access.isCurrent()) return;
+          handoff.verified = base;
+          updateHandoffCandidate();
+        },
+        reject() {
+          if (handoff === job) clearSceneApplyHandoff();
+        },
+      };
+    },
+    completeSceneApplyHandoff(successor: ScenePresentation) {
+      const active = store.getState().sceneApplyHandoff;
+      if (active?.successor === successor && candidate() === successor)
+        clearSceneApplyHandoff();
+    },
     renewPendingSceneAssets(
       assets: ReadonlyMap<string, LibraryAsset>,
       access: SceneApplyAccess,
@@ -319,15 +406,17 @@ export function createPendingScenePreviewActions(
       else if (preview.before && !isSelected(state, preview.before))
         publish(null);
       else if (
-        preview.rendered &&
-        (state.sceneReview ||
-          state.tool.activeTool !== null ||
-          state.playback.playing ||
-          state.camera.cameraMode !== "orbit")
-      )
-        store.setState({
-          pendingScenePreview: { ...preview, rendered: false },
-        });
+        state.sceneReview ||
+        state.tool.activeTool !== null ||
+        state.playback.playing ||
+        state.camera.cameraMode !== "orbit"
+      ) {
+        drawn = undefined;
+        if (preview.rendered)
+          store.setState({
+            pendingScenePreview: { ...preview, rendered: false },
+          });
+      }
     },
     providePendingScenePreview,
     setPendingScenePreviewSide(
@@ -353,20 +442,20 @@ export function createPendingScenePreviewActions(
       const state = store.getState();
       const preview = state.pendingScenePreview;
       if (
-        !assetsReady ||
         !current() ||
         preview?.presentation !== presentation ||
-        preview.rendered ||
-        preview.before ||
         state.sceneReview ||
         state.tool.activeTool !== null ||
         state.playback.playing ||
         state.camera.cameraMode !== "orbit"
       )
         return;
+      drawn = presentation;
+      if (!assetsReady || preview.before || preview.rendered) return;
       store.setState({ pendingScenePreview: { ...preview, rendered: true } });
     },
     invalidatePendingSceneFrame(presentation: ScenePresentation) {
+      if (drawn === presentation) drawn = undefined;
       const preview = store.getState().pendingScenePreview;
       if (preview?.presentation === presentation && preview.rendered)
         store.setState({
