@@ -40,6 +40,7 @@ export function CommentAttachmentMenu({
   return (
     <>
       <DropdownMenu
+        align="start"
         side="top"
         zIndex={menuZIndex}
         trigger={

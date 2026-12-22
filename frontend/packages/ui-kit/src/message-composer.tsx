@@ -25,6 +25,7 @@ interface MessageComposerProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   content?: ReactNode;
   inlineActions?: ReactNode;
+  splitControls?: boolean;
   actions?: readonly MessageComposerAction[];
   inputRef?: Ref<HTMLTextAreaElement>;
   maxLength?: number;
@@ -43,6 +44,7 @@ export function MessageComposer({
   onSubmit,
   content,
   inlineActions,
+  splitControls = false,
   actions,
   inputRef,
   maxLength,
@@ -84,7 +86,13 @@ export function MessageComposer({
           value={message}
         />
         <div className="flex items-center justify-end gap-1.5 px-1.5 pb-1.5">
-          {inlineActions}
+          {splitControls && inlineActions ? (
+            <div className="mr-auto flex shrink-0 items-center gap-1.5">
+              {inlineActions}
+            </div>
+          ) : (
+            inlineActions
+          )}
           {actions?.map((action) => (
             <Button
               key={action.id}
@@ -105,6 +113,11 @@ export function MessageComposer({
           ))}
           <Button
             aria-label={sendLabel}
+            className={
+              splitControls
+                ? "shrink-0 rounded-full hover:bg-foreground [.dark_&]:bg-white [.dark_&]:hover:bg-primary"
+                : undefined
+            }
             disabled={!canSend}
             size="icon"
             type="submit"

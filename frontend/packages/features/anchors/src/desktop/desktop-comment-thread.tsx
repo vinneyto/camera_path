@@ -333,6 +333,7 @@ export function DesktopCommentThread({
           />
         )}
         <MessageComposer
+          splitControls
           inputRef={inputRef}
           message={message}
           onChange={changeMessage}

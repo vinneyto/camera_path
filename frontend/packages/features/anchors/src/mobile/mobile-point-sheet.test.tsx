@@ -249,9 +249,10 @@ it("overlays the workspace with only a header and the shared message composer", 
   expect(field.closest("form")).toBe(send.closest("form"));
   expect(field.getAttribute("rows")).toBe("1");
   expect(screen.queryByRole("log")).toBeNull();
-  expect(
-    screen.getByRole("button", { name: "Add attachment" }).closest("form"),
-  ).toBe(field.closest("form"));
+  const add = screen.getByRole("button", { name: "Add attachment" });
+  expect(add.closest("form")).toBe(field.closest("form"));
+  expect(add.parentElement?.classList.contains("mr-auto")).toBe(true);
+  expect(send.classList.contains("rounded-full")).toBe(true);
 });
 
 it("queues supported originals on the mobile placement sheet and only sends remaining files on Send", async () => {

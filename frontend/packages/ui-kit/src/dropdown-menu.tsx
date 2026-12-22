@@ -14,6 +14,7 @@ interface DropdownMenuProps {
     disabled?: boolean;
   }[];
   onCloseAutoFocus?: ComponentProps<typeof Menu.Content>["onCloseAutoFocus"];
+  align?: ComponentProps<typeof Menu.Content>["align"];
   side?: ComponentProps<typeof Menu.Content>["side"];
   zIndex?: number;
 }
@@ -22,6 +23,7 @@ export function DropdownMenu({
   trigger,
   items,
   onCloseAutoFocus,
+  align = "end",
   side,
   zIndex = CONTEXT_MENU_Z_INDEX,
 }: DropdownMenuProps) {
@@ -30,7 +32,7 @@ export function DropdownMenu({
       <Menu.Trigger asChild>{trigger}</Menu.Trigger>
       <Menu.Portal>
         <Menu.Content
-          align="end"
+          align={align}
           side={side}
           sideOffset={4}
           onCloseAutoFocus={onCloseAutoFocus}

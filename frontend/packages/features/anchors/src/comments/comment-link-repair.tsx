@@ -89,6 +89,7 @@ export function CommentLinkRepair({
       }
     >
       <MessageComposer
+        splitControls
         className="p-0 border-0"
         label="Recovered comment text"
         placeholder="Write a comment"

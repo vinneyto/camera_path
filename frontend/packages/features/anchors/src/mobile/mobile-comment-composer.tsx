@@ -167,6 +167,7 @@ export function MobileCommentComposer({
   return (
     <div hidden={hidden} className="shrink-0">
       <MessageComposer
+        splitControls
         message={message}
         label="Comment text"
         placeholder={first ? "Write a comment" : "Reply to this pin…"}
