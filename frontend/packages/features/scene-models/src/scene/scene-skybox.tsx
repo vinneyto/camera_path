@@ -52,12 +52,13 @@ export function SceneSkybox() {
         };
       }}
       onError={
-        reviewAfter || staged
-          ? (error) => {
-              if (visible && reviewAfter)
-                failReview?.(reviewAfter, error, object);
-              if (staged && successor) failReview?.(successor, error, object);
-            }
+        visible && reviewAfter
+          ? (error) => failReview?.(reviewAfter, error, object)
+          : undefined
+      }
+      onPreparingError={
+        staged && successor
+          ? (error) => failReview?.(successor, error, object)
           : undefined
       }
     />

@@ -99,10 +99,12 @@ const crossedPanoramaReads = [];
 const exhaustsPanorama = side === "handoff-panorama-exhaustion";
 const panoramaRecovery =
   side === "handoff-panorama-recovery" || exhaustsPanorama;
+const prefailedPanorama = side === "handoff-panorama-prefailed";
 const panoramaDownloads = [];
 const panoramaValidationReads = [];
 const canonicalPanoramaGets = [];
 const renewedPanoramaReads = [];
+const prefailedSceneReads = [];
 const panoramaReads = Array.from({ length: 3 }, () => ({
   requested: Promise.withResolvers(),
   release: Promise.withResolvers(),
@@ -122,7 +124,10 @@ assert.ok(
   !captureDir ||
     !handoff ||
     (capturePending &&
-      (side === "handoff" || assetRecovery || panoramaRecovery)),
+      (side === "handoff" ||
+        assetRecovery ||
+        panoramaRecovery ||
+        prefailedPanorama)),
   "Handoff capture requires explicit disposable Apply opt-in",
 );
 const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
@@ -215,7 +220,7 @@ async function run() {
         url.searchParams.delete("review_panorama_renewed");
       }
       if (
-        panoramaRecovery &&
+        (panoramaRecovery || prefailedPanorama) &&
         !url.searchParams.has("review_panorama_preview")
       ) {
         assert.equal(image, true, "fault the committed renderer image only");
@@ -410,17 +415,22 @@ async function run() {
       let body = await response.text();
       if (path === scenePath && attempts[0]?.status === 200 && response.ok()) {
         const objects = JSON.parse(body);
-        if (panoramaRecovery && canonicalPanoramaGets.length) {
+        if (
+          prefailedPanorama ||
+          (panoramaRecovery && canonicalPanoramaGets.length)
+        ) {
           const skybox = objects.find(
             (object) => object.skybox && object.library_asset_id === asset,
           );
           assert.ok(skybox);
           const lease = new URL(skybox.download_url, backend);
-          renewedPanoramaReads.push([
-            request.method(),
-            response.headers().etag,
-            `${lease.pathname}${lease.search}`,
-          ]);
+          (prefailedPanorama ? prefailedSceneReads : renewedPanoramaReads).push(
+            [
+              request.method(),
+              response.headers().etag,
+              `${lease.pathname}${lease.search}`,
+            ],
+          );
         }
         if (assetRecovery && canonicalDownloads.length > 0) {
           renewedSceneReads.push(response.headers().etag);
@@ -577,13 +587,41 @@ async function run() {
     await interact(close);
     assert.deepEqual(attempts, []);
   }
+  if (prefailedPanorama) {
+    await panoramaReads[0].requested.promise;
+    const failed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === panoramaPath,
+    );
+    panoramaReads[0].release.resolve();
+    assert.equal((await failed).status(), 503);
+    assert.deepEqual(attempts, []);
+  }
   holdAsset.resolve();
   await expectFrame(1.4, true, false);
   if (handoff) {
     holdMesh.resolve();
-    await page.waitForFunction(
-      () => window.readReviewFrame().acknowledgedAfter,
-    );
+    if (prefailedPanorama) {
+      // The exact composition drew, but a failed saved asset cannot acknowledge
+      // a complete After. Ordinary composed Apply does not require that ack.
+      await page.waitForFunction(
+        (id) =>
+          window.reviewFrames.some(
+            ({ x, visibleModels }) =>
+              x === 1.4 &&
+              visibleModels.some(
+                ({ id: observed, meshCount }) =>
+                  observed === id && meshCount > 0,
+              ),
+          ),
+        meshId,
+      );
+      assert.equal((await frame()).acknowledgedAfter, false);
+      assert.equal(canonicalPanoramaGets.length, 1);
+    } else {
+      await page.waitForFunction(
+        () => window.readReviewFrame().acknowledgedAfter,
+      );
+    }
     await interact(primary);
     await ready();
     const models = (entry, id) =>
@@ -606,11 +644,14 @@ async function run() {
     const visible = await frame();
     const previewPanoramaDownloads = [...panoramaDownloads];
     if (renderer === "webgl") {
-      assert.ok(visible.panorama?.url.startsWith(panoramaPath));
-      assert.equal(
-        visible.panorama.url.includes("review_panorama_preview"),
-        panoramaRecovery,
-      );
+      if (prefailedPanorama) assert.equal(visible.panorama, null);
+      else {
+        assert.ok(visible.panorama?.url.startsWith(panoramaPath));
+        assert.equal(
+          visible.panorama.url.includes("review_panorama_preview"),
+          panoramaRecovery,
+        );
+      }
     }
     const previewOwner = models(visible, meshId)[0].owner;
     const mountedFrames = () => page.evaluate(() => window.reviewFrames);
@@ -628,7 +669,11 @@ async function run() {
       let canonicalPanoramaOwner;
       for (const observed of frames) {
         const owner = models(observed, meshId)[0]?.owner;
-        if (crossedPanoramaLease && takeover && owner === previewOwner)
+        if (
+          (crossedPanoramaLease || prefailedPanorama) &&
+          takeover &&
+          owner === previewOwner
+        )
           assert.equal(
             observed.applyEnabled,
             false,
@@ -637,7 +682,19 @@ async function run() {
         // The frame callback can clear the store before React swaps the owners.
         // Compare what this frame drew, not when the handoff flag changed.
         if (renderer === "webgl") {
-          if (!panoramaRecovery || !takeover || owner === previewOwner) {
+          if (prefailedPanorama) {
+            // The recovered shared skybox can render before the GLB swaps,
+            // but the successor must never draw without it.
+            if (takeover && observed.panorama) {
+              assert.equal(observed.panorama.url, canonicalPanoramaGets[0]);
+              canonicalPanoramaOwner ??= observed.panorama.owner;
+              assert.equal(observed.panorama.owner, canonicalPanoramaOwner);
+            } else {
+              assert.equal(observed.panorama, null);
+              assert.equal(canonicalPanoramaOwner, undefined);
+              assert.equal(owner, previewOwner);
+            }
+          } else if (!panoramaRecovery || !takeover || owner === previewOwner) {
             assert.equal(
               canonicalPanoramaOwner,
               undefined,
@@ -977,7 +1034,7 @@ async function run() {
         `${side}/${renderer}: failed and renewed canonical GLB GET leases ${JSON.stringify(canonicalDownloads)}; scene rereads ${renewedSceneReads.length}`,
       );
     }
-    if (panoramaRecovery) {
+    if (panoramaRecovery || prefailedPanorama) {
       const retryAssets = button("Retry assets");
       const assertRecovery = (count) => {
         assert.deepEqual(
@@ -1002,25 +1059,33 @@ async function run() {
         ]);
         assert.ok(
           requested,
-          `Committed panorama GET ${index + 1} did not start (downloads=${canonicalPanoramaGets.length}, same-revision scene rereads=${renewedPanoramaReads.length}, Retry assets visible=${await retryAssets.isVisible()}, Apply POSTs=${attempts.length})`,
+          `Committed panorama GET ${index + 1} did not start (downloads=${canonicalPanoramaGets.length}, committed scene reads=${prefailedSceneReads.length + renewedPanoramaReads.length}, Retry assets visible=${await retryAssets.isVisible()}, Apply POSTs=${attempts.length})`,
         );
       };
-      await untilRequested(0);
-      assert.equal(
-        (await sampleHeld("first committed panorama GET held")).held,
-        true,
-      );
-      if (captureDir)
-        await page.screenshot({
-          path: `${captureDir}/desktop-handoff-held.png`,
-        });
-      panoramaReads[0].release.resolve();
+      if (!prefailedPanorama) {
+        await untilRequested(0);
+        assert.equal(
+          (await sampleHeld("first committed panorama GET held")).held,
+          true,
+        );
+        if (captureDir)
+          await page.screenshot({
+            path: `${captureDir}/desktop-handoff-held.png`,
+          });
+        panoramaReads[0].release.resolve();
+      }
       await untilRequested(1);
       assert.equal(
         (await sampleHeld("same-URL panorama retry held after 503")).held,
         true,
       );
-      assertRecovery(1);
+      if (prefailedPanorama) {
+        assert.deepEqual(
+          canonicalPanoramaGets,
+          Array(2).fill(canonicalPanoramaGets[0]),
+        );
+        assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      } else assertRecovery(1);
       if (await close.isVisible()) await interact(close);
       await interact(other);
       await apply.waitFor();
@@ -1078,9 +1143,28 @@ async function run() {
     assert.equal(final.held, false);
     assert.deepEqual(
       panoramaDownloads,
-      [...previewPanoramaDownloads, ...canonicalPanoramaGets],
+      prefailedPanorama
+        ? canonicalPanoramaGets
+        : [...previewPanoramaDownloads, ...canonicalPanoramaGets],
       "no panorama reload or duplicate takeover request",
     );
+    if (prefailedPanorama) {
+      assert.equal(canonicalPanoramaGets.length, 2);
+      assert.deepEqual(panoramaValidationReads, []);
+      assert.equal(await button("Retry assets").count(), 0);
+      assert.ok(prefailedSceneReads.length >= 2);
+      assert.deepEqual(
+        prefailedSceneReads,
+        Array.from({ length: prefailedSceneReads.length }, () => [
+          "GET",
+          committed.headers.get("etag"),
+          canonicalPanoramaGets[0],
+        ]),
+      );
+      console.log(
+        `${side}/${renderer}: saved PNG failed before Apply; two identical image GETs, ${prefailedSceneReads.length} committed scene GETs, one Apply POST and canonical takeover`,
+      );
+    }
     if (crossedPanoramaLease) {
       assert.deepEqual(
         panoramaValidationReads,
@@ -1121,8 +1205,8 @@ async function run() {
         healthyGaussianDownloads,
         "same-file PLY renewed without any second transfer",
       );
-    if (assetRecovery || gaussianId || panoramaRecovery) {
-      if (!assetRecovery && !panoramaRecovery) {
+    if (assetRecovery || gaussianId || panoramaRecovery || prefailedPanorama) {
+      if (gaussianId) {
         // The narrow software-GPU viewport can put the unrelated pin behind
         // the former thread. Dismiss that thread through the real control.
         if (await close.isVisible()) await interact(close);

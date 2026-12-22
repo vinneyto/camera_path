@@ -142,7 +142,7 @@ it("retries only a failed staged panorama and ignores retired load callbacks", (
       preparing={preparing}
       retry={retry}
       onReady={ready}
-      onError={fail}
+      onPreparingError={fail}
     />
   );
   const view = render(staged());
@@ -180,6 +180,29 @@ it("retries only a failed staged panorama and ignores retired load callbacks", (
   requests[1].fail();
   expect(ready).not.toHaveBeenCalled();
   expect(fail).toHaveBeenCalledOnce();
+});
+
+it("reports a still-missing lease once in each staged recovery generation", () => {
+  runtime.scene = new Scene();
+  const requests = mockLoads();
+  const preparing = {};
+  const onPreparingError = vi.fn();
+  const view = render(<PanoramaBackground url={null} />);
+  const staged = (retry?: object) => (
+    <PanoramaBackground
+      url={null}
+      preparing={preparing}
+      retry={retry}
+      onPreparingError={onPreparingError}
+    />
+  );
+  view.rerender(staged());
+  expect(onPreparingError).toHaveBeenCalledOnce();
+  const retry = {};
+  view.rerender(staged(retry));
+  view.rerender(staged(retry));
+  expect(onPreparingError).toHaveBeenCalledTimes(2);
+  expect(requests).toHaveLength(0);
 });
 
 it.each(["WebGL", "WebGPU"])(

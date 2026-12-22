@@ -81,6 +81,12 @@ GLB 503. Any request to that renewed URL is held even after the GLB retry is
 released. Takeover must retain the exact drawn WebGL texture with no extra PNG
 GET, draw the staged GLB owner and only then re-enable unrelated Apply. The
 browser counts one POST and the HTTP harness independently rereads saved state.
+`desktop-handoff-panorama-prefailed` fails the unchanged saved PNG before an
+unrelated Apply. The same mounted owner must report its existing failure to the
+successor, retry after a GET-only scene refresh, and draw the recovered texture
+with the staged GLB before unrelated Apply re-enables. No panorama edit or
+lease change is made; independent HTTP reads verify the exact saved placement,
+applied receipt and untouched proposal.
 
 Both layouts mount a measured, nonzero timeline backed by a saved trajectory.
 The single comparison group stays centered above it, and on touch above the
