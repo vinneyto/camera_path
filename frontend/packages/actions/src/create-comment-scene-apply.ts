@@ -48,8 +48,8 @@ export function createCommentSceneApply(
   }
 
   function show(job: Attempt, notice: SceneReviewNotice) {
-    job.notice = notice;
-    if (attempt === job && owns(job)) publish(notice);
+    job.notice = { ...notice, pinId: job.notice.pinId };
+    if (attempt === job && owns(job)) publish(job.notice);
   }
 
   function finish(
@@ -59,7 +59,12 @@ export function createCommentSceneApply(
   ) {
     if (attempt !== job) return;
     attempt = undefined;
-    if (owns(job)) publish(owns(job, access) ? notice : null);
+    if (owns(job))
+      publish(
+        owns(job, access) && notice
+          ? { ...notice, pinId: job.notice.pinId }
+          : null,
+      );
   }
 
   async function reconcile(job: Attempt, access: SceneApplyAccess) {
@@ -77,7 +82,7 @@ export function createCommentSceneApply(
           outcome === "applied"
             ? { kind: "applied", text: "Scene proposal applied." }
             : {
-                kind: "rejected",
+                kind: "not-applied",
                 text: "The proposal was not applied. Start a fresh review.",
               },
         );
@@ -118,7 +123,11 @@ export function createCommentSceneApply(
       const job: Attempt = {
         owner: { projectId: access.projectId, subject: access.subject },
         running: true,
-        notice: { kind: "pending", text: "Applying scene proposal…" },
+        notice: {
+          kind: "pending",
+          text: "Applying scene proposal…",
+          pinId: pair.pinId,
+        },
       };
       attempt = job;
       publish(job.notice);
@@ -138,6 +147,8 @@ export function createCommentSceneApply(
             finish(job, access, {
               kind: "rejected",
               text: `${error.message} The proposal was not applied. Start a fresh review.`,
+              conflict: error.status === 409,
+              pair: { etag: pair.etag, revision: pair.revision },
             });
             return;
           }

@@ -9,6 +9,7 @@ export function usePointSheetPosition(
   position: PointFrame["position"] | undefined,
   markerHalfHeight: number,
   onFrameChange?: (frame: PointFrame | null) => void,
+  comparison?: PointFrame["comparison"],
 ) {
   useLayoutEffect(() => {
     const sheet = ref.current;
@@ -24,13 +25,21 @@ export function usePointSheetPosition(
         sheet.style.bottom = `${document.documentElement.clientHeight - dockBottom}px`;
         sheet.style.left = `${left}px`;
         sheet.style.width = `${width}px`;
-        sheet.style.maxHeight = `${height}px`;
       }
+      // The comparison is outside the sheet. Leave room for it even when
+      // history fills the sheet or the visible viewport shrinks.
+      sheet.style.maxHeight = `${Math.max(0, height - (comparison ? 64 : 0))}px`;
       if (position && onFrameChange) {
         // Use the docked edge, not the sheet's transient entrance transform.
         const bottom = dockBottom - sheet.offsetHeight;
         if (previous?.top !== top || previous.bottom !== bottom) {
-          previous = { position, top, bottom, markerHalfHeight };
+          previous = {
+            position,
+            top,
+            bottom,
+            markerHalfHeight,
+            ...(comparison && { comparison }),
+          };
           onFrameChange(previous);
         }
       }
@@ -49,5 +58,5 @@ export function usePointSheetPosition(
       window.removeEventListener("resize", measure);
       if (previous) onFrameChange?.(null);
     };
-  }, [ref, position, markerHalfHeight, onFrameChange]);
+  }, [ref, position, markerHalfHeight, onFrameChange, comparison]);
 }

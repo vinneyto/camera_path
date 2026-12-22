@@ -11,14 +11,18 @@ import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
-import type { SceneReviewAfter } from "@camera-path/store/editor-store";
+import type { ScenePresentation } from "@camera-path/store/editor-store";
 
 export function SceneFrameCapture({
   after,
+  readOnlyReview = false,
+  pixelsReadyFor,
   onReviewFrame,
 }: {
-  after?: SceneReviewAfter;
-  onReviewFrame?: (after: SceneReviewAfter) => void;
+  after?: ScenePresentation;
+  readOnlyReview?: boolean;
+  pixelsReadyFor?: object;
+  onReviewFrame?: (after: ScenePresentation) => void;
 } = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
@@ -26,17 +30,22 @@ export function SceneFrameCapture({
   const pipeline = useOptionalRenderPipeline();
   const registerAfterRender = pipeline?.registerAfterRender;
   const webGpuRenderer = pipeline?.renderer;
-  const rendered = useRef(false);
-  const reviewFrame = useRef<SceneReviewAfter | undefined>(undefined);
-  const reportReviewFrame = useEffectEvent((stamp: SceneReviewAfter) =>
+  const frame = useRef<{
+    after?: ScenePresentation;
+    readOnlyReview: boolean;
+    pixelsReadyFor?: object;
+  }>(undefined);
+  const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReviewFrame?.(stamp),
   );
   useFrame(() => {
-    // The global fiber callback also runs for other roots. Only consume a
-    // WebGL request when this root actually ran its frame callbacks.
-    if (!registerAfterRender) rendered.current = true;
-    reviewFrame.current = after;
+    // Sample the committed render inputs, not merely the latest request or
+    // a readiness report that might have arrived after this frame began.
+    frame.current = { after, readOnlyReview, pixelsReadyFor };
   });
+  useLayoutEffect(() => {
+    if (pixelsReadyFor) get().invalidate();
+  }, [get, pixelsReadyFor]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const lossError = "The scene graphics context was lost.";
@@ -60,8 +69,10 @@ export function SceneFrameCapture({
       canvas.addEventListener("webglcontextrestored", restoreContext);
     }
     function capture() {
-      const stamp = reviewFrame.current;
-      reviewFrame.current = undefined;
+      const presented = frame.current;
+      frame.current = undefined;
+      // The global WebGL callback also runs for other Fiber roots.
+      if (!presented) return;
       const current = get();
       if (current.gl !== gl) return;
       frameCapture.checkRenderer();
@@ -73,12 +84,17 @@ export function SceneFrameCapture({
       } catch {
         // A renderer can present before its viewport/lens is usable.
       }
-      if (stamp) {
-        // A late virtual frame is never available to ordinary capture.
-        if (view) reportReviewFrame(stamp);
+      // The default preview uses the live camera. Pose/frame observers do
+      // not need canonical pixels, while a historical review is isolated.
+      if (!presented.readOnlyReview) frameCapture.recordView(view);
+      if (view && presented.after) reportReviewFrame(presented.after);
+      if (
+        presented.after ||
+        presented.readOnlyReview ||
+        !presented.pixelsReadyFor ||
+        presented.pixelsReadyFor !== frameCapture.readPixelRequest()
+      )
         return;
-      }
-      frameCapture.recordView(view);
       frameCapture.accept(() => {
         if (!view) throw new Error("The presented scene frame is not usable.");
         return copySceneFrame(canvas, view);
@@ -86,13 +102,9 @@ export function SceneFrameCapture({
     }
     const unregister = registerAfterRender
       ? registerAfterRender(capture)
-      : addAfterEffect(() => {
-          if (!rendered.current) return;
-          rendered.current = false;
-          capture();
-        });
+      : addAfterEffect(capture);
     return () => {
-      rendered.current = false;
+      frame.current = undefined;
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);

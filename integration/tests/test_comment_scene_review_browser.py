@@ -21,6 +21,10 @@ capture = test_comment_annotations.capture
 @pytest.mark.parametrize("layout", ["desktop", "mobile"])
 def test_scene_review_browser_http(editor, layout, capture):
     p = editor.project(f"Review {layout}")
+    anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
+    p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
+    removed = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
+    p.mutate("PATCH", f"/scene-objects/{removed['id']}", 200, json={"visible": False})
     model = p.mutate(
         "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube","color":"#ce4841"}'}
     ).json()
@@ -35,14 +39,38 @@ def test_scene_review_browser_http(editor, layout, capture):
     other = p.mutate("POST", CREATE, 201, json=note("Unrelated pin", position=[-0.8, 0, 0])).json()[
         "pin"
     ]
+    conflicted = p.mutate(
+        "POST", CREATE, 201, json=note("Conflicted pin", position=[0.8, 0, 0])
+    ).json()["pin"]
     path = pin_thread(pin["id"])
     other_path = pin_thread(other["id"])
     skybox = upload(editor, _png(), fmt="png")
     bad_skybox = upload(editor, _png(width=16, height=16), fmt="png")
     mesh = upload(editor, glb_triangle(), fmt="glb")
+    original_mesh = upload(editor, glb_triangle(), fmt="glb")
+    assert mesh["id"] != original_mesh["id"]
+    mesh_id = p.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={
+            "library_asset_id": original_mesh["id"],
+            "library_asset_file_id": original_mesh["primary_file_id"],
+            "position": [-2, 0, 0],
+            "scale": [0.2, 0.2, 0.2],
+        },
+    ).json()["id"]
+    untouched = p.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={"primitive": '{"type":"cube","color":"#55aa66"}', "position": [3, 0, 0]},
+    ).json()["id"]
     skybox_id = str(uuid4())
-    mesh_id = str(uuid4())
+    other_model = str(uuid4())
+    prefix_model = str(uuid4())
     plan = [
+        {"op": "delete_model", "object_id": removed["id"]},
         {
             "op": "update_model",
             "object_id": model["id"],
@@ -68,13 +96,10 @@ def test_scene_review_browser_http(editor, layout, capture):
             "asset": {"asset_id": skybox["id"], "file_id": skybox["primary_file_id"]},
         },
         {
-            "op": "create_model",
+            "op": "update_model",
             "object_id": mesh_id,
-            "data": {
-                "name": "Review mesh",
+            "changes": {
                 "asset": {"asset_id": mesh["id"], "file_id": mesh["primary_file_id"]},
-                "position": [-2, 0, 0],
-                "scale": [0.2, 0.2, 0.2],
             },
         },
     ]
@@ -89,13 +114,42 @@ def test_scene_review_browser_http(editor, layout, capture):
             "revision": 0,
             "operations": [
                 {
+                    "op": "create_model",
+                    "object_id": other_model,
+                    "data": {
+                        "name": "Other cube",
+                        "primitive": {"type": "cube"},
+                        "position": [-1, 0, 0],
+                    },
+                },
+            ],
+        },
+    ).json()
+    conflict_path = pin_thread(conflicted["id"]) + "/scene-diff"
+    prefix = {
+        "op": "create_model",
+        "object_id": prefix_model,
+        "data": {
+            "name": "Conflict prefix",
+            "primitive": {"type": "cube"},
+            "position": [0, -0.5, 0],
+        },
+    }
+    conflict_draft = editor.request(
+        "PUT",
+        p.path + conflict_path,
+        json={
+            "revision": 0,
+            "operations": [
+                prefix,
+                {
                     "op": "set_skybox",
                     "object_id": str(uuid4()),
                     "asset": {
                         "asset_id": bad_skybox["id"],
                         "file_id": bad_skybox["primary_file_id"],
                     },
-                }
+                },
             ],
         },
     ).json()
@@ -115,9 +169,19 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "project": p.id,
                 "pin": pin["id"],
                 "otherPin": other["id"],
+                "otherModel": other_model,
+                "conflictPin": conflicted["id"],
+                "conflictModel": prefix_model,
+                "conflictDraft": conflict_draft["revision"],
+                "prefix": prefix,
                 "model": model["id"],
                 "asset": skybox["id"],
+                "meshAsset": mesh["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
+                "originalMeshPath": urlsplit(original_mesh["files"][0]["download_url"]).path,
+                "meshId": mesh_id,
+                "removed": removed["id"],
+                "untouched": untouched,
                 "etag": tag,
                 "revision": draft["revision"],
                 "layout": layout,
@@ -132,21 +196,24 @@ def test_scene_review_browser_http(editor, layout, capture):
         timeout=160,
     )
     final = p.get("/scene-objects")
-    assert final.json()[0]["position"] == [1.4, 0, 0]
-    assert final.json()[0]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
-    assert final.json()[1]["light"]["cast_shadow"]
-    assert final.json()[2]["id"] == skybox_id
-    assert final.json()[2]["library_asset_file_id"] == skybox["primary_file_id"]
-    assert final.json()[3]["id"] == mesh_id
-    assert final.json()[3]["library_asset_file_id"] == mesh["primary_file_id"]
+    objects = {obj["id"]: obj for obj in final.json()}
+    assert objects[model["id"]]["position"] == [1.4, 0, 0]
+    assert objects[model["id"]]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
+    assert objects[plan[2]["object_id"]]["light"]["cast_shadow"]
+    assert objects[skybox_id]["library_asset_file_id"] == skybox["primary_file_id"]
+    assert objects[mesh_id]["library_asset_file_id"] == mesh["primary_file_id"]
+    assert objects[untouched]["position"] == [3, 0, 0]
+    assert removed["id"] not in objects
     exact = p.get(diff_path).json()
     assert exact["state"] == "applied" and exact["operations"] == []
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
-    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"]}"'
+    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + 1}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread
     assert p.get(other_path + "/scene-diff").json() == other_draft
+    editor.request("GET", p.path + conflict_path, 404)
+    assert {obj["id"] for obj in final.json()}.isdisjoint({other_model, prefix_model})
     image = original["message"]["annotation"]["image_url"]
     assert editor.request("GET", image).content == raw_annotation
     editor.request("GET", image, 401, auth=False)

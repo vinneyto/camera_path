@@ -107,6 +107,7 @@ import type {
   PassJobClaim,
   PassJobCreate,
   PassPublication,
+  PendingCommentSceneDiffs,
   ProjectCoverUpdate,
   ProjectCreate,
   ProjectMetadata,
@@ -13698,6 +13699,142 @@ export const useSetCommentThreadWorkflow = <TError = void | ErrorResponse,
       > => {
       return useMutation(getSetCommentThreadWorkflowMutationOptions(options), queryClient);
     }
+
+export type listPendingCommentSceneDiffsResponse200 = {
+  data: PendingCommentSceneDiffs
+  status: 200
+}
+
+export type listPendingCommentSceneDiffsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type listPendingCommentSceneDiffsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listPendingCommentSceneDiffsResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type listPendingCommentSceneDiffsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type listPendingCommentSceneDiffsResponseSuccess = (listPendingCommentSceneDiffsResponse200) & {
+  headers: Headers;
+};
+export type listPendingCommentSceneDiffsResponseError = (listPendingCommentSceneDiffsResponse401 | listPendingCommentSceneDiffsResponse404 | listPendingCommentSceneDiffsResponse409 | listPendingCommentSceneDiffsResponse422) & {
+  headers: Headers;
+};
+
+export type listPendingCommentSceneDiffsResponse = (listPendingCommentSceneDiffsResponseSuccess | listPendingCommentSceneDiffsResponseError)
+
+export const getListPendingCommentSceneDiffsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-scene-diffs`
+}
+
+/**
+ * Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.
+ * @summary List pending comment scene proposals as an editor
+ */
+export const listPendingCommentSceneDiffs = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPendingCommentSceneDiffsResponse> => {
+
+  return orvalFetch<listPendingCommentSceneDiffsResponse>(getListPendingCommentSceneDiffsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPendingCommentSceneDiffsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-scene-diffs`
+    ] as const;
+    }
+
+
+export const getListPendingCommentSceneDiffsQueryOptions = <TData = Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError = void | ErrorResponse>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPendingCommentSceneDiffsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>> = ({ signal }) => listPendingCommentSceneDiffs(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPendingCommentSceneDiffsQueryResult = NonNullable<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>>
+export type ListPendingCommentSceneDiffsQueryError = void | ErrorResponse
+
+
+export function useListPendingCommentSceneDiffs<TData = Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError = void | ErrorResponse>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>,
+          TError,
+          Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPendingCommentSceneDiffs<TData = Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError = void | ErrorResponse>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>,
+          TError,
+          Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPendingCommentSceneDiffs<TData = Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError = void | ErrorResponse>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List pending comment scene proposals as an editor
+ */
+
+export function useListPendingCommentSceneDiffs<TData = Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError = void | ErrorResponse>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPendingCommentSceneDiffs>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPendingCommentSceneDiffsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type setProjectCoverResponse200 = {
   data: ProjectMetadata

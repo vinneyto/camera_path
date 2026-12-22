@@ -1,7 +1,11 @@
 "use client";
 
 import { useEditorActions } from "@camera-path/actions";
-import { useSceneInteraction } from "@camera-path/store";
+import {
+  usePendingScenePreview,
+  useSceneInteraction,
+} from "@camera-path/store";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { Html } from "@react-three/drei";
 import { MapPin } from "lucide-react";
 import { useEffect, useId, type PointerEvent } from "react";
@@ -41,6 +45,11 @@ export function MobilePointMarker({
   previewAnchor?: boolean;
 }) {
   const workflowDescriptionId = useId();
+  const { canEdit } = useAuth();
+  const preview = usePendingScenePreview();
+  const status =
+    canEdit && commentId ? preview?.status.get(commentId) : undefined;
+  const conflict = status && status.state !== "included";
   const { hoverObject } = useEditorActions();
   const { hoveredObjectId } = useSceneInteraction();
   const hoverId = commentId && onOpen ? `comment:${commentId}` : null;
@@ -76,7 +85,9 @@ export function MobilePointMarker({
           id={buttonId}
           type="button"
           aria-label={`Open comment: ${text.slice(0, 80)}`}
-          aria-describedby={workflowStatus ? workflowDescriptionId : undefined}
+          aria-describedby={
+            workflowStatus || conflict ? workflowDescriptionId : undefined
+          }
           aria-expanded={selected}
           disabled={!onOpen}
           className={cn(
@@ -132,7 +143,15 @@ export function MobilePointMarker({
                 hovered={hovered}
               />
             </span>
+            {!previewAnchor && conflict && (
+              <span
+                aria-hidden="true"
+                data-comment-conflict
+                className="pointer-events-none absolute top-0 right-0 size-2.5 rounded-full bg-red-600 ring-1 ring-white dark:bg-red-400 dark:ring-black"
+              />
+            )}
             {!previewAnchor &&
+              !conflict &&
               workflowStatus &&
               workflowStatus !== "not_in_progress" && (
                 <span
@@ -146,9 +165,10 @@ export function MobilePointMarker({
                 />
               )}
           </span>
-          {workflowStatus && (
+          {(workflowStatus || conflict) && (
             <span id={workflowDescriptionId} hidden>
-              {workflowDescriptions[workflowStatus]}
+              {conflict ? "Scene proposal conflict. " : ""}
+              {workflowStatus && workflowDescriptions[workflowStatus]}
             </span>
           )}
         </button>

@@ -5,11 +5,14 @@ import { useProjectId } from "@camera-path/store";
 import type {
   SavedReviewSelection,
   SceneReviewAfter,
+  ScenePresentation,
 } from "@camera-path/store/editor-store";
 import {
   applyCommentSceneDiff,
   getCommentSceneDiff,
   getLibraryAsset,
+  getListCommentPinsQueryKey,
+  getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
@@ -141,103 +144,140 @@ export function useCommentSceneReview() {
     }
   }
 
-  async function confirm(after: SceneReviewAfter) {
+  async function confirm(
+    after: ScenePresentation,
+    selection?: SavedReviewSelection,
+  ) {
     const access = editorAccess();
-    const pair = actions.getReviewedScenePair(after);
+    const legacy = "intent" in after ? (after as SceneReviewAfter) : undefined;
+    const currentPair = () =>
+      selection
+        ? actions.getPendingReviewedPair(after, selection)
+        : legacy
+          ? actions.getReviewedScenePair(legacy)
+          : null;
+    const pair = currentPair();
     if (!access || !pair || pair.projectId !== projectId) return;
     const permission = access.isCurrent;
-    const { signal } = after.intent;
+    const signal = legacy?.intent.signal ?? access.signal;
+    function refreshPending() {
+      return Promise.all([
+        client.invalidateQueries({
+          queryKey: getListSceneObjectsQueryKey(projectId),
+          exact: true,
+        }),
+        client.invalidateQueries({
+          queryKey: getListCommentPinsQueryKey(projectId),
+          exact: true,
+        }),
+      ]);
+    }
+    function rejected(text: string, conflict: boolean) {
+      if (legacy) actions.setSceneReviewNotice(legacy.intent, text);
+      else if (pair) {
+        actions.reportPendingApplyCheck(pair, text, conflict);
+        void refreshPending();
+      }
+    }
     let diff: CommentSceneDiff;
     try {
       diff = await getProposal(pair.projectId, pair.pinId, signal);
     } catch (error) {
-      if (permission() && actions.getReviewedScenePair(after))
-        actions.setSceneReviewNotice(
-          after.intent,
+      if (permission() && currentPair())
+        rejected(
           error instanceof Error
             ? error.message
             : "Could not verify the current scene proposal.",
+          false,
         );
       return;
     }
-    if (!permission() || !actions.getReviewedScenePair(after)) return;
+    if (!permission() || !currentPair()) return;
     if (diff.state !== "draft" || diff.revision !== pair.revision) {
-      actions.setSceneReviewNotice(
-        after.intent,
-        "The scene proposal changed. Start a fresh review.",
-      );
+      rejected("The scene proposal changed. Start a fresh review.", true);
       return;
     }
-    await actions.dispatchSceneReviewApply(
-      after,
-      async (pair) => {
-        // Direct generated client call, with neither a retry nor an abort on panel close.
-        const response = await applyCommentSceneDiff(
-          pair.projectId,
-          pair.pinId,
-          { revision: pair.revision },
-          { headers: { "If-Match": pair.etag } },
-        );
-        if (response.status !== 200)
-          throw new Error("Apply response could not be verified.");
-        return response.data;
-      },
-      async (pair, acknowledged, { isCurrent: permission, signal }) => {
-        if (!permission()) return "uncertain";
-        const reviewed = Number(pair.etag.slice(1, -1));
-        const canonical = await readSceneReviewCanonical(
-          client,
-          pair.projectId,
-          pair.pinId,
-          { permission, signal },
-        );
-        if (!permission()) return "uncertain";
-        // A draft read before the canonical observation could miss an Apply
-        // that committed in between. Read the exact thread after the scene.
-        const exact = await getProposal(pair.projectId, pair.pinId, signal);
-        if (!permission()) return "uncertain";
-        const pinVisible = canonical.pins.some(({ id }) => id === pair.pinId);
-        const receipt = exact.receipt;
-        if (
-          acknowledged === undefined &&
-          exact.state === "draft" &&
-          receipt === null &&
-          Array.isArray(exact.operations) &&
-          exact.operations.length > 0 &&
-          Number.isSafeInteger(exact.revision) &&
-          exact.revision >= pair.revision &&
-          canonical.revision >= reviewed &&
-          pinVisible &&
-          (exact.revision > pair.revision || canonical.revision > reviewed)
-        ) {
-          // Both revisions are checked under the writer lock. Applied rows
-          // cannot return to draft, and a newer draft cannot accept the old pair.
-          await canonical.publish();
-          return permission() ? "not-applied" : "uncertain";
-        }
-        if (
-          exact.state !== "applied" ||
-          exact.revision !== pair.revision ||
-          !receipt ||
-          receipt.revision !== pair.revision ||
-          receipt.reviewed_scene_revision !== reviewed ||
-          receipt.applied_scene_revision !== reviewed + 1 ||
-          (acknowledged !== undefined &&
-            (acknowledged.revision !== receipt.revision ||
-              acknowledged.reviewed_scene_revision !== reviewed ||
-              acknowledged.applied_scene_revision !==
-                receipt.applied_scene_revision)) ||
-          canonical.revision < receipt.applied_scene_revision ||
-          pinVisible ||
-          (canonical.revision === receipt.applied_scene_revision &&
-            !matchesReviewedScene(pair.objects, canonical.objects))
-        )
-          return "uncertain";
+    const send: Parameters<typeof actions.dispatchSceneReviewApply>[1] = async (
+      pair,
+    ) => {
+      // Direct generated client call, with neither a retry nor an abort on panel close.
+      const response = await applyCommentSceneDiff(
+        pair.projectId,
+        pair.pinId,
+        { revision: pair.revision },
+        { headers: { "If-Match": pair.etag } },
+      );
+      if (response.status !== 200)
+        throw new Error("Apply response could not be verified.");
+      return response.data;
+    };
+    const refresh: Parameters<
+      typeof actions.dispatchSceneReviewApply
+    >[2] = async (pair, acknowledged, { isCurrent: permission, signal }) => {
+      if (!permission()) return "uncertain";
+      const reviewed = Number(pair.etag.slice(1, -1));
+      const canonical = await readSceneReviewCanonical(
+        client,
+        pair.projectId,
+        pair.pinId,
+        { permission, signal },
+      );
+      if (!permission()) return "uncertain";
+      // A draft read before the canonical observation could miss an Apply
+      // that committed in between. Read the exact thread after the scene.
+      const exact = await getProposal(pair.projectId, pair.pinId, signal);
+      if (!permission()) return "uncertain";
+      const pinVisible = canonical.pins.some(({ id }) => id === pair.pinId);
+      const receipt = exact.receipt;
+      if (
+        acknowledged === undefined &&
+        exact.state === "draft" &&
+        receipt === null &&
+        Array.isArray(exact.operations) &&
+        exact.operations.length > 0 &&
+        Number.isSafeInteger(exact.revision) &&
+        exact.revision >= pair.revision &&
+        canonical.revision >= reviewed &&
+        pinVisible &&
+        (exact.revision > pair.revision || canonical.revision > reviewed)
+      ) {
+        // Both revisions are checked under the writer lock. Applied rows
+        // cannot return to draft, and a newer draft cannot accept the old pair.
         await canonical.publish();
-        return permission() ? "applied" : "uncertain";
-      },
-      access,
-    );
+        return permission() ? "not-applied" : "uncertain";
+      }
+      if (
+        exact.state !== "applied" ||
+        exact.revision !== pair.revision ||
+        !receipt ||
+        receipt.revision !== pair.revision ||
+        receipt.reviewed_scene_revision !== reviewed ||
+        receipt.applied_scene_revision !== reviewed + 1 ||
+        (acknowledged !== undefined &&
+          (acknowledged.revision !== receipt.revision ||
+            acknowledged.reviewed_scene_revision !== reviewed ||
+            acknowledged.applied_scene_revision !==
+              receipt.applied_scene_revision)) ||
+        canonical.revision < receipt.applied_scene_revision ||
+        pinVisible ||
+        (canonical.revision === receipt.applied_scene_revision &&
+          !matchesReviewedScene(pair.objects, canonical.objects))
+      )
+        return "uncertain";
+      await canonical.publish();
+      return permission() ? "applied" : "uncertain";
+    };
+    if (selection) {
+      await actions.dispatchPendingSceneApply(
+        after,
+        selection,
+        send,
+        refresh,
+        access,
+      );
+      if (permission()) void refreshPending();
+    } else if (legacy)
+      await actions.dispatchSceneReviewApply(legacy, send, refresh, access);
   }
 
   return { review, confirm };

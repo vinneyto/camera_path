@@ -1,27 +1,30 @@
 import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type CSSProperties } from "react";
 import { useThree } from "@react-three/fiber";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
-import { useEditorStoreApi } from "@camera-path/store";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { getListCommentPinsQueryKey } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
+import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneLights } from "@camera-path/feature-scene-models/scene/scene-lights";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { SlotProvider } from "@camera-path/slots";
+import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
-import { SceneViewport } from "@host/ui/scene-editor/ui/scene-viewport";
-import { SceneWebGpuViewport } from "@host/ui/scene-editor/ui/scene-webgpu-viewport";
+import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
+import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
@@ -33,21 +36,38 @@ Object.assign(window, {
   readReviewSession: () => client.getQueryData(editorSessionQueryKey),
   refreshReviewSession: () =>
     client.invalidateQueries({ queryKey: editorSessionQueryKey, exact: true }),
+  refreshReviewPins: () =>
+    client.invalidateQueries({
+      queryKey: getListCommentPinsQueryKey(projectId),
+    }),
 });
 
 function FrameProbe() {
   const { scene, camera } = useThree();
+  const { frameCapture } = useViewportServices();
+  const { selectObject } = useEditorActions();
+  const store = useEditorStoreApi();
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const { orbitTarget } = useSceneServices();
   useLayoutEffect(() => {
     const read = () => {
       let x: number | undefined;
+      let meshReady = false;
+      const ids = new Set<string>();
       scene.traverse((object) => {
+        if (typeof object.userData.sceneObjectID === "string")
+          ids.add(object.userData.sceneObjectID);
         if (object.userData.sceneObjectID === model)
           x = object.matrixWorld.elements[12];
+        // The GLB owner and empty group exist before it attaches its meshes.
+        if (object.userData.sceneObjectID === params.get("mesh"))
+          object.traverseVisible((child) => {
+            if (child.type === "Mesh") meshReady = true;
+          });
       });
       return {
         x,
+        ids: [...ids],
         backend: backend
           ? "isWebGPUBackend" in backend && backend.isWebGPUBackend
             ? "webgpu"
@@ -55,35 +75,46 @@ function FrameProbe() {
           : "webgl",
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
         target: orbitTarget,
+        viewMatrix: frameCapture.readView()?.view_matrix,
+        meshReady,
         revision: getProjectRevision(projectId),
       };
     };
-    Object.assign(window, { readReviewFrame: read });
-  }, [scene, camera, orbitTarget, backend]);
-  return null;
-}
-
-function ReviewFenceProbe() {
-  const store = useEditorStoreApi();
-  const actions = useEditorActions();
-  useLayoutEffect(() => {
     Object.assign(window, {
-      finishReviewInSameTurn() {
-        const intent = store.getState().sceneReview?.intent;
-        if (!intent) throw new Error("Review did not start synchronously");
-        actions.endSceneReview(intent);
-      },
+      readReviewFrame: read,
+      readReviewMobilePoint: () => store.getState().mobilePointSelection,
+      selectReviewObject: (id: string | null) => selectObject({ id }),
     });
-    return () => {
-      Reflect.deleteProperty(window, "finishReviewInSameTurn");
-    };
-  }, [store, actions]);
+  }, [scene, camera, orbitTarget, backend, frameCapture, selectObject, store]);
   return null;
 }
 
 const settings = createUserSettingsStore();
-const Viewport =
-  params.get("renderer") === "webgpu" ? SceneWebGpuViewport : SceneViewport;
+function ReviewScene() {
+  const { elementRef, height } = useElementHeight(true);
+  const bottomOverlayHeight = height ? height + 12 : 0;
+  return (
+    <div
+      className="relative flex h-full flex-col"
+      style={
+        {
+          "--project-bottom-overlay": `${bottomOverlayHeight}px`,
+          "--project-timeline-inset": height
+            ? `calc(${height}px + var(--spacing) * 3)`
+            : undefined,
+        } as CSSProperties
+      }
+    >
+      <ProjectScene
+        rendererBackend={
+          params.get("renderer") === "webgpu" ? "webgpu" : "webgl"
+        }
+        bottomOverlayRef={elementRef}
+        bottomOverlayHeight={bottomOverlayHeight}
+      />
+    </div>
+  );
+}
 createRoot(document.getElementById("fixture")!).render(
   <QueryClientProvider client={client}>
     <AuthProvider>
@@ -93,6 +124,7 @@ createRoot(document.getElementById("fixture")!).render(
             <SlotProvider
               features={[
                 anchors,
+                playback,
                 {
                   project: {
                     scene: [
@@ -106,8 +138,7 @@ createRoot(document.getElementById("fixture")!).render(
                 },
               ]}
             >
-              <ReviewFenceProbe />
-              <Viewport bottomOverlayHeight={0} />
+              <ReviewScene />
             </SlotProvider>
           </ProjectProviders>
         </UserSettingsStoreProvider>

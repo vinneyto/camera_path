@@ -59,6 +59,7 @@ vi.mock("@camera-path/store", () => ({
   useEditorTool: () => ({ activeTool: null }),
   useDesktopCommentSelection: () => null,
   useMobilePointSelection: () => null,
+  usePendingScenePreview: () => null,
   useSceneInteraction: () => ({ hoveredObjectId: null }),
 }));
 vi.mock("@camera-path/api/identity/auth-provider", () => ({

@@ -4,10 +4,12 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from camera_path.persistence.comment_scene_diff import CommentSceneDiffRecord as Draft
+from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import (
@@ -85,6 +87,22 @@ class CommentSceneDiff(SceneDiffObject):
     receipt: CommentSceneDiffReceipt | None
 
 
+class CommentSceneProposal(CommentSceneDiff):
+    pin_id: str
+
+
+class PendingCommentSceneDiffs(SceneDiffObject):
+    scene_revision: Revision = Field(
+        description="Canonical scene revision observed during discovery."
+    )
+    proposals: list[CommentSceneProposal]
+    protected_object_ids: list[str] = Field(
+        description="Project placement IDs that cannot be deleted by a proposal because a comment "
+        "references them, including hidden pins and archived associations. "
+        "No thread data is included."
+    )
+
+
 def receipt_for(row: Draft) -> CommentSceneDiffReceipt:
     return CommentSceneDiffReceipt(
         revision=row.revision,
@@ -132,6 +150,67 @@ class CommentSceneDiffs:
         async with self.sessions() as session:
             row, _ = await self._read(session, project_id, pin_id)
             return present(row)
+
+    async def list_pending(self, project_id: str) -> PendingCommentSceneDiffs:
+        scoped = (
+            select(Draft, CommentPinRecord.project_id)
+            .join(CommentPinRecord, CommentPinRecord.id == Draft.pin_id)
+            .where(
+                CommentPinRecord.project_id == project_id,
+                CommentPinRecord.suspended_by_anchor_id.is_(None),
+                Draft.applied_scene_revision.is_(None),
+            )
+            .subquery()
+        )
+        pending = aliased(Draft, scoped)
+        async with self.sessions() as session:
+            # SQLite's driver doesn't automatically BEGIN on SELECT. Hold a read snapshot
+            # across discovery and deletion guards, without taking the Apply writer lock.
+            await session.execute(text("BEGIN"))
+            rows = (
+                await session.execute(
+                    select(ProjectRecord.revision, pending)
+                    .outerjoin(pending, scoped.c.project_id == ProjectRecord.id)
+                    .where(ProjectRecord.id == project_id)
+                    .order_by(pending.pin_id)
+                )
+            ).all()
+            if not rows:
+                raise ProjectNotFoundError(project_id)
+            protected = list(
+                await session.scalars(
+                    select(SceneObjectRecord.id)
+                    .where(
+                        SceneObjectRecord.project_id == project_id,
+                        or_(
+                            select(CommentPinRecord.scene_object_id)
+                            .where(CommentPinRecord.scene_object_id == SceneObjectRecord.id)
+                            .exists(),
+                            select(ArchivedCommentThreadRecord.scene_object_id)
+                            .where(
+                                ArchivedCommentThreadRecord.scene_object_id == SceneObjectRecord.id
+                            )
+                            .exists(),
+                        ),
+                    )
+                    .order_by(SceneObjectRecord.id)
+                )
+            )
+        return PendingCommentSceneDiffs(
+            scene_revision=rows[0][0],
+            proposals=[
+                CommentSceneProposal(
+                    pin_id=row.pin_id,
+                    state="draft",
+                    revision=row.revision,
+                    operations=operation_list.validate_python(row.operations),
+                    receipt=None,
+                )
+                for _, row in rows
+                if row is not None
+            ],
+            protected_object_ids=protected,
+        )
 
     @staticmethod
     async def _read(

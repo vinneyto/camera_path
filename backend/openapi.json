@@ -1978,6 +1978,90 @@
         "title": "CommentSceneDiffReceipt",
         "type": "object"
       },
+      "CommentSceneProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create_light": "#/components/schemas/SceneDiffCreateLight",
+                  "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "delete_light": "#/components/schemas/SceneDiffDeleteLight",
+                  "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "update_light": "#/components/schemas/SceneDiffUpdateLight",
+                  "update_model": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                }
+              ]
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "pin_id": {
+            "title": "Pin Id",
+            "type": "string"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentSceneDiffReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "draft",
+              "applied"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "revision",
+          "operations",
+          "receipt",
+          "pin_id"
+        ],
+        "title": "CommentSceneProposal",
+        "type": "object"
+      },
       "CommentSceneView": {
         "additionalProperties": false,
         "properties": {
@@ -5289,6 +5373,40 @@
           }
         },
         "title": "PassState",
+        "type": "object"
+      },
+      "PendingCommentSceneDiffs": {
+        "additionalProperties": false,
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/CommentSceneProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "protected_object_ids": {
+            "description": "Project placement IDs that cannot be deleted by a proposal because a comment references them, including hidden pins and archived associations. No thread data is included.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Protected Object Ids",
+            "type": "array"
+          },
+          "scene_revision": {
+            "description": "Canonical scene revision observed during discovery.",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Scene Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scene_revision",
+          "proposals",
+          "protected_object_ids"
+        ],
+        "title": "PendingCommentSceneDiffs",
         "type": "object"
       },
       "PointSceneLight": {
@@ -16129,6 +16247,77 @@
           "Comment pins"
         ],
         "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-scene-diffs": {
+      "get": {
+        "description": "Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.",
+        "operationId": "listPendingCommentSceneDiffs",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingCommentSceneDiffs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List pending comment scene proposals as an editor",
+        "tags": [
+          "Comment pins"
+        ]
       }
     },
     "/api/v1/projects/{project_id}/cover": {

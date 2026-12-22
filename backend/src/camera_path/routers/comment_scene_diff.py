@@ -24,11 +24,13 @@ from camera_path.services.comment_scene_diffs import (
     CommentSceneDiff,
     CommentSceneDiffReceipt,
     CommentSceneDiffs,
+    PendingCommentSceneDiffs,
     ReplaceCommentSceneDiff,
 )
 
 MAX_DIFF_REQUEST_BYTES = 64 * 1024
 MAX_APPLY_REQUEST_BYTES = 1024
+PIN_SCENE_DIFF = "/comment-pins/{pin_id}/thread/scene-diff"
 
 
 class SceneDiffRoute(AuthenticatedRoute):
@@ -66,7 +68,7 @@ class SceneDiffRoute(AuthenticatedRoute):
 
 
 router = APIRouter(
-    prefix="/projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff",
+    prefix="/projects/{project_id}",
     tags=["Comment pins"],
     route_class=SceneDiffRoute,
     dependencies=[Depends(protect_comment_queries)],
@@ -95,7 +97,23 @@ def reviewed_scene_revision(
 
 
 @router.get(
-    "",
+    "/comment-scene-diffs",
+    operation_id="listPendingCommentSceneDiffs",
+    summary="List pending comment scene proposals as an editor",
+    description="Read only active, unapplied drafts in ascending pin ID order, without reading "
+    "thread history. The scene revision was observed with the list; use the canonical scene "
+    "response's strong ETag for Apply. Proposal replacement does not change the scene revision, "
+    "so this response has no ETag and is not cacheable.",
+    responses=ERROR_RESPONSES,
+    response_model_exclude_unset=True,
+)
+@authenticated
+async def list_pending_scene_diffs(project_id: str, service: Service) -> PendingCommentSceneDiffs:
+    return await service.list_pending(project_id)
+
+
+@router.get(
+    PIN_SCENE_DIFF,
     operation_id="getCommentSceneDiff",
     summary="Read a comment thread's scene diff",
     description="Read the thread's one private draft or its terminal Apply receipt. A pin without "
@@ -112,7 +130,7 @@ async def get_scene_diff(project_id: str, pin_id: str, service: Service) -> Comm
 
 
 @router.put(
-    "",
+    PIN_SCENE_DIFF,
     operation_id="replaceCommentSceneDiff",
     summary="Replace a comment thread's scene diff",
     description="Replace the whole ordered draft using its current proposal revision in the body "
@@ -132,7 +150,7 @@ async def replace_scene_diff(
 
 
 @router.post(
-    "/apply",
+    PIN_SCENE_DIFF + "/apply",
     operation_id="applyCommentSceneDiff",
     summary="Apply the reviewed comment scene diff as an editor",
     description="Explicit editor-session-only Apply using the ETag of the reviewed canonical scene "

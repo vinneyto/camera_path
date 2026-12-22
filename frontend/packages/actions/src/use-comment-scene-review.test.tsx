@@ -144,7 +144,7 @@ describe("scene Apply reconciliation proofs", () => {
       .mockResolvedValueOnce(ok({ ...draft, revision: 43 }));
     const { begin, confirm, notice, retry } = fixture();
     await confirm();
-    expect(notice()).toBe("rejected");
+    expect(notice()).toBe("not-applied");
     expect(scene.publish).toHaveBeenCalledOnce();
     await retry();
     expect(send).toHaveBeenCalledTimes(1);
@@ -191,7 +191,7 @@ describe("scene Apply reconciliation proofs", () => {
     expect(notice()).toBe("uncertain");
     expect(begin()).toBeNull();
     await retry();
-    expect(notice()).toBe("rejected");
+    expect(notice()).toBe("not-applied");
     expect(begin()).not.toBeNull();
     expect(send).toHaveBeenCalledTimes(1);
   });

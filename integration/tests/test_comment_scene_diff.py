@@ -16,6 +16,7 @@ from test_approved_local_agent import as_key
 from test_cli_inference import pair
 from test_comment_threads import CREATE, PINS, note, pin_thread
 from test_library import gaussian_ply, upload
+from test_marker_conversions import CONVERT, conversion
 from test_scene_skybox import _png
 
 provision = test_approved_local_agent.provision
@@ -193,6 +194,80 @@ def replace(editor, project, diff, *ops, revision=0):
 def new_diff(project, **fields):
     root = project.mutate("POST", CREATE, 201, json=note("Review", position=[0, 0, 0], **fields))
     return pin_thread(root.json()["pin"]["id"]) + "/scene-diff"
+
+
+def test_pending_scene_diff_discovery_is_scoped_read_only_and_excludes_receipts(editor, provision):
+    p = editor.project()
+    other = editor.project()
+    pending = "/comment-scene-diffs"
+    own = [new_diff(p), new_diff(p)]
+    applied = new_diff(p)
+    new_diff(p)  # No draft.
+    replace(editor, other, new_diff(other), add_model(str(uuid4())))
+    for path in [own[0], applied]:
+        replace(editor, p, path, add_model(str(uuid4())))
+    p.mutate("POST", applied + "/apply", json={"revision": 1})
+    (saved,) = p.get("/scene-objects").json()
+    linked = new_diff(p, scene_object_id=saved["id"])
+    # An applied pin is hidden even though its placement association can still block a delete.
+    replace(editor, p, linked, add_model(str(uuid4())))
+    p.mutate("POST", linked + "/apply", json={"revision": 1})
+    archived_model = p.get("/scene-objects").json()[-1]["id"]
+    suspended = new_diff(p, scene_object_id=archived_model)
+    replace(editor, p, suspended, add_model(str(uuid4())))
+    suspended_id = suspended.split("/")[2]
+    p.mutate("POST", CONVERT, json=conversion(suspended_id, lift=0.75))
+    # Keep only the archive's placement reference, as in older stored conversions.
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.execute("UPDATE comment_pins SET scene_object_id = NULL WHERE id = ?", (suspended_id,))
+    p.mutate("POST", pin_thread(own[0].split("/")[2]), 201, json=note("Private reply"))
+    replace(
+        editor,
+        p,
+        own[1],
+        add_model(str(uuid4())),
+        {"op": "delete_model", "object_id": archived_model},
+    )
+
+    expect = sorted(
+        ({"pin_id": path.split("/")[2], **p.get(path).json()} for path in own),
+        key=lambda proposal: proposal["pin_id"],
+    )
+    before_scene = p.get("/scene-objects")
+    before = p.get(pending)
+    assert before.headers["cache-control"] == "private, no-store"
+    assert "etag" not in before.headers  # Draft replacement need not change scene_revision.
+    assert before.json() == {
+        "scene_revision": int(before_scene.headers["etag"].strip('"')),
+        "proposals": expect,
+        "protected_object_ids": sorted([saved["id"], archived_model]),
+    }
+    assert p.get(pending).json() == before.json()
+    rejected = p.mutate("POST", own[1] + "/apply", 409, json={"revision": 1})
+    assert (
+        rejected.json()["detail"] == "Operation 2: Scene object is referenced by a comment thread"
+    )
+    assert p.get(pending).json() == before.json()
+    for key in (
+        {},
+        provision(approved=False),
+        provision(approved=True),
+        issue(editor, "agent")[1],
+        issue(editor, "worker")[1],
+    ):
+        as_key(editor, key, "GET", p.path + pending, 401)
+    editor.request("GET", f"/api/v1/projects/{uuid4()}" + pending, 404)
+    assert editor.project().get(pending).json()["proposals"] == []
+
+    revised = replace(editor, p, own[0], add_model(str(uuid4())), revision=1).json()
+    expect = [
+        {**entry, **revised} if entry["pin_id"] == own[0].split("/")[2] else entry
+        for entry in expect
+    ]
+    assert p.get(pending).json() == {**before.json(), "proposals": expect}
+    after_scene = p.get("/scene-objects")
+    assert after_scene.content == before_scene.content
+    assert after_scene.headers["etag"] == before_scene.headers["etag"]
 
 
 def test_scene_diff_light_subtype_conflict_rolls_back_scene_and_draft(editor):
