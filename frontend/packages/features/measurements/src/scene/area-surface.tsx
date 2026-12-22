@@ -25,7 +25,12 @@ export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
   const getOpaqueViewDepth = useOptionalRenderPipeline()?.getOpaqueViewDepth;
 
   useEffect(() => {
-    const positions = vertices.flat();
+    const origin = vertices[0];
+    if (!origin) return;
+    const [ox, oy, oz] = origin;
+    // Subtract in JS before converting to float32 so a distant ring keeps its
+    // small edges. The object transform puts both buffers back in world space.
+    const positions = vertices.flatMap(([x, y, z]) => [x - ox, y - oy, z - oz]);
     const fillGeometry = new BufferGeometry();
     fillGeometry.setAttribute(
       "position",
@@ -52,6 +57,7 @@ export function AreaSurface({ vertices, triangles, tint }: AreaSurfaceProps) {
     outline.renderOrder = 1;
 
     for (const object of [fill, outline]) {
+      object.position.set(...origin);
       object.layers.set(RENDER_PIPELINE_DECORATION_LAYER);
       object.raycast = () => undefined;
     }

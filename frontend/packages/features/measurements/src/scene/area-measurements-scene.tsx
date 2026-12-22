@@ -21,6 +21,7 @@ export function AreaMeasurementsScene() {
           value={area_m2}
           unit="m²"
           tint={color}
+          placement="center"
         />
       </Fragment>
     );

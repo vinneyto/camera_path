@@ -4,7 +4,12 @@ import {
   MeshBasicMaterial,
   type ColorRepresentation,
 } from "three";
-import { positionView, screenUV } from "three/tsl";
+import {
+  context,
+  highpModelViewMatrix,
+  positionView,
+  screenUV,
+} from "three/tsl";
 import { LineBasicNodeMaterial, MeshBasicNodeMaterial } from "three/webgpu";
 import type { SceneRenderPipeline } from "./render-pipeline-types";
 
@@ -52,6 +57,11 @@ export function createDepthTestedDecorationMaterials(
     ...outline,
     depthWrite: true,
   });
+  // Compose in JS before uploading the matrix so distant camera and object
+  // translations cancel in double precision for these materials only.
+  const modelView = context({ modelViewMatrix: highpModelViewMatrix });
+  fillMaterial.contextNode = modelView;
+  outlineMaterial.contextNode = modelView;
   fillMaterial.maskNode = visible;
   outlineMaterial.maskNode = visible;
   return { fill: fillMaterial, outline: outlineMaterial };

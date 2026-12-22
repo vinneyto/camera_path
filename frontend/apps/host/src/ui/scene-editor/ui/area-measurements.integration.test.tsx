@@ -150,6 +150,49 @@ it("draws only server triangles and the closed ring as tinted, non-pickable deco
   }
 });
 
+it("keeps a translated unit square intact in world space", async () => {
+  const scene = new Scene();
+  viewport.scene = scene;
+  const x = 2 ** 24;
+  const translated: AreaMeasurement = {
+    ...saved,
+    vertices: [
+      [x, x, 0],
+      [x + 1, x, 0],
+      [x + 1, x + 1, 0],
+      [x, x + 1, 0],
+    ],
+    area_m2: 1,
+    anchor: [x + 0.5, x + 0.5, 0],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      Response.json(url === listKey(projectId)[0] ? [translated] : []),
+    ),
+  );
+  const client = new QueryClient();
+  render(mount(client));
+  try {
+    await screen.findByText("1 m²");
+    expect(scene.children).toHaveLength(2);
+    for (const object of scene.children) {
+      if (!(object instanceof Mesh || object instanceof LineSegments)) {
+        throw new Error("Expected area fill and outline");
+      }
+      const positions = object.geometry.getAttribute("position");
+      const worldVertices = Array.from({ length: positions.count }, (_, i) =>
+        object
+          .localToWorld(new Vector3().fromBufferAttribute(positions, i))
+          .toArray(),
+      );
+      expect(worldVertices).toEqual(translated.vertices);
+    }
+  } finally {
+    client.clear();
+  }
+});
+
 it("refreshes the saved area within its project and disposes removed decoration", async () => {
   const scene = new Scene();
   viewport.scene = scene;
