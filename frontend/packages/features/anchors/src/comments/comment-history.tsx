@@ -75,6 +75,7 @@ export function CommentHistory({
                     originalSrc={screenshot.image_url}
                     alt="Scene annotation"
                     openLabel="Open scene annotation"
+                    caption={text}
                     thumbnailClassName={
                       compact ? "max-h-[min(7rem,12dvh)]" : "max-h-48"
                     }
