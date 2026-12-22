@@ -2767,6 +2767,140 @@ it("refreshes a stale thread without resubmitting; an edited draft uses a new ID
   );
 });
 
+it.each([
+  { mobile: false, draft: "same mount" },
+  { mobile: false, draft: "reopened" },
+  { mobile: true, draft: "reopened" },
+  { mobile: true, draft: "edited while pending" },
+  { mobile: false, draft: "switched while pending" },
+] as const)(
+  "completes only the explicitly resubmitted linked draft ($draft, mobile=$mobile)",
+  async ({ mobile, draft }) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    const open = mobile ? test.openMobile : test.open;
+    const text = "Resubmit this linked reply";
+    async function enterReply(message: string, reference: string) {
+      await waitFor(() => expect(field().disabled).toBe(false));
+      type(message);
+      chooseAttachment("Link another project");
+      fireEvent.click(await screen.findByRole("button", { name: reference }));
+    }
+
+    open(pinA.id);
+    await screen.findByText("Editor reply A");
+    await enterReply(text, "Reference one");
+    test.fail("stale");
+    fireEvent.click(send());
+    await screen.findByText(/review the latest data/i);
+    expect(test.writes).toHaveLength(1);
+    expect(test.threads.get(pinA.id)?.messages).toHaveLength(3);
+
+    if (draft !== "same mount") {
+      const originalField = field();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: mobile ? /^Close$/ : /^Close comment$/,
+        }),
+      );
+      open(pinA.id);
+      expect(field()).not.toBe(originalField);
+      expect(field().value).toBe("");
+      await enterReply(text, "Reference one");
+    }
+    expect(test.writes).toHaveLength(1);
+    const release = test.holdReceipt();
+    fireEvent.click(send());
+    await waitFor(() => expect(test.writes).toHaveLength(2));
+    expect(test.writes.map(({ revision }) => revision)).toEqual(['"4"', '"5"']);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+    expect(test.writes[1].url).toBe(`${pinsUrl}/${pinA.id}/thread`);
+
+    let remaining = "";
+    let pendingLink: string | undefined;
+    if (draft === "edited while pending") {
+      remaining = ` ${text} `;
+      pendingLink = "Reference one";
+      type(remaining);
+    }
+    if (draft === "switched while pending") {
+      remaining = "An independent reply";
+      pendingLink = "Reference two";
+      open(pinB.id);
+      await screen.findByText("Editor reply B");
+      await enterReply(remaining, pendingLink);
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [
+            new File(["new bytes"], "newer.pdf", { type: "application/pdf" }),
+          ],
+        },
+      });
+      await screen.findByRole("button", { name: "Remove newer.pdf" });
+    }
+    await release();
+    await waitFor(() => expect(send().disabled).toBe(!remaining));
+    expect(field().value).toBe(remaining);
+    const link = screen.queryByRole("group", { name: "Pending project link" });
+    if (pendingLink) expect(within(link!).getByText(pendingLink)).toBeTruthy();
+    else {
+      expect(link).toBeNull();
+      fireEvent.click(send());
+    }
+    if (draft === "switched while pending")
+      expect(
+        screen.getByRole("button", { name: "Remove newer.pdf" }),
+      ).toBeTruthy();
+    expect(test.threads.get(pinB.id)?.messages).toHaveLength(2);
+    expect(
+      test.threads
+        .get(pinA.id)
+        ?.messages.filter((entry) => entry.text === text),
+    ).toEqual([
+      expect.objectContaining({
+        linked_project: expect.objectContaining({
+          project_id: linkedProjects[1].id,
+        }),
+      }),
+    ]);
+    expect(test.writes).toHaveLength(2);
+  },
+);
+
+it.each([false, true])(
+  "keeps the same placement and request when explicitly resubmitting a stale first comment (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    test.create();
+    type("Resubmit this first comment");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    test.fail("stale");
+    fireEvent.click(send());
+    await screen.findByText(/review the latest data/i);
+    expect(test.writes).toHaveLength(1);
+    expect(test.threads.has("new-pin")).toBe(false);
+    test.moveCamera(9);
+    fireEvent.click(send());
+    if (mobile)
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    else await waitFor(() => expect(field().value).toBe(""));
+    expect(
+      screen.queryByRole("group", { name: "Pending project link" }),
+    ).toBeNull();
+    expect(test.writes.map(({ revision }) => revision)).toEqual(['"4"', '"5"']);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+    expect(test.writes[1]).toMatchObject({
+      url: `${pinsUrl}/thread`,
+      body: { position: [3, 4, 5], scene_object_id: "instance-a" },
+    });
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  },
+);
+
 it("switches independent histories and drafts and never displays cached editor replies to a viewer", async () => {
   const test = setup();
   test.open(pinA.id);

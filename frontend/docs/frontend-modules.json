@@ -7222,7 +7222,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 271,
+              "line": 272,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -7390,7 +7390,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 108,
+              "line": 110,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
@@ -7474,7 +7474,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 70,
+              "line": 72,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -7546,7 +7546,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 69,
+              "line": 71,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -7722,7 +7722,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 68,
+              "line": 70,
               "column": 24,
               "expression": "useEditorSessionCache()"
             }
@@ -8082,7 +8082,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 67,
+              "line": 69,
               "column": 21,
               "expression": "useProjectId()"
             },

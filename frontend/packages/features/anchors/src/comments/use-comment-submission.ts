@@ -32,10 +32,12 @@ type Submission = Parameters<
 >[0];
 
 type Target = DesktopCommentSelection | MobilePointSelection;
-export type CommentAttempt<T extends Target = Target> = {
+type CommentDraft<T extends Target> = {
   selection: T;
-  submission: Submission;
   draftVersion: symbol;
+};
+export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
+  submission: Submission;
   pending: boolean;
   assertDispatch?: () => void;
   retired?: boolean;
@@ -210,9 +212,8 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(
-    selection: T,
+    { selection, draftVersion }: CommentDraft<T>,
     submission: Submission,
-    draftVersion: symbol,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
     assertRepairOpen?: () => void,
@@ -281,7 +282,7 @@ export function useCommentSubmission<T extends Target>(
         )
           throw new Error("This editor session has ended.");
       });
-      if (current.current !== pending) return "blocked";
+      if (current.current !== pending || !ownsScope()) return "blocked";
       track(undefined);
       if (!saved) {
         completeDeletedDraft();
@@ -298,7 +299,7 @@ export function useCommentSubmission<T extends Target>(
       }
       return "saved";
     } catch (error) {
-      if (current.current !== pending) return "blocked";
+      if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
         throw error;
@@ -410,6 +411,7 @@ export function useCommentSubmission<T extends Target>(
     if (
       !allowed() ||
       !ownsScope() ||
+      composer.current?.selection !== selection ||
       retiredDrafts.current.has(selection) ||
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
@@ -424,13 +426,9 @@ export function useCommentSubmission<T extends Target>(
         previous.submission.body.file_attachments !== files
       )
         return "blocked";
-      return send(
-        previous.selection,
-        previous.submission,
-        previous.draftVersion,
-        true,
-      );
+      return send(previous, previous.submission, true);
     }
+    const draft = { selection, draftVersion };
     const stale = conflict.current;
     conflict.current = undefined;
     if (
@@ -440,14 +438,9 @@ export function useCommentSubmission<T extends Target>(
       stale.submission.body.linked_project_id === linkedProjectId &&
       stale.submission.body.file_attachments === files
     ) {
-      // New review, same immutable content and UUID. Use a new wrapper so
-      // the mutation reads the current ETag rather than the old wire ETag.
-      return send(
-        stale.selection,
-        { ...stale.submission },
-        draftVersion,
-        false,
-      );
+      // This explicit Send owns the current form, even after reopening the
+      // same pin. Keep the immutable content and UUID but read a fresh ETag.
+      return send(draft, { ...stale.submission }, false);
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
@@ -484,14 +477,9 @@ export function useCommentSubmission<T extends Target>(
         return "too-large";
       }
       if (files?.length)
-        return send(
-          selection,
-          { ...submission, serializedBody },
-          draftVersion,
-          false,
-        );
+        return send(draft, { ...submission, serializedBody }, false);
     }
-    return send(selection, submission, draftVersion, false);
+    return send(draft, submission, false);
   }
 
   async function retry() {
@@ -503,12 +491,7 @@ export function useCommentSubmission<T extends Target>(
       !previous.pending
     ) {
       try {
-        return await send(
-          previous.selection,
-          previous.submission,
-          previous.draftVersion,
-          true,
-        );
+        return await send(previous, previous.submission, true);
       } catch {
         return "blocked";
       }
@@ -610,9 +593,8 @@ export function useCommentSubmission<T extends Target>(
     let result;
     try {
       result = await send(
-        review.selection,
+        review,
         submission,
-        review.draftVersion,
         false,
         reviewedScope,
         repair &&
