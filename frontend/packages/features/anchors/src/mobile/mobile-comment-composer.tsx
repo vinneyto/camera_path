@@ -82,18 +82,22 @@ export function MobileCommentComposer({
     annotation.capturing,
   );
   useLayoutEffect(() =>
-    submission.registerComposer(selection, (version, deleted) => {
-      if (!draft.isCurrent(version))
-        return hasDraft || draft.hasUnrenderedEdits();
-      if (!deleted) {
-        draft.change();
-        setMessage("");
-        annotation.cancel();
-        files.clear();
-        setProjectLink(undefined);
-      }
-      return false;
-    }),
+    submission.registerComposer(
+      selection,
+      draft.isCurrent,
+      (version, deleted) => {
+        if (!draft.isCurrent(version))
+          return hasDraft || draft.hasUnrenderedEdits();
+        if (!deleted) {
+          draft.change();
+          setMessage("");
+          annotation.cancel();
+          files.clear();
+          setProjectLink(undefined);
+        }
+        return false;
+      },
+    ),
   );
   const text = message.trim();
   const canSend =

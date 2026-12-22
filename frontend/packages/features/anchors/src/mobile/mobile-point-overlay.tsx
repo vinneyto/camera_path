@@ -34,6 +34,7 @@ export function MobilePointOverlay() {
   const composer = useCommentComposerHandoff(selection);
   const submission = useCommentSubmission<MobilePointSelection>(
     owner,
+    "mobile",
     (draft, pin, { annotated, preserveDraft, editorGeneration }) => {
       if (draft.kind !== "surface") return;
       if (preserveDraft)

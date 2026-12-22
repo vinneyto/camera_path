@@ -735,6 +735,18 @@ function setup({
     openMobile(id: string) {
       act(() => actions.selectMobilePoint({ kind: "comment", id }));
     },
+    closeAndReturnToSameSelection(mobile: boolean) {
+      const state = store.getState();
+      if (mobile) {
+        const selected = state.mobilePointSelection!;
+        actions.closeMobilePoint(selected);
+        actions.selectMobilePoint(selected);
+      } else {
+        const selected = readDesktopCommentSelection(state)!;
+        actions.closeDesktopComment(selected);
+        actions.selectDesktopComment(selected);
+      }
+    },
     connectSceneReview() {
       act(() => actions.connectSceneReview(projectId, () => null));
     },
@@ -1470,20 +1482,21 @@ it.each([
 );
 
 it.each([false, true])(
-  "carries ordinary input created in the send turn (mobile=%s)",
+  "keeps an edited placement unsent until the next explicit Send (mobile=%s)",
   async (mobile) => {
     identity.mobile = mobile;
     const test = setup({ observeProject: true });
     test.create();
-    type("Already submitted");
+    type("Unsent placement");
     chooseAttachment("Link another project");
     fireEvent.click(
       await screen.findByRole("button", { name: "Reference two" }),
     );
-    const release = test.holdReceipt();
+    const release = test.holdDispatch();
     act(() => {
       const picker = screen.getByLabelText("Choose comment files");
       fireEvent.click(send());
+      expect((picker as HTMLInputElement).disabled).toBe(false);
       fireEvent.change(picker, {
         target: {
           files: [
@@ -1493,10 +1506,10 @@ it.each([false, true])(
       });
     });
     await screen.findByRole("button", { name: "Remove newer.pdf" });
-    expect(test.writes[0].body.file_attachments).toBeUndefined();
     await release();
-    await screen.findByText("Your unsent draft is now a reply to this pin.");
-    expect(field().value).toBe("Already submitted");
+    expect(test.writes).toHaveLength(0);
+    expect(test.threads.has("new-pin")).toBe(false);
+    expect(field().value).toBe("Unsent placement");
     expect(
       screen.getByRole("button", { name: "Remove newer.pdf" }),
     ).toBeTruthy();
@@ -1505,19 +1518,22 @@ it.each([false, true])(
         screen.getByRole("group", { name: "Pending project link" }),
       ).getByText("Reference two"),
     ).toBeTruthy();
-    expect(test.writes).toHaveLength(1);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: mobile ? /^Close$/ : /^Close comment$/,
-      }),
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(test.threads.get("new-pin")?.messages).toHaveLength(1),
     );
-    if (mobile) test.openMobile("new-pin");
-    else test.open("new-pin");
-    expect(field().value).toBe("");
-    expect(
-      screen.queryByRole("button", { name: "Remove newer.pdf" }),
-    ).toBeNull();
     expect(test.writes).toHaveLength(1);
+    expect(test.writes[0]).toMatchObject({
+      url: `${pinsUrl}/thread`,
+      body: {
+        text: "Unsent placement",
+        position: [3, 4, 5],
+        scene_object_id: "instance-a",
+        file_attachments: [{ filename: "newer.pdf" }],
+        linked_project_id: linkedProjects[2].id,
+      },
+    });
   },
 );
 
@@ -2633,15 +2649,16 @@ it("keeps a pending first submission recoverable across pin switches and closing
   test.create();
   type("Original note");
   test.fail("network");
+  const release = test.delayWrite();
   fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
   test.open(pinB.id);
   await screen.findByText("Editor reply B");
   type("New pin B reply");
   expect(send().disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
-  expect(
-    screen.getByRole("button", { name: "Retry original comment" }),
-  ).toBeTruthy();
+  await release();
+  await screen.findByRole("button", { name: "Retry original comment" });
   test.create();
   type("Different pin draft");
   expect(send().disabled).toBe(true);
@@ -2766,6 +2783,63 @@ it("refreshes a stale thread without resubmitting; an edited draft uses a new ID
     test.writes[0].body.client_message_id,
   );
 });
+
+it.each([
+  { mobile: false, change: "attachment" },
+  { mobile: true, change: "attachment" },
+  { mobile: false, change: "same selection returned" },
+  { mobile: true, change: "same selection returned" },
+] as const)(
+  "retires a queued ordinary Send after a same-turn $change (mobile=$mobile)",
+  async ({ mobile, change }) => {
+    identity.mobile = mobile;
+    const test = setup();
+    (mobile ? test.openMobile : test.open)(pinA.id);
+    await screen.findByText("Editor reply A");
+    const text = "Only the next explicit send is authorized";
+    type(text);
+    const originalField = field();
+    const file = screen.getByLabelText("Choose comment files");
+    const release = test.holdDispatch();
+    act(() => {
+      fireEvent.click(send());
+      if (change === "attachment") {
+        // The text and selection are unchanged. The file picker can report
+        // a selection in the same turn before the pending render locks it.
+        expect((file as HTMLInputElement).disabled).toBe(false);
+        fireEvent.change(file, {
+          target: {
+            files: [new File(["new"], "new.pdf", { type: "application/pdf" })],
+          },
+        });
+      } else {
+        test.closeAndReturnToSameSelection(mobile);
+      }
+    });
+    expect(field()).toBe(originalField);
+    expect(field().value).toBe(text);
+    expect(test.writes).toEqual([]);
+    await release();
+    expect(test.writes).toEqual([]);
+    expect(
+      test.client.getMutationCache().getAll().at(-1)?.state.error,
+    ).toBeInstanceOf(CommentDispatchBlockedError);
+    expect(
+      screen.queryByRole("button", { name: "Retry original comment" }),
+    ).toBeNull();
+    if (change === "attachment")
+      await screen.findByRole("button", { name: "Remove new.pdf" });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await screen.findByText(text);
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0].body.file_attachments).toEqual(
+      change === "attachment"
+        ? [{ filename: "new.pdf", content_base64: "bmV3" }]
+        : undefined,
+    );
+  },
+);
 
 it.each([
   { mobile: false, draft: "same mount" },

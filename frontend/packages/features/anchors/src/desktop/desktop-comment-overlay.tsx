@@ -47,6 +47,7 @@ export function DesktopCommentOverlay() {
   const composer = useCommentComposerHandoff(selection);
   const submission = useCommentSubmission<DesktopCommentSelection>(
     owner,
+    "desktop",
     (draft, pin, { preserveDraft, editorGeneration }) => {
       if (draft.kind !== "surface") return;
       if (preserveDraft) {

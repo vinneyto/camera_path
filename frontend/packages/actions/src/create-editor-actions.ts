@@ -1,4 +1,7 @@
-import type { EditorStoreApi } from "@camera-path/store";
+import {
+  readDesktopCommentSelection,
+  type EditorStoreApi,
+} from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
@@ -93,6 +96,23 @@ export function createEditorActions(store: EditorStoreApi) {
   return {
     ...createSceneReviewActions(store),
     captureDeferredObjectSelection,
+    observeCommentSelection: (
+      layout: "desktop" | "mobile",
+      observe: (
+        selection: DesktopCommentSelection | MobilePointSelection | null,
+      ) => void,
+    ) => {
+      const read =
+        layout === "desktop"
+          ? readDesktopCommentSelection
+          : (state: ReturnType<EditorStoreApi["getState"]>) =>
+              state.mobilePointSelection;
+      observe(read(store.getState()));
+      return store.subscribe((state, previous) => {
+        const selection = read(state);
+        if (selection !== read(previous)) observe(selection);
+      });
+    },
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>

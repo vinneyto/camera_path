@@ -20,7 +20,20 @@ _FRONTEND = ROOT / "frontend"
     os.environ.get("CP_TEST_COMMENT_RESEND_HTTP") != "1",
     reason="requires a production Next build and Chromium",
 )
-@pytest.mark.parametrize("variant", ["desktop", "mobile", "mobile-newer"])
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "desktop",
+        "mobile",
+        "mobile-newer",
+        "desktop-offline-close",
+        "mobile-offline-edit",
+        "mobile-offline-unchanged",
+        "desktop-offline-close-fresh",
+        "mobile-offline-edit-fresh",
+        "mobile-offline-unchanged-fresh",
+    ],
+)
 def test_reopened_linked_reply_resend(editor, variant):
     build_id = (_FRONTEND / ".next/BUILD_ID").read_text().strip()
     source = editor.project("Source project")
@@ -54,9 +67,11 @@ def test_reopened_linked_reply_resend(editor, variant):
                 "backend": editor.url,
                 "source": source.id,
                 "pin": pin["id"],
+                "originalMessage": original.json()["message"]["id"],
                 "target": {"id": target.id, "name": target_before.json()["name"]},
                 "variant": variant,
                 "output": str(output),
+                "database": str(editor.directory / "db.sqlite3"),
             }
         ),
     )
@@ -102,6 +117,15 @@ def test_reopened_linked_reply_resend(editor, variant):
                 next_server.wait()
 
     run = json.loads(output.read_text())
+    if variant.startswith(("desktop-offline-close", "mobile-offline-edit")):
+        assert run["cancellation"] == {
+            "posts": 0,
+            "receipts": 0,
+            "beforeRevision": run["postRevision"],
+            "afterRevision": run["postRevision"],
+        }
+    else:
+        assert "cancellation" not in run
     final = source.get(path)
     assert final.json() == {"pin": pin, "messages": [*before["messages"], run["message"]]}
     assert final.headers["etag"] == run["revision"]

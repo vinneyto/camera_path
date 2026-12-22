@@ -75,11 +75,6 @@ export function useSubmitCommentThreadMessage() {
         submission.body.attachments?.length
           ? wireRevisions.current.get(submission)
           : undefined) ?? getProjectRevision(projectId);
-      if (expectedRevision === undefined) {
-        throw new ProjectRevisionUnavailableError(
-          "Project revision is unavailable; reload the project before editing.",
-        );
-      }
       const url =
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)
@@ -96,6 +91,11 @@ export function useSubmitCommentThreadMessage() {
             ? cause.message
             : "This comment draft is no longer active.",
           { cause },
+        );
+      }
+      if (expectedRevision === undefined) {
+        throw new ProjectRevisionUnavailableError(
+          "Project revision is unavailable; reload the project before editing.",
         );
       }
       if (!originalRevisions.current.has(submission)) {

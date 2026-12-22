@@ -12,12 +12,16 @@ import type { CommentSceneView } from "@camera-path/types/api";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { MobilePointSelection } from "@camera-path/types/editor-state";
-import { ResourceScopeProvider } from "@camera-path/store";
+import {
+  createEditorActions,
+  EditorActionsProvider,
+} from "@camera-path/actions";
+import { createEditorStore, ResourceScopeProvider } from "@camera-path/store";
 import {
   ViewportProvider,
   useViewportServices,
 } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { useLayoutEffect, type ComponentProps } from "react";
+import { useLayoutEffect, useState, type ComponentProps } from "react";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobilePointSheet } from "./mobile-point-sheet";
@@ -93,7 +97,8 @@ vi.mock("@camera-path/api/resources/use-comment-pins", () => ({
     },
   }),
 }));
-vi.mock("@camera-path/actions", () => ({
+vi.mock("@camera-path/actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@camera-path/actions")>()),
   useSceneObjectActionMutation: () => ({
     mutateAsync: state.object,
     reset: state.reset,
@@ -149,6 +154,7 @@ function TestSheetBody(
   }, [commentComposer, selection]);
   const submission = useCommentSubmission<MobilePointSelection>(
     state.canEdit ? "editor" : null,
+    "mobile",
     () => props.onClose(),
     props.onClose,
   );
@@ -166,12 +172,23 @@ function TestSheet({
 }: Omit<ComponentProps<typeof MobilePointSheet>, "submission"> & {
   projectId?: string;
 }) {
+  const { selection } = props;
+  const [{ store, actions }] = useState(() => {
+    const store = createEditorStore();
+    store.setState({ mobilePointSelection: selection });
+    return { store, actions: createEditorActions(store) };
+  });
+  useLayoutEffect(() => {
+    store.setState({ mobilePointSelection: selection });
+  }, [store, selection]);
   return (
     <QueryClientProvider client={client}>
       <ResourceScopeProvider projectId={projectId}>
-        <ViewportProvider>
-          <TestSheetBody {...props} />
-        </ViewportProvider>
+        <EditorActionsProvider actions={actions}>
+          <ViewportProvider>
+            <TestSheetBody {...props} />
+          </ViewportProvider>
+        </EditorActionsProvider>
       </ResourceScopeProvider>
     </QueryClientProvider>
   );

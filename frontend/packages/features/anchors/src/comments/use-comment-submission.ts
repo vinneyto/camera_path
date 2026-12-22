@@ -1,5 +1,6 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
@@ -55,6 +56,7 @@ export type CommentLinkEdit = {
 
 export function useCommentSubmission<T extends Target>(
   owner: string | null,
+  layout: "desktop" | "mobile",
   onCreate: (
     selection: T,
     pin: CommentPin,
@@ -69,6 +71,7 @@ export function useCommentSubmission<T extends Target>(
   const projectId = useProjectId();
   const sessionCache = useEditorSessionCache();
   const mutation = useSubmitCommentThreadMessage();
+  const { observeCommentSelection } = useEditorActions();
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
@@ -84,8 +87,19 @@ export function useCommentSubmission<T extends Target>(
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
   const composer = useRef<{
     selection: T;
+    isCurrent: (version: symbol) => boolean;
     complete: (version: symbol | undefined, deleted: boolean) => boolean;
   }>(undefined);
+  const selectionLifetime = useRef<{ selection: Target | null }>(undefined);
+  useLayoutEffect(
+    () =>
+      observeCommentSelection(layout, (selection) => {
+        // Observe every transition, including close/reopen of the same selection
+        // object in a batch that won't unmount the React composer.
+        selectionLifetime.current = { selection };
+      }),
+    [layout, observeCommentSelection],
+  );
   // Keep the repair editor mounted during its explicit Send, including on
   // definitive failures that leave its current edits available for another Send.
   const review = attempt && !recovered?.unavailableLink ? undefined : recovered;
@@ -219,6 +233,18 @@ export function useCommentSubmission<T extends Target>(
     assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
+    const ordinary = !replay && !reviewedScope;
+    const initiatingSelection = selectionLifetime.current;
+    function ownsOrdinaryDraft() {
+      const active = composer.current;
+      return (
+        initiatingSelection?.selection === selection &&
+        selectionLifetime.current === initiatingSelection &&
+        active?.selection === selection &&
+        active.isCurrent(draftVersion)
+      );
+    }
+    if (ordinary && !ownsOrdinaryDraft()) return "blocked";
     const previous = current.current;
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && selection.browserDraft) {
@@ -281,6 +307,13 @@ export function useCommentSubmission<T extends Target>(
               sessionCache.read() !== reviewedScope.session))
         )
           throw new Error("This editor session has ended.");
+        if (ordinary) {
+          if (!ownsOrdinaryDraft())
+            throw new Error("This comment draft is no longer active.");
+          // A locally abandoned Send is not a replay or a server rejection.
+          // Keep any prior definite conflict until an explicit Send dispatches.
+          conflict.current = undefined;
+        }
       });
       if (current.current !== pending || !ownsScope()) return "blocked";
       track(undefined);
@@ -430,7 +463,6 @@ export function useCommentSubmission<T extends Target>(
     }
     const draft = { selection, draftVersion };
     const stale = conflict.current;
-    conflict.current = undefined;
     if (
       stale &&
       matches(stale, selection, text) &&
@@ -649,9 +681,10 @@ export function useCommentSubmission<T extends Target>(
     retry,
     registerComposer: (
       selection: T,
+      isCurrent: NonNullable<typeof composer.current>["isCurrent"],
       complete: NonNullable<typeof composer.current>["complete"],
     ) => {
-      const mounted = { selection, complete };
+      const mounted = { selection, isCurrent, complete };
       composer.current = mounted;
       return () => {
         if (composer.current === mounted) composer.current = undefined;

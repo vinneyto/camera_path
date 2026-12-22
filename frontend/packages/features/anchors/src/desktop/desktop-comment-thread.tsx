@@ -117,16 +117,20 @@ export function DesktopCommentThread({
   );
   useLayoutEffect(() => {
     if (!canEdit) return;
-    return submission.registerComposer(selection, (version) => {
-      if (!draft.isCurrent(version))
-        return hasDraft || draft.hasUnrenderedEdits();
-      draft.change();
-      setMessage("");
-      annotation.cancel();
-      files.clear();
-      setProjectLink(undefined);
-      return false;
-    });
+    return submission.registerComposer(
+      selection,
+      draft.isCurrent,
+      (version) => {
+        if (!draft.isCurrent(version))
+          return hasDraft || draft.hasUnrenderedEdits();
+        draft.change();
+        setMessage("");
+        annotation.cancel();
+        files.clear();
+        setProjectLink(undefined);
+        return false;
+      },
+    );
   });
   const blocksSend =
     Boolean(attempt?.pending) ||
