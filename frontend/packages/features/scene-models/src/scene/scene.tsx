@@ -72,7 +72,7 @@ export function SceneModels() {
     () => new Map(displayedClouds.map((cloud) => [cloud.id, cloud])),
     [displayedClouds],
   );
-  const heldBase = handoff?.heldBase.objects;
+  const heldBase = handoff?.heldBase?.objects;
   const heldById = useMemo(
     () => heldBase && new Map(heldBase.map((cloud) => [cloud.id, cloud])),
     [heldBase],

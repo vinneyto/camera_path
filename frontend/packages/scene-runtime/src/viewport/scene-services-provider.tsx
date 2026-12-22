@@ -7,15 +7,18 @@ import type {
 import type { Vec3 } from "@camera-path/types/project";
 import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
+import type { ScenePanorama } from "./read-scene-panorama";
 export interface SceneServices {
   backend: GaussianRenderingBackend;
   renderObjects?: readonly SceneObject[];
+  panorama?: ScenePanorama;
   reviewAfter?: ScenePresentation;
   capturePresentation?: ScenePresentation;
   applyHandoff?: {
-    heldBase: SceneReviewBase;
+    heldBase?: SceneReviewBase;
     successor?: ScenePresentation;
     successorObjects?: readonly SceneObject[];
+    successorPanorama?: ScenePanorama;
     assetRetry?: object;
   };
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
@@ -29,7 +32,10 @@ export interface SceneServices {
     error: Error,
     object?: SceneObject,
   ) => void;
-  reportPresentationPanorama?: (presentation: ScenePresentation) => void;
+  reportPresentationPanorama?: (
+    presentation: ScenePresentation,
+    owner: string,
+  ) => (() => void) | undefined;
   viewer?: {
     objects: SceneObject[];
     expectAssets: (ids: string[]) => void;

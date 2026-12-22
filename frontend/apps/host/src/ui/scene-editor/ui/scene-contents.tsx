@@ -19,6 +19,7 @@ import {
 import { DEPTH_OF_FIELD_AUTOFOCUS_LAYER } from "@camera-path/render-pipeline";
 import { SceneServicesProvider } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SceneFrameCapture } from "@camera-path/scene-runtime/viewport/scene-frame-capture";
+import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
@@ -84,9 +85,7 @@ export function SceneContents({
     pending.presentation.objects !== sceneObjects.data?.data
       ? pending.presentation
       : undefined;
-  const virtual = handoff?.held ?? normalPreview;
   const successor = handoff?.successor;
-  const after = review?.after ?? virtual;
   const canonicalObjects = sceneObjects.data?.data;
   const canonicalEtag = sceneObjects.data?.headers.get("ETag");
   // Sample saved leases when their query changes, without minting a new
@@ -108,6 +107,37 @@ export function SceneContents({
       canonicalEtag,
     ],
   );
+  // The held display and the hidden incoming owners have distinct receipts.
+  const [assetBounds, setAssetBounds] = useState(
+    new Map<ScenePresentation, Record<string, SceneSurfaceReady["bounds"]>>(),
+  );
+  const [panoramas, setPanoramas] = useState(
+    new Map<ScenePresentation, { owner: string }>(),
+  );
+  const successorPanorama = successor
+    ? readScenePanorama(replacementObjects, successor, canonicalObjects)
+    : undefined;
+  const successorReady =
+    !!successor &&
+    areSceneAssetsReady(
+      successor,
+      assetBounds.get(successor) ?? EMPTY_BOUNDS,
+      !!successorPanorama &&
+        panoramas.get(successor)?.owner === successorPanorama.owner,
+    );
+  const [takeover, setTakeover] = useState<{
+    successor: ScenePresentation;
+    panoramaOwner?: string;
+  }>();
+  if (takeover && takeover.successor !== successor) setTakeover(undefined);
+  const showingSuccessor =
+    successorReady &&
+    takeover?.successor === successor &&
+    takeover?.panoramaOwner === successorPanorama?.owner;
+  const virtual = showingSuccessor
+    ? successor
+    : (handoff?.held ?? normalPreview);
+  const after = review?.after ?? virtual;
   const heldObjects = useMemo(
     () => virtual && readPendingSceneRenderObjects(virtual),
     [virtual, readPendingSceneRenderObjects],
@@ -129,6 +159,12 @@ export function SceneContents({
     [pixelRequest, review, handoff, canonicalObjects],
   );
   const presented = after ?? capture;
+  const panorama = readScenePanorama(
+    renderObjects,
+    presented,
+    (review?.snapshot?.base ?? (showingSuccessor ? undefined : handoff?.base))
+      ?.objects ?? canonicalObjects,
+  );
   const hasCustomLighting = renderObjects?.some(
     (object) => object.visible && object.light,
   );
@@ -146,11 +182,6 @@ export function SceneContents({
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
   >({});
-  // The held display and the hidden incoming owners have distinct receipts.
-  const [assetBounds, setAssetBounds] = useState(
-    new Map<ScenePresentation, typeof bounds>(),
-  );
-  const [panoramas, setPanoramas] = useState(new Set<ScenePresentation>());
   if (
     [...assetBounds.keys()].some(
       (stamp) => stamp !== presented && stamp !== successor,
@@ -163,28 +194,15 @@ export function SceneContents({
         ),
       ),
     );
-  if (
-    [...panoramas].some((stamp) => stamp !== presented && stamp !== successor)
-  )
-    setPanoramas(
-      new Set(
-        [...panoramas].filter(
-          (stamp) => stamp === presented || stamp === successor,
-        ),
-      ),
-    );
   const presentedBounds = presented
     ? (assetBounds.get(presented) ?? EMPTY_BOUNDS)
     : EMPTY_BOUNDS;
   const assetsReady =
     !!presented &&
-    areSceneAssetsReady(presented, presentedBounds, panoramas.has(presented));
-  const successorReady =
-    !!successor &&
     areSceneAssetsReady(
-      successor,
-      assetBounds.get(successor) ?? EMPTY_BOUNDS,
-      panoramas.has(successor),
+      presented,
+      presentedBounds,
+      !!panorama && panoramas.get(presented)?.owner === panorama.owner,
     );
 
   function ownsPresentation(stamp: ScenePresentation) {
@@ -240,13 +258,15 @@ export function SceneContents({
           radius,
           surfaceBounds: bounds,
           renderObjects,
+          panorama,
           reviewAfter: after,
           capturePresentation: capture,
           applyHandoff: handoff
             ? {
-                heldBase: handoff.base,
+                heldBase: showingSuccessor ? undefined : handoff.base,
                 successor,
                 successorObjects: successor && replacementObjects,
+                successorPanorama,
                 assetRetry: handoff.assetRetry,
               }
             : undefined,
@@ -276,11 +296,19 @@ export function SceneContents({
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);
           },
-          reportPresentationPanorama: (stamp) => {
-            if (ownsPresentation(stamp))
-              setPanoramas((previous) =>
-                previous.has(stamp) ? previous : new Set(previous).add(stamp),
-              );
+          reportPresentationPanorama: (stamp, owner) => {
+            if (!ownsPresentation(stamp)) return;
+            const current = stamp === successor ? successorPanorama : panorama;
+            if (owner !== current?.owner) return;
+            const receipt = { owner };
+            setPanoramas((previous) => new Map(previous).set(stamp, receipt));
+            return () =>
+              setPanoramas((previous) => {
+                if (previous.get(stamp) !== receipt) return previous;
+                const next = new Map(previous);
+                next.delete(stamp);
+                return next;
+              });
           },
           orbitTarget,
           setOrbitTarget,
@@ -300,9 +328,22 @@ export function SceneContents({
             readOnlyReview={!!review}
             pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
             readyHandoff={successorReady ? successor : undefined}
-            onHandoffFrame={(stamp) => {
-              if (stamp === successor && successorReady)
+            onHandoffFrame={(stamp, displayed) => {
+              if (
+                stamp !== successor ||
+                !successorReady ||
+                !ownsPresentation(stamp)
+              )
+                return;
+              // Readiness on a held frame permits the swap. Only a completed
+              // frame of the exact successor can restore write eligibility.
+              if (displayed && showingSuccessor)
                 completeSceneApplyHandoff(stamp);
+              else if (!showingSuccessor)
+                setTakeover({
+                  successor: stamp,
+                  panoramaOwner: successorPanorama?.owner,
+                });
             }}
             onReviewFrame={(stamp) => {
               if (stamp === after) recordSceneReviewFrame(stamp, assetsReady);

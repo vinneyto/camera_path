@@ -99,6 +99,10 @@ export function composeCommentSceneDiffs(
       ids.set(op.object_id, birth);
     if (op.op === "delete_model" || op.op === "delete_light")
       ids.delete(op.object_id);
+    if (op.op === "set_skybox") {
+      if (!op.asset) ids.delete(op.object_id);
+      else if (!ids.has(op.object_id)) ids.set(op.object_id, birth);
+    }
   }
 
   function assertSameTarget(expected: Target, observed: Target) {
@@ -117,7 +121,7 @@ export function composeCommentSceneDiffs(
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     operations.forEach((op, index) => {
-      if (op.op === "create_model")
+      if (op.op === "create_model" || op.op === "set_skybox")
         origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
     });
     const standaloneIds = new Map(originalIds);

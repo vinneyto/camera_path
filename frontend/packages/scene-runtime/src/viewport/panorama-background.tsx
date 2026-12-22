@@ -14,6 +14,7 @@ import { useViewportServices } from "./viewport-provider";
 const MESSAGE_ID = "scene.skybox";
 
 type PanoramaLoad = {
+  url: string | null;
   status: "loading" | "ready" | "failed";
   texture?: Texture;
 };
@@ -32,28 +33,36 @@ export function PanoramaBackground({
   preparing?: object;
   retry?: object;
   visible?: boolean;
-  onReady?: () => void;
+  onReady?: () => void | (() => void);
   onError?: (error: Error) => void;
 }) {
   const scene = useThree((state) => state.scene);
   const registerBackground = useOptionalRenderPipeline()?.registerBackground;
   const { setMessage } = useViewportServices();
-  const sync = useRef<(retry: object | undefined) => void>(null);
+  const lifecycle = useRef<{
+    updateLease: (retry: object | undefined) => void;
+    syncBackground: () => void;
+  }>(null);
+  const downloadUrl = useEffectEvent(() => url);
   const isVisible = useEffectEvent(() => visible);
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
     if (onError) onError(new Error("Skybox image unavailable."));
-    else
+    else {
       setMessage(MESSAGE_ID, {
         text: "Skybox image unavailable. Showing the default background.",
         error: true,
         aboveTimeline: true,
       });
+      return () => setMessage(MESSAGE_ID, null);
+    }
   });
   useLayoutEffect(() => {
     let load: PanoramaLoad | undefined;
     let lastRetry: object | undefined;
     let detach: (() => void) | undefined;
+    let releaseReady: void | (() => void);
+    let clearError: void | (() => void);
     function syncBackground() {
       const panorama = load?.status === "ready" ? load.texture : undefined;
       if (!panorama) return;
@@ -70,18 +79,24 @@ export function PanoramaBackground({
           };
         }
       }
-      ready();
+      releaseReady?.();
+      releaseReady = ready();
     }
-    function startLoad() {
+    function startLoad(url: string | null) {
       const previous = load;
-      const attempt: PanoramaLoad = { status: "loading" };
+      const attempt: PanoramaLoad = { url, status: "loading" };
       load = attempt;
       previous?.texture?.dispose();
+      clearError?.();
+      clearError = undefined;
 
       function reportFailure() {
         if (load !== attempt || attempt.status !== "loading") return;
         attempt.status = "failed";
-        fail();
+        const latest = downloadUrl();
+        // Let an in-flight lease finish. Only a failure needs the newer URL.
+        if (latest && latest !== url) startLoad(latest);
+        else clearError = fail();
       }
       if (!url) return reportFailure();
       attempt.texture = new TextureLoader().load(
@@ -107,34 +122,38 @@ export function PanoramaBackground({
         reportFailure,
       );
     }
-    sync.current = (retry) => {
-      // Consuming a retry does not disturb an attached or in-flight texture.
-      const retryFailed =
-        retry && retry !== lastRetry && load?.status === "failed";
-      if (retry) lastRetry = retry;
-      if (!load || retryFailed) startLoad();
-      else syncBackground();
+    lifecycle.current = {
+      updateLease: (retry) => {
+        const latest = downloadUrl();
+        // A recovery generation may reissue the very same URL. Consume it
+        // even while healthy or loading, without replacing that texture.
+        const retryFailed = retry && retry !== lastRetry;
+        if (retry) lastRetry = retry;
+        if (
+          !load ||
+          (load.status === "failed" &&
+            latest &&
+            (retryFailed || latest !== load.url))
+        )
+          startLoad(latest);
+      },
+      syncBackground,
     };
     return () => {
       const texture = load?.texture;
       load = undefined;
-      sync.current = null;
+      lifecycle.current = null;
       detach?.();
+      releaseReady?.();
       texture?.dispose();
-      setMessage(MESSAGE_ID, null);
+      clearError?.();
     };
-  }, [registerBackground, scene, setMessage, url]);
+  }, [registerBackground, scene]);
   useLayoutEffect(() => {
-    sync.current?.(preparing ? retry : undefined);
-  }, [
-    presentation,
-    preparing,
-    registerBackground,
-    retry,
-    scene,
-    setMessage,
-    url,
-    visible,
-  ]);
+    lifecycle.current?.updateLease(retry);
+  }, [registerBackground, retry, scene, url]);
+  useLayoutEffect(() => {
+    lifecycle.current?.syncBackground();
+  }, [presentation, preparing, registerBackground, scene, visible]);
   return null;
 }

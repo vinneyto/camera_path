@@ -142,6 +142,10 @@ function FrameProbe() {
               }
             : null,
         held: !!store.getState().sceneApplyHandoff,
+        applyEnabled: Array.from(document.querySelectorAll("button")).some(
+          (button) =>
+            !button.disabled && button.textContent?.trim() === "Apply changes",
+        ),
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),
       };

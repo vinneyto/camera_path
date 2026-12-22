@@ -36,6 +36,7 @@ capture = test_comment_annotations.capture
         ("desktop", "handoff-asset-exhaustion"),
         ("desktop", "handoff-panorama-recovery"),
         ("desktop", "handoff-panorama-exhaustion"),
+        ("desktop", "handoff-crossed-panorama-lease"),
         ("desktop", "handoff-gaussian-lease"),
     ],
     ids=[
@@ -54,6 +55,7 @@ capture = test_comment_annotations.capture
         "desktop-handoff-asset-exhaustion",
         "desktop-handoff-panorama-recovery",
         "desktop-handoff-panorama-exhaustion",
+        "desktop-handoff-crossed-panorama-lease",
         "desktop-handoff-gaussian-lease",
     ],
 )
@@ -124,6 +126,20 @@ def test_scene_review_browser_http(editor, layout, side, capture):
             "replacementPath": urlsplit(replacement["download_url"]).path,
         }
     skybox_id = str(uuid4())
+    crossed = side == "handoff-crossed-panorama-lease"
+    panorama_recovery = side in ("handoff-panorama-recovery", "handoff-panorama-exhaustion")
+    if handoff:
+        # Mesh-only handoffs share a saved panorama. The panorama fault lanes
+        # replace a different saved file on the same placement.
+        saved_skybox = (
+            upload(editor, _png(rgb=b"\x5c\x34\x67"), fmt="png") if panorama_recovery else skybox
+        )
+        skybox_id = p.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"skybox": True, "library_asset_id": saved_skybox["id"]},
+        ).json()["id"]
     other_model = str(uuid4())
     prefix_model = str(uuid4())
     plan = [
@@ -161,6 +177,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         },
     ]
     diff_path = path + "/scene-diff"
+    if handoff and not panorama_recovery:
+        del plan[3]  # The Apply does not touch the healthy saved panorama.
     draft = editor.request(
         "PUT", p.path + diff_path, json={"revision": 0, "operations": plan}
     ).json()
@@ -308,6 +326,9 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     assert objects[model["id"]]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
     assert objects[plan[2]["object_id"]]["light"]["cast_shadow"]
     assert objects[skybox_id]["library_asset_file_id"] == skybox["primary_file_id"]
+    if crossed:
+        saved = next(obj for obj in initial.json() if obj["id"] == skybox_id)
+        assert objects[skybox_id] == {**saved, "sort_order": saved["sort_order"] - 1}
     assert objects[mesh_id]["library_asset_file_id"] == mesh["primary_file_id"]
     assert objects[untouched]["position"] == [3, 0, 0]
     assert removed["id"] not in objects

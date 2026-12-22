@@ -91,11 +91,16 @@ const gaussianDownloads = [];
 const replacementDownloads = [];
 const renewedSceneReads = [];
 const exhaustsRecovery = side === "handoff-asset-exhaustion";
-const assetRecovery = side === "handoff-asset-recovery" || exhaustsRecovery;
+const crossedPanoramaLease = side === "handoff-crossed-panorama-lease";
+const assetRecovery =
+  side === "handoff-asset-recovery" || exhaustsRecovery || crossedPanoramaLease;
+const holdRenewedPanorama = Promise.withResolvers();
+const crossedPanoramaReads = [];
 const exhaustsPanorama = side === "handoff-panorama-exhaustion";
 const panoramaRecovery =
   side === "handoff-panorama-recovery" || exhaustsPanorama;
 const panoramaDownloads = [];
+const panoramaValidationReads = [];
 const canonicalPanoramaGets = [];
 const renewedPanoramaReads = [];
 const panoramaReads = Array.from({ length: 3 }, () => ({
@@ -196,12 +201,25 @@ async function run() {
     const { pathname: path } = url;
     if (path === panoramaPath) {
       assert.equal(request.method(), "GET");
-      panoramaDownloads.push(`${path}${url.search}`);
+      const lease = `${path}${url.search}`;
+      // Discovery also fetches proposed PNG bytes to validate their format.
+      // That GET can race the frame checkpoint, but isn't a texture transfer.
+      const image = request.resourceType() === "image";
+      if (image) panoramaDownloads.push(lease);
+      else {
+        assert.equal(request.resourceType(), "fetch");
+        panoramaValidationReads.push(lease);
+      }
+      if (url.searchParams.has("review_panorama_renewed")) {
+        await holdRenewedPanorama.promise;
+        url.searchParams.delete("review_panorama_renewed");
+      }
       if (
         panoramaRecovery &&
         !url.searchParams.has("review_panorama_preview")
       ) {
-        const index = canonicalPanoramaGets.push(`${path}${url.search}`) - 1;
+        assert.equal(image, true, "fault the committed renderer image only");
+        const index = canonicalPanoramaGets.push(lease) - 1;
         const read = panoramaReads[index];
         read?.requested.resolve();
         await read?.release.promise;
@@ -235,7 +253,7 @@ async function run() {
       }
       url.searchParams.delete("review_gaussian_lease");
     }
-    if (path === assetPath) {
+    if (path === (handoff && !panoramaRecovery ? meshAssetPath : assetPath)) {
       assetRequested.resolve();
       await holdAsset.promise;
     }
@@ -410,6 +428,15 @@ async function run() {
           const lease = new URL(mesh.download_url, backend);
           lease.searchParams.set("review_canonical_lease", "1");
           mesh.download_url = lease.href;
+          if (crossedPanoramaLease) {
+            const skybox = objects.find((object) => object.skybox);
+            assert.equal(skybox.library_asset_id, asset);
+            const renewed = new URL(skybox.download_url, backend);
+            assert.equal(renewed.pathname, panoramaPath);
+            renewed.searchParams.set("review_panorama_renewed", "1");
+            crossedPanoramaReads.push(`${renewed.pathname}${renewed.search}`);
+            skybox.download_url = renewed.href;
+          }
         }
         if (gaussianId) {
           const gaussian = objects.find(
@@ -601,6 +628,12 @@ async function run() {
       let canonicalPanoramaOwner;
       for (const observed of frames) {
         const owner = models(observed, meshId)[0]?.owner;
+        if (crossedPanoramaLease && takeover && owner === previewOwner)
+          assert.equal(
+            observed.applyEnabled,
+            false,
+            "Apply unlocked before takeover drew",
+          );
         // The frame callback can clear the store before React swaps the owners.
         // Compare what this frame drew, not when the handoff flag changed.
         if (renderer === "webgl") {
@@ -897,6 +930,10 @@ async function run() {
       );
       assert.deepEqual(canonicalDownloads, [null, "1"]);
       assert.deepEqual(renewedSceneReads, [committed.headers.get("etag")]);
+      if (crossedPanoramaLease) {
+        assert.equal(crossedPanoramaReads.length, 1);
+        assert.notEqual(crossedPanoramaReads[0], visible.panorama?.url);
+      }
       await interact(other);
       await apply.waitFor();
       assert.equal(await apply.isDisabled(), true);
@@ -1029,6 +1066,12 @@ async function run() {
         );
       }),
     ]);
+    if (crossedPanoramaLease) {
+      const observed = await frame();
+      console.log(
+        `${side}/${renderer}: GLB retry released while any renewed PNG is held: ${panoramaDownloads.length - previewPanoramaDownloads.length} extra PNG GETs, panorama=${JSON.stringify(observed.panorama)}, unrelated Apply disabled=${await apply.isDisabled()}, Apply POSTs=${attempts.length}`,
+      );
+    }
     const final = await sample("canonical takeover", { takeover: true });
     assert.equal(models(final, meshId)[0].owner, stagedOwner);
     assert.equal(final.meshOwners, 1);
@@ -1038,13 +1081,32 @@ async function run() {
       [...previewPanoramaDownloads, ...canonicalPanoramaGets],
       "no panorama reload or duplicate takeover request",
     );
+    if (crossedPanoramaLease) {
+      assert.deepEqual(
+        panoramaValidationReads,
+        [],
+        "no other panorama transfer",
+      );
+      assert.equal(
+        previewPanoramaDownloads.length,
+        1,
+        "one ordinary panorama load",
+      );
+    }
     if (panoramaRecovery) {
       const retryCount = exhaustsPanorama ? 2 : 1;
       assert.equal(canonicalPanoramaGets.length, retryCount + 1);
       assert.equal(renewedPanoramaReads.length, retryCount);
       assert.equal(await button("Retry assets").count(), 0);
+      assert.equal(previewPanoramaDownloads.length, 1);
+      assert.ok(panoramaValidationReads.length > 0);
+      assert.ok(
+        panoramaValidationReads.every(
+          (lease) => lease === previewPanoramaDownloads[0],
+        ),
+      );
       console.log(
-        `${side}/${renderer}: ${retryCount + 1} GETs for the identical panorama URL, ${retryCount} same-revision scene rereads, one Apply POST and canonical takeover`,
+        `${side}/${renderer}: one preview texture GET and ${panoramaValidationReads.length} separate validation GET(s); ${retryCount + 1} texture GETs for the identical committed panorama URL, ${retryCount} same-revision scene rereads, one Apply POST and canonical takeover`,
       );
     }
     if (assetRecovery)
@@ -1783,6 +1845,7 @@ try {
   holdAsset.resolve();
   holdMesh.resolve();
   for (const read of panoramaReads) read.release.resolve();
+  holdRenewedPanorama.resolve();
   holdRecoveredMesh.resolve();
   holdManualMesh.resolve();
   holdDuplicateGaussian.resolve();

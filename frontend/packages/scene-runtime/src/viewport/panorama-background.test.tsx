@@ -40,9 +40,10 @@ function mockLoads() {
     success: () => void;
     fail: () => void;
     texture: Texture;
+    url: string;
   }[] = [];
   vi.spyOn(TextureLoader.prototype, "load").mockImplementation(
-    (_url, onLoad, _progress, onError) => {
+    (url, onLoad, _progress, onError) => {
       const image = new Image();
       Object.defineProperties(image, {
         naturalWidth: { value: 32 },
@@ -52,6 +53,7 @@ function mockLoads() {
       vi.spyOn(texture, "dispose");
       requests.push({
         texture,
+        url,
         success: () => onLoad?.(texture),
         fail: () => onError?.(new Error("gone")),
       });
@@ -70,11 +72,12 @@ it.each(["WebGL", "WebGPU"])(
     runtime.registerBackground =
       renderer === "WebGPU" ? vi.fn(() => unregister) : undefined;
     const requests = mockLoads();
-    const view = render(<PanoramaBackground url="/first.png" />);
+    const view = render(<PanoramaBackground key="first" url="/first.png" />);
     const staged = {};
     const ready = vi.fn();
     view.rerender(
       <PanoramaBackground
+        key="second"
         url="/second.png"
         visible={false}
         preparing={staged}
@@ -94,6 +97,7 @@ it.each(["WebGL", "WebGPU"])(
       expect(runtime.registerBackground).not.toHaveBeenCalled();
     view.rerender(
       <PanoramaBackground
+        key="second"
         url="/second.png"
         presentation={staged}
         onReady={ready}
@@ -111,7 +115,7 @@ it.each(["WebGL", "WebGPU"])(
     }
     expect(scene.children).toEqual([]);
     expect(scene.environment).toBeNull();
-    view.rerender(<PanoramaBackground url="/failed.png" />);
+    view.rerender(<PanoramaBackground key="replacement" url="/failed.png" />);
     expect(scene.background).toBeNull();
     expect(requests[1].texture.dispose).toHaveBeenCalledOnce();
     if (renderer === "WebGPU") expect(unregister).toHaveBeenCalledOnce();
@@ -176,4 +180,81 @@ it("retries only a failed staged panorama and ignores retired load callbacks", (
   requests[1].fail();
   expect(ready).not.toHaveBeenCalled();
   expect(fail).toHaveBeenCalledOnce();
+});
+
+it.each(["WebGL", "WebGPU"])(
+  "keeps an in-flight then healthy panorama and its readiness across renewed leases in %s",
+  (renderer) => {
+    const scene = new Scene();
+    runtime.scene = scene;
+    const unregister = vi.fn();
+    if (renderer === "WebGPU")
+      runtime.registerBackground = vi.fn(() => unregister);
+    const requests = mockLoads();
+    const retire = vi.fn();
+    const onReady = vi.fn(() => retire);
+    const view = render(
+      <PanoramaBackground url="/original.png" onReady={onReady} />,
+    );
+    view.rerender(<PanoramaBackground url="/new.png" onReady={onReady} />);
+    expect(requests.map(({ url }) => url)).toEqual(["/original.png"]);
+    requests[0].success();
+    view.rerender(
+      <PanoramaBackground url="/newest.png" retry={{}} onReady={onReady} />,
+    );
+    expect(onReady).toHaveBeenCalledOnce();
+    expect(retire).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].texture.dispose).not.toHaveBeenCalled();
+    if (renderer === "WebGL")
+      expect(scene.background).toBe(requests[0].texture);
+    else {
+      expect(runtime.registerBackground).toHaveBeenCalledExactlyOnceWith(
+        requests[0].texture,
+      );
+      expect(unregister).not.toHaveBeenCalled();
+    }
+    view.unmount();
+    expect(retire).toHaveBeenCalledOnce();
+    expect(requests[0].texture.dispose).toHaveBeenCalledOnce();
+    expect(scene.background).toBeNull();
+    if (renderer === "WebGPU") expect(unregister).toHaveBeenCalledOnce();
+  },
+);
+
+it("uses only the latest lease after an in-flight failure and retries a renewed failed owner", () => {
+  runtime.scene = new Scene();
+  const requests = mockLoads();
+  const onError = vi.fn();
+  const renderLease = (url: string) => (
+    <PanoramaBackground url={url} onError={onError} />
+  );
+  const view = render(renderLease("/original.png"));
+  view.rerender(renderLease("/middle.png"));
+  view.rerender(renderLease("/newest.png"));
+  expect(requests).toHaveLength(1);
+  requests[0].fail();
+  requests[0].success();
+  expect(requests.map(({ url }) => url)).toEqual([
+    "/original.png",
+    "/newest.png",
+  ]);
+  expect(requests[0].texture.dispose).toHaveBeenCalledOnce();
+  expect(runtime.scene.background).toBeNull();
+  expect(onError).not.toHaveBeenCalled();
+  requests[1].fail();
+  expect(onError).toHaveBeenCalledOnce();
+  view.rerender(renderLease("/after-error.png"));
+  expect(requests.map(({ url }) => url)).toEqual([
+    "/original.png",
+    "/newest.png",
+    "/after-error.png",
+  ]);
+  expect(requests[1].texture.dispose).toHaveBeenCalledOnce();
+  view.unmount();
+  requests[2].fail();
+  requests[2].success();
+  expect(onError).toHaveBeenCalledOnce();
+  expect(requests[2].texture.dispose).toHaveBeenCalledOnce();
+  expect(runtime.scene.background).toBeNull();
 });

@@ -5,7 +5,7 @@ import { PanoramaBackground } from "@camera-path/scene-runtime/viewport/panorama
 
 export function SceneSkybox() {
   const {
-    renderObjects,
+    panorama,
     reviewAfter,
     capturePresentation,
     applyHandoff,
@@ -13,37 +13,43 @@ export function SceneSkybox() {
     reportPresentationPanorama,
   } = useSceneServices();
   const presentation = reviewAfter ?? capturePresentation;
-  const skybox = renderObjects?.find(
-    (object) => object.skybox && object.visible,
-  );
   const successor = applyHandoff?.successor;
-  const incoming = applyHandoff?.successorObjects?.find(
-    (object) => object.skybox && object.visible,
-  );
-  const key = ({
-    id,
-    library_asset_id,
-    library_asset_file_id,
-    download_url,
-  }: NonNullable<typeof skybox>) =>
-    JSON.stringify([id, library_asset_id, library_asset_file_id, download_url]);
-  const same = skybox && incoming && key(skybox) === key(incoming);
+  const incoming = applyHandoff?.successorPanorama;
+  const shared = incoming && panorama?.owner === incoming.owner;
   return [
-    ...(skybox ? [{ object: skybox, visible: true, staged: same }] : []),
-    ...(incoming && !same
-      ? [{ object: incoming, visible: false, staged: true }]
+    ...(panorama
+      ? [
+          {
+            panorama: shared ? incoming : panorama,
+            visible: true,
+            staged: shared,
+          },
+        ]
       : []),
-  ].map(({ object, visible, staged }) => (
+    ...(incoming && !shared
+      ? [{ panorama: incoming, visible: false, staged: true }]
+      : []),
+  ].map(({ panorama: { object, owner }, visible, staged }) => (
     <PanoramaBackground
-      key={key(object)}
+      key={owner}
       url={object.download_url}
       visible={visible}
       presentation={visible ? presentation : undefined}
       preparing={staged ? successor : undefined}
       retry={staged ? applyHandoff?.assetRetry : undefined}
       onReady={() => {
-        if (visible && presentation) reportPresentationPanorama?.(presentation);
-        if (staged && successor) reportPresentationPanorama?.(successor);
+        const shown = visible && presentation;
+        const preparing = staged && successor;
+        const releaseShown =
+          shown && reportPresentationPanorama?.(shown, owner);
+        const releasePreparing =
+          preparing &&
+          preparing !== shown &&
+          reportPresentationPanorama?.(preparing, owner);
+        return () => {
+          if (releaseShown) releaseShown();
+          if (releasePreparing) releasePreparing();
+        };
       }}
       onError={
         reviewAfter || staged

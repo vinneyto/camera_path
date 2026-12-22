@@ -26,7 +26,7 @@ export function SceneFrameCapture({
   pixelsReadyFor?: object;
   onReviewFrame?: (after: ScenePresentation) => void;
   readyHandoff?: ScenePresentation;
-  onHandoffFrame?: (successor: ScenePresentation) => void;
+  onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
 } = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
@@ -43,8 +43,9 @@ export function SceneFrameCapture({
   const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReviewFrame?.(stamp),
   );
-  const reportHandoffFrame = useEffectEvent((stamp: ScenePresentation) =>
-    onHandoffFrame?.(stamp),
+  const reportHandoffFrame = useEffectEvent(
+    (stamp: ScenePresentation, displayed: boolean) =>
+      onHandoffFrame?.(stamp, displayed),
   );
   useFrame(() => {
     // Sample the committed render inputs, not merely the latest request or
@@ -53,7 +54,7 @@ export function SceneFrameCapture({
   });
   useLayoutEffect(() => {
     if (pixelsReadyFor || readyHandoff) get().invalidate();
-  }, [get, pixelsReadyFor, readyHandoff]);
+  }, [after, get, pixelsReadyFor, readyHandoff]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const lossError = "The scene graphics context was lost.";
@@ -97,7 +98,10 @@ export function SceneFrameCapture({
       if (!presented.readOnlyReview) frameCapture.recordView(view);
       if (view && presented.after) reportReviewFrame(presented.after);
       if (view && presented.readyHandoff)
-        reportHandoffFrame(presented.readyHandoff);
+        reportHandoffFrame(
+          presented.readyHandoff,
+          presented.after === presented.readyHandoff,
+        );
       if (
         presented.after ||
         presented.readOnlyReview ||
