@@ -50,6 +50,7 @@ export interface PointFrame {
   bottom: number;
   /** Half the visible marker height in CSS pixels, excluding its hit area. */
   markerHalfHeight: number;
+  comparison?: "enabled" | "disabled";
 }
 const PointFrameContext = createContext<PointFrame | null>(null);
 export interface DesktopCommentFrame {

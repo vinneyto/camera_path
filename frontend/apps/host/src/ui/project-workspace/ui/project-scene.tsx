@@ -22,6 +22,7 @@ export function ProjectScene({
       />
       <div
         ref={bottomOverlayRef}
+        data-project-timeline
         inert={!!review}
         // Keep the timeline measured so drawing does not reframe the camera.
         className="absolute bottom-3 left-3 right-3 group-has-[[data-scene-annotation]]/project-scene:invisible"

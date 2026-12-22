@@ -69,7 +69,9 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
   };
   // Match a legacy screenshot response rather than constructing replay metadata.
   const [message] = thread.messages;
-  Object.assign(message, { attachments: [{ thumbnail_url: "/annotation" }] });
+  Object.assign(message, {
+    attachments: [{ thumbnail_url: "/annotation", image_url: "/original" }],
+  });
   render(<CommentHistory thread={thread} />);
   expect(screen.getByRole("img", { name: "Scene annotation" })).toBeTruthy();
   const preview = screen.getByRole("img", { name: "asset.png preview" });
@@ -81,6 +83,9 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
   expect(
     screen.queryByRole("link", { name: "Download foreign.png" }),
   ).toBeNull();
+  fireEvent.click(preview);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Comment caption" })).toBeNull();
   fireEvent.error(preview);
   expect(screen.queryByRole("img", { name: "asset.png preview" })).toBeNull();
   expect(
@@ -89,6 +94,83 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
       .getAttribute("href"),
   ).toBe(image);
 });
+
+it.each(["forward", "reverse"])(
+  "shows the containing screenshot message, not the pin summary (%s order)",
+  (order) => {
+    const texts = [
+      "Saved first message",
+      "First reply\nKeep this edge; <mark> is literal text.",
+      "Second reply — оставьте мост",
+    ];
+    const thread: CommentThread = {
+      pin: {
+        id: "first",
+        text: "Different pin summary",
+        position: [0, 0, 0],
+        scene_object_id: null,
+        status: "done",
+      },
+      messages: texts.map((text, index) => {
+        const id = index === 0 ? "first" : `reply-${index}`;
+        const image_url = `/api/v1/projects/p/comment-pins/first/thread/messages/${id}/annotation`;
+        return {
+          id,
+          text,
+          created_at: null,
+          edited_at: null,
+          is_solution: false,
+          author_id: null,
+          attachments: [
+            {
+              kind: "screenshot",
+              version: 1,
+              image_url,
+              thumbnail_url: `${image_url}?thumbnail=true`,
+              library_asset_id: `image-${id}`,
+              css_width: 800,
+              css_height: 600,
+              raster_width: 800,
+              raster_height: 600,
+              ndc_depth: "minus_one_to_one",
+              projection_matrix: [],
+              view_matrix: [],
+              strokes: [],
+            },
+          ],
+        };
+      }),
+    };
+    render(
+      <CommentHistory
+        thread={thread}
+        editFirstNote={() => <div>Unsent edit of the first message</div>}
+      />,
+    );
+    const triggers = screen.getAllByRole("button", {
+      name: "Open scene annotation",
+    });
+    const indices = order === "forward" ? [1, 2, 0] : [2, 1, 0];
+
+    for (const index of indices) {
+      fireEvent.click(triggers[index]);
+      const dialog = within(
+        screen.getByRole("dialog", { name: "Scene annotation" }),
+      );
+      const image = dialog.getByRole("img", { hidden: true });
+      expect(image.getAttribute("src")).toBe(
+        thread.messages[index].attachments[0].image_url,
+      );
+      fireEvent.load(image);
+      expect(
+        dialog.getByRole("region", { name: "Comment caption" }).textContent,
+      ).toBe(texts[index]);
+      fireEvent.click(dialog.getByRole("button", { name: "Close image" }));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(triggers[index]);
+    }
+  },
+);
 
 it("renders comments and their screenshots when the deployed API omits attachments", () => {
   const legacyThread = {

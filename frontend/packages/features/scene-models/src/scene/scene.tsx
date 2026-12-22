@@ -36,6 +36,8 @@ import { useCloudPlacementInteraction } from "./use-cloud-placement-interaction"
 import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
 import { useSceneEdits } from "./use-scene-edits";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
+import { isCanonicalModelGeometry } from "./is-canonical-model-geometry";
+import { sceneModelSourceKey } from "./scene-model-source-key";
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
@@ -43,6 +45,8 @@ export function SceneModels() {
   const services = useSceneServices();
   const review = useSceneReviewActive();
   const after = services.reviewAfter;
+  const capture = services.capturePresentation;
+  const presented = after ?? capture;
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
@@ -61,6 +65,21 @@ export function SceneModels() {
     () => new Map(clouds.map((cloud) => [cloud.id, cloud])),
     [clouds],
   );
+  const displayedById = useMemo(
+    () => new Map(displayedClouds.map((cloud) => [cloud.id, cloud])),
+    [displayedClouds],
+  );
+  function canonicalGeometry(id: string) {
+    return (
+      !review &&
+      isCanonicalModelGeometry(
+        id,
+        canonicalById,
+        displayedById,
+        after?.recreatedIds,
+      )
+    );
+  }
   const canEdit = useAuth().canEdit && !review;
   const mode = useCameraState().cameraMode;
   const tool = useEditorTool();
@@ -103,7 +122,7 @@ export function SceneModels() {
     placement,
     raycast,
     transform,
-    isReady: (id) => ready.current.has(id),
+    isReady: (id) => !capture && canonicalGeometry(id) && ready.current.has(id),
     isBusy: action.isPending,
     writable: services.canEdit && services.interactive && !services.viewer,
   });
@@ -115,6 +134,7 @@ export function SceneModels() {
   const frameInitial = useEffectEvent(() => {
     if (
       !!review ||
+      !!capture ||
       !query.isSuccess ||
       mode !== "orbit" ||
       interrupted.current ||
@@ -161,7 +181,7 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision, review],
+    [clouds, mode, query.isSuccess, revision, review, capture],
   );
   useEffect(() => {
     const ids = clouds.map((c) => c.id);
@@ -212,33 +232,32 @@ export function SceneModels() {
     <>
       <SceneClouds
         clouds={displayedClouds}
-        boundsSource={after}
-        interactionDisabled={!!review}
-        transformInteraction={review ? undefined : transform}
+        boundsSource={presented}
+        interactionDisabled={!!review || !!capture}
+        canonicalGeometry={canonicalGeometry}
+        transformInteraction={review || capture ? undefined : transform}
         transformEditable={
           canEdit &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
-        preview={canEdit && mode === "orbit" ? placement.preview : null}
-        placed={review ? null : placement.placed}
+        preview={
+          canEdit && mode === "orbit" && !capture ? placement.preview : null
+        }
+        placed={review || capture ? null : placement.placed}
         resourceKeyForCloud={(id) => {
           if (after) {
-            const displayed = displayedClouds.find((cloud) => cloud.id === id)!;
+            const displayed = displayedById.get(id)!;
             const canonical = canonicalById.get(id);
             if (
               !canonical ||
-              canonical.library_asset_id !== displayed.library_asset_id ||
-              canonical.library_asset_file_id !==
-                displayed.library_asset_file_id ||
-              canonical.format !== displayed.format
+              after.recreatedIds?.has(id) ||
+              sceneModelSourceKey(canonical) !== sceneModelSourceKey(displayed)
             )
               return JSON.stringify([
                 "review",
                 id,
-                displayed.library_asset_id,
-                displayed.library_asset_file_id,
-                displayed.format,
+                sceneModelSourceKey(displayed),
               ]);
           }
           return placement.resourceKeyForCloud(id);
@@ -257,8 +276,9 @@ export function SceneModels() {
             : {}
         }
         onReady={(id, surface) => {
-          if (after)
-            return services.reportReviewBounds?.(after, id, surface.bounds);
+          if (presented)
+            services.reportPresentationBounds?.(presented, id, surface.bounds);
+          if (!canonicalGeometry(id)) return;
           if (!review) placement.finishPlacement(id);
           ready.current.set(id, surface.bounds);
           errors.current.delete(id);
@@ -268,7 +288,9 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
         onLoading={(id) => {
-          if (after) return services.reportReviewBounds?.(after, id, null);
+          if (presented)
+            services.reportPresentationBounds?.(presented, id, null);
+          if (!canonicalGeometry(id)) return;
           ready.current.delete(id);
           errors.current.delete(id);
           errorMessages.current.delete(id);
@@ -280,7 +302,10 @@ export function SceneModels() {
           });
         }}
         onError={(id, error) => {
-          if (after) return services.failReview?.(after, error);
+          if (presented)
+            services.reportPresentationBounds?.(presented, id, null);
+          if (after && !canonicalGeometry(id))
+            return services.failReview?.(after, error, displayedById.get(id));
           ready.current.delete(id);
           errors.current.add(id);
           errorMessages.current.set(id, error.message);
@@ -293,6 +318,7 @@ export function SceneModels() {
         }}
       />
       {!review &&
+        !capture &&
         ((canEdit && mode === "orbit" && placement.preview) ||
           placement.placed) && (
           <Suspense fallback={null}>

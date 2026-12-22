@@ -1,5 +1,6 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
+import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
 import {
   getListSceneObjectsQueryKey,
   type listSceneObjectsResponse,
@@ -10,7 +11,6 @@ import {
   ApiError,
   getLatestObservedProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
-import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { projectKeys } from "@camera-path/api/project/project-keys";
 import { useProjectId } from "@camera-path/store";
 import { useThree } from "@react-three/fiber";
@@ -24,8 +24,8 @@ export function useSceneReviewLifetime(
 ) {
   const projectId = useProjectId();
   const client = useQueryClient();
-  const { connectSceneReview, connectSceneReviewAuthority } =
-    useEditorActions();
+  const actions = useEditorActions();
+  const { connectSceneReviewAuthority } = actions;
   const gl = useThree((s) => s.gl);
   // Keep the project authority separate from the preview/renderer lease.
   // Losing the latter cannot make a dispatched Apply safe to repeat.
@@ -37,16 +37,10 @@ export function useSceneReviewLifetime(
     if (!canEdit) return;
     const canvas = gl.domElement;
     const key = getListSceneObjectsQueryKey(projectId);
-    const session = client.getQueryData(editorSessionQueryKey);
-    function current() {
-      return (
-        (webgpu || !gl.getContext().isContextLost()) &&
-        client.getQueryData(editorSessionQueryKey) === session &&
-        client.getQueryState(editorSessionQueryKey)?.status !== "error"
-      );
-    }
+    let usable = webgpu || !gl.getContext().isContextLost();
+    let access: ReturnType<typeof actions.getSceneReviewEditor>;
     function ownsPin(pinId: string) {
-      if (!current()) return false;
+      if (!usable || !access?.isCurrent()) return false;
       const thread = client.getQueryState<getCommentThreadResponse>(
         projectKeys.commentThread(projectId, pinId),
       );
@@ -58,48 +52,64 @@ export function useSceneReviewLifetime(
       if (pins?.status === 200) return pins.data.some(({ id }) => id === pinId);
       return thread?.data?.status === 200 && thread.data.data.pin.id === pinId;
     }
-    function connect() {
-      if (!current()) return;
-      return connectSceneReview(
-        projectId,
-        () => {
-          const scene = client.getQueryState<listSceneObjectsResponse>(key);
-          const etag = scene?.data?.headers.get("ETag");
-          return scene?.status === "success" &&
-            scene.data?.status === 200 &&
-            etag &&
-            /^"\d+"$/.test(etag) &&
-            Number(etag.slice(1, -1)) >=
-              getLatestObservedProjectRevision(projectId)
-            ? { objects: scene.data.data, etag }
-            : null;
-        },
-        ownsPin,
-      );
+    function readBase() {
+      const scene = client.getQueryState<listSceneObjectsResponse>(key);
+      const etag = scene?.data?.headers.get("ETag");
+      return scene?.status === "success" &&
+        scene.data?.status === 200 &&
+        etag &&
+        /^"\d+"$/.test(etag) &&
+        Number(etag.slice(1, -1)) >= getLatestObservedProjectRevision(projectId)
+        ? { objects: scene.data.data, etag }
+        : null;
     }
-    let lease = connect();
+    let lease: ReturnType<typeof actions.connectSceneReview> | undefined;
+    let stopDiscovery: (() => void) | undefined;
     const disconnect = () => {
+      usable = false;
+      stopDiscovery?.();
+      stopDiscovery = undefined;
       lease?.disconnect();
       lease = undefined;
+      access = undefined;
+    };
+    const sync = () => {
+      const editor = usable
+        ? actions.getSceneReviewEditor(projectId)
+        : undefined;
+      if (editor !== access) {
+        stopDiscovery?.();
+        lease?.disconnect();
+        lease = undefined;
+        access = editor?.subject === userId ? editor : undefined;
+        if (access) {
+          lease = actions.connectSceneReview(projectId, readBase, ownsPin);
+          stopDiscovery = connectPendingScenePreview(
+            projectId,
+            client,
+            access,
+            readBase,
+            actions,
+          );
+        }
+      }
+      lease?.checkCanonical();
     };
     const restore = () => {
-      lease ??= connect();
+      usable = true;
+      sync();
     };
-    const unsub = client.getQueryCache().subscribe(() => {
-      if (!current()) disconnect();
-      else lease?.checkCanonical();
-    });
+    const unsub = client.getQueryCache().subscribe(sync);
+    sync();
     canvas.addEventListener("webglcontextlost", disconnect);
     canvas.addEventListener("webglcontextrestored", restore);
     canvas.addEventListener("camera-path-device-lost", disconnect);
-    window.addEventListener("camera-path-auth-expired", disconnect);
     return () => {
       unsub();
       disconnect();
       canvas.removeEventListener("webglcontextlost", disconnect);
       canvas.removeEventListener("webglcontextrestored", restore);
       canvas.removeEventListener("camera-path-device-lost", disconnect);
-      window.removeEventListener("camera-path-auth-expired", disconnect);
     };
-  }, [canEdit, userId, projectId, gl, client, connectSceneReview, webgpu]);
+  }, [canEdit, userId, projectId, gl, client, actions, webgpu]);
 }

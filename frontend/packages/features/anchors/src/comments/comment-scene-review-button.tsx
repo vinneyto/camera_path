@@ -1,37 +1,135 @@
 "use client";
-import { useSceneReviewActive, useSceneReviewNotice } from "@camera-path/store";
+import { useEditorActions } from "@camera-path/actions";
+import {
+  useCameraState,
+  useEditorTool,
+  usePendingScenePreview,
+  usePlaybackState,
+  useSceneReviewNotice,
+} from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
-import { Button } from "@camera-path/ui-kit";
+import {
+  Button,
+  ConfirmationDialog,
+  CONTEXT_MENU_Z_INDEX,
+} from "@camera-path/ui-kit";
+import { useRef, useState } from "react";
+
+type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
 
 export function CommentSceneReviewButton({
   selection,
-  layout,
   disabled,
 }: {
-  selection: Extract<DesktopCommentSelection, { kind: "comment" }>;
-  layout: "desktop" | "mobile";
+  selection: Selection;
   disabled: boolean;
 }) {
-  const active = useSceneReviewActive();
+  const actions = useEditorActions();
+  const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
-  const { review } = useCommentSceneReview();
+  const { confirm } = useCommentSceneReview();
+  const { cameraMode } = useCameraState();
+  const { playing } = usePlaybackState();
+  const { activeTool } = useEditorTool();
+  const status = preview?.status.get(selection.id);
+  const stamp = preview?.presentation;
+  const [confirmation, setConfirmation] = useState<typeof stamp>();
+  const [checking, setChecking] = useState(false);
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const blocked =
+    disabled ||
+    checking ||
+    cameraMode !== "orbit" ||
+    playing ||
+    activeTool !== null ||
+    notice?.kind === "pending" ||
+    notice?.kind === "uncertain";
+  const included = status?.state === "included";
+  const conflict = status && status.state !== "included" ? status.reason : null;
+  const rejection =
+    notice?.kind === "rejected" &&
+    notice.pinId === selection.id &&
+    (!preview ||
+      (notice.pair.etag === preview.etag &&
+        notice.pair.revision === status?.revision))
+      ? notice
+      : null;
+  const outcome =
+    notice?.kind === "not-applied" && notice.pinId === selection.id
+      ? notice
+      : null;
+  const ready =
+    included &&
+    !!preview?.rendered &&
+    !preview.before &&
+    !blocked &&
+    !rejection?.conflict;
+  if (!status && !rejection && !outcome) return null;
   return (
-    <div className="shrink-0 px-3 py-1">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={
-          disabled ||
-          active ||
-          notice?.kind === "pending" ||
-          notice?.kind === "uncertain"
-        }
-        onClick={() => void review(layout, selection)}
-      >
-        Review scene proposal
-      </Button>
+    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
+      {conflict && !rejection?.conflict && (
+        <p role="status" className="w-full text-xs text-destructive">
+          <strong>Conflict:</strong> {conflict}
+        </p>
+      )}
+      {(rejection || outcome) && (
+        <div className="flex w-full items-center gap-2">
+          {rejection ? (
+            <p role="alert" className="text-xs text-destructive">
+              {rejection.conflict ? "Conflict: " : ""}
+              {rejection.text}
+            </p>
+          ) : (
+            <p role="status" className="text-xs text-muted-foreground">
+              {outcome?.text}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={actions.dismissSceneReviewNotice}
+          >
+            Dismiss
+          </Button>
+        </div>
+      )}
+      {status && (
+        <Button
+          ref={applyButton}
+          type="button"
+          size="sm"
+          disabled={!ready}
+          onClick={() => setConfirmation(stamp)}
+        >
+          Apply
+        </Button>
+      )}
+      {included && !preview?.rendered && !preview?.before && !blocked && (
+        <span role="status" className="text-xs text-muted-foreground">
+          Waiting for After to render…
+        </span>
+      )}
+      <ConfirmationDialog
+        open={!!confirmation && confirmation === stamp && ready}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(undefined);
+        }}
+        title="Apply reviewed scene proposal?"
+        description="This saves only the change from this thread. The pin leaves the scene; its thread and files are kept."
+        confirmLabel="Apply reviewed changes"
+        returnFocusRef={applyButton}
+        zIndex={CONTEXT_MENU_Z_INDEX + 8}
+        onConfirm={() => {
+          if (!confirmation || confirmation !== stamp || !ready) return;
+          setChecking(true);
+          setConfirmation(undefined);
+          void confirm(confirmation, selection).finally(() =>
+            setChecking(false),
+          );
+        }}
+      />
     </div>
   );
 }

@@ -295,7 +295,6 @@ export function DesktopCommentThread({
         {canReview && selection.kind === "comment" && thread && (
           <CommentSceneReviewButton
             selection={selection}
-            layout="desktop"
             disabled={disabled || annotating || Boolean(attempt?.pending)}
           />
         )}

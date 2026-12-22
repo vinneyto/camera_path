@@ -14,6 +14,11 @@ export function foldCommentSceneDiff(
   operations: readonly CommentSceneDiff["operations"][number][],
   assets: ReadonlyMap<string, LibraryAsset>,
   pinLinks: ReadonlySet<string> = new Set(),
+  visit?: (
+    operation: CommentSceneDiff["operations"][number],
+    index: number,
+    target: SceneObject | undefined,
+  ) => void,
 ): SceneObject[] {
   const objects = new Map(before.map((object) => [object.id, object]));
   const canonical = new Map(objects);
@@ -104,6 +109,7 @@ export function foldCommentSceneDiff(
     const id = op.object_id;
     const target = objects.get(id);
     try {
+      visit?.(op, index, target);
       switch (op.op) {
         case "create_model": {
           const { asset, primitive, name, quaternion, ...fields } = op.data;

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { CommentSceneView } from "@camera-path/types/api";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
@@ -455,16 +456,12 @@ it("shows the saved text to a viewer without mutation actions", () => {
   expect(state.readThread).toHaveBeenLastCalledWith("pin", false);
 });
 
-it("uses More to delete the pin without removing a scene object", async () => {
+it("deletes from the header without removing a scene object", async () => {
   const close = open(pin);
-  fireEvent.keyDown(screen.getByRole("button", { name: "More" }), {
-    key: "Enter",
-  });
+  fireEvent.click(screen.getByRole("button", { name: "Delete comment pin" }));
+  const dialog = await screen.findByRole("alertdialog");
   fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Delete comment pin" }),
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Delete comment pin" }),
+    within(dialog).getByRole("button", { name: "Delete comment pin" }),
   );
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(state.comment).toHaveBeenCalledExactlyOnceWith({

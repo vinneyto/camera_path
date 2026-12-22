@@ -70,12 +70,12 @@ export function CloudSceneObject({
   } | null>(null);
   const loading = load?.source !== source || load.status === "loading";
   const notifyBounds = useEffectEvent(() => {
-    if (bounds)
+    if (bounds && load?.source === source && load.status === "ready")
       onReady?.({ bounds: transformSceneObjectBounds(bounds, worldMatrix) });
   });
   useEffect(() => {
     notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible, boundsSource]);
+  }, [bounds, worldMatrix, effectiveVisible, boundsSource, source]);
   return (
     <>
       <SceneObjectInteractor

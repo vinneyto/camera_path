@@ -5,6 +5,7 @@ import type {
   SceneObject,
 } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { composeCommentSceneDiffs } from "./compose-comment-scene-diffs";
 
 const parent = "94668708-ad65-4c5f-8003-12fea73a048a";
 const newModel = "5767d722-605e-4e56-a29e-3b842b2c4ae4";
@@ -233,5 +234,352 @@ describe("ordered comment scene diff", () => {
         new Set([parent]),
       ),
     ).toThrow(/comment/i);
+  });
+});
+
+const draft = (pin_id: string, ...operations: CommentSceneDiff["operations"]) =>
+  ({ pin_id, state: "draft", revision: 1, operations, receipt: null }) as const;
+const create = (object_id: string): CommentSceneDiff["operations"][number] => ({
+  op: "create_model",
+  object_id,
+  data: { name: "draft", primitive: { type: "cube" } },
+});
+
+describe("combined pending comment scene diffs", () => {
+  it("keeps a later independent write to the same panorama slot", () => {
+    const set = {
+      op: "set_skybox",
+      object_id: skybox,
+      asset: { asset_id: png.id, file_id: "png" },
+    } as const;
+    const result = composeCommentSceneDiffs(
+      "project",
+      [],
+      [
+        draft("a", { ...set, visible: false }),
+        draft("b", { ...set, visible: true }),
+      ],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.after).toMatchObject([
+      { id: skybox, skybox: true, visible: true },
+    ]);
+    expect(result.before).toEqual(result.after);
+  });
+
+  it("rejects a whole later draft targeting a replacement while admitting an independent move", () => {
+    const child = { ...original, id: newModel };
+    const replace = draft(
+      "a",
+      { op: "delete_model", object_id: parent },
+      create(parent),
+    );
+    const unsafe = draft(
+      "b",
+      {
+        op: "update_model",
+        object_id: child.id,
+        changes: { name: "must not leak" },
+      },
+      {
+        op: "update_model",
+        object_id: parent,
+        changes: { name: "renamed replacement" },
+      },
+    );
+    const attach = draft("c", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { parent_id: parent },
+    });
+    const independent = draft("d", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { position: [9, 0, 0] },
+    });
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original, child],
+      [replace, unsafe, attach, independent],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.status.get("b")).toMatchObject({
+      state: "preview-conflict",
+      reason: expect.stringMatching(/^Operation 2:/),
+    });
+    expect(result.status.get("c")).toMatchObject({
+      state: "preview-conflict",
+      reason: expect.stringMatching(/^Operation 1:/),
+    });
+    expect(result.status.get("d")?.state).toBe("included");
+    expect(result.afterRecreatedIds).toEqual(new Set([parent]));
+    expect(result.beforeRecreatedIds.size).toBe(0);
+    expect(result.after).toMatchObject([
+      { id: child.id, name: "base", parent_id: null, position: [9, 0, 0] },
+      { id: parent, name: "draft" },
+    ]);
+    expect(result.before).toMatchObject([
+      { id: parent, name: "base" },
+      { id: child.id, parent_id: null, position: [9, 0, 0] },
+    ]);
+  });
+
+  it("checks a point-light position against the same lifetime, but allows the draft's own creation", () => {
+    const saved = foldCommentSceneDiff("project", [], [ops[3]!], assets);
+    const move: CommentSceneDiff["operations"][number] = {
+      op: "update_light",
+      object_id: light,
+      changes: { position: [9, 0, 0] },
+    };
+    const result = composeCommentSceneDiffs(
+      "project",
+      saved,
+      [
+        draft("a", { op: "delete_light", object_id: light }, ops[3]!, ops[4]!),
+        draft("b", move),
+      ],
+      assets,
+    );
+    expect(result.status.get("a")?.state).toBe("included");
+    expect(result.status.get("b")?.state).toBe("preview-conflict");
+    expect(result.after).toMatchObject([
+      { id: light, name: "revised light", position: [2, 3, 2] },
+    ]);
+  });
+
+  it("does not reinterpret a local transform in a different parent frame, but admits other fields", () => {
+    const child: SceneObject = { ...original, id: newModel };
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original, child],
+      [
+        draft("a", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { parent_id: parent },
+        }),
+        draft("b", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { position: [9, 0, 0] },
+        }),
+        draft("c", {
+          op: "update_model",
+          object_id: child.id,
+          changes: { name: "renamed" },
+        }),
+      ],
+      assets,
+    );
+    expect(result.status.get("b")?.state).toBe("preview-conflict");
+    expect(result.status.get("c")?.state).toBe("included");
+    expect(result.after[1]).toMatchObject({
+      name: "renamed",
+      parent_id: parent,
+      position: child.position,
+    });
+  });
+
+  it("keeps C's unrelated move in Before when only C's delete depends on B", () => {
+    const child: SceneObject = {
+      ...original,
+      id: newModel,
+      position: [0, 0, 0],
+    };
+    const independent: SceneObject = {
+      ...original,
+      id: light,
+      position: [0, 0, 0],
+    };
+    const saved = [original, child, independent];
+    const attach = draft("a", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { parent_id: parent },
+    });
+    const detach = draft("b", {
+      op: "update_model",
+      object_id: child.id,
+      changes: { parent_id: null },
+    });
+    const removeAndMove = draft(
+      "c",
+      { op: "delete_model", object_id: parent },
+      {
+        op: "update_model",
+        object_id: independent.id,
+        changes: { position: [9, 0, 0] },
+      },
+    );
+    const rejected = draft("d", {
+      op: "update_model",
+      object_id: parent,
+      changes: { name: "must not resurrect" },
+    });
+    const result = composeCommentSceneDiffs(
+      "project",
+      saved,
+      [attach, detach, removeAndMove, rejected],
+      assets,
+      { beforePinId: "b" },
+    );
+    expect([...result.status.values()].map(({ state }) => state)).toEqual([
+      "included",
+      "included",
+      "included",
+      "preview-conflict",
+    ]);
+    expect(result.after).toMatchObject([
+      { id: child.id, parent_id: null },
+      { id: independent.id, position: [9, 0, 0] },
+    ]);
+    expect(result.before).toMatchObject([
+      { id: parent, name: "base" },
+      { id: child.id, parent_id: parent },
+      { id: independent.id, position: [9, 0, 0] },
+    ]);
+  });
+
+  it("replays stable pin order; Before removes only the selected accepted proposal", () => {
+    const saved = Object.freeze([Object.freeze(original)]);
+    const selection = draft("b", create(newModel));
+    const earlier = draft("A", {
+      op: "update_model",
+      object_id: parent,
+      changes: { name: "earlier" },
+    });
+    const later = draft("z", {
+      op: "update_model",
+      object_id: parent,
+      changes: { name: "later" },
+    });
+    const competing = draft("c", create(newModel));
+    const proposals = Object.freeze([later, competing, selection, earlier]);
+    const result = composeCommentSceneDiffs(
+      "project",
+      saved,
+      proposals,
+      assets,
+      { beforePinId: "b" },
+    );
+    expect(result.after.map(({ id, name }) => [id, name])).toEqual([
+      [parent, "later"],
+      [newModel, "draft"],
+    ]);
+    expect(result.before.map(({ id, name }) => [id, name])).toEqual([
+      [parent, "later"],
+    ]);
+    expect([...result.status.keys()]).toEqual(["A", "b", "c", "z"]);
+    expect(result.status.get("c")).toMatchObject({
+      state: "preview-conflict",
+      reason: expect.stringMatching(/ID/),
+    });
+    expect(
+      composeCommentSceneDiffs(
+        "project",
+        saved,
+        [...proposals].reverse(),
+        assets,
+        { beforePinId: "b" },
+      ),
+    ).toEqual(result);
+    expect(saved).toEqual([original]);
+  });
+
+  it("drops a whole diff after its valid prefix and recomputes when a deletion is gone", () => {
+    const deletion = draft("a", { op: "delete_model", object_id: parent });
+    const conflicted = draft("b", create(newModel), {
+      op: "update_model",
+      object_id: parent,
+      changes: { name: "updated" },
+    });
+    const independent = draft("c", ops[3]!);
+    const sameId = draft("d", create(newModel));
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [deletion, conflicted, independent, sameId],
+      assets,
+    );
+    expect(result.after.map(({ id }) => id)).toEqual([light, newModel]);
+    expect(result.status.get("b")).toMatchObject({
+      state: "preview-conflict",
+      reason: expect.stringMatching(/Operation 2/),
+    });
+    expect(result.status.get("c")?.state).toBe("included");
+    // The failed prefix must leave neither an object nor a claimed placement ID.
+    expect(result.status.get("d")?.state).toBe("included");
+    const latest = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [conflicted, independent, sameId],
+      assets,
+    );
+    expect(latest.status.get("b")).toEqual({ state: "included", revision: 1 });
+    expect(latest.status.get("d")?.state).toBe("preview-conflict");
+    expect(latest.after.map(({ id }) => id)).toEqual([parent, newModel, light]);
+    const protectedResult = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [deletion],
+      assets,
+      { pinLinks: new Set([parent]) },
+    );
+    expect(protectedResult.status.get("a")?.state).toBe("canonical-conflict");
+    expect(protectedResult.after).toEqual([original]);
+  });
+
+  it("never admits an independently invalid draft that another draft makes possible", () => {
+    const createParent = draft("a", create(newModel));
+    const updateParent = draft("b", {
+      op: "update_model",
+      object_id: newModel,
+      changes: { name: "not independently applicable" },
+    });
+    const latest = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [updateParent, createParent],
+      assets,
+    );
+    expect(latest.status.get("b")?.state).toBe("canonical-conflict");
+    expect(latest.after[1]?.name).toBe("draft");
+    const [newSaved] = foldCommentSceneDiff(
+      "project",
+      [],
+      createParent.operations,
+      assets,
+    );
+    const afterApply = composeCommentSceneDiffs(
+      "project",
+      [newSaved!],
+      [updateParent],
+      assets,
+    );
+    expect(afterApply.status.get("b")?.state).toBe("included");
+    expect(afterApply.after[0]?.name).toBe("not independently applicable");
+  });
+
+  it("never overlays a terminal state or receipt, even with cached operations", () => {
+    const proposal = draft("a", create(newModel));
+    const receipt = {
+      revision: 1,
+      reviewed_scene_revision: 10,
+      applied_scene_revision: 11,
+    };
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [
+        { ...proposal, state: "applied" },
+        { ...proposal, pin_id: "b", receipt },
+        { ...proposal, pin_id: "c", state: "none", revision: 0 },
+      ],
+      assets,
+    );
+    expect(result.status.size).toBe(0);
+    expect(result.after).toEqual([original]);
   });
 });

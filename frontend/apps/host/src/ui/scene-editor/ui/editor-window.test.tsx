@@ -140,6 +140,27 @@ afterEach(() => {
   fixture.post.mockReset();
 });
 
+test("pending viewport reads cannot survive even a same-turn editor switch back", async () => {
+  const { setEditor } = mount(false);
+  vi.useFakeTimers();
+  try {
+    const wait = expect(window.editor!.waitForFrame()).rejects.toThrow(
+      /no longer active/,
+    );
+    const pixels = expect(window.editor!.capture()).rejects.toThrow(
+      /no longer active/,
+    );
+    await act(async () => {
+      setEditor("B");
+      setEditor("A");
+      await Promise.all([wait, pixels]);
+    });
+    expect(window.editor!.getStatus().state).toBe("ready");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test.each([false, true])(
   "another editor never inherits browser draft text (mobile=%s)",
   async (mobile) => {

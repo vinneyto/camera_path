@@ -11,10 +11,12 @@ import type { SceneObject } from "@camera-path/types/api";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
+import { sceneModelSourceKey } from "./scene-model-source-key";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
   interactionDisabled?: boolean;
+  canonicalGeometry?: (id: string) => boolean;
   boundsSource?: object;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
@@ -45,6 +47,7 @@ export function SceneClouds({
   clouds,
   readOnly = false,
   interactionDisabled = false,
+  canonicalGeometry,
   boundsSource,
   transformInteraction,
   transformEditable = false,
@@ -57,7 +60,11 @@ export function SceneClouds({
   onError,
   onLoading,
 }: SceneCloudsProps) {
-  const draft = transformInteraction?.preview;
+  const candidate = transformInteraction?.preview;
+  const draft =
+    candidate && (canonicalGeometry?.(candidate.id) ?? true)
+      ? candidate
+      : undefined;
   const displayClouds = useMemo(
     () =>
       draft
@@ -101,6 +108,14 @@ export function SceneClouds({
   return entries
     .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
     .map(({ cloud, resourceKey, preview }) => {
+      const owner = JSON.stringify([
+        resourceKey ?? cloud.id,
+        sceneModelSourceKey(cloud),
+      ]);
+      const live =
+        !preview &&
+        !interactionDisabled &&
+        (canonicalGeometry?.(cloud.id) ?? true);
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -108,7 +123,7 @@ export function SceneClouds({
           : CloudSceneObject;
       return (
         <Component
-          key={resourceKey ?? cloud.id}
+          key={owner}
           cloud={cloud}
           worldMatrix={transforms.get(cloud.id)!.matrix}
           parentMatrix={
@@ -121,16 +136,14 @@ export function SceneClouds({
               ? transforms.get(cloud.parent_id)!.rotation
               : ROOT_ROTATION
           }
-          transformInteraction={transformInteraction}
-          transformEditable={!preview && transformEditable}
+          transformInteraction={live ? transformInteraction : undefined}
+          transformEditable={live && transformEditable}
           effectiveVisible={transforms.get(cloud.id)!.visible}
-          hoverable={!preview && !readOnly && !interactionDisabled}
-          selectable={!preview && !readOnly && !interactionDisabled}
+          hoverable={live && !readOnly}
+          selectable={live && !readOnly}
           boundsSource={boundsSource}
-          resourceKey={resourceKey}
-          raycastable={
-            !preview && transforms.get(cloud.id)!.visible && interactive
-          }
+          resourceKey={resourceKey === undefined ? undefined : owner}
+          raycastable={live && transforms.get(cloud.id)!.visible && interactive}
           onReady={
             preview ? undefined : (surface) => onReady(cloud.id, surface)
           }
@@ -140,7 +153,7 @@ export function SceneClouds({
               ? undefined
               : (error) => onError(cloud.id, error)
           }
-          {...(preview ? {} : surfaceEvents)}
+          {...(live ? surfaceEvents : {})}
         />
       );
     });

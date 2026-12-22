@@ -41,6 +41,7 @@ export class ViewportFrameCapture {
     disconnect: () => void;
   };
   private sessionObservers = new Set<(connected: boolean) => void>();
+  private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
@@ -48,6 +49,28 @@ export class ViewportFrameCapture {
 
   get error() {
     return this.failure;
+  }
+
+  // Cancellation followed by another request in the same turn must not
+  // inherit the previous request's canonical readiness.
+  readPixelRequest = (): object | undefined => this.pending;
+
+  observePixelRequest = (listener: () => void) => {
+    this.captureObservers.add(listener);
+    return () => {
+      this.captureObservers.delete(listener);
+    };
+  };
+
+  private cancelRequests() {
+    this.waiters.forEach((finish) => finish());
+    this.pending?.finish();
+  }
+
+  /** A change of editor retires pending reads and retained editor handles. */
+  retireSession() {
+    this.cancelRequests();
+    this.notifyRendererSession();
   }
 
   restore() {
@@ -83,8 +106,7 @@ export class ViewportFrameCapture {
         this.connection = undefined;
         this.renderedFrame = undefined;
         this.notifyRendererSession();
-        this.waiters.forEach((finish) => finish());
-        this.pending?.finish();
+        this.cancelRequests();
       },
     };
     this.connection = connection;
@@ -115,8 +137,7 @@ export class ViewportFrameCapture {
     if (this.failure !== undefined) return;
     this.failure = error;
     this.renderedFrame = undefined;
-    this.waiters.forEach((finish) => finish());
-    this.pending?.finish();
+    this.cancelRequests();
     this.notifyRendererSession();
   }
 
@@ -187,6 +208,7 @@ export class ViewportFrameCapture {
       const timer = setTimeout(abort, 4000);
       const finish = (capture?: Capture, frame?: PresentedSceneFrame) => {
         this.pending = undefined;
+        this.captureObservers.forEach((notify) => notify());
         clearTimeout(timer);
         signal.removeEventListener("abort", abort);
         try {
@@ -198,6 +220,7 @@ export class ViewportFrameCapture {
         }
       };
       this.pending = { finish, requiresPresentation };
+      this.captureObservers.forEach((notify) => notify());
       signal.addEventListener("abort", abort, { once: true });
       this.connection.invalidate();
     });

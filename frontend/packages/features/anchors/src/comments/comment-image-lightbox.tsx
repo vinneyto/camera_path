@@ -10,16 +10,19 @@ export function CommentImageLightbox({
   alt,
   openLabel,
   thumbnailClassName,
+  caption,
 }: {
   thumbnailSrc: string;
   originalSrc: string;
   alt: string;
   openLabel: string;
   thumbnailClassName: string;
+  caption?: string;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
+  const captionRegion = useRef<HTMLDivElement>(null);
   const backdropPress = useRef<{ pointerId: number; released: boolean } | null>(
     null,
   );
@@ -28,6 +31,7 @@ export function CommentImageLightbox({
     "loading",
   );
   const open = viewing === originalSrc;
+  const captionText = status === "loaded" && caption?.trim() ? caption : null;
 
   useLayoutEffect(() => {
     const modal = dialog.current;
@@ -99,9 +103,13 @@ export function CommentImageLightbox({
                 if (!event.repeat && !event.nativeEvent.isComposing)
                   setViewing(null);
               } else if (event.key === "Tab") {
-                // The close button is the only focusable control.
                 event.preventDefault();
-                closeButton.current?.focus({ preventScroll: true });
+                // Keep Tab within the close control and the caption's scroll region.
+                const next =
+                  event.target === closeButton.current && captionRegion.current
+                    ? captionRegion.current
+                    : closeButton.current;
+                next?.focus({ preventScroll: true });
               }
             }}
             onCancel={(event) => {
@@ -150,18 +158,33 @@ export function CommentImageLightbox({
                 setViewing(null);
             }}
           >
-            <div className="pointer-events-none absolute inset-x-[min(1rem,10%)] inset-y-[min(3.5rem,40%)] grid grid-cols-1 grid-rows-1 place-items-center">
+            <div className="pointer-events-none absolute inset-x-[min(1rem,10%)] inset-y-[min(3.5rem,40%)] grid grid-cols-1 grid-rows-1 place-items-center [container-type:size]">
               {status !== "error" && (
-                // eslint-disable-next-line @next/next/no-img-element -- the browser requests the authorized, uncropped original directly.
-                <img
-                  src={originalSrc}
-                  alt={alt}
-                  hidden={status !== "loaded"}
-                  draggable={false}
-                  onLoad={() => setStatus("loaded")}
-                  onError={() => setStatus("error")}
-                  className="pointer-events-auto max-h-full max-w-full object-contain"
-                />
+                <div className="relative" hidden={status !== "loaded"}>
+                  {/* Fit to the available viewport area, not to the caption or image wrapper. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element -- the browser requests the authorized, uncropped original directly. */}
+                  <img
+                    src={originalSrc}
+                    alt={alt}
+                    draggable={false}
+                    onLoad={() => setStatus("loaded")}
+                    onError={() => setStatus("error")}
+                    className="pointer-events-auto max-h-[100cqh] max-w-[100cqw] object-contain"
+                  />
+                  {captionText !== null && (
+                    <div
+                      ref={captionRegion}
+                      role="region"
+                      aria-label="Comment caption"
+                      tabIndex={0}
+                      className="pointer-events-auto absolute inset-x-0 bottom-0 max-h-[min(75%,max(50%,3.5rem))] touch-auto overflow-y-auto overscroll-contain bg-black/65 text-center text-sm text-white focus-visible:outline-2 -outline-offset-2 focus-visible:outline-white"
+                    >
+                      <p className="px-3 py-2 wrap-anywhere whitespace-pre-wrap sm:py-5">
+                        {captionText}
+                      </p>
+                    </div>
+                  )}
+                </div>
               )}
               {status !== "loaded" && (
                 <p
