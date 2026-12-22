@@ -42,6 +42,27 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Distance measurements
+
+Under `/api/v1/projects/{project_id}/distance-measurements`, `POST` creates a measurement,
+`GET` lists them, and `GET`, `PATCH` and `DELETE /{measurement_id}` operate on one saved ID.
+Create with `{"start":[1,2,3],"end":[1,5,7]}` and optionally a `tint` in `#RRGGBB` format.
+Endpoints must be distinct finite 3D points in project world coordinates. Patch either or both
+endpoints or the tint; `{"tint":null}` clears the tint. The server assigns a stable `id` and
+returns `project_id`, `start`, `end`, `tint`, `distance_m` and `midpoint`. In this example
+`distance_m` is `5` and the world-space `midpoint` is `[1,3.5,5]`. Render the returned values;
+do not submit a distance, label, or label position in a write.
+
+The unit convention is **nominal 1 world unit = 1 metre**. There is no project-wide physical
+calibration; Library and scene placement scales are transforms, not calibration. Length and
+future area use the same world-to-metric conversion (`m` and `m²`, respectively).
+
+Reads are public like scene-object reads. Editor sessions and agent keys can create and update;
+agent deletion requires the existing destructive grant. All successful responses have the
+project `ETag` (including `204` on delete). Writes require `If-Match` and advance the shared
+project revision atomically; rejected writes do not. Project reset and deletion remove its
+measurements. The SQLite schema downgrade refuses to discard saved measurements.
+
 ### Comment pin threads
 
 Under `/api/v1/projects/{project_id}/comment-pins`, the public pin list returns

@@ -79,6 +79,9 @@ import type {
   DeviceDecision,
   DeviceError,
   DeviceExchange,
+  DistanceMeasurement,
+  DistanceMeasurementCreate,
+  DistanceMeasurementUpdate,
   ErrorResponse,
   FailureRequest,
   GetCommentAnnotationImageParams,
@@ -14098,6 +14101,647 @@ export function useGetProjectCover<TData = Awaited<ReturnType<typeof getProjectC
 
 
 
+
+export type listDistanceMeasurementsResponse200 = {
+  data: DistanceMeasurement[]
+  status: 200
+}
+
+export type listDistanceMeasurementsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listDistanceMeasurementsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listDistanceMeasurementsResponseSuccess = (listDistanceMeasurementsResponse200) & {
+  headers: Headers;
+};
+export type listDistanceMeasurementsResponseError = (listDistanceMeasurementsResponse404 | listDistanceMeasurementsResponse422) & {
+  headers: Headers;
+};
+
+export type listDistanceMeasurementsResponse = (listDistanceMeasurementsResponseSuccess | listDistanceMeasurementsResponseError)
+
+export const getListDistanceMeasurementsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/distance-measurements`
+}
+
+/**
+ * List saved world-space distances at the current project revision.
+ * @summary List distance measurements
+ */
+export const listDistanceMeasurements = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listDistanceMeasurementsResponse> => {
+
+  return orvalFetch<listDistanceMeasurementsResponse>(getListDistanceMeasurementsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDistanceMeasurementsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/distance-measurements`
+    ] as const;
+    }
+
+
+export const getListDistanceMeasurementsQueryOptions = <TData = Awaited<ReturnType<typeof listDistanceMeasurements>>, TError = ErrorResponse | HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDistanceMeasurementsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDistanceMeasurements>>> = ({ signal }) => listDistanceMeasurements(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListDistanceMeasurementsQueryResult = NonNullable<Awaited<ReturnType<typeof listDistanceMeasurements>>>
+export type ListDistanceMeasurementsQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useListDistanceMeasurements<TData = Awaited<ReturnType<typeof listDistanceMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDistanceMeasurements>>,
+          TError,
+          Awaited<ReturnType<typeof listDistanceMeasurements>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDistanceMeasurements<TData = Awaited<ReturnType<typeof listDistanceMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listDistanceMeasurements>>,
+          TError,
+          Awaited<ReturnType<typeof listDistanceMeasurements>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListDistanceMeasurements<TData = Awaited<ReturnType<typeof listDistanceMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List distance measurements
+ */
+
+export function useListDistanceMeasurements<TData = Awaited<ReturnType<typeof listDistanceMeasurements>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listDistanceMeasurements>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListDistanceMeasurementsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type createDistanceMeasurementResponse201 = {
+  data: DistanceMeasurement
+  status: 201
+}
+
+export type createDistanceMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createDistanceMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createDistanceMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type createDistanceMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createDistanceMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type createDistanceMeasurementResponseSuccess = (createDistanceMeasurementResponse201) & {
+  headers: Headers;
+};
+export type createDistanceMeasurementResponseError = (createDistanceMeasurementResponse401 | createDistanceMeasurementResponse404 | createDistanceMeasurementResponse409 | createDistanceMeasurementResponse422 | createDistanceMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type createDistanceMeasurementResponse = (createDistanceMeasurementResponseSuccess | createDistanceMeasurementResponseError)
+
+export const getCreateDistanceMeasurementUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/distance-measurements`
+}
+
+/**
+ * Save two distinct finite 3D world endpoints and an optional tint. Returns the server-derived distance and segment midpoint.
+ * @summary Create a distance measurement
+ */
+export const createDistanceMeasurement = async (projectId: string,
+    distanceMeasurementCreate: DistanceMeasurementCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createDistanceMeasurementResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createDistanceMeasurementResponse>(getCreateDistanceMeasurementUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(distanceMeasurementCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateDistanceMeasurementMutationKey = () => ['createDistanceMeasurement'] as const;
+
+export const getCreateDistanceMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDistanceMeasurement>>, TError,CreateDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createDistanceMeasurement>>, TError,CreateDistanceMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getCreateDistanceMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createDistanceMeasurement>>, CreateDistanceMeasurementMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createDistanceMeasurement(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateDistanceMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof createDistanceMeasurement>>>
+    export type CreateDistanceMeasurementMutationBody = DistanceMeasurementCreate
+    export type CreateDistanceMeasurementMutationError = void | ErrorResponse
+    export type CreateDistanceMeasurementMutationVariables = {projectId: string;data: DistanceMeasurementCreate}
+
+    /**
+ * @summary Create a distance measurement
+ */
+export const useCreateDistanceMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createDistanceMeasurement>>, TError,CreateDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createDistanceMeasurement>>,
+        TError,
+        CreateDistanceMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateDistanceMeasurementMutationOptions(options), queryClient);
+    }
+
+export type deleteDistanceMeasurementResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteDistanceMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type deleteDistanceMeasurementResponse403 = {
+  data: void
+  status: 403
+}
+
+export type deleteDistanceMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type deleteDistanceMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type deleteDistanceMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type deleteDistanceMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type deleteDistanceMeasurementResponseSuccess = (deleteDistanceMeasurementResponse204) & {
+  headers: Headers;
+};
+export type deleteDistanceMeasurementResponseError = (deleteDistanceMeasurementResponse401 | deleteDistanceMeasurementResponse403 | deleteDistanceMeasurementResponse404 | deleteDistanceMeasurementResponse409 | deleteDistanceMeasurementResponse422 | deleteDistanceMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type deleteDistanceMeasurementResponse = (deleteDistanceMeasurementResponseSuccess | deleteDistanceMeasurementResponseError)
+
+export const getDeleteDistanceMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/distance-measurements/${measurementId}`
+}
+
+/**
+ * Delete the saved measurement without changing scene objects or camera controls.
+ * @summary Delete a distance measurement
+ */
+export const deleteDistanceMeasurement = async (projectId: string,
+    measurementId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteDistanceMeasurementResponse> => {
+
+  return orvalFetch<deleteDistanceMeasurementResponse>(getDeleteDistanceMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteDistanceMeasurementMutationKey = () => ['deleteDistanceMeasurement'] as const;
+
+export const getDeleteDistanceMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDistanceMeasurement>>, TError,DeleteDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteDistanceMeasurement>>, TError,DeleteDistanceMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getDeleteDistanceMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteDistanceMeasurement>>, DeleteDistanceMeasurementMutationVariables> = (props) => {
+          const {projectId,measurementId} = props ?? {};
+
+          return  deleteDistanceMeasurement(projectId,measurementId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteDistanceMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof deleteDistanceMeasurement>>>
+
+    export type DeleteDistanceMeasurementMutationError = void | ErrorResponse
+    export type DeleteDistanceMeasurementMutationVariables = {projectId: string;measurementId: string}
+
+    /**
+ * @summary Delete a distance measurement
+ */
+export const useDeleteDistanceMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteDistanceMeasurement>>, TError,DeleteDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteDistanceMeasurement>>,
+        TError,
+        DeleteDistanceMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteDistanceMeasurementMutationOptions(options), queryClient);
+    }
+
+export type getDistanceMeasurementResponse200 = {
+  data: DistanceMeasurement
+  status: 200
+}
+
+export type getDistanceMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getDistanceMeasurementResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getDistanceMeasurementResponseSuccess = (getDistanceMeasurementResponse200) & {
+  headers: Headers;
+};
+export type getDistanceMeasurementResponseError = (getDistanceMeasurementResponse404 | getDistanceMeasurementResponse422) & {
+  headers: Headers;
+};
+
+export type getDistanceMeasurementResponse = (getDistanceMeasurementResponseSuccess | getDistanceMeasurementResponseError)
+
+export const getGetDistanceMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/distance-measurements/${measurementId}`
+}
+
+/**
+ * Read the saved endpoints and computed distance and midpoint in this project.
+ * @summary Get a distance measurement
+ */
+export const getDistanceMeasurement = async (projectId: string,
+    measurementId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getDistanceMeasurementResponse> => {
+
+  return orvalFetch<getDistanceMeasurementResponse>(getGetDistanceMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDistanceMeasurementQueryKey = (projectId: string,
+    measurementId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/distance-measurements/${measurementId}`
+    ] as const;
+    }
+
+
+export const getGetDistanceMeasurementQueryOptions = <TData = Awaited<ReturnType<typeof getDistanceMeasurement>>, TError = ErrorResponse | HTTPValidationError>(projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDistanceMeasurementQueryKey(projectId,measurementId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDistanceMeasurement>>> = ({ signal }) => getDistanceMeasurement(projectId,measurementId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && measurementId !== null && measurementId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetDistanceMeasurementQueryResult = NonNullable<Awaited<ReturnType<typeof getDistanceMeasurement>>>
+export type GetDistanceMeasurementQueryError = ErrorResponse | HTTPValidationError
+
+
+export function useGetDistanceMeasurement<TData = Awaited<ReturnType<typeof getDistanceMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDistanceMeasurement>>,
+          TError,
+          Awaited<ReturnType<typeof getDistanceMeasurement>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDistanceMeasurement<TData = Awaited<ReturnType<typeof getDistanceMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDistanceMeasurement>>,
+          TError,
+          Awaited<ReturnType<typeof getDistanceMeasurement>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetDistanceMeasurement<TData = Awaited<ReturnType<typeof getDistanceMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a distance measurement
+ */
+
+export function useGetDistanceMeasurement<TData = Awaited<ReturnType<typeof getDistanceMeasurement>>, TError = ErrorResponse | HTTPValidationError>(
+ projectId: string,
+    measurementId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getDistanceMeasurement>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetDistanceMeasurementQueryOptions(projectId,measurementId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type updateDistanceMeasurementResponse200 = {
+  data: DistanceMeasurement
+  status: 200
+}
+
+export type updateDistanceMeasurementResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateDistanceMeasurementResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type updateDistanceMeasurementResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type updateDistanceMeasurementResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateDistanceMeasurementResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type updateDistanceMeasurementResponseSuccess = (updateDistanceMeasurementResponse200) & {
+  headers: Headers;
+};
+export type updateDistanceMeasurementResponseError = (updateDistanceMeasurementResponse401 | updateDistanceMeasurementResponse404 | updateDistanceMeasurementResponse409 | updateDistanceMeasurementResponse422 | updateDistanceMeasurementResponse428) & {
+  headers: Headers;
+};
+
+export type updateDistanceMeasurementResponse = (updateDistanceMeasurementResponseSuccess | updateDistanceMeasurementResponseError)
+
+export const getUpdateDistanceMeasurementUrl = (projectId: string,
+    measurementId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/distance-measurements/${measurementId}`
+}
+
+/**
+ * Change one or both world endpoints or the tint of a saved measurement. The measurement ID is unchanged; null tint restores the default display.
+ * @summary Update a distance measurement
+ */
+export const updateDistanceMeasurement = async (projectId: string,
+    measurementId: string,
+    distanceMeasurementUpdate: DistanceMeasurementUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateDistanceMeasurementResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateDistanceMeasurementResponse>(getUpdateDistanceMeasurementUrl(projectId,measurementId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(distanceMeasurementUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateDistanceMeasurementMutationKey = () => ['updateDistanceMeasurement'] as const;
+
+export const getUpdateDistanceMeasurementMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDistanceMeasurement>>, TError,UpdateDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDistanceMeasurement>>, TError,UpdateDistanceMeasurementMutationVariables, TContext> => {
+
+const mutationKey = getUpdateDistanceMeasurementMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDistanceMeasurement>>, UpdateDistanceMeasurementMutationVariables> = (props) => {
+          const {projectId,measurementId,data} = props ?? {};
+
+          return  updateDistanceMeasurement(projectId,measurementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDistanceMeasurementMutationResult = NonNullable<Awaited<ReturnType<typeof updateDistanceMeasurement>>>
+    export type UpdateDistanceMeasurementMutationBody = DistanceMeasurementUpdate
+    export type UpdateDistanceMeasurementMutationError = void | ErrorResponse
+    export type UpdateDistanceMeasurementMutationVariables = {projectId: string;measurementId: string;data: DistanceMeasurementUpdate}
+
+    /**
+ * @summary Update a distance measurement
+ */
+export const useUpdateDistanceMeasurement = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDistanceMeasurement>>, TError,UpdateDistanceMeasurementMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateDistanceMeasurement>>,
+        TError,
+        UpdateDistanceMeasurementMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateDistanceMeasurementMutationOptions(options), queryClient);
+    }
 
 export type streamProjectUpdatesResponse200 = {
   data: string

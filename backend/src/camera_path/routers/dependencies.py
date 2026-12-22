@@ -79,7 +79,10 @@ def parse_if_match(value: str) -> int:
     match = _ETAG_PATTERN.fullmatch(value.strip())
     if match is None:
         raise RevisionConflictError("If-Match must contain a project revision ETag")
-    return int(match.group("revision"))
+    try:
+        return int(match.group("revision"))
+    except ValueError as error:
+        raise RevisionConflictError("If-Match must contain a project revision ETag") from error
 
 
 def project_mutation_lock(request: Request, project_id: str) -> asyncio.Lock:
