@@ -40,7 +40,7 @@ matching scene/proposal revisions and a compatible proposal, not an After
 frame. If a comparison was already on screen, it stays visible during Apply
 until the saved scene and its render assets can replace it. The held display
 is not another review or a way to edit the scene. If the result cannot be
-verified, **Retry refresh** only reads the result. If a saved model fails to
+verified, **Retry refresh** only reads the result. If a saved asset fails to
 load after Apply, the editor refreshes its download once; **Retry assets**
 repeats only that read and load without applying the proposal again. The header trash button
 deletes the thread and its pending proposal, not any saved scene changes.

@@ -34,6 +34,8 @@ capture = test_comment_annotations.capture
         ("desktop", "handoff-project"),
         ("desktop", "handoff-asset-recovery"),
         ("desktop", "handoff-asset-exhaustion"),
+        ("desktop", "handoff-panorama-recovery"),
+        ("desktop", "handoff-panorama-exhaustion"),
         ("desktop", "handoff-gaussian-lease"),
     ],
     ids=[
@@ -50,6 +52,8 @@ capture = test_comment_annotations.capture
         "desktop-handoff-project",
         "desktop-handoff-asset-recovery",
         "desktop-handoff-asset-exhaustion",
+        "desktop-handoff-panorama-recovery",
+        "desktop-handoff-panorama-exhaustion",
         "desktop-handoff-gaussian-lease",
     ],
 )
@@ -260,6 +264,7 @@ def test_scene_review_browser_http(editor, layout, side, capture):
                 **gaussian_fixture,
                 "model": model["id"],
                 "asset": skybox["id"],
+                "panoramaPath": urlsplit(skybox["files"][0]["download_url"]).path,
                 "meshAsset": mesh["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
                 "originalMeshPath": urlsplit(original_mesh["files"][0]["download_url"]).path,

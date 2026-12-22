@@ -67,6 +67,16 @@ automatic writes, and header deletion of a pending proposal after Apply. Reload
 and independent scene, pin-list, exact proposal and attachment reads check the
 result. The desktop guest does not fetch or render private draft data.
 
+The focused `desktop-handoff-panorama-recovery` and
+`desktop-handoff-panorama-exhaustion` cases give the preview a separate lease
+for the same PNG bytes, then fail the committed panorama GET with 503. They
+verify that the scene reread returns the same committed revision and URL, the
+retry uses that exact URL, and exhaustion waits for **Retry assets** before a
+third GET. The WebGL frame trace checks the preview texture stays painted until
+the committed texture takes over alongside the committed GLB, without a gap or
+another Apply. The GLB recovery cases also check the healthy shared panorama
+does not download again or change its WebGL texture owner.
+
 Both layouts mount a measured, nonzero timeline backed by a saved trajectory.
 The single comparison group stays centered above it, and on touch above the
 portaled sheet (including when the viewport shrinks). The test checks button

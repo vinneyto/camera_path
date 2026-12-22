@@ -40,6 +40,7 @@ export function SceneSkybox() {
       visible={visible}
       presentation={visible ? presentation : undefined}
       preparing={staged ? successor : undefined}
+      retry={staged ? applyHandoff?.assetRetry : undefined}
       onReady={() => {
         if (visible && presentation) reportPresentationPanorama?.(presentation);
         if (staged && successor) reportPresentationPanorama?.(successor);

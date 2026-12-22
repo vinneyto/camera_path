@@ -2,6 +2,7 @@ import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
+import { Texture } from "three";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
@@ -132,6 +133,14 @@ function FrameProbe() {
         meshReady,
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
+        panorama:
+          scene.background instanceof Texture &&
+          scene.background.image instanceof HTMLImageElement
+            ? {
+                owner: scene.background.uuid,
+                url: scene.background.image.getAttribute("src"),
+              }
+            : null,
         held: !!store.getState().sceneApplyHandoff,
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),
