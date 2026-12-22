@@ -93,11 +93,20 @@ it("opens one keyboard-accessible attachment menu without submitting the comment
   expect(sendButton.classList.contains("rounded-full")).toBe(true);
   trigger.focus();
   fireEvent.keyDown(trigger, { key: "Enter" });
-  expect(
-    await screen.findByRole("menuitem", { name: "Screenshot" }),
-  ).toBeTruthy();
-  expect(screen.getByRole("menuitem", { name: "Attach file" })).toBeTruthy();
-  expect(screen.getByRole("menu").getAttribute("data-align")).toBe("start");
+  const menu = await screen.findByRole("menu");
+  expect(menu.getAttribute("data-align")).toBe("start");
+  const items = [
+    ["Screenshot", "camera"],
+    ["Attach file", "paperclip"],
+    ["Link another project", "link-2"],
+  ].map(([name, icon]) => {
+    const item = within(menu).getByRole("menuitem", { name });
+    const leadingIcon = item.firstElementChild;
+    expect(leadingIcon?.getAttribute("aria-hidden")).toBe("true");
+    expect(leadingIcon?.querySelector(`svg.lucide-${icon}`)).toBeTruthy();
+    return item;
+  });
+  expect(within(menu).getAllByRole("menuitem")).toEqual(items);
   fireEvent.click(
     screen.getByRole("menuitem", { name: "Link another project" }),
   );

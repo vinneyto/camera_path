@@ -9,6 +9,7 @@ interface DropdownMenuProps {
   trigger: ReactNode;
   items: {
     label: string;
+    icon?: ReactNode;
     onSelect: () => void;
     destructive?: boolean;
     disabled?: boolean;
@@ -46,11 +47,20 @@ export function DropdownMenu({
               onSelect={item.onSelect}
               className={cn(
                 "cursor-pointer rounded-sm px-2 py-1.5 text-xs outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+                item.icon ? "flex items-center gap-2" : undefined,
                 item.destructive
                   ? "text-destructive data-[highlighted]:bg-destructive/10"
                   : "data-[highlighted]:bg-accent",
               )}
             >
+              {item.icon ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none inline-flex shrink-0 [&>svg]:size-4"
+                >
+                  {item.icon}
+                </span>
+              ) : null}
               {item.label}
             </Menu.Item>
           ))}

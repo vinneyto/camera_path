@@ -4,7 +4,7 @@ import type { CommentProjectLink } from "@camera-path/types/api";
 import { Button, DropdownMenu } from "@camera-path/ui-kit";
 import { Modal } from "@camera-path/ui-kit/modal";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit/z-order";
-import { Plus } from "lucide-react";
+import { Camera, Link2, Paperclip, Plus } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 import { CommentProjectPicker } from "./comment-project-picker";
 
@@ -68,6 +68,7 @@ export function CommentAttachmentMenu({
         items={[
           {
             label: "Screenshot",
+            icon: <Camera />,
             disabled: locked || screenshotDisabled,
             onSelect: () => {
               selectedAction.current = "screenshot";
@@ -76,11 +77,13 @@ export function CommentAttachmentMenu({
           },
           {
             label: "Attach file",
+            icon: <Paperclip />,
             disabled: locked || fileDisabled,
             onSelect: onFile,
           },
           {
             label: "Link another project",
+            icon: <Link2 />,
             disabled: locked,
             onSelect: () => {
               selectedAction.current = "project";
