@@ -6287,7 +6287,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7942,
+            "line": 7943,
             "column": 1
           },
           "usages": [
