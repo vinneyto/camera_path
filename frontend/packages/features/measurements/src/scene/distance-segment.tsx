@@ -1,6 +1,9 @@
 "use client";
 
-import { RENDER_PIPELINE_DECORATION_LAYER } from "@camera-path/render-pipeline";
+import {
+  RENDER_PIPELINE_DECORATION_LAYER,
+  useOptionalRenderPipeline,
+} from "@camera-path/render-pipeline";
 import type { Vec3 } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import { useEffect } from "react";
@@ -20,6 +23,7 @@ interface DistanceSegmentProps {
 export function DistanceSegment({ start, end, tint }: DistanceSegmentProps) {
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
+  const hasDecorationPass = useOptionalRenderPipeline() !== null;
 
   useEffect(() => {
     const geometry = new BufferGeometry();
@@ -29,7 +33,9 @@ export function DistanceSegment({ start, end, tint }: DistanceSegmentProps) {
     );
     const material = new LineBasicMaterial({
       color: tint,
-      depthWrite: false,
+      // The decoration pass needs line depth to composite against opaque
+      // meshes. WebGL has no separate pass; don't write its shared depth.
+      depthWrite: hasDecorationPass,
       toneMapped: false,
       transparent: true,
     });
@@ -46,7 +52,7 @@ export function DistanceSegment({ start, end, tint }: DistanceSegmentProps) {
       material.dispose();
       invalidate();
     };
-  }, [start, end, tint, scene, invalidate]);
+  }, [start, end, tint, scene, invalidate, hasDecorationPass]);
 
   return null;
 }
