@@ -44,6 +44,7 @@ interface PipelineResources {
   areaMeasurements: ReturnType<typeof scenePass>;
   background: ReturnType<typeof scenePass>;
   backgroundScene: Scene;
+  effectDisposers: (() => void)[];
   opaque: ReturnType<typeof scenePass>;
   overlay: ReturnType<typeof scenePass>;
   pipeline: RenderPipeline;
@@ -136,22 +137,35 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       (left, right) =>
         left.order - right.order || left.sequence - right.sequence,
     );
-    for (const effect of effects) {
-      withEffects = effect.transform(withEffects, sceneDepth);
-    }
-    // Composite the background once, without contributing any scene depth.
-    resources.backgroundScene.background = backgroundTexture.current;
-    if (backgroundTexture.current !== null) {
-      withEffects = compositePremultipliedOver(
-        resources.background,
+    const effectDisposers: (() => void)[] = [];
+    try {
+      for (const effect of effects) {
+        withEffects = effect.transform(withEffects, sceneDepth, (dispose) => {
+          effectDisposers.push(dispose);
+        });
+      }
+      // Composite the background once, without contributing any scene depth.
+      resources.backgroundScene.background = backgroundTexture.current;
+      if (backgroundTexture.current !== null) {
+        withEffects = compositePremultipliedOver(
+          resources.background,
+          withEffects,
+        );
+      }
+      resources.pipeline.outputNode = compositePremultipliedOver(
         withEffects,
+        resources.overlay,
       );
+      resources.pipeline.needsUpdate = true;
+    } catch (error) {
+      for (const dispose of effectDisposers.reverse()) dispose();
+      throw error;
     }
-    resources.pipeline.outputNode = compositePremultipliedOver(
-      withEffects,
-      resources.overlay,
-    );
-    resources.pipeline.needsUpdate = true;
+    // The next render can only use the new graph. Retire the old effects in
+    // reverse order so a downstream effect releases its resources first.
+    const previousDisposers = resources.effectDisposers;
+    resources.effectDisposers = effectDisposers;
+    for (const dispose of previousDisposers.reverse()) dispose();
   }, []);
 
   const enableAreaMeasurements = useCallback(() => {
@@ -293,10 +307,11 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     );
     if (outlineColor.current !== null)
       selectionOutline.setColor(outlineColor.current);
-    resourcesRef.current = {
+    const resources: PipelineResources = {
       areaMeasurements,
       background,
       backgroundScene,
+      effectDisposers: [],
       opaque,
       overlay,
       pipeline,
@@ -304,10 +319,12 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       selectionOutline,
       transparent,
     };
+    resourcesRef.current = resources;
     rebuildOutput();
     return () => {
       resourcesRef.current = null;
       pipeline.dispose();
+      for (const dispose of resources.effectDisposers.reverse()) dispose();
       selectionOutline.dispose();
       background.dispose();
       opaque.dispose();
