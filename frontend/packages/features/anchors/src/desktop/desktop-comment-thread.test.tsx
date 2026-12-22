@@ -732,6 +732,9 @@ function setup({
     open(id: string) {
       act(() => actions.selectSceneTarget({ target: { kind: "comment", id } }));
     },
+    openMobile(id: string) {
+      act(() => actions.selectMobilePoint({ kind: "comment", id }));
+    },
     connectSceneReview() {
       act(() => actions.connectSceneReview(projectId, () => null));
     },
@@ -848,7 +851,9 @@ function setup({
 }
 
 const field = () =>
-  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Comment message" });
+  screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: identity.mobile ? "Comment text" : "Comment message",
+  });
 const send = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" });
 function type(text: string) {
@@ -1319,6 +1324,200 @@ it.each(["exact retry", "reviewed resend"] as const)(
     expect(test.threads.get(pinA.id)?.messages.map(({ text }) => text)).toEqual(
       [pinA.text, "Editor reply A", "Keep this text and PDF"],
     );
+  },
+);
+
+it.each([
+  { mobile: false, initial: true, reviewed: false },
+  { mobile: false, initial: true, reviewed: true },
+  { mobile: true, initial: true, reviewed: false },
+  { mobile: true, initial: true, reviewed: true },
+  { mobile: false, initial: false, reviewed: false },
+  { mobile: true, initial: false, reviewed: false },
+])(
+  "preserves the independent ordinary draft on repair: %j",
+  async ({ mobile, initial, reviewed }) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    const open = () => {
+      if (initial) test.create();
+      else if (mobile) test.openMobile(pinA.id);
+      else test.open(pinA.id);
+    };
+    const close = () =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: mobile ? /^Close$/ : /^Close comment$/,
+        }),
+      );
+    const label = initial ? "comment draft" : "reply";
+    const edit = { name: `Edit recovered ${label}` };
+    const attach = async (filename: string) => {
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [new File([filename], filename, { type: "application/pdf" })],
+        },
+      });
+      await screen.findByRole("button", { name: `Remove ${filename}` });
+    };
+    open();
+    if (!initial) await screen.findByText("Editor reply A");
+    type("Identical ordinary text");
+    // The reviewed resend path needs an immutable file request. The reply
+    // regression intentionally has no files so value comparison falsely matches.
+    if (reviewed) await attach("original.pdf");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    test.fail("unsent");
+    fireEvent.click(send());
+    const retry = { name: "Retry original comment" };
+    await screen.findByRole("button", retry);
+    if (!reviewed) test.removeFirstReference();
+    else test.replyFromAnotherEditor(pinB.id, "New revision");
+    fireEvent.click(screen.getByRole("button", retry));
+    if (reviewed)
+      await screen.findByRole("button", { name: "Send recovered comment" });
+    else await screen.findByRole("button", edit);
+    if (initial && !reviewed) {
+      close();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reopen original draft" }),
+      );
+    }
+    // Change away and back to the same wire text. The ordinary draft is not
+    // the rejected draft anymore, even with the same link and equal text.
+    const ordinary =
+      mobile || initial
+        ? " Identical ordinary text "
+        : "Identical ordinary text";
+    type("A newer draft");
+    type(ordinary);
+    if (reviewed) {
+      test.removeFirstReference();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send recovered comment" }),
+      );
+    }
+    fireEvent.click(await screen.findByRole("button", edit));
+    const dialog = () => within(screen.getByRole("dialog", edit));
+    fireEvent.click(dialog().getByRole("button", { name: "Close dialog" }));
+    expect(field().value).toBe(ordinary);
+    const before = test.writes.length;
+    const ordinaryInput = field();
+    fireEvent.click(screen.getByRole("button", edit));
+    fireEvent.change(dialog().getByRole("textbox"), {
+      target: { value: "Repaired only" },
+    });
+    fireEvent.click(
+      dialog().getByRole("button", { name: "Remove project link" }),
+    );
+    expect(test.writes).toHaveLength(before);
+    const release = test.holdReceipt();
+    fireEvent.click(dialog().getByRole("button", { name: "Send comment" }));
+    await waitFor(() => expect(test.writes).toHaveLength(before + 1));
+    if (mobile && initial)
+      fireEvent.change(ordinaryInput, {
+        target: { value: " A newer edit while repair is pending " },
+      });
+    await release();
+    await waitFor(() => expect(screen.queryByRole("dialog", edit)).toBeNull());
+    const id = initial ? "new-pin" : pinA.id;
+    const reply = test.threads.get(id)?.messages.at(-1);
+    expect(reply?.text).toBe("Repaired only");
+    expect(reply?.linked_project).toBeUndefined();
+    expect(reply?.file_attachments?.[0]?.filename).toBe(
+      reviewed ? "original.pdf" : undefined,
+    );
+    const newer =
+      mobile && initial ? " A newer edit while repair is pending " : ordinary;
+    expect(field().value).toBe(newer);
+    expect(test.writes).toHaveLength(before + 1);
+    if (!initial || reviewed) {
+      const pending = screen.getByRole("group", {
+        name: "Pending project link",
+      });
+      expect(within(pending).getByText("Unavailable project")).toBeTruthy();
+      fireEvent.click(
+        within(pending).getByRole("button", { name: "Remove project link" }),
+      );
+    }
+    if (initial) {
+      expect(
+        screen.getByText("Your unsent draft is now a reply to this pin."),
+      ).toBeTruthy();
+    }
+    if (reviewed) {
+      expect(
+        screen.getByRole("button", { name: "Remove original.pdf" }),
+      ).toBeTruthy();
+    }
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() => expect(field().value).toBe(""));
+    expect(test.writes.at(-1)).toMatchObject({
+      url: `${pinsUrl}/${id}/thread`,
+      body: {
+        text: newer.trim(),
+        ...(reviewed && {
+          file_attachments: test.writes[0].body.file_attachments,
+        }),
+      },
+    });
+    expect(test.writes).toHaveLength(before + 2);
+  },
+);
+
+it.each([false, true])(
+  "carries ordinary input created in the send turn (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    test.create();
+    type("Already submitted");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference two" }),
+    );
+    const release = test.holdReceipt();
+    act(() => {
+      const picker = screen.getByLabelText("Choose comment files");
+      fireEvent.click(send());
+      fireEvent.change(picker, {
+        target: {
+          files: [
+            new File(["new bytes"], "newer.pdf", { type: "application/pdf" }),
+          ],
+        },
+      });
+    });
+    await screen.findByRole("button", { name: "Remove newer.pdf" });
+    expect(test.writes[0].body.file_attachments).toBeUndefined();
+    await release();
+    await screen.findByText("Your unsent draft is now a reply to this pin.");
+    expect(field().value).toBe("Already submitted");
+    expect(
+      screen.getByRole("button", { name: "Remove newer.pdf" }),
+    ).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("group", { name: "Pending project link" }),
+      ).getByText("Reference two"),
+    ).toBeTruthy();
+    expect(test.writes).toHaveLength(1);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: mobile ? /^Close$/ : /^Close comment$/,
+      }),
+    );
+    if (mobile) test.openMobile("new-pin");
+    else test.open("new-pin");
+    expect(field().value).toBe("");
+    expect(
+      screen.queryByRole("button", { name: "Remove newer.pdf" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(1);
   },
 );
 

@@ -28,6 +28,7 @@ import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
 import type { CommentSubmission } from "../comments/use-comment-submission";
 import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 import { MobileAnnotationLayer } from "./mobile-annotation-layer";
@@ -40,12 +41,14 @@ const SHEET_Z_INDEX = CONTEXT_MENU_Z_INDEX + 3;
 export function MobilePointSheet({
   selection,
   submission,
+  carriedDraft,
   onClose,
   inputRef,
   onFrameChange,
 }: {
   selection: MobilePointSelection;
   submission: CommentSubmission<MobilePointSelection>;
+  carriedDraft?: boolean;
   onClose: () => void;
   inputRef?: Ref<HTMLTextAreaElement>;
   onFrameChange?: (frame: PointFrame | null) => void;
@@ -65,7 +68,8 @@ export function MobilePointSheet({
   const [editDraft, setEditDraft] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useOnSceneWriteRetirement(() => setConfirmDelete(false));
-  const annotation = useCommentAnnotation();
+  const draft = useCommentDraftRevision();
+  const annotation = useCommentAnnotation(draft.change);
   const drawing = canEdit && Boolean(annotation.frame);
   const mutating = comment.isPending || object.isPending;
   const sending = submission.isSubmitting(selection);
@@ -339,6 +343,8 @@ export function MobilePointSheet({
             <MobileCommentComposer
               selection={selection}
               submission={submission}
+              draft={draft}
+              carriedDraft={carriedDraft}
               annotation={annotation}
               inputRef={inputRef}
               blocked={Boolean(

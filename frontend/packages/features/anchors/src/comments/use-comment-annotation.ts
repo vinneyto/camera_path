@@ -19,7 +19,7 @@ interface StrokeHistory {
 
 const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
 
-export function useCommentAnnotation() {
+export function useCommentAnnotation(onEdit: () => void) {
   const { frameCapture, closeMenu } = useViewportServices();
   const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
@@ -37,6 +37,7 @@ export function useCommentAnnotation() {
   const canStartStroke = !draft && strokes.length < 128 && remainingPoints > 0;
 
   function startStroke(point: [number, number]) {
+    onEdit();
     setHistory((previous) => ({
       ...previous,
       draft: { color: "#ff3e86", width_css_px: 4, points: [point] },
@@ -71,6 +72,7 @@ export function useCommentAnnotation() {
   }
 
   function undo() {
+    onEdit();
     setHistory((previous) => {
       const latest = previous.strokes.at(-1);
       return !previous.draft && latest
@@ -83,6 +85,7 @@ export function useCommentAnnotation() {
   }
 
   function redo() {
+    onEdit();
     setHistory((previous) => {
       const next = previous.undone.at(-1);
       return !previous.draft && next
@@ -96,6 +99,7 @@ export function useCommentAnnotation() {
 
   async function start() {
     if (!allowed() || frame || request.current) return;
+    onEdit();
     const controller = new AbortController();
     request.current = controller;
     setCapturing(true);
@@ -121,6 +125,7 @@ export function useCommentAnnotation() {
   }
 
   function cancel() {
+    if (frame || request.current) onEdit();
     request.current?.abort();
     request.current = null;
     prepared.current = undefined;

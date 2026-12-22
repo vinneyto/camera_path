@@ -21,6 +21,7 @@ import { MOBILE_POINT_MARKER_SELECTED_HALF_EXTENT } from "../constants";
 
 import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
+import { useCommentComposerHandoff } from "../comments/use-comment-composer-handoff";
 import { DesktopCommentThread } from "./desktop-comment-thread";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 
@@ -43,10 +44,18 @@ export function DesktopCommentOverlay() {
   } = useEditorActions();
   const committedSelection = useRef(selection);
   const completedDraftPin = useRef<string | undefined>(undefined);
+  const composer = useCommentComposerHandoff(selection);
   const submission = useCommentSubmission<DesktopCommentSelection>(
     owner,
-    (draft, pin) => {
+    (draft, pin, { preserveDraft, editorGeneration }) => {
       if (draft.kind !== "surface") return;
+      if (preserveDraft) {
+        composer.toSavedPin(
+          () => completeDesktopComment(draft, pin.id),
+          editorGeneration,
+        );
+        return;
+      }
       if (committedSelection.current === draft)
         completedDraftPin.current = pin.id;
       completeDesktopComment(draft, pin.id);
@@ -129,24 +138,11 @@ export function DesktopCommentOverlay() {
       : undefined;
   return (
     <DesktopCommentThread
-      key={
-        selection.kind === "comment"
-          ? JSON.stringify([
-              "pin",
-              selection.id,
-              owner,
-              submission.editorGeneration,
-            ])
-          : JSON.stringify([
-              "draft",
-              selection.browserDraft?.id ?? selection.hit.position,
-              owner,
-              submission.editorGeneration,
-            ])
-      }
+      key={JSON.stringify([composer.key, owner, submission.editorGeneration])}
       selection={selection}
       pin={pin}
       canEdit={canEdit}
+      carriedDraft={composer.carriedGeneration === submission.editorGeneration}
       submission={submission}
       isSaveHandoff={() =>
         selection.kind === "comment" &&

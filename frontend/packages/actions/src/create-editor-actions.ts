@@ -331,18 +331,22 @@ export function createEditorActions(store: EditorStoreApi) {
     completeDesktopComment: (
       draft: Extract<DesktopCommentSelection, { kind: "surface" }>,
       id: string,
-    ) =>
+    ) => {
+      const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.desktopCommentDraft === draft
           ? {
               desktopCommentDraft: null,
               sceneInteraction: {
                 ...state.sceneInteraction,
-                selectedTarget: { kind: "comment", id },
+                selectedTarget: saved,
               },
             }
           : state,
-      ),
+      );
+      if (store.getState().sceneInteraction.selectedTarget === saved)
+        return saved;
+    },
     selectMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) => {
         if (
@@ -364,12 +368,15 @@ export function createEditorActions(store: EditorStoreApi) {
     completeMobileComment: (
       draft: Extract<MobilePointSelection, { kind: "surface" }>,
       id: string,
-    ) =>
+    ) => {
+      const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.mobilePointSelection === draft
-          ? { mobilePointSelection: { kind: "comment", id } }
+          ? { mobilePointSelection: saved }
           : state,
-      ),
+      );
+      if (store.getState().mobilePointSelection === saved) return saved;
+    },
     startCloudPlacement: (
       asset: LibraryAsset,
       { explicitConfirmation = false } = {},

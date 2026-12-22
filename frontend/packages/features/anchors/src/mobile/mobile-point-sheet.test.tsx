@@ -641,60 +641,71 @@ it("starts a fresh screenshot history after canceling a capture", async () => {
   expect(redo().disabled).toBe(true);
 });
 
-it("keeps the drawing and text after a lost response and retries the exact same request", async () => {
-  state.submit.mockRejectedValueOnce(new Error("response lost"));
-  open(pin);
-  const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
-    name: "Comment text",
-  });
-  chooseAttachment("Screenshot");
-  const marks = await screen.findByLabelText("Annotation canvas");
-  vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(5, 10, 200, 400),
-  );
-  Object.defineProperty(marks, "setPointerCapture", { value: vi.fn() });
-  const pointer = {
-    pointerId: 7,
-    pointerType: "touch",
-    isPrimary: true,
-    button: 0,
-  };
-  fireEvent.pointerDown(marks, { ...pointer, clientX: 55, clientY: 110 });
-  fireEvent.pointerMove(marks, { ...pointer, clientX: 155, clientY: 310 });
-  fireEvent.pointerUp(marks, { ...pointer, clientX: 155, clientY: 310 });
-  fireEvent.change(field, { target: { value: "Annotated reply" } });
-  fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
-  const retry = await screen.findByRole("button", {
-    name: "Retry original comment",
-  });
-  expect(field.value).toBe("Annotated reply");
-  expect(screen.getByLabelText("Annotation canvas")).toBe(marks);
-  expect(state.encode.mock.calls[0]?.[1][0].points).toEqual([
-    [0.25, 0.25],
-    [0.75, 0.75],
-  ]);
-  expect(state.submit).toHaveBeenCalledExactlyOnceWith(
-    {
-      kind: "append",
-      pinId: "pin",
-      body: {
-        text: "Annotated reply",
-        client_message_id: expect.any(String),
-        annotation: { png_base64: "saved-png" },
+it.each([false, true])(
+  "retries the exact screenshot after a lost response (newer draft=%s)",
+  async (newer) => {
+    state.submit.mockRejectedValueOnce(new Error("response lost"));
+    open(pin);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Comment text",
+    });
+    chooseAttachment("Screenshot");
+    const marks = await screen.findByLabelText("Annotation canvas");
+    vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(5, 10, 200, 400),
+    );
+    Object.defineProperty(marks, "setPointerCapture", { value: vi.fn() });
+    const pointer = {
+      pointerId: 7,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+    };
+    fireEvent.pointerDown(marks, { ...pointer, clientX: 55, clientY: 110 });
+    fireEvent.pointerMove(marks, { ...pointer, clientX: 155, clientY: 310 });
+    fireEvent.pointerUp(marks, { ...pointer, clientX: 155, clientY: 310 });
+    fireEvent.change(field, { target: { value: "Annotated reply" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+    const retry = await screen.findByRole("button", {
+      name: "Retry original comment",
+    });
+    expect(field.value).toBe("Annotated reply");
+    expect(screen.getByLabelText("Annotation canvas")).toBe(marks);
+    expect(state.encode.mock.calls[0]?.[1][0].points).toEqual([
+      [0.25, 0.25],
+      [0.75, 0.75],
+    ]);
+    expect(state.submit).toHaveBeenCalledExactlyOnceWith(
+      {
+        kind: "append",
+        pinId: "pin",
+        body: {
+          text: "Annotated reply",
+          client_message_id: expect.any(String),
+          annotation: { png_base64: "saved-png" },
+        },
       },
-    },
-    expect.any(Function),
-  );
-  fireEvent.change(field, { target: { value: "New unsent text" } });
-  fireEvent.click(retry);
-  await waitFor(() =>
-    expect(screen.queryByLabelText("Annotation canvas")).toBeNull(),
-  );
-  expect(state.submit.mock.calls[1]?.[0]).toBe(state.submit.mock.calls[0]?.[0]);
-  expect(state.encode).toHaveBeenCalledOnce();
-  expect(state.comment).not.toHaveBeenCalled();
-  expect(field.value).toBe("New unsent text");
-});
+      expect.any(Function),
+    );
+    if (newer)
+      fireEvent.change(field, { target: { value: "New unsent text" } });
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Retry original comment" }),
+      ).toBeNull(),
+    );
+    expect(state.submit.mock.calls[1]?.[0]).toBe(
+      state.submit.mock.calls[0]?.[0],
+    );
+    expect(state.encode).toHaveBeenCalledOnce();
+    expect(state.comment).not.toHaveBeenCalled();
+    expect(field.value).toBe(newer ? "New unsent text" : "");
+    expect(screen.queryByLabelText("Annotation canvas")).toBe(
+      newer ? marks : null,
+    );
+  },
+);
 
 it.each([surface, pin])(
   "sends a metadata-only live mobile view (kind=$kind)",

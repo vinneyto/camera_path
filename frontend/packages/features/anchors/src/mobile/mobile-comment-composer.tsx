@@ -10,7 +10,7 @@ import {
 } from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { X } from "lucide-react";
-import { useRef, useState, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentRecovery } from "../comments/comment-recovery";
@@ -18,6 +18,7 @@ import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit"
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
+import type { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
 import type {
   CommentLinkEdit,
@@ -27,6 +28,8 @@ import type {
 export function MobileCommentComposer({
   selection,
   submission,
+  draft,
+  carriedDraft,
   annotation,
   inputRef,
   blocked,
@@ -35,6 +38,8 @@ export function MobileCommentComposer({
 }: {
   selection: MobilePointSelection;
   submission: CommentSubmission<MobilePointSelection>;
+  draft: ReturnType<typeof useCommentDraftRevision>;
+  carriedDraft?: boolean;
   annotation: ReturnType<typeof useCommentAnnotation>;
   inputRef?: Ref<HTMLTextAreaElement>;
   blocked: boolean;
@@ -62,8 +67,33 @@ export function MobileCommentComposer({
     blocked || submission.ownsAttempt(selection) || reviewingThisPin;
   const files = useCommentFileDraft(
     attachmentsLocked,
-    () => setSendError(undefined),
+    () => {
+      draft.change();
+      setSendError(undefined);
+    },
     attachmentTrigger,
+  );
+  const hasDraft = Boolean(
+    message ||
+    projectLink ||
+    files.uploads ||
+    files.blocked ||
+    annotation.frame ||
+    annotation.capturing,
+  );
+  useLayoutEffect(() =>
+    submission.registerComposer(selection, (version, deleted) => {
+      if (!draft.isCurrent(version))
+        return hasDraft || draft.hasUnrenderedEdits();
+      if (!deleted) {
+        draft.change();
+        setMessage("");
+        annotation.cancel();
+        files.clear();
+        setProjectLink(undefined);
+      }
+      return false;
+    }),
   );
   const text = message.trim();
   const canSend =
@@ -85,20 +115,13 @@ export function MobileCommentComposer({
       const attachment = annotation.encode();
       const result = await submission.submit(
         selection,
+        draft.version,
         text,
         attachment,
         files.uploads,
         projectLink?.project_id,
       );
-      if (result === "saved") {
-        setMessage((current) => (current.trim() === text ? "" : current));
-        annotation.cancel();
-        files.clear();
-        setProjectLink(undefined);
-      } else if (
-        result !== "project-unavailable" &&
-        result in COMMENT_SEND_ERRORS
-      ) {
+      if (result !== "project-unavailable" && result in COMMENT_SEND_ERRORS) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -117,37 +140,14 @@ export function MobileCommentComposer({
   useBrowserCommentSubmit(selection, !hidden, send);
 
   async function retryOriginal() {
-    const sameThread = submission.ownsAttempt(selection);
-    const original = attempt?.submission.body.text;
     const result = await submission.retry();
-    if (result === "saved" && sameThread) {
-      setMessage((current) => (current.trim() === original ? "" : current));
-      annotation.cancel();
-      if (files.uploads === attempt?.submission.body.file_attachments)
-        files.clear();
-      if (
-        projectLink?.project_id === attempt?.submission.body.linked_project_id
-      )
-        setProjectLink(undefined);
-    } else if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
+    if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
   async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
-    const body = review?.submission.body;
     const result = await submission.sendReviewedComment(selection, repair);
     if (
-      result === "saved" &&
-      body &&
-      body.file_attachments === files.uploads &&
-      body.linked_project_id === projectLink?.project_id &&
-      text === body.text
-    ) {
-      setMessage((current) => (current.trim() === body.text ? "" : current));
-      files.clear();
-      setProjectLink(undefined);
-      annotation.cancel();
-    } else if (
       !repair &&
       result &&
       result !== "project-unavailable" &&
@@ -172,6 +172,7 @@ export function MobileCommentComposer({
         sendDisabled={!canSend}
         maxLength={MAX_COMMENT_TEXT_LENGTH}
         onChange={(value) => {
+          draft.change();
           setSendError(undefined);
           setMessage(value);
         }}
@@ -201,6 +202,7 @@ export function MobileCommentComposer({
             onFile={files.open}
             project={projectLink}
             onProject={(next) => {
+              draft.change();
               setSendError(undefined);
               setProjectLink(next);
             }}
@@ -222,6 +224,11 @@ export function MobileCommentComposer({
         }
         content={
           <>
+            {carriedDraft && hasDraft && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Your unsent draft is now a reply to this pin.
+              </p>
+            )}
             {first && (
               <p className="text-xs text-muted-foreground">
                 Your first message is public and visible to anyone who can view
@@ -244,6 +251,7 @@ export function MobileCommentComposer({
                 name={projectLink.name}
                 locked={attachmentsLocked}
                 onRemove={() => {
+                  draft.change();
                   attachmentTrigger.current?.focus({ preventScroll: true });
                   setSendError(undefined);
                   setProjectLink(undefined);

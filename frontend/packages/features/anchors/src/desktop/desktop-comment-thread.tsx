@@ -36,6 +36,7 @@ import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
 import type {
@@ -47,6 +48,7 @@ interface DesktopCommentThreadProps {
   selection: DesktopCommentSelection;
   pin: CommentPin | undefined;
   canEdit: boolean;
+  carriedDraft: boolean;
   submission: CommentSubmission<DesktopCommentSelection>;
   isSaveHandoff: () => boolean;
   panel: Omit<DesktopCommentPanelProps, "children" | "onEscape" | "dockLocked">;
@@ -57,6 +59,7 @@ export function DesktopCommentThread({
   selection,
   pin,
   canEdit,
+  carriedDraft,
   submission,
   isSaveHandoff,
   panel,
@@ -65,7 +68,8 @@ export function DesktopCommentThread({
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin, review: replyReview } = submission;
-  const annotation = useCommentAnnotation();
+  const draft = useCommentDraftRevision();
+  const annotation = useCommentAnnotation(draft.change);
   const review = useSceneReviewActive();
   const canReview = useSceneReviewAvailable();
   const annotating = Boolean(
@@ -102,9 +106,28 @@ export function DesktopCommentThread({
     reviewingThisPin;
   const files = useCommentFileDraft(
     attachmentsLocked,
-    () => setSendError(undefined),
+    () => {
+      draft.change();
+      setSendError(undefined);
+    },
     attachmentTrigger,
   );
+  const hasDraft = Boolean(
+    message || projectLink || files.uploads || files.blocked || annotating,
+  );
+  useLayoutEffect(() => {
+    if (!canEdit) return;
+    return submission.registerComposer(selection, (version) => {
+      if (!draft.isCurrent(version))
+        return hasDraft || draft.hasUnrenderedEdits();
+      draft.change();
+      setMessage("");
+      annotation.cancel();
+      files.clear();
+      setProjectLink(undefined);
+      return false;
+    });
+  });
   const blocksSend =
     Boolean(attempt?.pending) ||
     submission.blocks(
@@ -149,6 +172,7 @@ export function DesktopCommentThread({
   function changeMessage(value: string) {
     if (disabled) return;
     if (value.trim() !== message.trim()) setSendError(undefined);
+    draft.change();
     setMessage(value);
   }
 
@@ -168,27 +192,15 @@ export function DesktopCommentThread({
     annotation.setError(undefined);
     try {
       const attachment = attempt ? undefined : annotation.encode();
-      const hasAttachments =
-        attachment ||
-        attempt?.submission.body.annotation ||
-        files.uploads?.length ||
-        projectLink;
       const result = await submission.submit(
         selection,
+        draft.version,
         message.trim(),
         attachment,
         files.uploads,
         projectLink?.project_id,
       );
-      if (result === "saved" || (result === "deleted" && !hasAttachments)) {
-        setMessage("");
-        annotation.cancel();
-        files.clear();
-        setProjectLink(undefined);
-      } else if (
-        result !== "project-unavailable" &&
-        result in COMMENT_SEND_ERRORS
-      ) {
+      if (result !== "project-unavailable" && result in COMMENT_SEND_ERRORS) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -224,35 +236,14 @@ export function DesktopCommentThread({
 
   async function retryOriginal() {
     if (!blocksSend) return send();
-    const sameThread = submission.ownsAttempt(selection);
     const result = await submission.retry();
-    if (result === "saved" && sameThread) {
-      if (attempt?.submission.body.annotation) annotation.cancel();
-      if (files.uploads === attempt?.submission.body.file_attachments)
-        files.clear();
-      if (
-        projectLink?.project_id === attempt?.submission.body.linked_project_id
-      )
-        setProjectLink(undefined);
-    } else if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
+    if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
   async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
-    const body = replyReview?.submission.body;
     const result = await submission.sendReviewedComment(selection, repair);
     if (
-      result === "saved" &&
-      body &&
-      body.file_attachments === files.uploads &&
-      body.linked_project_id === projectLink?.project_id &&
-      message.trim() === body.text
-    ) {
-      setMessage((current) => (current.trim() === body.text ? "" : current));
-      files.clear();
-      setProjectLink(undefined);
-      annotation.cancel();
-    } else if (
       !repair &&
       result &&
       result !== "project-unavailable" &&
@@ -359,6 +350,7 @@ export function DesktopCommentThread({
               onFile={files.open}
               project={projectLink}
               onProject={(next) => {
+                draft.change();
                 setSendError(undefined);
                 setProjectLink(next);
               }}
@@ -385,6 +377,11 @@ export function DesktopCommentThread({
           maxLength={MAX_COMMENT_TEXT_LENGTH}
           content={
             <>
+              {carriedDraft && hasDraft && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Your unsent draft is now a reply to this pin.
+                </p>
+              )}
               {pinId === undefined && (
                 <p className="text-xs text-muted-foreground">
                   Your first message is public and visible to anyone who can
@@ -412,6 +409,7 @@ export function DesktopCommentThread({
                   name={projectLink.name}
                   locked={attachmentsLocked}
                   onRemove={() => {
+                    draft.change();
                     attachmentTrigger.current?.focus({ preventScroll: true });
                     setSendError(undefined);
                     setProjectLink(undefined);
