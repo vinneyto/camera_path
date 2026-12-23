@@ -8,10 +8,10 @@ from pathlib import Path
 
 from camera_path_api import CameraPath, HttpFailure, Rejected
 from job import Job
-from launch import NAMES, load_profile, tool_handler
+from launch import NAMES, PROFILE_FILE, load_profile, tool_handler
 
 
-PROFILE = load_profile(Path(__file__).with_name("profile.json"))
+PROFILE = load_profile(Path(__file__).with_name(PROFILE_FILE))
 
 
 class Fixture:

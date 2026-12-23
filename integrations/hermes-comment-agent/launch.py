@@ -7,6 +7,7 @@ import os
 import tempfile
 from pathlib import Path
 
+import yaml
 from jsonschema import Draft202012Validator
 
 from camera_path_api import CameraPath, Rejected, origin
@@ -15,10 +16,16 @@ from workers import HERE, Renderer, Sculta
 
 
 NAMES = frozenset({"read_thread", "read_scene", "sculta", "render_scene", "create_proposal"})
+PROFILE_FILE = "profile.yaml"
 
 
 def load_profile(path):
-    profile = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        raise Rejected("Invalid profile YAML") from None
+    if not isinstance(profile, dict):
+        raise Rejected("Profile YAML must be a mapping")
     if (profile["version"], profile["name"]) != (1, "camerapath-comment"):
         raise Rejected("Unsupported profile")
     tools = profile["tools"]
@@ -131,8 +138,8 @@ def main():
         folder = Path(tempfile.mkdtemp(prefix="comment-", dir=jobs))
         home = folder / "camerapath-comment"
         home.mkdir(mode=0o700)
-        manifest = home / "profile.json"
-        manifest.write_bytes((HERE / "profile.json").read_bytes())
+        manifest = home / PROFILE_FILE
+        manifest.write_bytes((HERE / PROFILE_FILE).read_bytes())
         # Do not inherit env credentials, alternate profile/plugin roots or gateway settings.
         for name in tuple(os.environ):
             if name not in {
