@@ -32,7 +32,10 @@ it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
 This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
-Ordinary geometry tools and comment screenshots use the saved scene. **Apply**
+Placing a comment keeps the pending preview visible. A visible saved surface
+can receive the comment; a preview-only or changed surface blocks placement,
+including on saved geometry hidden behind it. Other geometry tools and comment
+screenshots keep their existing saved-scene behavior. **Apply**
 in the thread saves only that pin's reviewed change and keeps the thread and
 files. It requires fresh matching scene/proposal revisions and a compatible
 proposal, not an After frame. Either comparison side can open the same

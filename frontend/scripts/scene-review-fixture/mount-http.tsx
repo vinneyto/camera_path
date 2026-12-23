@@ -1,7 +1,10 @@
 import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
-import { useLayoutEffect, type CSSProperties } from "react";
-import { useThree } from "@react-three/fiber";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { Raycaster, Vector2, Vector3, type Object3D } from "three";
+import { slots as grid } from "@camera-path/feature-scene-grid";
+import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
@@ -29,6 +32,7 @@ import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-heig
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
+const placement = params.has("placement");
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -43,12 +47,62 @@ Object.assign(window, {
 });
 
 function FrameProbe() {
-  const { scene, camera } = useThree();
+  const { scene, camera, gl } = useThree();
   const { frameCapture } = useViewportServices();
-  const { selectObject } = useEditorActions();
+  const { selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const backend = useOptionalRenderPipeline()?.renderer.backend;
-  const { orbitTarget } = useSceneServices();
+  const { orbitTarget, reviewAfter } = useSceneServices();
+  const trace = useRef<{ preview: boolean; tool: string | null }[] | null>(
+    null,
+  );
+  useFrame(() => {
+    trace.current?.push({
+      preview: !!reviewAfter,
+      tool: store.getState().tool.activeTool,
+    });
+  });
+  useLayoutEffect(() => {
+    if (!placement) return;
+    Object.assign(window, {
+      startPlacementTrace: () => (trace.current = []),
+      stopPlacementTrace: () => {
+        const frames = trace.current;
+        trace.current = null;
+        return frames;
+      },
+      readPlacementDraft: () =>
+        store.getState().desktopCommentDraft ??
+        store.getState().mobilePointSelection,
+      setFixtureTool: setActiveTool,
+      placementSample: (point: Vec3) => {
+        const ndc = new Vector3(...point).project(camera);
+        const bounds = gl.domElement.getBoundingClientRect();
+        const x = bounds.left + ((ndc.x + 1) * bounds.width) / 2;
+        const y = bounds.top + ((1 - ndc.y) * bounds.height) / 2;
+        const ray = new Raycaster();
+        ray.setFromCamera(new Vector2(ndc.x, ndc.y), camera);
+        const owners = new Map<Object3D, string>();
+        scene.traverseVisible((object) => {
+          if (object.type !== "Mesh") return;
+          for (let owner = object.parent; owner; owner = owner.parent) {
+            if (typeof owner.userData.sceneObjectID === "string") {
+              owners.set(object, owner.userData.sceneObjectID);
+              break;
+            }
+          }
+        });
+        const hits = ray.intersectObjects([...owners.keys()], false);
+        return {
+          x,
+          y,
+          onCanvas: document.elementFromPoint(x, y) === gl.domElement,
+          ids: [...new Set(hits.map(({ object }) => owners.get(object)))],
+          sort: reviewAfter?.objects.find(({ id }) => id === model)?.sort_order,
+        };
+      },
+    });
+  }, [scene, camera, gl, reviewAfter, setActiveTool, store]);
   useLayoutEffect(() => {
     let acknowledgedAfter = !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
@@ -131,6 +185,7 @@ createRoot(document.getElementById("fixture")!).render(
               features={[
                 anchors,
                 playback,
+                ...(placement ? [grid] : []),
                 {
                   project: {
                     scene: [

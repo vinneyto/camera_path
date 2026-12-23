@@ -73,7 +73,7 @@ export function SceneContents({
   const virtual =
     canEdit &&
     !review &&
-    !activeTool &&
+    (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
     pending &&
     pending.presentation.objects !== sceneObjects.data?.data

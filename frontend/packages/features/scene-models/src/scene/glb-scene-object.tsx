@@ -22,6 +22,7 @@ export function GlbSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  commentPlacementOccluder,
   onReady,
   onLoading,
   onError,
@@ -48,6 +49,7 @@ export function GlbSceneObject({
   return (
     <>
       <SceneObjectInteractor
+        {...commentPlacementOccluder}
         model={cloud}
         worldMatrix={worldMatrix}
         parentMatrix={parentMatrix}

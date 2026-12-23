@@ -80,6 +80,19 @@ while Apply is held, and no acknowledged After before dispatch. A held real
 proposal GET exercises a retired handle across a side round-trip. A real 409
 requires fresh review before one explicit Apply saves only the selected draft.
 
+## Comment placement over a pending preview
+
+```bash
+CP_TEST_PLACEMENT_PREVIEW=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml integration/tests/test_comment_placement_preview_browser.py
+```
+
+The mounted host uses the real desktop modifier/click and emulated touch hold
+with synthetic meshes backed by the disposable API. It checks preview
+continuity, blocked hits (including an occluded saved model), the unchanged
+saved placement ID, and independent HTTP and SQLite readback. Set
+`CP_PLACEMENT_CAPTURE` to a private output directory to capture PNGs instead
+of submitting; that run rejects all browser writes.
+
 ## Reviewed revision boundary
 
 - Pair discovery with the exact canonical scene array and quoted project ETag
