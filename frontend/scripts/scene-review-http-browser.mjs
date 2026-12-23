@@ -61,12 +61,20 @@ const server = await createServer({
   root: fileURLToPath(root),
   css: { postcss: { plugins: [tailwind()] } },
   resolve: {
-    alias: Object.entries(tsconfig.compilerOptions.paths)
-      .sort(([a], [b]) => b.length - a.length)
-      .map(([key, [path]]) => ({
-        find: new RegExp(`^${key.replace(/\*/g, "(.*)")}$`),
-        replacement: fileURLToPath(new URL(path.replace(/\*/g, "$1"), root)),
-      })),
+    alias: [
+      {
+        find: /^next\/link$/,
+        replacement: fileURLToPath(
+          new URL("./scene-review-fixture/fixture-link.tsx", import.meta.url),
+        ),
+      },
+      ...Object.entries(tsconfig.compilerOptions.paths)
+        .sort(([a], [b]) => b.length - a.length)
+        .map(([key, [path]]) => ({
+          find: new RegExp(`^${key.replace(/\*/g, "(.*)")}$`),
+          replacement: fileURLToPath(new URL(path.replace(/\*/g, "$1"), root)),
+        })),
+    ],
   },
   server: { host: "127.0.0.1", port: 0, watch: null },
 });
