@@ -79,7 +79,7 @@ export function SceneContents({
   const normalPreview =
     canEdit &&
     !review &&
-    !activeTool &&
+    (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
     pending &&
     pending.presentation.objects !== sceneObjects.data?.data

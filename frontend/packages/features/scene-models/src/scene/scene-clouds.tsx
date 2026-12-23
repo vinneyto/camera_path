@@ -8,6 +8,7 @@ import { CloudSceneObject } from "@camera-path/feature-scene-models/scene/cloud-
 import type { PlacementPreview } from "@camera-path/feature-scene-models/scene/use-cloud-placement-interaction";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import type { SceneObject } from "@camera-path/types/api";
+import type { ThreeEvent } from "@react-three/fiber";
 
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
@@ -17,6 +18,7 @@ interface SceneCloudsProps {
   readOnly?: boolean;
   interactionDisabled?: boolean;
   canonicalGeometry?: (id: string) => boolean;
+  occludeCommentPlacement?: boolean;
   boundsSource?: object;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
@@ -57,6 +59,7 @@ export function SceneClouds({
   readOnly = false,
   interactionDisabled = false,
   canonicalGeometry,
+  occludeCommentPlacement = false,
   boundsSource,
   transformInteraction,
   transformEditable = false,
@@ -138,6 +141,17 @@ export function SceneClouds({
         hidden: false,
       });
   }
+  function blockCommentPlacement(event: ThreeEvent<PointerEvent>) {
+    const pointer = event.nativeEvent;
+    if (
+      !pointer.isPrimary ||
+      (pointer.type !== "pointermove" && pointer.button !== 0)
+    )
+      return;
+    event.stopPropagation();
+    const pointerOut = surfaceEvents.onPointerOut;
+    if (typeof pointerOut === "function") pointerOut(event);
+  }
   // Shared resources keep their owner. Different incoming resources load
   // hidden, then their exact keyed owners become visible at takeover.
   return entries
@@ -153,6 +167,16 @@ export function SceneClouds({
         !hidden &&
         !interactionDisabled &&
         (canonicalGeometry?.(cloud.id) ?? true);
+      // Register displayed noncanonical geometry in the same R3F hit order
+      // as saved surfaces. It may stop placement but must not emit a hit or
+      // become a target for other tools' raycasts.
+      const occludes =
+        !live &&
+        !preview &&
+        !interactionDisabled &&
+        interactive &&
+        shown &&
+        occludeCommentPlacement;
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -184,6 +208,20 @@ export function SceneClouds({
           resourceKey={key}
           retry={forIncoming?.retry}
           raycastable={live && shown && interactive}
+          commentPlacementOccluder={
+            occludes
+              ? {
+                  userData: { commentPlacementOccluder: true },
+                  onPointerDown: blockCommentPlacement,
+                  onPointerMove: surfaceEvents.onSurfacePointerMove
+                    ? blockCommentPlacement
+                    : undefined,
+                  onPointerUp: surfaceEvents.onSurfacePointerUp
+                    ? blockCommentPlacement
+                    : undefined,
+                }
+              : undefined
+          }
           onReady={
             preview
               ? undefined

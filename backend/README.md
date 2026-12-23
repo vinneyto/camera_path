@@ -113,8 +113,8 @@ private Library access and the distinction from the existing annotated screensho
 | Route | Body | Response |
 | --- | --- | --- |
 | `GET /{pin_id}/thread` | — | `200 {pin, messages}` in posting order |
-| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?, file_attachments?}` | `201 {pin, message}` |
-| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?, file_attachments?}` | `201 {pin, message}` |
+| `POST /thread` | `{position, text, client_message_id, scene_object_id?, attachments?, file_attachments?, linked_project_id?}` | `201 {pin, message}` |
+| `POST /{pin_id}/thread` | `{text, client_message_id, attachments?, file_attachments?, linked_project_id?}` | `201 {pin, message}` |
 | `PUT /{pin_id}/thread/workflow` | `{status: "not_in_progress"}`, `{status: "in_progress"}`, or `{status: "done", solution: string}` | `200` with the updated pin |
 | `PATCH /{pin_id}/thread/messages/{message_id}` | `{text}` | `200 {pin, message}` |
 | `DELETE /{pin_id}/thread/messages/{message_id}` | — | `204`; delete the pin to remove the first note |
@@ -123,6 +123,12 @@ private Library access and the distinction from the existing annotated screensho
 
 Every message has `{id, text, created_at, edited_at, is_solution, author_id, attachments, annotation}`.
 Messages with private originals also return `file_attachments`.
+`linked_project_id` adds one reference to another readable project without granting access to
+it or copying anything. The full message and its receipts return `linked_project: {project_id,
+name}` only while that project's metadata is readable. Its name is resolved on read; deleted
+targets and legacy messages omit the field. The public first-note projection is unchanged.
+Roll out the upgraded backend before exposing this composer option: older backends reject a
+submission containing `linked_project_id`, and older frontends ignore `linked_project`.
 `author_id` is the verified editor or key owner's stable user ID (`GET /api/v1/auth/session`
 returns `user_id`); it is `null` for unknown historical authors. Editing text does not change
 authorship. Timestamps are Unix milliseconds; the original time of a migrated first note is

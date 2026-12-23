@@ -8,14 +8,14 @@ import {
   useSceneReviewActive,
   useSceneReviewAvailable,
 } from "@camera-path/store";
-import type { CommentPin } from "@camera-path/types/api";
+import type { CommentPin, CommentProjectLink } from "@camera-path/types/api";
 import {
   MAX_COMMENT_TEXT_LENGTH,
   type DesktopCommentSelection,
 } from "@camera-path/types/editor-state";
 import { Button } from "@camera-path/ui-kit";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Camera, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   useEffectEvent,
   useLayoutEffect,
@@ -24,6 +24,8 @@ import {
   type FormEvent,
 } from "react";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
+import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
 import {
@@ -34,14 +36,19 @@ import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
+import { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
-import type { CommentSubmission } from "../comments/use-comment-submission";
+import type {
+  CommentLinkEdit,
+  CommentSubmission,
+} from "../comments/use-comment-submission";
 
 interface DesktopCommentThreadProps {
   selection: DesktopCommentSelection;
   pin: CommentPin | undefined;
   canEdit: boolean;
+  carriedDraft: boolean;
   submission: CommentSubmission<DesktopCommentSelection>;
   isSaveHandoff: () => boolean;
   panel: Omit<DesktopCommentPanelProps, "children" | "onEscape" | "dockLocked">;
@@ -52,6 +59,7 @@ export function DesktopCommentThread({
   selection,
   pin,
   canEdit,
+  carriedDraft,
   submission,
   isSaveHandoff,
   panel,
@@ -60,7 +68,8 @@ export function DesktopCommentThread({
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const { attempt, deletedPin, review: replyReview } = submission;
-  const annotation = useCommentAnnotation();
+  const draft = useCommentDraftRevision();
+  const annotation = useCommentAnnotation(draft.change);
   const review = useSceneReviewActive();
   const canReview = useSceneReviewAvailable();
   const annotating = Boolean(
@@ -70,6 +79,8 @@ export function DesktopCommentThread({
     selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
   );
   const [sendError, setSendError] = useState<string>();
+  const [projectLink, setProjectLink] = useState<CommentProjectLink>();
+  const attachmentTrigger = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
   const focusPending = useRef(true);
@@ -80,16 +91,55 @@ export function DesktopCommentThread({
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
   const reviewingThisPin = submission.isReviewTarget(selection);
-  const files = useCommentFileDraft(
+  if (
+    reviewingThisPin &&
+    replyReview?.unavailableLink &&
+    projectLink &&
+    projectLink.project_id === replyReview.submission.body.linked_project_id &&
+    projectLink.name !== "Unavailable project"
+  )
+    setProjectLink({ ...projectLink, name: "Unavailable project" });
+  const attachmentsLocked =
     !!review ||
-      disabled ||
-      submission.ownsAttempt(selection) ||
-      reviewingThisPin,
-    () => setSendError(undefined),
+    disabled ||
+    submission.ownsAttempt(selection) ||
+    reviewingThisPin;
+  const files = useCommentFileDraft(
+    attachmentsLocked,
+    () => {
+      draft.change();
+      setSendError(undefined);
+    },
+    attachmentTrigger,
   );
+  const hasDraft = Boolean(
+    message || projectLink || files.uploads || files.blocked || annotating,
+  );
+  useLayoutEffect(() => {
+    if (!canEdit) return;
+    return submission.registerComposer(
+      selection,
+      draft.isCurrent,
+      (version) => {
+        if (!draft.isCurrent(version))
+          return hasDraft || draft.hasUnrenderedEdits();
+        draft.change();
+        setMessage("");
+        annotation.cancel();
+        files.clear();
+        setProjectLink(undefined);
+        return false;
+      },
+    );
+  });
   const blocksSend =
     Boolean(attempt?.pending) ||
-    submission.blocks(selection, message.trim(), files.uploads);
+    submission.blocks(
+      selection,
+      message.trim(),
+      files.uploads,
+      projectLink?.project_id,
+    );
   const incompleteAnnotation =
     !attempt &&
     ((annotating && !annotation.frame) || Boolean(annotation.draft));
@@ -126,6 +176,7 @@ export function DesktopCommentThread({
   function changeMessage(value: string) {
     if (disabled) return;
     if (value.trim() !== message.trim()) setSendError(undefined);
+    draft.change();
     setMessage(value);
   }
 
@@ -145,21 +196,15 @@ export function DesktopCommentThread({
     annotation.setError(undefined);
     try {
       const attachment = attempt ? undefined : annotation.encode();
-      const hasAttachments =
-        attachment ||
-        attempt?.submission.body.annotation ||
-        files.uploads?.length;
       const result = await submission.submit(
         selection,
+        draft.version,
         message.trim(),
         attachment,
         files.uploads,
+        projectLink?.project_id,
       );
-      if (result === "saved" || (result === "deleted" && !hasAttachments)) {
-        setMessage("");
-        annotation.cancel();
-        files.clear();
-      } else if (result in COMMENT_SEND_ERRORS) {
+      if (result !== "project-unavailable" && result in COMMENT_SEND_ERRORS) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -189,41 +234,30 @@ export function DesktopCommentThread({
     inputRef.current?.focus({ preventScroll: true });
   }
 
-  function startAnnotation() {
-    void annotation.start();
+  function focusInput() {
     inputRef.current?.focus({ preventScroll: true });
   }
 
   async function retryOriginal() {
     if (!blocksSend) return send();
-    const sameThread = submission.ownsAttempt(selection);
     const result = await submission.retry();
-    if (result === "saved" && sameThread) {
-      if (attempt?.submission.body.annotation) annotation.cancel();
-      if (files.uploads === attempt?.submission.body.file_attachments)
-        files.clear();
-    } else if (result === "conflict")
-      setSendError(COMMENT_SEND_ERRORS.conflict);
+    if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
-  async function sendRecoveredComment() {
+  async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
-    const body = replyReview?.submission.body;
-    const result = await submission.sendReviewedComment(selection);
+    const result = await submission.sendReviewedComment(selection, repair);
     if (
-      result === "saved" &&
-      body &&
-      body.file_attachments === files.uploads &&
-      message.trim() === body.text
+      !repair &&
+      result &&
+      result !== "project-unavailable" &&
+      result in COMMENT_SEND_ERRORS
     ) {
-      setMessage("");
-      files.clear();
-      annotation.cancel();
-    } else if (result && result in COMMENT_SEND_ERRORS) {
       setSendError(
         COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
       );
     }
+    return result;
   }
 
   if (!canEdit) {
@@ -299,6 +333,7 @@ export function DesktopCommentThread({
           />
         )}
         <MessageComposer
+          splitControls
           inputRef={inputRef}
           message={message}
           onChange={changeMessage}
@@ -307,22 +342,27 @@ export function DesktopCommentThread({
           sendDisabled={
             !!review || blocksSend || incompleteAnnotation || files.blocked
           }
-          actions={[
-            {
-              id: "annotate",
-              label: "Screenshot",
-              icon: <Camera className="size-4" />,
-              onClick: startAnnotation,
-              disabled: Boolean(
-                review ||
-                attempt ||
-                reviewingThisPin ||
-                annotation.frame ||
-                annotation.capturing,
-              ),
-            },
-            files.action,
-            ...(!annotation.frame && annotating
+          inlineActions={
+            <CommentAttachmentMenu
+              triggerRef={attachmentTrigger}
+              locked={attachmentsLocked}
+              screenshotDisabled={Boolean(
+                attempt || annotation.frame || annotation.capturing,
+              )}
+              fileDisabled={files.pickerDisabled}
+              onScreenshot={() => void annotation.start()}
+              onScreenshotFocus={focusInput}
+              onFile={files.open}
+              project={projectLink}
+              onProject={(next) => {
+                draft.change();
+                setSendError(undefined);
+                setProjectLink(next);
+              }}
+            />
+          }
+          actions={
+            !annotation.frame && annotating
               ? [
                   {
                     id: "cancel-annotation",
@@ -331,8 +371,8 @@ export function DesktopCommentThread({
                     onClick: closeAnnotation,
                   },
                 ]
-              : []),
-          ]}
+              : []
+          }
           label="Comment message"
           placeholder={
             pinId ? "Reply to this pin…" : "Leave a note on this pin…"
@@ -342,6 +382,11 @@ export function DesktopCommentThread({
           maxLength={MAX_COMMENT_TEXT_LENGTH}
           content={
             <>
+              {carriedDraft && hasDraft && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Your unsent draft is now a reply to this pin.
+                </p>
+              )}
               {pinId === undefined && (
                 <p className="text-xs text-muted-foreground">
                   Your first message is public and visible to anyone who can
@@ -364,15 +409,29 @@ export function DesktopCommentThread({
                 </p>
               )}
               {files.content}
+              {projectLink && (
+                <CommentProjectDraft
+                  name={projectLink.name}
+                  locked={attachmentsLocked}
+                  onRemove={() => {
+                    draft.change();
+                    attachmentTrigger.current?.focus({ preventScroll: true });
+                    setSendError(undefined);
+                    setProjectLink(undefined);
+                  }}
+                />
+              )}
               {replyReview && (
                 <CommentSubmissionReview
                   review={replyReview}
-                  disabled={!!review || disabled}
+                  disabled={!!review || (pinId !== undefined && !thread)}
+                  pending={submitting}
                   onSend={
                     reviewingThisPin
                       ? () => void sendRecoveredComment()
                       : undefined
                   }
+                  onRepair={reviewingThisPin ? sendRecoveredComment : undefined}
                   onDiscard={submission.discardReview}
                 />
               )}

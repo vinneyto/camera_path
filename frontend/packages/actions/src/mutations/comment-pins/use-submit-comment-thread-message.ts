@@ -34,7 +34,11 @@ import { CommentDispatchBlockedError } from "./comment-dispatch-blocked-error";
 type Submission = (
   | { kind: "create"; body: CommentThreadCreate }
   | { kind: "append"; pinId: string; body: CommentThreadMessageCreate }
-) & { serializedBody?: string; reviewedSessionId?: string };
+) & {
+  serializedBody?: string;
+  reviewedSessionId?: string;
+  canonicalSessionBoundSend?: boolean;
+};
 
 export function useSubmitCommentThreadMessage() {
   const projectId = useProjectId();
@@ -71,11 +75,6 @@ export function useSubmitCommentThreadMessage() {
         submission.body.attachments?.length
           ? wireRevisions.current.get(submission)
           : undefined) ?? getProjectRevision(projectId);
-      if (expectedRevision === undefined) {
-        throw new ProjectRevisionUnavailableError(
-          "Project revision is unavailable; reload the project before editing.",
-        );
-      }
       const url =
         submission.kind === "create"
           ? getCreateCommentThreadUrl(projectId)
@@ -94,6 +93,11 @@ export function useSubmitCommentThreadMessage() {
           { cause },
         );
       }
+      if (expectedRevision === undefined) {
+        throw new ProjectRevisionUnavailableError(
+          "Project revision is unavailable; reload the project before editing.",
+        );
+      }
       if (!originalRevisions.current.has(submission)) {
         originalRevisions.current.set(submission, expectedRevision);
       }
@@ -104,7 +108,9 @@ export function useSubmitCommentThreadMessage() {
       try {
         const response =
           await orvalFetchWithReviewedRevision<createCommentThreadResponse>(
-            reviewed ? url + REVIEWED_COMMENT_SUFFIX : url,
+            reviewed && !submission.canonicalSessionBoundSend
+              ? url + REVIEWED_COMMENT_SUFFIX
+              : url,
             {
               method: "POST",
               headers: {

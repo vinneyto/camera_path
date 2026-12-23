@@ -8,6 +8,7 @@
 import type { CommentAnnotation } from './commentAnnotation';
 import type { CommentAttachment } from './commentAttachment';
 import type { CommentFileAttachment } from './commentFileAttachment';
+import type { CommentProjectLink } from './commentProjectLink';
 import type { CommentSceneView } from './commentSceneView';
 
 export interface CommentThreadMessage {
@@ -24,6 +25,8 @@ export interface CommentThreadMessage {
   file_attachments?: CommentFileAttachment[];
   id: string;
   is_solution: boolean;
+  /** The currently readable project reference, omitted if absent or unavailable. */
+  linked_project?: CommentProjectLink | null;
   /** Rendered viewpoint, independent of the optional frozen annotation. */
   scene_view?: CommentSceneView | null;
   text: string;

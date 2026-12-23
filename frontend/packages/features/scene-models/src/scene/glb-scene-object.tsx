@@ -23,6 +23,7 @@ export function GlbSceneObject({
   selectable = true,
   boundsSource,
   retry,
+  commentPlacementOccluder,
   onReady,
   onLoading,
   onError,
@@ -57,6 +58,7 @@ export function GlbSceneObject({
   return (
     <>
       <SceneObjectInteractor
+        {...commentPlacementOccluder}
         model={cloud}
         worldMatrix={worldMatrix}
         parentMatrix={parentMatrix}

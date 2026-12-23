@@ -2,6 +2,7 @@
 
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentThread } from "@camera-path/types/api";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { CommentImageLightbox } from "./comment-image-lightbox";
 import { CommentFileOriginal } from "./comment-file-original";
@@ -43,6 +44,7 @@ export function CommentHistory({
             // Vercel can roll out before the API starts sending attachments.
             attachments: [screenshot] = annotation ? [annotation] : [],
             file_attachments = [],
+            linked_project,
             author_kind,
             author_id,
           }) => (
@@ -90,6 +92,15 @@ export function CommentHistory({
                     />
                   ))}
                 </ul>
+              )}
+              {linked_project && (
+                <Link
+                  href={`/projects/${encodeURIComponent(linked_project.project_id)}`}
+                  prefetch={false}
+                  className="mt-1 inline-block wrap-anywhere text-xs font-medium underline underline-offset-2"
+                >
+                  {linked_project.name}
+                </Link>
               )}
             </li>
           ),

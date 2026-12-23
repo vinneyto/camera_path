@@ -305,6 +305,7 @@ export function SceneModels() {
             : undefined
         }
         canonicalGeometry={canonicalGeometry}
+        occludeCommentPlacement={canPickMobilePoint || canPickDesktopComment}
         transformInteraction={review || capture ? undefined : transform}
         transformEditable={
           canEdit &&

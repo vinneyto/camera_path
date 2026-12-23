@@ -24,4 +24,6 @@ export const COMMENT_SEND_ERRORS = {
   "too-large": `${COMMENT_REQUEST_TOO_LARGE} Your draft is still here.`,
   "invalid-files":
     "An attached file was rejected. Remove or replace it and send again. Your draft is still here.",
+  "project-unavailable":
+    "The linked project is unavailable. Remove or replace the link to send your draft.",
 } as const;

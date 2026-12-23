@@ -62,13 +62,15 @@ export function SceneGrid({
 
   function isPlacementFallback(event: ThreeEvent<PointerEvent>) {
     // Let a registered model surface emit its own point and instance ID, even
-    // when the grid is closer. Don't reorder R3F hits or raycast a second time.
+    // when the grid is closer. Preview occluders must also suppress fallback
+    // without becoming targets. Don't reorder or repeat the raycast.
     return (
       event.intersections[0]?.object === event.object &&
       !event.intersections.some(
         ({ eventObject }) =>
           eventObject !== event.eventObject &&
-          eventObject.userData.sceneSurfacePickable === true,
+          (eventObject.userData.sceneSurfacePickable === true ||
+            eventObject.userData.commentPlacementOccluder === true),
       )
     );
   }

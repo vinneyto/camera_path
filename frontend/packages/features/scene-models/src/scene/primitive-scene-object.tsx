@@ -17,6 +17,7 @@ export function PrimitiveSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  commentPlacementOccluder,
   onReady,
   onError,
   raycastable,
@@ -36,6 +37,7 @@ export function PrimitiveSceneObject({
   }, [bounds, worldMatrix, effectiveVisible, boundsSource]);
   return (
     <SceneObjectInteractor
+      {...commentPlacementOccluder}
       model={cloud}
       worldMatrix={worldMatrix}
       parentMatrix={parentMatrix}

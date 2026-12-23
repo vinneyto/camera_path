@@ -65,7 +65,16 @@ def test_area_upgrade_rolls_back_ddl_and_stamp_on_failure_and_can_retry(area_db)
             assert key["constrained_columns"] == ["project_id"]
             assert key["referred_table"] == "projects" and key["referred_columns"] == ["id"]
             assert key["options"]["ondelete"] == "CASCADE"
-            context = MigrationContext.configure(connection)
+            # Compare the table created by the pinned historical revision,
+            # not unrelated tables added to the current ORM by later migrations.
+            context = MigrationContext.configure(
+                connection,
+                opts={
+                    "include_object": lambda obj, name, kind, reflected, other: (
+                        name == TABLE if kind == "table" else obj.table.name == TABLE
+                    ),
+                },
+            )
             assert compare_metadata(context, Base.metadata) == []
     finally:
         engine.dispose()

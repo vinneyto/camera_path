@@ -32,7 +32,11 @@ it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
 This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
-Ordinary geometry tools and comment screenshots use the saved scene.
+Placing a comment keeps the pending preview visible. A visible saved surface
+can receive the comment; a preview-only or changed surface blocks placement,
+including on saved geometry hidden behind it. Other geometry tools and comment
+screenshots keep their existing saved-scene behavior.
+
 **Apply changes** in the thread saves only that pin's reviewed change and keeps
 the thread and files. Editors can activate it directly from either comparison
 side, without a confirmation dialog or a switch to After. It requires fresh
@@ -42,8 +46,9 @@ until the saved scene and its render assets can replace it. The held display
 is not another review or a way to edit the scene. If the result cannot be
 verified, **Retry refresh** only reads the result. If a saved asset fails to
 load after Apply, the editor refreshes its download once; **Retry assets**
-repeats only that read and load without applying the proposal again. The header trash button
-deletes the thread and its pending proposal, not any saved scene changes.
+repeats only that read and load without applying the proposal again. The header
+trash button deletes the thread and its pending proposal, not any saved scene
+changes.
 
 ## Comment annotations
 
@@ -103,6 +108,12 @@ exposing this composer to editors. Older APIs reject the new field; previous
 messages without originals remain readable. Original images use the authenticated,
 re-encoded thumbnail for inline previews, with a separate authorized download.
 PDFs are download-only.
+
+Editing a recovered comment never sends the ordinary composer draft. If recovery
+saves the first comment on the currently open placement, a newer unsent draft
+stays open as a reply on that exact saved pin, with its own attachments intact.
+It is private until you choose **Send comment**; closing the composer still
+discards it like any other unsent reply.
 
 For browser automation on the normal project viewport, see the typed
 [`window.editor` contract](docs/editor-window.md). The separate agent viewer

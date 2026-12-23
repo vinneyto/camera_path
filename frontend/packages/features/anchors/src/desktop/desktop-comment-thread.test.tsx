@@ -50,7 +50,7 @@ import { useLayoutEffect } from "react";
 import { PerspectiveCamera, Vector3 } from "three";
 import { readSceneFrameMetadata } from "@camera-path/scene-runtime/viewport/read-scene-frame-metadata";
 import { applyCameraViewOffset } from "@camera-path/feature-camera-view/lib/apply-camera-view-offset";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { MobilePointOverlay } from "../mobile/mobile-point-overlay";
 import { DesktopCommentOverlay } from "./desktop-comment-overlay";
 
@@ -69,6 +69,95 @@ vi.mock("@camera-path/scene-runtime/viewport/use-mobile-scene", () => ({
 const projectId = "thread-project";
 const root = `/api/v1/projects/${projectId}`;
 const pinsUrl = `${root}/comment-pins`;
+const linkedProjects = [
+  { id: projectId, name: "Current project" },
+  { id: "184a49c9-1547-4e31-bd6f-4ade6460e99d", name: "Reference one" },
+  { id: "d7e8ce39-47f0-47a3-8f25-d03783b0e98f", name: "Reference two" },
+];
+
+function chooseAttachment(name: string) {
+  const trigger = screen.getByRole("button", { name: "Add attachment" });
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+}
+
+it("opens one keyboard-accessible attachment menu without submitting the comment", async () => {
+  const scene = setup();
+  scene.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Attach file" })).toBeNull();
+  const trigger = screen.getByRole("button", { name: "Add attachment" });
+  const sendButton = screen.getByRole("button", { name: "Send comment" });
+  expect(trigger.parentElement?.classList.contains("mr-auto")).toBe(true);
+  expect(sendButton.classList.contains("rounded-full")).toBe(true);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  expect(menu.getAttribute("data-align")).toBe("start");
+  const items = [
+    ["Screenshot", "camera"],
+    ["Attach file", "paperclip"],
+    ["Link another project", "link-2"],
+  ].map(([name, icon]) => {
+    const item = within(menu).getByRole("menuitem", { name });
+    const leadingIcon = item.firstElementChild;
+    expect(leadingIcon?.getAttribute("aria-hidden")).toBe("true");
+    expect(leadingIcon?.querySelector(`svg.lucide-${icon}`)).toBeTruthy();
+    return item;
+  });
+  expect(within(menu).getAllByRole("menuitem")).toEqual(items);
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Link another project" }),
+  );
+  const picker = await screen.findByRole("dialog", {
+    name: "Link another project",
+  });
+  const first = await within(picker).findByRole("button", {
+    name: "Reference one",
+  });
+  expect(within(picker).queryByText("Current project")).toBeNull();
+  fireEvent.click(first);
+  expect(
+    screen
+      .getByText("Reference one")
+      .closest('[aria-label="Pending project link"]'),
+  ).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  chooseAttachment("Link another project");
+  const cancel = await screen.findByRole("button", { name: "Cancel" });
+  fireEvent.keyDown(cancel, { key: "Escape" });
+  expect(
+    screen.queryByRole("dialog", { name: "Link another project" }),
+  ).toBeNull();
+  expect(
+    within(
+      screen.getByRole("group", { name: "Pending project link" }),
+    ).getByText("Reference one"),
+  ).toBeTruthy();
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference two" }));
+  expect(screen.queryByText("Reference one")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Remove project link" }));
+  expect(
+    screen.queryByRole("group", { name: "Pending project link" }),
+  ).toBeNull();
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference two" }));
+  expect(scene.writes).toEqual([]);
+  type("See this project");
+  fireEvent.click(send());
+  const link = await screen.findByRole("link", { name: "Reference two" });
+  expect(link.getAttribute("href")).toBe(`/projects/${linkedProjects[2].id}`);
+  expect(scene.writes[0].body).toMatchObject({
+    text: "See this project",
+    linked_project_id: linkedProjects[2].id,
+  });
+  expect(scene.writes[0].body).not.toHaveProperty("linked_project");
+  expect(
+    screen.queryByRole("group", { name: "Pending project link" }),
+  ).toBeNull();
+});
 const pinA: CommentPin = {
   id: "pin-a",
   position: [1, 0, 0],
@@ -271,7 +360,9 @@ function setup({
     | "missing"
     | "too-large"
     | "session-unverified"
+    | "other-reference-conflict"
     | undefined;
+  const availableProjects = [...linkedProjects];
   const threads = new Map<string, CommentThread>([
     [
       pinA.id,
@@ -310,6 +401,7 @@ function setup({
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
       file_attachments?: CommentFileUpload[];
+      linked_project_id?: string;
       scene_view?: CommentSceneView;
     };
   }[] = [];
@@ -332,6 +424,7 @@ function setup({
     vi.fn(async (input: string, options: RequestInit) => {
       if (options.method === "GET") {
         reads.push(input);
+        if (input === "/api/v1/projects") return json(availableProjects);
         if (input === pinsUrl) {
           if (delayedPinRefresh) await delayedPinRefresh;
           return failPinRefresh
@@ -394,7 +487,7 @@ function setup({
         const headers = new Headers(options.headers);
         const sessionId = headers.get("X-Camera-Path-Comment-Session");
         const reviewed = input.endsWith("/reviewed-send");
-        expect(reviewed).toBe(sessionId !== null);
+        if (reviewed) expect(sessionId).not.toBeNull();
         const destination = input.replace(/\/reviewed-send$/, "");
         wireBodies.push(String(options.body));
         const body = JSON.parse(
@@ -403,14 +496,14 @@ function setup({
         writes.push({
           url: input,
           revision: headers.get("If-Match"),
-          ...(reviewed && sessionId && { sessionId }),
+          ...(sessionId && { sessionId }),
           body,
         });
         if (delayedWrite) await delayedWrite;
         const error = nextError;
         nextError = undefined;
         if (error === "session-unverified") {
-          expect(reviewed).toBe(true);
+          expect(sessionId).not.toBeNull();
           return json({ code: "reviewed_comment_session_unverified" }, 409);
         }
         if (error === "stale") {
@@ -443,15 +536,45 @@ function setup({
         }
         if (previous) {
           const { saved } = previous;
-          return threads.has(saved.pin.id)
-            ? json({ ...saved, pin: threads.get(saved.pin.id)!.pin }, 201)
-            : json({ code: "not_found", detail: "Comment pin not found" }, 404);
+          if (!threads.has(saved.pin.id))
+            return json(
+              { code: "not_found", detail: "Comment pin not found" },
+              404,
+            );
+          const current = threads.get(saved.pin.id)!;
+          return json(
+            {
+              pin: current.pin,
+              message: current.messages.find(
+                ({ id }) => id === saved.message.id,
+              ),
+            },
+            201,
+          );
         }
-        const saved = {
+        const linked = availableProjects.find(
+          ({ id }) => id === body.linked_project_id,
+        );
+        if (error === "other-reference-conflict")
+          return json(
+            { code: "reference_conflict", detail: "Another conflict" },
+            409,
+          );
+        if (body.linked_project_id && !linked)
+          return json(
+            {
+              code: "reference_conflict",
+              detail: "Linked project is unavailable",
+            },
+            409,
+          );
+        const saved: CommentThreadMessage = {
           ...message(`msg-${writes.length}`, body.text),
           author_id: identity.userId,
         };
         if (body.scene_view) saved.scene_view = body.scene_view;
+        if (linked)
+          saved.linked_project = { project_id: linked.id, name: linked.name };
         if (body.file_attachments) {
           saved.file_attachments = body.file_attachments.map((file, i) => ({
             filename: file.filename,
@@ -622,6 +745,21 @@ function setup({
     open(id: string) {
       act(() => actions.selectSceneTarget({ target: { kind: "comment", id } }));
     },
+    openMobile(id: string) {
+      act(() => actions.selectMobilePoint({ kind: "comment", id }));
+    },
+    closeAndReturnToSameSelection(mobile: boolean) {
+      const state = store.getState();
+      if (mobile) {
+        const selected = state.mobilePointSelection!;
+        actions.closeMobilePoint(selected);
+        actions.selectMobilePoint(selected);
+      } else {
+        const selected = readDesktopCommentSelection(state)!;
+        actions.closeDesktopComment(selected);
+        actions.selectDesktopComment(selected);
+      }
+    },
     connectSceneReview() {
       act(() => actions.connectSceneReview(projectId, () => null));
     },
@@ -692,6 +830,15 @@ function setup({
     fail(error: NonNullable<typeof nextError>) {
       nextError = error;
     },
+    removeFirstReference() {
+      availableProjects.splice(1, 1);
+      for (const thread of threads.values()) {
+        for (const entry of thread.messages) {
+          if (entry.linked_project?.project_id === linkedProjects[1].id)
+            delete entry.linked_project;
+        }
+      }
+    },
     deletePin(id: string) {
       expect(threads.delete(id)).toBe(true);
       act(() => TestEventSource.current.revision(++revision));
@@ -729,7 +876,9 @@ function setup({
 }
 
 const field = () =>
-  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Comment message" });
+  screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: identity.mobile ? "Comment text" : "Comment message",
+  });
 const send = () =>
   screen.getByRole<HTMLButtonElement>("button", { name: "Send comment" });
 function type(text: string) {
@@ -843,7 +992,7 @@ async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
       },
     });
     await screen.findByRole("button", { name: "Remove original.pdf" });
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -1065,6 +1214,369 @@ it("keeps a recovered reply after a missing or rejected binding without an autom
   expect(test.threads.get(pinA.id)?.messages).toHaveLength(2);
 });
 
+it.each(["exact retry", "reviewed resend"] as const)(
+  "repairs the original draft after a definitive link rejection on %s",
+  async (path) => {
+    const screenshot = path === "reviewed resend";
+    if (screenshot) onTestFinished(mockScreenshot());
+    const test = setup({ observeProject: true, capture: screenshot });
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("Keep this text and PDF");
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [
+          new File(["original bytes"], "original.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+    await screen.findByRole("button", { name: "Remove original.pdf" });
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    if (screenshot) {
+      chooseAttachment("Screenshot");
+      await screen.findByLabelText("Annotation canvas");
+    }
+    test.fail("unsent");
+    fireEvent.click(send());
+    const retry = () =>
+      screen.getByRole("button", { name: "Retry original comment" });
+    await screen.findByRole("button", { name: "Retry original comment" });
+    if (path === "reviewed resend") {
+      test.replyFromAnotherEditor(pinB.id, "New revision");
+      fireEvent.click(retry());
+      await screen.findByRole("button", { name: "Send recovered reply" });
+    }
+    fireEvent.click(closeComment());
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    type("A newer draft in the same composer");
+    test.removeFirstReference();
+    if (path === "exact retry") {
+      test.fail("other-reference-conflict");
+      const currentRetry = retry();
+      fireEvent.click(currentRetry);
+      await waitFor(() => expect(retry()).not.toBe(currentRetry));
+      expect(
+        screen.queryByRole("button", { name: "Edit recovered reply" }),
+      ).toBeNull();
+      expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+      fireEvent.click(retry());
+      await waitFor(() => expect(test.wireBodies[2]).toBe(test.wireBodies[0]));
+    } else {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send recovered reply" }),
+      );
+    }
+    await screen.findByRole("button", { name: "Edit recovered reply" });
+    expect(test.writes).toHaveLength(3);
+    expect(test.threads.get(pinA.id)?.messages).toHaveLength(2);
+    expect(field().value).toBe("A newer draft in the same composer");
+    test.open(pinB.id);
+    expect(
+      screen.queryByRole("button", { name: "Edit recovered reply" }),
+    ).toBeNull();
+    fireEvent.click(closeComment());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reopen original comment" }),
+    );
+    await screen.findByText("Editor reply A");
+    type("Keep this newer text too");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit recovered reply" }),
+    );
+    const repair = screen.getByRole("dialog", { name: "Edit recovered reply" });
+    expect(within(repair).getByRole<HTMLTextAreaElement>("textbox").value).toBe(
+      "Keep this text and PDF",
+    );
+    expect(within(repair).getByText("original.pdf")).toBeTruthy();
+    expect(
+      Boolean(
+        within(repair).queryByRole("img", {
+          name: "Recovered annotated screenshot",
+        }),
+      ),
+    ).toBe(screenshot);
+    expect(within(repair).queryByText("Reference one")).toBeNull();
+    const repairSend = within(repair).getByRole<HTMLButtonElement>("button", {
+      name: "Send comment",
+    });
+    expect(repairSend.disabled).toBe(true);
+    if (path === "exact retry") {
+      fireEvent.click(
+        within(repair).getByRole("button", { name: "Remove project link" }),
+      );
+    } else {
+      fireEvent.click(
+        within(repair).getByRole("button", { name: "Replace project link" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Reference two" }),
+      );
+    }
+    expect(test.writes).toHaveLength(3);
+    act(() => test.sessionFor(identity.userId, undefined, ""));
+    fireEvent.click(repairSend);
+    await within(repair).findByText(/Could not verify the editor session/);
+    expect(test.writes).toHaveLength(3);
+    act(() => test.sessionFor(identity.userId));
+    fireEvent.click(repairSend);
+    await screen.findByRole("link", { name: "Download original.pdf" });
+    expect(field().value).toBe("Keep this newer text too");
+    expect(test.writes).toHaveLength(4);
+    const [original, , rejected, fresh] = test.writes;
+    expect(fresh).toEqual({
+      url: original.url,
+      revision: path === "exact retry" ? '"4"' : '"5"',
+      sessionId: test.sessionId,
+      body: {
+        ...original.body,
+        client_message_id: expect.any(String),
+        linked_project_id:
+          path === "exact retry" ? undefined : linkedProjects[2].id,
+      },
+    });
+    expect(fresh.body.client_message_id).not.toBe(
+      original.body.client_message_id,
+    );
+    expect(fresh.body.client_message_id).not.toBe(
+      rejected.body.client_message_id,
+    );
+    expect(test.threads.get(pinA.id)?.messages.map(({ text }) => text)).toEqual(
+      [pinA.text, "Editor reply A", "Keep this text and PDF"],
+    );
+  },
+);
+
+it.each([
+  { mobile: false, initial: true, reviewed: false },
+  { mobile: false, initial: true, reviewed: true },
+  { mobile: true, initial: true, reviewed: false },
+  { mobile: true, initial: true, reviewed: true },
+  { mobile: false, initial: false, reviewed: false },
+  { mobile: true, initial: false, reviewed: false },
+])(
+  "preserves the independent ordinary draft on repair: %j",
+  async ({ mobile, initial, reviewed }) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    const open = () => {
+      if (initial) test.create();
+      else if (mobile) test.openMobile(pinA.id);
+      else test.open(pinA.id);
+    };
+    const close = () =>
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: mobile ? /^Close$/ : /^Close comment$/,
+        }),
+      );
+    const label = initial ? "comment draft" : "reply";
+    const edit = { name: `Edit recovered ${label}` };
+    const attach = async (filename: string) => {
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [new File([filename], filename, { type: "application/pdf" })],
+        },
+      });
+      await screen.findByRole("button", { name: `Remove ${filename}` });
+    };
+    open();
+    if (!initial) await screen.findByText("Editor reply A");
+    type("Identical ordinary text");
+    // The reviewed resend path needs an immutable file request. The reply
+    // regression intentionally has no files so value comparison falsely matches.
+    if (reviewed) await attach("original.pdf");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    test.fail("unsent");
+    fireEvent.click(send());
+    const retry = { name: "Retry original comment" };
+    await screen.findByRole("button", retry);
+    if (!reviewed) test.removeFirstReference();
+    else test.replyFromAnotherEditor(pinB.id, "New revision");
+    fireEvent.click(screen.getByRole("button", retry));
+    if (reviewed)
+      await screen.findByRole("button", { name: "Send recovered comment" });
+    else await screen.findByRole("button", edit);
+    if (initial && !reviewed) {
+      close();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reopen original draft" }),
+      );
+    }
+    // Change away and back to the same wire text. The ordinary draft is not
+    // the rejected draft anymore, even with the same link and equal text.
+    const ordinary =
+      mobile || initial
+        ? " Identical ordinary text "
+        : "Identical ordinary text";
+    type("A newer draft");
+    type(ordinary);
+    if (reviewed) {
+      test.removeFirstReference();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Send recovered comment" }),
+      );
+    }
+    fireEvent.click(await screen.findByRole("button", edit));
+    const dialog = () => within(screen.getByRole("dialog", edit));
+    fireEvent.click(dialog().getByRole("button", { name: "Close dialog" }));
+    expect(field().value).toBe(ordinary);
+    const before = test.writes.length;
+    const ordinaryInput = field();
+    fireEvent.click(screen.getByRole("button", edit));
+    fireEvent.change(dialog().getByRole("textbox"), {
+      target: { value: "Repaired only" },
+    });
+    fireEvent.click(
+      dialog().getByRole("button", { name: "Remove project link" }),
+    );
+    expect(test.writes).toHaveLength(before);
+    const release = test.holdReceipt();
+    fireEvent.click(dialog().getByRole("button", { name: "Send comment" }));
+    await waitFor(() => expect(test.writes).toHaveLength(before + 1));
+    if (mobile && initial)
+      fireEvent.change(ordinaryInput, {
+        target: { value: " A newer edit while repair is pending " },
+      });
+    await release();
+    await waitFor(() => expect(screen.queryByRole("dialog", edit)).toBeNull());
+    const id = initial ? "new-pin" : pinA.id;
+    const reply = test.threads.get(id)?.messages.at(-1);
+    expect(reply?.text).toBe("Repaired only");
+    expect(reply?.linked_project).toBeUndefined();
+    expect(reply?.file_attachments?.[0]?.filename).toBe(
+      reviewed ? "original.pdf" : undefined,
+    );
+    const newer =
+      mobile && initial ? " A newer edit while repair is pending " : ordinary;
+    expect(field().value).toBe(newer);
+    expect(test.writes).toHaveLength(before + 1);
+    if (!initial || reviewed) {
+      const pending = screen.getByRole("group", {
+        name: "Pending project link",
+      });
+      expect(within(pending).getByText("Unavailable project")).toBeTruthy();
+      fireEvent.click(
+        within(pending).getByRole("button", { name: "Remove project link" }),
+      );
+    }
+    if (initial) {
+      expect(
+        screen.getByText("Your unsent draft is now a reply to this pin."),
+      ).toBeTruthy();
+    }
+    if (reviewed) {
+      expect(
+        screen.getByRole("button", { name: "Remove original.pdf" }),
+      ).toBeTruthy();
+    }
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() => expect(field().value).toBe(""));
+    expect(test.writes.at(-1)).toMatchObject({
+      url: `${pinsUrl}/${id}/thread`,
+      body: {
+        text: newer.trim(),
+        ...(reviewed && {
+          file_attachments: test.writes[0].body.file_attachments,
+        }),
+      },
+    });
+    expect(test.writes).toHaveLength(before + 2);
+  },
+);
+
+it.each([false, true])(
+  "keeps an edited placement unsent until the next explicit Send (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    test.create();
+    type("Unsent placement");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference two" }),
+    );
+    const release = test.holdDispatch();
+    act(() => {
+      const picker = screen.getByLabelText("Choose comment files");
+      fireEvent.click(send());
+      expect((picker as HTMLInputElement).disabled).toBe(false);
+      fireEvent.change(picker, {
+        target: {
+          files: [
+            new File(["new bytes"], "newer.pdf", { type: "application/pdf" }),
+          ],
+        },
+      });
+    });
+    await screen.findByRole("button", { name: "Remove newer.pdf" });
+    await release();
+    expect(test.writes).toHaveLength(0);
+    expect(test.threads.has("new-pin")).toBe(false);
+    expect(field().value).toBe("Unsent placement");
+    expect(
+      screen.getByRole("button", { name: "Remove newer.pdf" }),
+    ).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("group", { name: "Pending project link" }),
+      ).getByText("Reference two"),
+    ).toBeTruthy();
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(test.threads.get("new-pin")?.messages).toHaveLength(1),
+    );
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0]).toMatchObject({
+      url: `${pinsUrl}/thread`,
+      body: {
+        text: "Unsent placement",
+        position: [3, 4, 5],
+        scene_object_id: "instance-a",
+        file_attachments: [{ filename: "newer.pdf" }],
+        linked_project_id: linkedProjects[2].id,
+      },
+    });
+  },
+);
+
+it("keeps exact receipt recovery when the original linked reply committed before losing its response", async () => {
+  const test = setup({ observeProject: true });
+  test.open(pinA.id);
+  await screen.findByText("Editor reply A");
+  type("Already committed");
+  chooseAttachment("Link another project");
+  fireEvent.click(await screen.findByRole("button", { name: "Reference one" }));
+  test.fail("network");
+  fireEvent.click(send());
+  const retryName = { name: "Retry original comment" };
+  await screen.findByRole("button", retryName);
+  fireEvent.click(closeComment());
+  test.removeFirstReference();
+  test.open(pinA.id);
+  fireEvent.click(screen.getByRole("button", retryName));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", retryName)).toBeNull(),
+  );
+  expect(screen.queryByRole("region", { name: "Recovered reply" })).toBeNull();
+  expect(test.wireBodies).toEqual([test.wireBodies[0], test.wireBodies[0]]);
+  const replies = test.threads
+    .get(pinA.id)
+    ?.messages.filter(({ text }) => text === "Already committed");
+  expect(replies).toHaveLength(1);
+  expect(replies?.[0].linked_project).toBeUndefined();
+});
+
 function mockScreenshot() {
   const noop = () => undefined;
   const context = vi
@@ -1136,7 +1648,7 @@ it.each([
       });
       await screen.findByRole("button", { name: "Remove plan.pdf" });
       if (screenshot) {
-        fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+        chooseAttachment("Screenshot");
         await screen.findByLabelText("Annotation canvas");
       }
       test.fail("unsent");
@@ -2150,15 +2662,16 @@ it("keeps a pending first submission recoverable across pin switches and closing
   test.create();
   type("Original note");
   test.fail("network");
+  const release = test.delayWrite();
   fireEvent.click(send());
+  await waitFor(() => expect(test.writes).toHaveLength(1));
   test.open(pinB.id);
   await screen.findByText("Editor reply B");
   type("New pin B reply");
   expect(send().disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close comment" }));
-  expect(
-    screen.getByRole("button", { name: "Retry original comment" }),
-  ).toBeTruthy();
+  await release();
+  await screen.findByRole("button", { name: "Retry original comment" });
   test.create();
   type("Different pin draft");
   expect(send().disabled).toBe(true);
@@ -2284,6 +2797,197 @@ it("refreshes a stale thread without resubmitting; an edited draft uses a new ID
   );
 });
 
+it.each([
+  { mobile: false, change: "attachment" },
+  { mobile: true, change: "attachment" },
+  { mobile: false, change: "same selection returned" },
+  { mobile: true, change: "same selection returned" },
+] as const)(
+  "retires a queued ordinary Send after a same-turn $change (mobile=$mobile)",
+  async ({ mobile, change }) => {
+    identity.mobile = mobile;
+    const test = setup();
+    (mobile ? test.openMobile : test.open)(pinA.id);
+    await screen.findByText("Editor reply A");
+    const text = "Only the next explicit send is authorized";
+    type(text);
+    const originalField = field();
+    const file = screen.getByLabelText("Choose comment files");
+    const release = test.holdDispatch();
+    act(() => {
+      fireEvent.click(send());
+      if (change === "attachment") {
+        // The text and selection are unchanged. The file picker can report
+        // a selection in the same turn before the pending render locks it.
+        expect((file as HTMLInputElement).disabled).toBe(false);
+        fireEvent.change(file, {
+          target: {
+            files: [new File(["new"], "new.pdf", { type: "application/pdf" })],
+          },
+        });
+      } else {
+        test.closeAndReturnToSameSelection(mobile);
+      }
+    });
+    expect(field()).toBe(originalField);
+    expect(field().value).toBe(text);
+    expect(test.writes).toEqual([]);
+    await release();
+    expect(test.writes).toEqual([]);
+    expect(
+      test.client.getMutationCache().getAll().at(-1)?.state.error,
+    ).toBeInstanceOf(CommentDispatchBlockedError);
+    expect(
+      screen.queryByRole("button", { name: "Retry original comment" }),
+    ).toBeNull();
+    if (change === "attachment")
+      await screen.findByRole("button", { name: "Remove new.pdf" });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    await screen.findByText(text);
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0].body.file_attachments).toEqual(
+      change === "attachment"
+        ? [{ filename: "new.pdf", content_base64: "bmV3" }]
+        : undefined,
+    );
+  },
+);
+
+it.each([
+  { mobile: false, draft: "same mount" },
+  { mobile: false, draft: "reopened" },
+  { mobile: true, draft: "reopened" },
+  { mobile: true, draft: "edited while pending" },
+  { mobile: false, draft: "switched while pending" },
+] as const)(
+  "completes only the explicitly resubmitted linked draft ($draft, mobile=$mobile)",
+  async ({ mobile, draft }) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    const open = mobile ? test.openMobile : test.open;
+    const text = "Resubmit this linked reply";
+    async function enterReply(message: string, reference: string) {
+      await waitFor(() => expect(field().disabled).toBe(false));
+      type(message);
+      chooseAttachment("Link another project");
+      fireEvent.click(await screen.findByRole("button", { name: reference }));
+    }
+
+    open(pinA.id);
+    await screen.findByText("Editor reply A");
+    await enterReply(text, "Reference one");
+    test.fail("stale");
+    fireEvent.click(send());
+    await screen.findByText(/review the latest data/i);
+    expect(test.writes).toHaveLength(1);
+    expect(test.threads.get(pinA.id)?.messages).toHaveLength(3);
+
+    if (draft !== "same mount") {
+      const originalField = field();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: mobile ? /^Close$/ : /^Close comment$/,
+        }),
+      );
+      open(pinA.id);
+      expect(field()).not.toBe(originalField);
+      expect(field().value).toBe("");
+      await enterReply(text, "Reference one");
+    }
+    expect(test.writes).toHaveLength(1);
+    const release = test.holdReceipt();
+    fireEvent.click(send());
+    await waitFor(() => expect(test.writes).toHaveLength(2));
+    expect(test.writes.map(({ revision }) => revision)).toEqual(['"4"', '"5"']);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+    expect(test.writes[1].url).toBe(`${pinsUrl}/${pinA.id}/thread`);
+
+    let remaining = "";
+    let pendingLink: string | undefined;
+    if (draft === "edited while pending") {
+      remaining = ` ${text} `;
+      pendingLink = "Reference one";
+      type(remaining);
+    }
+    if (draft === "switched while pending") {
+      remaining = "An independent reply";
+      pendingLink = "Reference two";
+      open(pinB.id);
+      await screen.findByText("Editor reply B");
+      await enterReply(remaining, pendingLink);
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [
+            new File(["new bytes"], "newer.pdf", { type: "application/pdf" }),
+          ],
+        },
+      });
+      await screen.findByRole("button", { name: "Remove newer.pdf" });
+    }
+    await release();
+    await waitFor(() => expect(send().disabled).toBe(!remaining));
+    expect(field().value).toBe(remaining);
+    const link = screen.queryByRole("group", { name: "Pending project link" });
+    if (pendingLink) expect(within(link!).getByText(pendingLink)).toBeTruthy();
+    else {
+      expect(link).toBeNull();
+      fireEvent.click(send());
+    }
+    if (draft === "switched while pending")
+      expect(
+        screen.getByRole("button", { name: "Remove newer.pdf" }),
+      ).toBeTruthy();
+    expect(test.threads.get(pinB.id)?.messages).toHaveLength(2);
+    expect(
+      test.threads
+        .get(pinA.id)
+        ?.messages.filter((entry) => entry.text === text),
+    ).toEqual([
+      expect.objectContaining({
+        linked_project: expect.objectContaining({
+          project_id: linkedProjects[1].id,
+        }),
+      }),
+    ]);
+    expect(test.writes).toHaveLength(2);
+  },
+);
+
+it.each([false, true])(
+  "keeps the same placement and request when explicitly resubmitting a stale first comment (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true });
+    test.create();
+    type("Resubmit this first comment");
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    test.fail("stale");
+    fireEvent.click(send());
+    await screen.findByText(/review the latest data/i);
+    expect(test.writes).toHaveLength(1);
+    expect(test.threads.has("new-pin")).toBe(false);
+    test.moveCamera(9);
+    fireEvent.click(send());
+    if (mobile)
+      await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    else await waitFor(() => expect(field().value).toBe(""));
+    expect(
+      screen.queryByRole("group", { name: "Pending project link" }),
+    ).toBeNull();
+    expect(test.writes.map(({ revision }) => revision)).toEqual(['"4"', '"5"']);
+    expect(test.wireBodies[1]).toBe(test.wireBodies[0]);
+    expect(test.writes[1]).toMatchObject({
+      url: `${pinsUrl}/thread`,
+      body: { position: [3, 4, 5], scene_object_id: "instance-a" },
+    });
+    expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  },
+);
+
 it("switches independent histories and drafts and never displays cached editor replies to a viewer", async () => {
   const test = setup();
   test.open(pinA.id);
@@ -2338,7 +3042,7 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
   stubScreenshotRaster();
   const test = setup({ capture: true });
   test.create();
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByLabelText("Annotation canvas");
   type("  ");
   expect(send().disabled).toBe(true);
@@ -2365,7 +3069,7 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   const test = setup({ capture: true });
   test.create();
   type("Screenshot with drawing");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   const canvas =
     await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
@@ -2455,7 +3159,7 @@ it("keeps comment text when closing a captured frame and sends nothing", async (
   const test = setup({ capture: true });
   test.create();
   type("Draft stays open");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByLabelText("Annotation canvas");
   expect(send().disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
@@ -2469,7 +3173,7 @@ it("blocks a text-only fallback when the viewport cannot supply a frame", async 
   const test = setup();
   test.create();
   type("Draft with failed capture");
-  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+  chooseAttachment("Screenshot");
   await screen.findByRole("alert");
   expect(send().disabled).toBe(true);
   fireEvent.submit(send().form!);
@@ -2512,7 +3216,7 @@ it.each(["network", "stale"] as const)(
     test.open(pinA.id);
     await screen.findByText("Editor reply A");
     type("Annotated reply");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -2561,7 +3265,7 @@ it.each(["network", "stale"] as const)(
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
     test.readOnly();
     expect(screen.queryByRole("img", { name: "Scene annotation" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add attachment" })).toBeNull();
   },
 );
 
@@ -2586,7 +3290,7 @@ it.each(["draft", "thread"] as const)(
       await screen.findByText("Editor reply A");
     }
     type("Unsaved annotation");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     const canvas = await screen.findByLabelText("Annotation canvas");
     const layer = canvas.closest("[data-scene-annotation]")!;
     const edge = layer.querySelector("[data-annotation-edge]")!;
@@ -2617,7 +3321,7 @@ it.each(["saved", "draft"] as const)(
     }
     const selected = test.store.getState().sceneInteraction.selectedTarget;
     type("Keep this draft on the first Escape");
-    fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+    chooseAttachment("Screenshot");
     await screen.findByLabelText("Annotation canvas");
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
@@ -2703,7 +3407,6 @@ it.each([false, true])(
     const gate = Promise.withResolvers<void>();
     const capturedX = 581;
     const rightDockLeft = 438;
-    const originalRect = HTMLElement.prototype.getBoundingClientRect;
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockImplementation(function (this: HTMLElement) {
@@ -2711,7 +3414,7 @@ it.each([false, true])(
           return new DOMRect(12, 12, 350, 560);
         if (this.dataset.commentPanelSide === "right")
           return new DOMRect(rightDockLeft, 12, 350, 560);
-        return originalRect.call(this);
+        return new DOMRect();
       });
     try {
       const test = setup({
@@ -2732,7 +3435,7 @@ it.each([false, true])(
       expect(capturedX).toBeGreaterThan(rightDockLeft + 16);
       expect(capturedX).toBeGreaterThan(362 + 16);
       type("Draft drawing");
-      fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+      chooseAttachment("Screenshot");
       await screen.findByText("Capturing scene…");
       expect(moveRight.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(moveRight);
