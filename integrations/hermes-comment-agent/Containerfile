@@ -1,0 +1,4 @@
+FROM docker.io/library/node:22-bookworm-slim
+RUN npm install --prefix /opt/sculta --ignore-scripts --no-audit --no-fund --save-exact sculta-3d@0.4.6
+WORKDIR /input
+ENTRYPOINT ["/bin/sh", "-ec", "/opt/sculta/node_modules/.bin/sculta eval --strict --scene --out /tmp/model.glb /input/program.sculta >&2; exec /bin/cat /tmp/model.glb"]
