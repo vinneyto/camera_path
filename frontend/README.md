@@ -34,8 +34,9 @@ This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
 Ordinary geometry tools and comment screenshots use the saved scene. **Apply**
 in the thread saves only that pin's reviewed change and keeps the thread and
-files. It requires fresh matching scene/proposal revisions and a rendered After
-with ready assets. If its result cannot be verified, **Retry refresh** only
+files. It requires fresh matching scene/proposal revisions and a compatible
+proposal, not an After frame. Either comparison side can open the same
+confirmation. If its result cannot be verified, **Retry refresh** only
 reads the result. The header trash button deletes the thread and its pending
 proposal, not any saved scene changes.
 

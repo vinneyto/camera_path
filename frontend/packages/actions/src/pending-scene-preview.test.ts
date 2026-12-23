@@ -154,3 +154,87 @@ it("composes before selection, compares just the selected proposal, and rejects 
   viewport.disconnect();
   authority();
 });
+
+it("applies only the exact current Before proposal without acknowledging any After frame", async () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor",
+    username: "editor",
+  });
+  const disconnect = actions.connectSceneReviewAuthority("p", client);
+  let base = { objects: [], etag: '"7"' };
+  const viewport = actions.connectSceneReview("p", () => base);
+  try {
+    const access = actions.getSceneReviewEditor("p")!;
+    const selection = { kind: "comment", id: "a" } as const;
+    const other = { kind: "comment", id: "b" } as const;
+    const drafts = [
+      proposal(selection.id),
+      proposal(other.id, "b30c7871-dab0-480d-ab15-e462a2f9f3c7"),
+    ];
+    const publish = () =>
+      actions.providePendingScenePreview(
+        base,
+        { scene_revision: 7, proposals: drafts, protected_object_ids: [] },
+        new Map(),
+        access,
+      );
+    const preview = () => store.getState().pendingScenePreview!;
+    actions.selectMobilePoint(selection);
+    expect(publish()).toBe(true);
+    actions.setPendingScenePreviewSide(selection, "before");
+    const retired = preview().presentation;
+    expect(publish()).toBe(true);
+    const { presentation, before, rendered } = preview();
+    expect(before).toBe(selection);
+    expect(rendered).toBe(false);
+    expect(presentation.objects.map(({ name }) => name)).toEqual(["b"]);
+    expect(actions.getPendingReviewedPair(retired, selection)).toBeNull();
+    expect(actions.getPendingReviewedPair(presentation, other)).toBeNull();
+    expect(
+      actions.getPendingReviewedPair(presentation, { ...selection }),
+    ).toBeNull();
+    const pair = actions.getPendingReviewedPair(presentation, selection);
+    expect(pair).toMatchObject({ pinId: "a", etag: '"7"', revision: 1 });
+    expect(pair?.objects.map(({ name }) => name)).toEqual(["a"]);
+
+    const response = Promise.withResolvers<never>();
+    const send = vi.fn(() => response.promise);
+    const refresh = vi.fn();
+    const dispatch = (stamp = presentation, target = selection) =>
+      actions.dispatchPendingSceneApply(stamp, target, send, refresh, access);
+    await dispatch(retired);
+    await dispatch(presentation, { ...selection });
+    expect(send).not.toHaveBeenCalled();
+    const pending = dispatch();
+    await dispatch();
+    expect(send).toHaveBeenCalledExactlyOnceWith(pair);
+    expect(preview().before).toBe(selection);
+    expect(preview().presentation).toBe(presentation);
+    expect(preview().rendered).toBe(false);
+    response.reject(new ApiError("Rejected by the server", 409));
+    await pending;
+    expect(refresh).not.toHaveBeenCalled();
+    expect(actions.getPendingReviewedPair(presentation, selection)).toBeNull();
+    expect(
+      actions.getPendingReviewedPair(preview().presentation, selection),
+    ).toBeNull();
+
+    actions.selectMobilePoint(other);
+    base = { ...base, etag: '"8"' };
+    expect(
+      actions.getPendingReviewedPair(preview().presentation, other),
+    ).toBeNull();
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: "different-editor",
+      username: "different-editor",
+    });
+    await dispatch();
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    viewport.disconnect();
+    disconnect();
+  }
+});

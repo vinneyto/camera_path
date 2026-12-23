@@ -50,6 +50,10 @@ function FrameProbe() {
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const { orbitTarget } = useSceneServices();
   useLayoutEffect(() => {
+    let acknowledgedAfter = !!store.getState().pendingScenePreview?.rendered;
+    const unsubscribe = store.subscribe((state) => {
+      acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
+    });
     const read = () => {
       let x: number | undefined;
       let meshReady = false;
@@ -77,6 +81,7 @@ function FrameProbe() {
         target: orbitTarget,
         viewMatrix: frameCapture.readView()?.view_matrix,
         meshReady,
+        acknowledgedAfter,
         revision: getProjectRevision(projectId),
       };
     };
@@ -85,6 +90,7 @@ function FrameProbe() {
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
+    return unsubscribe;
   }, [scene, camera, orbitTarget, backend, frameCapture, selectObject, store]);
   return null;
 }
