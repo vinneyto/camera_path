@@ -7284,6 +7284,7 @@
         "packages/features/anchors/src/comments/comment-project-picker.tsx",
         "packages/features/anchors/src/comments/comment-recovery.tsx",
         "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
+        "packages/features/anchors/src/comments/comment-screenshot-button.tsx",
         "packages/features/anchors/src/comments/comment-submission-review.tsx",
         "packages/features/anchors/src/comments/read-comment-file.ts",
         "packages/features/anchors/src/comments/use-browser-comment-submit.ts",
@@ -8110,7 +8111,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 183,
+              "line": 184,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -8122,7 +8123,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-comment-composer.tsx",
-              "line": 113,
+              "line": 114,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -8328,7 +8329,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 69,
+              "line": 70,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },
@@ -8793,7 +8794,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 73,
+              "line": 74,
               "column": 18,
               "expression": "useSceneReviewActive()"
             },
@@ -8818,7 +8819,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 74,
+              "line": 75,
               "column": 21,
               "expression": "useSceneReviewAvailable()"
             },

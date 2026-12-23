@@ -25,6 +25,7 @@ interface MessageComposerProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   content?: ReactNode;
   inlineActions?: ReactNode;
+  beforeSendAction?: ReactNode;
   splitControls?: boolean;
   actions?: readonly MessageComposerAction[];
   inputRef?: Ref<HTMLTextAreaElement>;
@@ -44,6 +45,7 @@ export function MessageComposer({
   onSubmit,
   content,
   inlineActions,
+  beforeSendAction,
   splitControls = false,
   actions,
   inputRef,
@@ -111,6 +113,7 @@ export function MessageComposer({
               <span aria-hidden="true">{action.icon}</span>
             </Button>
           ))}
+          {beforeSendAction}
           <Button
             aria-label={sendLabel}
             className={

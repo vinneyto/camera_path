@@ -81,11 +81,15 @@ function chooseAttachment(name: string) {
   fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
+function startScreenshot() {
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+}
+
 it("opens one keyboard-accessible attachment menu without submitting the comment", async () => {
   const scene = setup();
   scene.open(pinA.id);
   await screen.findByText("Editor reply A");
-  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Screenshot" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Attach file" })).toBeNull();
   const trigger = screen.getByRole("button", { name: "Add attachment" });
   const sendButton = screen.getByRole("button", { name: "Send comment" });
@@ -96,7 +100,6 @@ it("opens one keyboard-accessible attachment menu without submitting the comment
   const menu = await screen.findByRole("menu");
   expect(menu.getAttribute("data-align")).toBe("start");
   const items = [
-    ["Screenshot", "camera"],
     ["Attach file", "paperclip"],
     ["Link another project", "link-2"],
   ].map(([name, icon]) => {
@@ -992,7 +995,7 @@ async function checkRecoveredReply(fence: (typeof replyFences)[number]) {
       },
     });
     await screen.findByRole("button", { name: "Remove original.pdf" });
-    chooseAttachment("Screenshot");
+    startScreenshot();
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -1238,7 +1241,7 @@ it.each(["exact retry", "reviewed resend"] as const)(
       await screen.findByRole("button", { name: "Reference one" }),
     );
     if (screenshot) {
-      chooseAttachment("Screenshot");
+      startScreenshot();
       await screen.findByLabelText("Annotation canvas");
     }
     test.fail("unsent");
@@ -1648,7 +1651,7 @@ it.each([
       });
       await screen.findByRole("button", { name: "Remove plan.pdf" });
       if (screenshot) {
-        chooseAttachment("Screenshot");
+        startScreenshot();
         await screen.findByLabelText("Annotation canvas");
       }
       test.fail("unsent");
@@ -3042,7 +3045,7 @@ it("sends an unmarked screenshot only after entering a nonblank comment", async 
   stubScreenshotRaster();
   const test = setup({ capture: true });
   test.create();
-  chooseAttachment("Screenshot");
+  startScreenshot();
   await screen.findByLabelText("Annotation canvas");
   type("  ");
   expect(send().disabled).toBe(true);
@@ -3069,7 +3072,7 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   const test = setup({ capture: true });
   test.create();
   type("Screenshot with drawing");
-  chooseAttachment("Screenshot");
+  startScreenshot();
   const canvas =
     await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
   vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
@@ -3155,25 +3158,64 @@ it("undoes and redoes whole strokes, then exports only the new drawing branch", 
   ]);
 });
 
-it("keeps comment text when closing a captured frame and sends nothing", async () => {
-  const test = setup({ capture: true });
-  test.create();
-  type("Draft stays open");
-  chooseAttachment("Screenshot");
-  await screen.findByLabelText("Annotation canvas");
-  expect(send().disabled).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
-  expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
-  expect(field().value).toBe("Draft stays open");
-  expect(document.activeElement).toBe(field());
-  expect(test.writes).toEqual([]);
-});
+it.each([false, true])(
+  "opens the screenshot shortcut without Send and preserves drafts on close (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ capture: true });
+    test.create();
+    const screenshot = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Screenshot",
+    });
+    const close = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+    expect(screenshot.type).toBe("button");
+    expect(screenshot.nextElementSibling).toBe(send());
+    expect(screenshot.disabled).toBe(false);
+    expect(send().disabled).toBe(true);
+    screenshot.focus();
+    fireEvent.click(screenshot);
+    await screen.findByLabelText("Annotation canvas");
+    expect(document.activeElement).toBe(field());
+    expect(screenshot.disabled).toBe(true);
+    close();
+    expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+    expect(screenshot.disabled).toBe(false);
+
+    type("Draft stays open");
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [new File(["plan"], "plan.pdf", { type: "application/pdf" })],
+      },
+    });
+    const file = await screen.findByRole("button", { name: "Remove plan.pdf" });
+    chooseAttachment("Link another project");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Reference one" }),
+    );
+    const link = screen.getByRole("group", { name: "Pending project link" });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add attachment" }),
+      ),
+    );
+    fireEvent.click(screenshot);
+    await screen.findByLabelText("Annotation canvas");
+    close();
+    expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+    expect(field().value).toBe("Draft stays open");
+    expect(document.activeElement).toBe(field());
+    expect(screen.getByRole("button", { name: "Remove plan.pdf" })).toBe(file);
+    expect(within(link).getByText("Reference one")).toBeTruthy();
+    expect(test.writes).toEqual([]);
+  },
+);
 
 it("blocks a text-only fallback when the viewport cannot supply a frame", async () => {
   const test = setup();
   test.create();
   type("Draft with failed capture");
-  chooseAttachment("Screenshot");
+  startScreenshot();
   await screen.findByRole("alert");
   expect(send().disabled).toBe(true);
   fireEvent.submit(send().form!);
@@ -3216,7 +3258,7 @@ it.each(["network", "stale"] as const)(
     test.open(pinA.id);
     await screen.findByText("Editor reply A");
     type("Annotated reply");
-    chooseAttachment("Screenshot");
+    startScreenshot();
     const canvas = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(
       new DOMRect(10, 20, 500, 300),
@@ -3277,6 +3319,7 @@ it("never fetches a transcript when opening a pin as a viewer", async () => {
   await screen.findByText("Note A");
   expect(test.reads).toEqual([pinsUrl]);
   expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
   expect(document.activeElement).toBe(test.sceneControl);
 });
 
@@ -3290,7 +3333,7 @@ it.each(["draft", "thread"] as const)(
       await screen.findByText("Editor reply A");
     }
     type("Unsaved annotation");
-    chooseAttachment("Screenshot");
+    startScreenshot();
     const canvas = await screen.findByLabelText("Annotation canvas");
     const layer = canvas.closest("[data-scene-annotation]")!;
     const edge = layer.querySelector("[data-annotation-edge]")!;
@@ -3321,7 +3364,7 @@ it.each(["saved", "draft"] as const)(
     }
     const selected = test.store.getState().sceneInteraction.selectedTarget;
     type("Keep this draft on the first Escape");
-    chooseAttachment("Screenshot");
+    startScreenshot();
     await screen.findByLabelText("Annotation canvas");
     fireEvent.keyDown(field(), { key: "Escape" });
     expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
@@ -3435,7 +3478,7 @@ it.each([false, true])(
       expect(capturedX).toBeGreaterThan(rightDockLeft + 16);
       expect(capturedX).toBeGreaterThan(362 + 16);
       type("Draft drawing");
-      chooseAttachment("Screenshot");
+      startScreenshot();
       await screen.findByText("Capturing scene…");
       expect(moveRight.getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(moveRight);

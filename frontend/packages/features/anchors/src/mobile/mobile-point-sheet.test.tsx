@@ -227,6 +227,10 @@ function chooseAttachment(name: string) {
   fireEvent.click(screen.getByRole("menuitem", { name }));
 }
 
+function startScreenshot() {
+  fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
+}
+
 it("overlays the workspace with only a header and the shared message composer", () => {
   const { container } = render(
     <TestSheet selection={surface} onClose={vi.fn()} />,
@@ -516,6 +520,7 @@ it("edits a saved pin through the existing pin composer", async () => {
   });
   expect(focusedDuringClick.mock.results[0]?.value).toBe(field);
   expect(field.value).toBe(state.text);
+  expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
   fireEvent.change(field, { target: { value: "Updated note" } });
   fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
   await waitFor(() =>
@@ -573,7 +578,7 @@ it("keeps the same draft field mounted and restores the thread on X without send
   expect(historyRegion.hidden).toBe(false);
   fireEvent.change(field, { target: { value: "A draft" } });
   field.focus();
-  chooseAttachment("Screenshot");
+  startScreenshot();
   await screen.findByLabelText("Annotation canvas");
   expect(historyRegion.hidden).toBe(true);
   expect(screen.getByRole("textbox")).toBe(field);
@@ -599,7 +604,7 @@ it("sends a clean screenshot after undoing the only touch stroke", async () => {
   });
   fireEvent.change(field, { target: { value: "Clean mobile screenshot" } });
   field.focus();
-  chooseAttachment("Screenshot");
+  startScreenshot();
   const marks =
     await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
   vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
@@ -638,7 +643,7 @@ it("starts a fresh screenshot history after canceling a capture", async () => {
     screen.getByRole<HTMLButtonElement>("button", { name: "Undo" });
   const redo = () =>
     screen.getByRole<HTMLButtonElement>("button", { name: "Redo" });
-  chooseAttachment("Screenshot");
+  startScreenshot();
   const marks =
     await screen.findByLabelText<HTMLCanvasElement>("Annotation canvas");
   vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
@@ -653,7 +658,7 @@ it("starts a fresh screenshot history after canceling a capture", async () => {
   expect(redo().disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
   expect(state.submit).not.toHaveBeenCalled();
-  chooseAttachment("Screenshot");
+  startScreenshot();
   await screen.findByLabelText("Annotation canvas");
   expect(undo().disabled).toBe(true);
   expect(redo().disabled).toBe(true);
@@ -667,7 +672,7 @@ it.each([false, true])(
     const field = screen.getByRole<HTMLTextAreaElement>("textbox", {
       name: "Comment text",
     });
-    chooseAttachment("Screenshot");
+    startScreenshot();
     const marks = await screen.findByLabelText("Annotation canvas");
     vi.spyOn(marks, "getBoundingClientRect").mockReturnValue(
       new DOMRect(5, 10, 200, 400),
