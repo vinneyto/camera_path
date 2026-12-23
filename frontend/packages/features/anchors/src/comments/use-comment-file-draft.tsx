@@ -2,9 +2,8 @@
 
 import type { CommentFileUpload } from "@camera-path/types/api";
 import { Button } from "@camera-path/ui-kit";
-import type { MessageComposerAction } from "@camera-path/ui-kit/message-composer";
-import { Paperclip, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { X } from "lucide-react";
+import { useRef, useState, type RefObject } from "react";
 import {
   COMMENT_FILE_TYPES,
   COMMENT_REQUEST_TOO_LARGE,
@@ -15,13 +14,16 @@ import {
 } from "./comment-file-limits";
 import { readCommentFile } from "./read-comment-file";
 
-const ATTACH_LABEL = "Attach file";
 const ACCEPT = [
   ...new Set(Object.values(COMMENT_FILE_TYPES)),
   ...Object.keys(COMMENT_FILE_TYPES).map((suffix) => `.${suffix}`),
 ].join(",");
 
-export function useCommentFileDraft(locked: boolean, onChange: () => void) {
+export function useCommentFileDraft(
+  locked: boolean,
+  onChange: () => void,
+  attachmentTrigger: RefObject<HTMLButtonElement | null>,
+) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{
     uploads: CommentFileUpload[];
@@ -100,16 +102,9 @@ export function useCommentFileDraft(locked: boolean, onChange: () => void) {
     }
   }
 
-  const action: MessageComposerAction = {
-    id: "attach-file",
-    label: ATTACH_LABEL,
-    icon: <Paperclip className="size-4" />,
-    disabled: locked || reading,
-    onClick: () => inputRef.current?.click(),
-  };
-
   return {
-    action,
+    open: () => inputRef.current?.click(),
+    pickerDisabled: locked || reading,
     uploads: draft?.uploads,
     blocked: reading || Boolean(error),
     clear() {
@@ -156,12 +151,8 @@ export function useCommentFileDraft(locked: boolean, onChange: () => void) {
                     className="shrink-0"
                     aria-label={`Remove ${filename}`}
                     disabled={locked || reading}
-                    onClick={(event) => {
-                      event.currentTarget.form
-                        ?.querySelector<HTMLButtonElement>(
-                          `[aria-label="${ATTACH_LABEL}"]`,
-                        )
-                        ?.focus();
+                    onClick={() => {
+                      attachmentTrigger.current?.focus({ preventScroll: true });
                       setDraft(
                         draft.uploads.length === 1
                           ? undefined

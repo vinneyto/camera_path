@@ -1,4 +1,7 @@
-import type { EditorStoreApi } from "@camera-path/store";
+import {
+  readDesktopCommentSelection,
+  type EditorStoreApi,
+} from "@camera-path/store";
 import type { LibraryAsset } from "@camera-path/types/api";
 import type {
   CameraMode,
@@ -93,6 +96,23 @@ export function createEditorActions(store: EditorStoreApi) {
   return {
     ...createSceneReviewActions(store),
     captureDeferredObjectSelection,
+    observeCommentSelection: (
+      layout: "desktop" | "mobile",
+      observe: (
+        selection: DesktopCommentSelection | MobilePointSelection | null,
+      ) => void,
+    ) => {
+      const read =
+        layout === "desktop"
+          ? readDesktopCommentSelection
+          : (state: ReturnType<EditorStoreApi["getState"]>) =>
+              state.mobilePointSelection;
+      observe(read(store.getState()));
+      return store.subscribe((state, previous) => {
+        const selection = read(state);
+        if (selection !== read(previous)) observe(selection);
+      });
+    },
     changeChatMessage: (message: string) =>
       store.setState({ chatComposer: { message } }),
     acceptChatMessage: (submitted: string) =>
@@ -331,18 +351,22 @@ export function createEditorActions(store: EditorStoreApi) {
     completeDesktopComment: (
       draft: Extract<DesktopCommentSelection, { kind: "surface" }>,
       id: string,
-    ) =>
+    ) => {
+      const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.desktopCommentDraft === draft
           ? {
               desktopCommentDraft: null,
               sceneInteraction: {
                 ...state.sceneInteraction,
-                selectedTarget: { kind: "comment", id },
+                selectedTarget: saved,
               },
             }
           : state,
-      ),
+      );
+      if (store.getState().sceneInteraction.selectedTarget === saved)
+        return saved;
+    },
     selectMobilePoint: (selection: MobilePointSelection) =>
       store.setState((state) => {
         if (
@@ -364,12 +388,15 @@ export function createEditorActions(store: EditorStoreApi) {
     completeMobileComment: (
       draft: Extract<MobilePointSelection, { kind: "surface" }>,
       id: string,
-    ) =>
+    ) => {
+      const saved = { kind: "comment", id } as const;
       store.setState((state) =>
         state.mobilePointSelection === draft
-          ? { mobilePointSelection: { kind: "comment", id } }
+          ? { mobilePointSelection: saved }
           : state,
-      ),
+      );
+      if (store.getState().mobilePointSelection === saved) return saved;
+    },
     startCloudPlacement: (
       asset: LibraryAsset,
       { explicitConfirmation = false } = {},

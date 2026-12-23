@@ -110,7 +110,13 @@ class ProjectRepository:
             return ProjectMetadata.model_validate(dict(row._mapping))
 
     @staticmethod
-    def _metadata_query():
+    def readable_project_names():
+        # Project metadata is public today. Keep catalogue/detail and embedded
+        # comment references on the same read scope if visibility changes.
+        return select(ProjectRecord.id, ProjectRecord.name).select_from(ProjectRecord)
+
+    @classmethod
+    def _metadata_query(cls):
         anchors = (
             select(AnchorRecord.project_id, func.count().label("anchor_count"))
             .group_by(AnchorRecord.project_id)
@@ -122,9 +128,8 @@ class ProjectRepository:
             .subquery()
         )
         return (
-            select(
-                ProjectRecord.id,
-                ProjectRecord.name,
+            cls.readable_project_names()
+            .add_columns(
                 ProjectRecord.revision,
                 ProjectRecord.cover_version,
                 ProjectRecord.bbox,

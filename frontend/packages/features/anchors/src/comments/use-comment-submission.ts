@@ -1,5 +1,6 @@
 "use client";
 
+import { useEditorActions } from "@camera-path/actions";
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSubmitCommentThreadMessage } from "@camera-path/actions/mutations/comment-pins/use-submit-comment-thread-message";
 import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mutation";
@@ -32,26 +33,45 @@ type Submission = Parameters<
 >[0];
 
 type Target = DesktopCommentSelection | MobilePointSelection;
-export type CommentAttempt<T extends Target = Target> = {
+type CommentDraft<T extends Target> = {
   selection: T;
+  draftVersion: symbol;
+};
+export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
   submission: Submission;
   pending: boolean;
   assertDispatch?: () => void;
   retired?: boolean;
+  unavailableLink?: true;
 };
 
 export type CommentSubmission<T extends Target> = ReturnType<
   typeof useCommentSubmission<T>
 >;
+export type CommentLinkEdit = {
+  text: string;
+  projectId?: string;
+  assertOpen: () => void;
+};
 
 export function useCommentSubmission<T extends Target>(
   owner: string | null,
-  onCreate: (selection: T, pin: CommentPin, annotated: boolean) => void,
+  layout: "desktop" | "mobile",
+  onCreate: (
+    selection: T,
+    pin: CommentPin,
+    completion: {
+      annotated: boolean;
+      preserveDraft: boolean;
+      editorGeneration: number;
+    },
+  ) => void,
   onRetire: (selection: T) => void,
 ) {
   const projectId = useProjectId();
   const sessionCache = useEditorSessionCache();
   const mutation = useSubmitCommentThreadMessage();
+  const { observeCommentSelection } = useEditorActions();
   const allowed = useSceneWriteGuard();
   const { frameCapture, commentComposer } = useViewportServices();
   // The overlay outlives the keyed composer. Keep just one unresolved write
@@ -65,8 +85,24 @@ export function useCommentSubmission<T extends Target>(
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
-  // Hide the review controls while a fresh attempt owns the send UI.
-  const review = attempt ? undefined : recovered;
+  const composer = useRef<{
+    selection: T;
+    isCurrent: (version: symbol) => boolean;
+    complete: (version: symbol | undefined, deleted: boolean) => boolean;
+  }>(undefined);
+  const selectionLifetime = useRef<{ selection: Target | null }>(undefined);
+  useLayoutEffect(
+    () =>
+      observeCommentSelection(layout, (selection) => {
+        // Observe every transition, including close/reopen of the same selection
+        // object in a batch that won't unmount the React composer.
+        selectionLifetime.current = { selection };
+      }),
+    [layout, observeCommentSelection],
+  );
+  // Keep the repair editor mounted during its explicit Send, including on
+  // definitive failures that leave its current edits available for another Send.
+  const review = attempt && !recovered?.unavailableLink ? undefined : recovered;
   const retiredDrafts = useRef(new WeakSet<T>());
   useLayoutEffect(
     () =>
@@ -190,12 +226,25 @@ export function useCommentSubmission<T extends Target>(
   }
 
   async function send(
-    selection: T,
+    { selection, draftVersion }: CommentDraft<T>,
     submission: Submission,
     replay: boolean,
     reviewedScope?: NonNullable<typeof activeScope.current>,
+    assertRepairOpen?: () => void,
   ) {
     if (!allowed() || !ownsScope()) return "blocked";
+    const ordinary = !replay && !reviewedScope;
+    const initiatingSelection = selectionLifetime.current;
+    function ownsOrdinaryDraft() {
+      const active = composer.current;
+      return (
+        initiatingSelection?.selection === selection &&
+        selectionLifetime.current === initiatingSelection &&
+        active?.selection === selection &&
+        active.isCurrent(draftVersion)
+      );
+    }
+    if (ordinary && !ownsOrdinaryDraft()) return "blocked";
     const previous = current.current;
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && selection.browserDraft) {
@@ -223,11 +272,32 @@ export function useCommentSubmission<T extends Target>(
       }
     }
     setDeletedPin(false);
-    const pending = { selection, submission, pending: true, assertDispatch };
+    const pending = {
+      selection,
+      submission,
+      draftVersion,
+      pending: true,
+      assertDispatch,
+    };
+    function completeDraft(deleted: boolean) {
+      const active = composer.current;
+      // The token is unique to the mounted ordinary draft and edit version;
+      // the selection fence also keeps a placement handoff on its exact hit.
+      return active?.selection === selection
+        ? active.complete(draftVersion, deleted)
+        : false;
+    }
+    function completeDeletedDraft() {
+      const { annotation, file_attachments, linked_project_id } =
+        submission.body;
+      if (!annotation && !file_attachments?.length && !linked_project_id)
+        completeDraft(true);
+    }
     track(pending);
     try {
       const saved = await mutation.submit(submission, () => {
         assertDispatch?.();
+        assertRepairOpen?.();
         if (
           !ownsScope() ||
           (submission.reviewedSessionId !== undefined &&
@@ -237,19 +307,32 @@ export function useCommentSubmission<T extends Target>(
               sessionCache.read() !== reviewedScope.session))
         )
           throw new Error("This editor session has ended.");
+        if (ordinary) {
+          if (!ownsOrdinaryDraft())
+            throw new Error("This comment draft is no longer active.");
+          // A locally abandoned Send is not a replay or a server rejection.
+          // Keep any prior definite conflict until an explicit Send dispatches.
+          conflict.current = undefined;
+        }
       });
-      if (current.current !== pending) return "blocked";
+      if (current.current !== pending || !ownsScope()) return "blocked";
       track(undefined);
       if (!saved) {
+        completeDeletedDraft();
         setDeletedPin(true);
         return "deleted";
       }
+      const preserveDraft = completeDraft(false);
       if (selection.kind === "surface") {
-        onCreate(selection, saved.pin, Boolean(submission.body.annotation));
+        onCreate(selection, saved.pin, {
+          annotated: Boolean(submission.body.annotation),
+          preserveDraft,
+          editorGeneration: scope.generation,
+        });
       }
       return "saved";
     } catch (error) {
-      if (current.current !== pending) return "blocked";
+      if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
         throw error;
@@ -269,6 +352,7 @@ export function useCommentSubmission<T extends Target>(
         error.payload?.detail === "Comment pin not found"
       ) {
         track(undefined);
+        completeDeletedDraft();
         setDeletedPin(true);
         return "deleted";
       }
@@ -283,6 +367,14 @@ export function useCommentSubmission<T extends Target>(
       const revisionConflict =
         error instanceof ApiError &&
         error.payload?.code === "revision_conflict";
+      // The server checks receipts before validating the target. An exact
+      // replay can return an accepted message without its now-unreadable link.
+      const linkUnavailable =
+        Boolean(submission.body.linked_project_id) &&
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.payload?.code === "reference_conflict" &&
+        error.payload.detail === "Linked project is unavailable";
       // For file submissions the wire ETag is fixed, and the backend checks a
       // matching receipt before evaluating staleness. A revision conflict on
       // that exact replay means it did not commit. A fresh explicit send can
@@ -290,16 +382,29 @@ export function useCommentSubmission<T extends Target>(
       if (
         rejected &&
         (!replay ||
+          linkUnavailable ||
           (revisionConflict && submission.body.file_attachments?.length))
       ) {
         track(undefined);
+        if (linkUnavailable) {
+          // Keep the immutable content (including encoded attachments), but
+          // do not let this rejected request become another exact retry.
+          trackReview({
+            selection,
+            submission,
+            draftVersion,
+            pending: false,
+            unavailableLink: true,
+          });
+          return "project-unavailable";
+        }
         if (
           error instanceof ApiError &&
           error.payload?.code === REVIEWED_COMMENT_SESSION_UNVERIFIED
         )
           return "session-unverified";
         if (revisionConflict) {
-          const stale = { selection, submission, pending: false };
+          const stale = { selection, submission, draftVersion, pending: false };
           if (replay) trackReview(stale);
           else conflict.current = stale;
           return "conflict";
@@ -329,14 +434,17 @@ export function useCommentSubmission<T extends Target>(
 
   async function submit(
     selection: T,
+    draftVersion: symbol,
     text: string,
     annotation?: CommentAnnotationCreate,
     files?: CommentFileUpload[],
+    linkedProjectId?: string,
   ) {
     const previous = current.current;
     if (
       !allowed() ||
       !ownsScope() ||
+      composer.current?.selection !== selection ||
       retiredDrafts.current.has(selection) ||
       !text ||
       text.length > MAX_COMMENT_TEXT_LENGTH ||
@@ -347,22 +455,24 @@ export function useCommentSubmission<T extends Target>(
     if (previous) {
       if (
         !matches(previous, selection, text) ||
+        previous.submission.body.linked_project_id !== linkedProjectId ||
         previous.submission.body.file_attachments !== files
       )
         return "blocked";
-      return send(previous.selection, previous.submission, true);
+      return send(previous, previous.submission, true);
     }
+    const draft = { selection, draftVersion };
     const stale = conflict.current;
-    conflict.current = undefined;
     if (
       stale &&
       matches(stale, selection, text) &&
       stale.submission.body.annotation === annotation &&
+      stale.submission.body.linked_project_id === linkedProjectId &&
       stale.submission.body.file_attachments === files
     ) {
-      // New review, same immutable content and UUID. Use a new wrapper so
-      // the mutation reads the current ETag rather than the old wire ETag.
-      return send(stale.selection, { ...stale.submission }, false);
+      // This explicit Send owns the current form, even after reopening the
+      // same pin. Keep the immutable content and UUID but read a fresh ETag.
+      return send(draft, { ...stale.submission }, false);
     }
     // A frozen annotation has its own replay pose. Plain text captures only
     // the most recently rendered camera (no framebuffer read or image upload).
@@ -373,6 +483,7 @@ export function useCommentSubmission<T extends Target>(
       ...(annotation && { annotation }),
       ...(sceneView && { scene_view: sceneView }),
       ...(files?.length && { file_attachments: files }),
+      ...(linkedProjectId && { linked_project_id: linkedProjectId }),
     };
     const submission: Submission =
       selection.kind === "surface"
@@ -398,9 +509,9 @@ export function useCommentSubmission<T extends Target>(
         return "too-large";
       }
       if (files?.length)
-        return send(selection, { ...submission, serializedBody }, false);
+        return send(draft, { ...submission, serializedBody }, false);
     }
-    return send(selection, submission, false);
+    return send(draft, submission, false);
   }
 
   async function retry() {
@@ -412,7 +523,7 @@ export function useCommentSubmission<T extends Target>(
       !previous.pending
     ) {
       try {
-        return await send(previous.selection, previous.submission, true);
+        return await send(previous, previous.submission, true);
       } catch {
         return "blocked";
       }
@@ -455,7 +566,7 @@ export function useCommentSubmission<T extends Target>(
     }
   }
 
-  async function sendReviewedComment(selection: T) {
+  async function sendReviewedComment(selection: T, repair?: CommentLinkEdit) {
     const reviewedScope = activeScope.current;
     if (
       !review ||
@@ -463,7 +574,8 @@ export function useCommentSubmission<T extends Target>(
       !reviewedScope?.session ||
       !ownsScope() ||
       current.current ||
-      !targets(review, selection)
+      !targets(review, selection) ||
+      Boolean(review.unavailableLink) !== Boolean(repair)
     )
       return;
     const reviewedSessionId = reviewedScope.session.session_id;
@@ -471,25 +583,59 @@ export function useCommentSubmission<T extends Target>(
     if (!reviewedSessionId) return "session-unverified";
     // The exact receipt replay proved there was no write. Only this explicit
     // review can start a fresh submission, with a new UUID and a fresh ETag.
-    const client_message_id = crypto.randomUUID();
     const previous = review.submission;
+    const text = repair ? repair.text.trim() : previous.body.text;
+    if (
+      !text ||
+      text.length > MAX_COMMENT_TEXT_LENGTH ||
+      (repair && repair.projectId === previous.body.linked_project_id)
+    )
+      return "blocked";
+    const freshFields = {
+      text,
+      client_message_id: crypto.randomUUID(),
+      linked_project_id: repair
+        ? repair.projectId
+        : previous.body.linked_project_id,
+    };
+    const transport = {
+      reviewedSessionId,
+      canonicalSessionBoundSend: Boolean(repair),
+    };
     const submission: Submission =
       previous.kind === "create"
         ? {
             kind: "create",
-            body: { ...previous.body, client_message_id },
-            reviewedSessionId,
+            body: { ...previous.body, ...freshFields },
+            ...transport,
           }
         : {
             kind: "append",
             pinId: previous.pinId,
-            body: { ...previous.body, client_message_id },
-            reviewedSessionId,
+            body: { ...previous.body, ...freshFields },
+            ...transport,
           };
     submission.serializedBody = JSON.stringify(submission.body);
+    if (
+      repair &&
+      new TextEncoder().encode(submission.serializedBody).byteLength >
+        MAX_COMMENT_REQUEST_BYTES
+    )
+      return "too-large";
     let result;
     try {
-      result = await send(review.selection, submission, false, reviewedScope);
+      result = await send(
+        review,
+        submission,
+        false,
+        reviewedScope,
+        repair &&
+          (() => {
+            repair.assertOpen();
+            if (currentReview.current !== review)
+              throw new Error("This recovered draft is no longer active.");
+          }),
+      );
     } catch (error) {
       if (error instanceof CommentDispatchBlockedError) return "blocked";
       throw error;
@@ -519,7 +665,12 @@ export function useCommentSubmission<T extends Target>(
     },
     dismissDeletedPin: () => setDeletedPin(false),
     discardReview: () => {
-      if (ownsScope() && review && currentReview.current === review)
+      if (
+        ownsScope() &&
+        review &&
+        currentReview.current === review &&
+        !current.current
+      )
         trackReview(undefined);
     },
     isReviewTarget: (selection: T) =>
@@ -528,15 +679,32 @@ export function useCommentSubmission<T extends Target>(
     sendReviewedComment,
     submit,
     retry,
+    registerComposer: (
+      selection: T,
+      isCurrent: NonNullable<typeof composer.current>["isCurrent"],
+      complete: NonNullable<typeof composer.current>["complete"],
+    ) => {
+      const mounted = { selection, isCurrent, complete };
+      composer.current = mounted;
+      return () => {
+        if (composer.current === mounted) composer.current = undefined;
+      };
+    },
     isSubmitting: (selection: T) =>
       attempt?.pending === true && targets(attempt, selection),
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
-    blocks: (selection: T, text: string, files?: CommentFileUpload[]) =>
+    blocks: (
+      selection: T,
+      text: string,
+      files?: CommentFileUpload[],
+      linkedProjectId?: string,
+    ) =>
       review !== undefined ||
       (attempt !== undefined &&
         (attempt.retired === true ||
           !matches(attempt, selection, text) ||
+          attempt.submission.body.linked_project_id !== linkedProjectId ||
           attempt.submission.body.file_attachments !== files)),
   };
 }

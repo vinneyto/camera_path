@@ -3,46 +3,101 @@
 import { CommentDispatchBlockedError } from "@camera-path/actions/mutations/comment-pins/comment-dispatch-blocked-error";
 import { useSceneWriteGuard } from "@camera-path/actions/use-scene-write-guard";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import type { CommentProjectLink } from "@camera-path/types/api";
 import {
   MAX_COMMENT_TEXT_LENGTH,
   type MobilePointSelection,
 } from "@camera-path/types/editor-state";
 import { MessageComposer } from "@camera-path/ui-kit/message-composer";
-import { Camera, X } from "lucide-react";
-import { useState, type Ref } from "react";
+import { X } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
+import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
 import type { useCommentAnnotation } from "../comments/use-comment-annotation";
+import type { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
 import { useCommentFileDraft } from "../comments/use-comment-file-draft";
-import type { CommentSubmission } from "../comments/use-comment-submission";
+import type {
+  CommentLinkEdit,
+  CommentSubmission,
+} from "../comments/use-comment-submission";
 
 export function MobileCommentComposer({
   selection,
   submission,
+  draft,
+  carriedDraft,
   annotation,
   inputRef,
   blocked,
   hidden,
+  menuZIndex,
 }: {
   selection: MobilePointSelection;
   submission: CommentSubmission<MobilePointSelection>;
+  draft: ReturnType<typeof useCommentDraftRevision>;
+  carriedDraft?: boolean;
   annotation: ReturnType<typeof useCommentAnnotation>;
   inputRef?: Ref<HTMLTextAreaElement>;
   blocked: boolean;
   hidden: boolean;
+  menuZIndex: number;
 }) {
   const { events } = useViewportServices();
   const [message, setMessage] = useState(() =>
     selection.kind === "surface" ? (selection.browserDraft?.text ?? "") : "",
   );
   const [sendError, setSendError] = useState<string>();
+  const [projectLink, setProjectLink] = useState<CommentProjectLink>();
+  const attachmentTrigger = useRef<HTMLButtonElement>(null);
   const { attempt, deletedPin, review } = submission;
   const reviewingThisPin = submission.isReviewTarget(selection);
+  if (
+    reviewingThisPin &&
+    review?.unavailableLink &&
+    projectLink &&
+    projectLink.project_id === review.submission.body.linked_project_id &&
+    projectLink.name !== "Unavailable project"
+  )
+    setProjectLink({ ...projectLink, name: "Unavailable project" });
+  const attachmentsLocked =
+    blocked || submission.ownsAttempt(selection) || reviewingThisPin;
   const files = useCommentFileDraft(
-    blocked || submission.ownsAttempt(selection) || reviewingThisPin,
-    () => setSendError(undefined),
+    attachmentsLocked,
+    () => {
+      draft.change();
+      setSendError(undefined);
+    },
+    attachmentTrigger,
+  );
+  const hasDraft = Boolean(
+    message ||
+    projectLink ||
+    files.uploads ||
+    files.blocked ||
+    annotation.frame ||
+    annotation.capturing,
+  );
+  useLayoutEffect(() =>
+    submission.registerComposer(
+      selection,
+      draft.isCurrent,
+      (version, deleted) => {
+        if (!draft.isCurrent(version))
+          return hasDraft || draft.hasUnrenderedEdits();
+        if (!deleted) {
+          draft.change();
+          setMessage("");
+          annotation.cancel();
+          files.clear();
+          setProjectLink(undefined);
+        }
+        return false;
+      },
+    ),
   );
   const text = message.trim();
   const canSend =
@@ -64,15 +119,13 @@ export function MobileCommentComposer({
       const attachment = annotation.encode();
       const result = await submission.submit(
         selection,
+        draft.version,
         text,
         attachment,
         files.uploads,
+        projectLink?.project_id,
       );
-      if (result === "saved") {
-        setMessage((current) => (current.trim() === text ? "" : current));
-        annotation.cancel();
-        files.clear();
-      } else if (result in COMMENT_SEND_ERRORS) {
+      if (result !== "project-unavailable" && result in COMMENT_SEND_ERRORS) {
         setSendError(
           COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
         );
@@ -91,41 +144,30 @@ export function MobileCommentComposer({
   useBrowserCommentSubmit(selection, !hidden, send);
 
   async function retryOriginal() {
-    const sameThread = submission.ownsAttempt(selection);
-    const original = attempt?.submission.body.text;
     const result = await submission.retry();
-    if (result === "saved" && sameThread) {
-      setMessage((current) => (current.trim() === original ? "" : current));
-      annotation.cancel();
-      if (files.uploads === attempt?.submission.body.file_attachments)
-        files.clear();
-    } else if (result === "conflict")
-      setSendError(COMMENT_SEND_ERRORS.conflict);
+    if (result === "conflict") setSendError(COMMENT_SEND_ERRORS[result]);
   }
 
-  async function sendRecoveredComment() {
+  async function sendRecoveredComment(repair?: CommentLinkEdit) {
     setSendError(undefined);
-    const body = review?.submission.body;
-    const result = await submission.sendReviewedComment(selection);
+    const result = await submission.sendReviewedComment(selection, repair);
     if (
-      result === "saved" &&
-      body &&
-      body.file_attachments === files.uploads &&
-      text === body.text
+      !repair &&
+      result &&
+      result !== "project-unavailable" &&
+      result in COMMENT_SEND_ERRORS
     ) {
-      setMessage((current) => (current.trim() === body.text ? "" : current));
-      files.clear();
-      annotation.cancel();
-    } else if (result && result in COMMENT_SEND_ERRORS) {
       setSendError(
         COMMENT_SEND_ERRORS[result as keyof typeof COMMENT_SEND_ERRORS],
       );
     }
+    return result;
   }
 
   return (
     <div hidden={hidden} className="shrink-0">
       <MessageComposer
+        splitControls
         message={message}
         label="Comment text"
         placeholder={first ? "Write a comment" : "Reply to this pin…"}
@@ -135,6 +177,7 @@ export function MobileCommentComposer({
         sendDisabled={!canSend}
         maxLength={MAX_COMMENT_TEXT_LENGTH}
         onChange={(value) => {
+          draft.change();
           setSendError(undefined);
           setMessage(value);
         }}
@@ -144,27 +187,35 @@ export function MobileCommentComposer({
             /* Retired draft; preserve the authored input. */
           });
         }}
-        actions={[
-          {
-            id: "annotate",
-            label: "Screenshot",
-            icon: <Camera className="size-4" />,
-            disabled:
-              blocked ||
-              Boolean(
-                attempt ||
-                reviewingThisPin ||
-                annotation.frame ||
-                annotation.capturing,
-              ),
-            preserveFocus: true,
-            onClick: () => {
+        inlineActions={
+          <CommentAttachmentMenu
+            triggerRef={attachmentTrigger}
+            locked={hidden || attachmentsLocked}
+            screenshotDisabled={Boolean(
+              attempt || annotation.frame || annotation.capturing,
+            )}
+            fileDisabled={files.pickerDisabled}
+            onScreenshot={() => {
               events.emit("stopOrbitInertia", undefined);
               void annotation.start();
-            },
-          },
-          files.action,
-          ...(!annotation.frame && (annotation.capturing || annotation.error)
+            }}
+            onScreenshotFocus={() =>
+              attachmentTrigger.current?.form
+                ?.querySelector("textarea")
+                ?.focus({ preventScroll: true })
+            }
+            onFile={files.open}
+            project={projectLink}
+            onProject={(next) => {
+              draft.change();
+              setSendError(undefined);
+              setProjectLink(next);
+            }}
+            menuZIndex={menuZIndex}
+          />
+        }
+        actions={
+          !annotation.frame && (annotation.capturing || annotation.error)
             ? [
                 {
                   id: "cancel-annotation",
@@ -174,10 +225,15 @@ export function MobileCommentComposer({
                   onClick: annotation.cancel,
                 },
               ]
-            : []),
-        ]}
+            : []
+        }
         content={
           <>
+            {carriedDraft && hasDraft && (
+              <p role="status" className="text-xs text-muted-foreground">
+                Your unsent draft is now a reply to this pin.
+              </p>
+            )}
             {first && (
               <p className="text-xs text-muted-foreground">
                 Your first message is public and visible to anyone who can view
@@ -195,14 +251,30 @@ export function MobileCommentComposer({
               </p>
             )}
             {files.content}
+            {projectLink && (
+              <CommentProjectDraft
+                name={projectLink.name}
+                locked={attachmentsLocked}
+                onRemove={() => {
+                  draft.change();
+                  attachmentTrigger.current?.focus({ preventScroll: true });
+                  setSendError(undefined);
+                  setProjectLink(undefined);
+                }}
+              />
+            )}
             {review && (
               <CommentSubmissionReview
                 review={review}
                 disabled={blocked}
+                pending={submission.isSubmitting(selection)}
                 onSend={
                   reviewingThisPin
                     ? () => void sendRecoveredComment()
                     : undefined
+                }
+                onRepair={
+                  reviewingThisPin && !hidden ? sendRecoveredComment : undefined
                 }
                 onDiscard={submission.discardReview}
               />

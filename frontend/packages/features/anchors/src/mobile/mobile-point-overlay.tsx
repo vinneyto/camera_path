@@ -16,6 +16,7 @@ import type { MobilePointSelection } from "@camera-path/types/editor-state";
 import { FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { CommentRecovery } from "../comments/comment-recovery";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
+import { useCommentComposerHandoff } from "../comments/use-comment-composer-handoff";
 import { useCommentSubmission } from "../comments/use-comment-submission";
 import { MobilePointSheet } from "./mobile-point-sheet";
 
@@ -30,11 +31,18 @@ export function MobilePointOverlay() {
   const { setPointFrame } = useViewportServices();
   const { closeMobilePoint, completeMobileComment, selectMobilePoint } =
     useEditorActions();
+  const composer = useCommentComposerHandoff(selection);
   const submission = useCommentSubmission<MobilePointSelection>(
     owner,
-    (draft, pin, annotated) => {
+    "mobile",
+    (draft, pin, { annotated, preserveDraft, editorGeneration }) => {
       if (draft.kind !== "surface") return;
-      if (annotated) completeMobileComment(draft, pin.id);
+      if (preserveDraft)
+        composer.toSavedPin(
+          () => completeMobileComment(draft, pin.id),
+          editorGeneration,
+        );
+      else if (annotated) completeMobileComment(draft, pin.id);
       else closeMobilePoint(draft);
     },
     closeMobilePoint,
@@ -80,19 +88,10 @@ export function MobilePointOverlay() {
   }
   return (
     <MobilePointSheet
-      key={JSON.stringify([
-        owner,
-        submission.editorGeneration,
-        selection.kind,
-        selection.kind === "comment"
-          ? selection.id
-          : (selection.browserDraft?.id ?? [
-              selection.modelId,
-              selection.hit.position,
-            ]),
-      ])}
+      key={JSON.stringify([composer.key, owner, submission.editorGeneration])}
       selection={selection}
       submission={submission}
+      carriedDraft={composer.carriedGeneration === submission.editorGeneration}
       onClose={() => closeMobilePoint(selection)}
       inputRef={input}
       onFrameChange={setPointFrame}

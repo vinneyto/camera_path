@@ -102,6 +102,12 @@ messages without originals remain readable. Original images use the authenticate
 re-encoded thumbnail for inline previews, with a separate authorized download.
 PDFs are download-only.
 
+Editing a recovered comment never sends the ordinary composer draft. If recovery
+saves the first comment on the currently open placement, a newer unsent draft
+stays open as a reply on that exact saved pin, with its own attachments intact.
+It is private until you choose **Send comment**; closing the composer still
+discards it like any other unsent reply.
+
 For browser automation on the normal project viewport, see the typed
 [`window.editor` contract](docs/editor-window.md). The separate agent viewer
 remains read-only.

@@ -15,6 +15,7 @@ from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_annotations import CommentAnnotationCreate, decode_png
 from camera_path.services.comment_events import CommentEvent
 from camera_path.services.comment_pins import comment_time, initial_message, scoped_pin
+from camera_path.services.comment_project_links import comment_project_link
 from camera_path.services.comment_threads import (
     CommentThreads,
     CommentThreadSubmission,
@@ -55,7 +56,8 @@ class CommentMessageMutations:
     ) -> CommentThreadSubmission:
         first = message if message.id == pin.id else await initial_message(session, pin.id)
         files = await self.files.for_message(session, pin.project_id, message.id)
-        return to_submission(pin, message, attachment, first.text, files)
+        link = await comment_project_link(session, message.id)
+        return to_submission(pin, message, attachment, first.text, files, link)
 
     @staticmethod
     async def _revoke(session: AsyncSession, attachment: Attachment) -> None:

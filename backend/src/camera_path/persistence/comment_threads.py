@@ -25,6 +25,16 @@ class CommentMessageRecord(Base):
     author_id: Mapped[str | None] = mapped_column(Text)
 
 
+class CommentProjectLinkRecord(Base):
+    __tablename__ = "comment_project_links"
+    __table_args__ = (Index("ix_comment_project_links_project_id", "project_id"),)
+
+    message_id: Mapped[str] = mapped_column(
+        ForeignKey("comment_messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+
+
 class CommentSubmissionRecord(Base):
     __tablename__ = "comment_submissions"
 
