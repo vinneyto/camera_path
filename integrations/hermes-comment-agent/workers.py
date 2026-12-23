@@ -32,6 +32,7 @@ def glb_check(data):
             raise ValueError()
     except (ValueError, AttributeError, TypeError):
         raise Rejected("Expected a self-contained GLB with mesh geometry") from None
+    return model
 
 
 def clean_environment(home=None):

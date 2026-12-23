@@ -12,6 +12,7 @@ from uuid import uuid4
 from PIL import Image, UnidentifiedImageError
 
 from camera_path_api import Rejected, digest, identifier, without_urls
+from model_inspection import MAX_ANNOTATED, annotated_view, parts_for, placement_transform
 from workers import glb_check
 
 
@@ -64,6 +65,8 @@ class Job:
         self.anchored = next((row for row in self.scene if row["id"] == self.thread["pin"].get("scene_object_id")), None)
         self.artifacts = {}
         self.assets = {}
+        self.inspected_parts = None
+        self.inspection_image = None
         self.sculta_calls = 0
         self.draft = None
         self.frames = set()
@@ -91,16 +94,24 @@ class Job:
                 "anchored_object": without_urls(self.anchored),
                 "sculta_input": "source.glb" if self.has_source() else None}
 
+    def annotation(self):
+        return self.message.get("annotation") or next(iter(self.message.get("attachments", [])), None)
+
+    def annotation_bytes(self):
+        if self.inspection_image is None:
+            path = f"{self.api.thread}/messages/{self.message['id']}/annotation"
+            self.inspection_image = self.api.binary(path)
+        return self.inspection_image
+
     def read_thread(self, media=None, index=None):
         if media is None and index is None:
             return {"pin": without_urls(self.thread["pin"]), "messages": without_urls(self.history),
                     "message_version": self.binding["message_version"]}
         if media == "annotation" and index is None:
-            annotation = self.message.get("annotation") or next(iter(self.message.get("attachments", [])), None)
+            annotation = self.annotation()
             if not annotation:
                 raise Rejected("Selected message has no annotation")
-            path = f"{self.api.thread}/messages/{self.message['id']}/annotation"
-            return image_result(self.api.binary(path), without_urls(annotation))
+            return image_result(self.annotation_bytes(), without_urls(annotation))
         if media == "attachment" and type(index) is int:
             attachments = self.message.get("file_attachments", [])
             if not 0 <= index < len(attachments):
@@ -118,11 +129,53 @@ class Job:
     def has_source(self):
         return bool(self.anchored and self.anchored.get("format") == "glb" and self.anchored.get("download_url"))
 
+    def inspect_model(self, part_ids=None):
+        if not self.has_source():
+            raise Rejected("Model inspection requires the comment's anchored static GLB")
+        parts = self.inspected_parts
+        if parts is None:
+            placement = placement_transform(self.scene, self.anchored)
+            parts = parts_for(self.get_bytes(self.anchored), placement)
+        part_map = {part["part_id"]: part for part in parts}
+        selected = set(part_ids if part_ids is not None else part_map)
+        if not selected or not selected <= part_map.keys():
+            raise Rejected("Unknown part ID for this anchored model; inspect without part_ids first")
+        chosen_parts = [part for part in parts if part["part_id"] in selected]
+        info = {"object_id": self.anchored["id"], "sculta_input": "source.glb", "part_count": len(parts),
+                "parts": [{key: value for key, value in part.items() if key != "placed_corners"} for part in chosen_parts],
+                "units": "meters; GLB and Camera Path Y-up (not Sculta DSL axes)",
+                "note": "Bounds derived from POSITION metadata, not surface hits or exact edge IDs. "
+                        "Part IDs label mesh nodes, not Sculta selectors. Overlays project the current model "
+                        "on the saved camera, without depth testing; the screenshot may predate scene changes.",
+                "annotation_status": "no_saved_screenshot", "marked_parts": []}
+        image = None
+        if annotation := self.annotation():
+            try:
+                image, marked = annotated_view(self.annotation_bytes(), annotation, parts, selected)
+                info["marked_parts"] = marked
+                info["annotation_status"] = "projected_bounds" if image else "no_projectable_box_edges"
+                if part_ids is None and len(chosen_parts) > MAX_ANNOTATED:
+                    info["annotation_limit"] = f"At most {MAX_ANNOTATED} labels; pass part_ids to focus the view."
+            except (OSError, ValueError, KeyError, TypeError, Image.DecompressionBombError):
+                info["annotation_status"] = "saved_screenshot_unavailable_or_incompatible"
+        self.record("inspection", info)
+        output = self.folder / "inspection.png"
+        if image is not None:
+            output.write_bytes(image)
+            result = image_result(image, info)
+        else:
+            output.unlink(missing_ok=True)
+            result = info
+        self.inspected_parts = parts
+        return result
+
     def sculta(self, program):
+        if self.inspected_parts is None:
+            raise Rejected("Call inspect_model for the bound GLB before authoring Sculta DSL")
         if not program.strip() or len(program.encode("utf-8")) > 16384 or self.sculta_calls >= 4:
             raise Rejected("Sculta program or invocation budget exceeded")
         self.sculta_calls += 1
-        source = self.get_bytes(self.anchored) if self.has_source() else None
+        source = self.get_bytes(self.anchored)
         output = self.sculta_worker.run(self.folder, program, source, self.remaining(35))
         key = uuid4().hex
         path = self.folder / (key + ".glb")
@@ -165,8 +218,7 @@ class Job:
         (self.folder / (name + ".json")).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def render_scene(self, variant):
-        view = (self.message.get("scene_view") or self.message.get("annotation")
-                or next(iter(self.message.get("attachments", [])), None))
+        view = self.message.get("scene_view") or self.annotation()
         if not view or view["ndc_depth"] != "minus_one_to_one" or max(view["raster_width"], view["raster_height"]) > 2048:
             raise Rejected("Preview requires a saved WebGL view up to 2048 px per axis")
         if variant == "after" and self.draft is None:

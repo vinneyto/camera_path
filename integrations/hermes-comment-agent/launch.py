@@ -15,7 +15,7 @@ from job import Job
 from workers import HERE, Renderer, Sculta
 
 
-NAMES = frozenset({"read_thread", "read_scene", "sculta", "render_scene", "create_proposal"})
+NAMES = frozenset({"read_thread", "read_scene", "inspect_model", "sculta", "render_scene", "create_proposal"})
 PROFILE_FILE = "profile.yaml"
 
 
@@ -101,7 +101,7 @@ def parse_args():
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--api-key-file", type=Path, required=True, help="Existing authorized local agent key")
     parser.add_argument("--model-url", required=True, help="Approved OpenAI-compatible provider base (including /v1)")
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--model", required=True, help="Model that supports images in tool messages")
     parser.add_argument("--model-key-file", type=Path, help="Required except for a loopback model")
     parser.add_argument("--asset-origin", action="append", default=[], help="Permitted signed storage origin; repeat if needed")
     parser.add_argument("--jobs-dir", type=Path, required=True, help="Existing private directory outside the checkout")
@@ -149,7 +149,12 @@ def main():
                 del os.environ[name]
         os.environ["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
         os.environ["HERMES_HOME"] = str(home)
-        (home / "config.yaml").write_text('tools:\n  tool_search:\n    enabled: "off"\n', encoding="utf-8")
+        # This launcher requires a vision endpoint. Tell Hermes explicitly: a
+        # custom model name may be absent from capability catalogs, which would
+        # otherwise silently reduce inspection images to text.
+        (home / "config.yaml").write_text(
+            'model:\n  supports_vision: true\ntools:\n  tool_search:\n    enabled: "off"\n', encoding="utf-8",
+        )
         profile = load_profile(manifest)
         job = Job(client, args.message, folder, Sculta(args.sculta_image), Renderer(args.chromium))
         Draft202012Validator(profile["job"]).validate(job.binding)
