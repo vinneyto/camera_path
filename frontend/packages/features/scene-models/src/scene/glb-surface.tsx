@@ -35,12 +35,18 @@ type GlbSurfaceProps = Pick<
     | "onSurfacePointerDown"
     | "onSurfacePointerMove"
     | "onSurfacePointerUp"
-  > & { fileKey: string; url: string | null | undefined; selected: boolean };
+  > & {
+    fileKey: string;
+    url: string | null | undefined;
+    selected: boolean;
+    retry?: object;
+  };
 
 export function GlbSurface({
   fileKey,
   sceneObjectId,
   url,
+  retry,
   selected,
   onReady,
   onLoading,
@@ -177,7 +183,7 @@ export function GlbSurface({
       releaseResource();
     };
     // A renewed signed URL points to the same immutable file.
-  }, [fileKey, hasUrl]);
+  }, [fileKey, hasUrl, retry]);
 
   useLayoutEffect(() => {
     // The shared placement raycaster visits registered surfaces, not arbitrary

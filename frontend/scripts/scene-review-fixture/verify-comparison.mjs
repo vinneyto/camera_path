@@ -10,6 +10,7 @@ export async function verifyComparison({
   side,
   renderer,
   captureDir,
+  capturePending,
   captureTheme,
   primary,
   primaryDot,
@@ -17,7 +18,7 @@ export async function verifyComparison({
   before,
   after,
   apply,
-  confirm,
+  assertNoModal,
   canvas,
   interact,
   ready,
@@ -31,6 +32,7 @@ export async function verifyComparison({
   model,
   etag,
   revision,
+  proposalReads,
   attempts,
   deletes,
   unexpectedWrites,
@@ -41,6 +43,7 @@ export async function verifyComparison({
   holdStaleRefresh,
   readInterveningEtag,
   holdPreflight,
+  holdApplyResponse,
 }) {
   assert.equal(
     (await frame()).meshReady,
@@ -150,30 +153,29 @@ export async function verifyComparison({
   };
   const camera = (await frame()).camera;
   await assertPinned();
-  const openConfirmation = async () => {
-    await interact(apply);
-    const dialog = page.getByRole("alertdialog", {
-      name: "Apply reviewed scene proposal?",
-      exact: true,
+  await assertNoModal();
+  assert.deepEqual(attempts, []);
+  assert.deepEqual(proposalReads, []);
+  assert.deepEqual(unexpectedWrites, []);
+  assert.equal((await read(scenePath)).headers.get("etag"), etag);
+  const exactReads = () =>
+    proposalReads.filter((path) => path === diffPath(pin)).length;
+  const draft = await (await read(diffPath(pin))).json();
+  const key = !mobile && side === "after" ? "Enter" : undefined;
+  const repeatWhileHeld = async () => {
+    assert.equal(await apply.isDisabled(), true);
+    await apply.evaluate((button) => {
+      button.click();
+      button.click();
     });
-    await dialog
-      .getByText(
-        "This saves only the change from this thread. The pin leaves the scene; its thread and files are kept.",
-        { exact: true },
-      )
-      .waitFor();
-    await confirm.waitFor();
-    await assertPinned();
+    await assertNoModal();
   };
-  const cancel = async () => {
-    await interact(page.getByRole("button", { name: "Cancel", exact: true }));
-    await confirm.waitFor({ state: "hidden" });
-  };
-  if (captureDir) {
-    holdMesh.resolve();
-    await page.waitForFunction(() => window.readReviewFrame().meshReady);
+  const capture = async (pending) => {
     if (!mobile) await page.mouse.move(1, 1);
-    const path = join(captureDir, `${layout}-${captureTheme}-${side}.png`);
+    const path = join(
+      captureDir,
+      `${layout}-${captureTheme}-${side}${pending ? "-pending-write" : ""}.png`,
+    );
     const state = {
       layout,
       theme: captureTheme,
@@ -183,49 +185,106 @@ export async function verifyComparison({
       viewport: page.viewportSize(),
       dpr: await page.evaluate(() => devicePixelRatio),
       applyEnabled: await apply.isEnabled(),
+      modal: false,
+      browserApplyRequests: attempts.length,
+      committedWrites: attempts.filter(({ status }) => status === 200).length,
       colors: colors.find(
         (row) => row.theme === captureTheme && row.pressed === side,
       ).selected,
     };
     await page.screenshot({ path, fullPage: true, animations: "disabled" });
-    await openConfirmation();
-    await cancel();
-    assert.deepEqual(attempts, []);
+    await writeFile(path + ".json", JSON.stringify(state, null, 2));
+  };
+  if (captureDir) {
+    holdMesh.resolve();
+    await page.waitForFunction(() => window.readReviewFrame().meshReady);
+    if (!capturePending) {
+      await capture(false);
+      assert.deepEqual(attempts, []);
+      assert.deepEqual(unexpectedWrites, []);
+      assert.deepEqual(errors, []);
+      return;
+    }
+  }
+
+  const commit = async (expectedEtag) => {
+    const previousAttempts = attempts.length;
+    const previousReads = exactReads();
+    const preflight = holdPreflight();
+    const response = holdApplyResponse();
+    try {
+      await save({ key, rapid: true });
+      await preflight.arrived.promise;
+      await assertPinned();
+      await repeatWhileHeld();
+      assert.equal(exactReads(), previousReads + 1);
+      assert.equal(attempts.length, previousAttempts);
+      preflight.release.resolve();
+      await response.arrived.promise;
+      await page
+        .getByText("Applying scene proposal…", { exact: true })
+        .waitFor();
+      await assertPinned();
+      await repeatWhileHeld();
+      assert.equal(exactReads(), previousReads + 1);
+      assert.equal(attempts.length, previousAttempts + 1);
+      assert.deepEqual(attempts.at(-1), {
+        etag: expectedEtag,
+        body: { revision },
+        status: 200,
+      });
+      assert.equal((await (await read(diffPath(pin))).json()).state, "applied");
+      if (capturePending) await capture(true);
+    } finally {
+      preflight.release.resolve();
+      holdMesh.resolve();
+      response.release.resolve();
+    }
+    await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+    assert.equal(attempts.length, previousAttempts + 1);
+    await assertNoModal();
+    await page.reload({ waitUntil: "commit" });
+    await expectFrame(1.4, true, false);
+    assert.equal(await primary.count(), 0);
+    await other.waitFor();
+    assert.deepEqual(deletes, []);
     assert.deepEqual(unexpectedWrites, []);
     assert.deepEqual(errors, []);
-    await writeFile(
-      path + ".json",
-      JSON.stringify({ ...state, writes: 0 }, null, 2),
-    );
+  };
+  if (capturePending) {
+    await commit(etag);
     return;
   }
-  await openConfirmation();
-  assert.deepEqual((await frame()).camera, camera);
-  await cancel();
-  assert.deepEqual(attempts, []);
-  assert.equal((await read(scenePath)).headers.get("etag"), etag);
 
   // Change presentations while the real exact-proposal preflight is held.
-  // Even switching back does not revive its confirmation handle.
+  // Even switching back does not revive the initial Apply intent.
   const preflight = holdPreflight();
   try {
-    await save();
+    await save({
+      key: !mobile && side === "before" ? "Space" : undefined,
+      rapid: true,
+    });
     await preflight.arrived.promise;
+    await assertPinned();
+    assert.deepEqual((await frame()).camera, camera);
+    await repeatWhileHeld();
     await choose(side === "before" ? "after" : "before");
     await choose(side);
   } finally {
     preflight.release.resolve();
   }
   await ready();
+  assert.equal(exactReads(), 1);
   assert.deepEqual(attempts, []);
   assert.equal((await read(scenePath)).headers.get("etag"), etag);
 
   // Reject the exact selected pair with a real independent revision advance.
-  await save();
+  await save({ key, rapid: true });
   await heldApply.promise;
   await assertPinned();
   assert.equal((await frame()).acknowledgedAfter, false);
-  assert.equal(await apply.isDisabled(), true);
+  await repeatWhileHeld();
+  assert.equal(exactReads(), 2);
   assert.deepEqual(attempts, [{ etag, body: { revision } }]);
   releaseApply.resolve();
   const rejected = page
@@ -235,10 +294,11 @@ export async function verifyComparison({
   await primaryDot.waitFor({ state: "attached" });
   assert.equal(await apply.isDisabled(), true);
   assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
-  assert.equal((await (await read(diffPath(pin))).json()).state, "draft");
+  assert.deepEqual(await (await read(diffPath(pin))).json(), draft);
+  const staleScene = await read(scenePath);
+  assert.equal(staleScene.headers.get("etag"), readInterveningEtag());
   assert.equal(
-    (await (await read(scenePath)).json()).find(({ id }) => id === model)
-      .position[0],
+    (await staleScene.json()).find(({ id }) => id === model).position[0],
     0,
   );
   holdStaleRefresh.resolve();
@@ -253,21 +313,12 @@ export async function verifyComparison({
   assert.equal(attempts.length, 1);
 
   await choose(side);
-  await save();
-  holdMesh.resolve();
-  await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+  await commit(freshEtag);
   assert.deepEqual(attempts, [
     { etag, body: { revision }, status: 409 },
     { etag: freshEtag, body: { revision }, status: 200 },
   ]);
-  await page.reload({ waitUntil: "commit" });
-  await expectFrame(1.4, true, false);
-  assert.equal(await primary.count(), 0);
-  await other.waitFor();
-  assert.deepEqual(deletes, []);
-  assert.deepEqual(unexpectedWrites, []);
-  assert.deepEqual(errors, []);
   console.log(
-    `${layout}/${side}: 409 then new explicit review, one committed Apply, other draft survives reload`,
+    `${layout}/${side}: direct ${key ?? (mobile ? "tap" : "click")}, stale 409, duplicate activation blocked through held preflight and response; one selected commit, other draft survives reload`,
   );
 }

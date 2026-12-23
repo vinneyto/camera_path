@@ -33,15 +33,17 @@ export function SceneSurface({
   raycastable = true,
   renderObject = true,
   resourceKey,
+  retry,
   sceneObjectId,
   source,
   ...objectProps
-}: SceneSurfaceProps) {
+}: SceneSurfaceProps & { retry?: object }) {
   const [cloud, loading, error] = useGaussianCloud({
     name,
     onProgress,
     initialWorldMatrix,
     resourceKey,
+    retry,
     source,
   });
   const notifyStatus = useEffectEvent(() => {
@@ -58,7 +60,7 @@ export function SceneSurface({
 
   useEffect(() => {
     notifyStatus();
-  }, [cloud, error, loading, name, source, resourceKey]);
+  }, [cloud, error, loading]);
 
   function surfaceHit(
     instance: NonNullable<typeof cloud>,

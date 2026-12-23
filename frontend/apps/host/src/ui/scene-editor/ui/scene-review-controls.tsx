@@ -12,6 +12,7 @@ import {
   useEditorTool,
 } from "@camera-path/store";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
+import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
 import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice";
 import type { SceneReview } from "@camera-path/store/editor-store";
 import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
@@ -29,6 +30,7 @@ export function SceneReviewControls({
     endSceneReview,
     dismissSceneReviewNotice,
     retrySceneReviewRefresh,
+    retrySceneApplyAssets,
   } = useEditorActions();
   const projectId = useProjectId();
   const { canEdit } = useAuth();
@@ -38,6 +40,7 @@ export function SceneReviewControls({
   const desktop = useDesktopCommentSelection();
   const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
+  const handoff = useSceneApplyHandoff();
   const { playing } = usePlaybackState();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
@@ -142,34 +145,54 @@ export function SceneReviewControls({
           )}
         </div>
       )}
-      {showNotice && (
+      {(showNotice || handoff?.assetRecovery) && (
         <div
           className="absolute top-3 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border bg-background/90 p-2 text-xs shadow-sm"
           style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
         >
-          <span role={notice.kind === "uncertain" ? "alert" : "status"}>
-            {notice.text}
-          </span>
-          {notice.kind === "uncertain" ? (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => void retrySceneReviewRefresh(projectId)}
-            >
-              Retry refresh
-            </Button>
-          ) : (
-            notice.kind !== "pending" && (
+          {showNotice && (
+            <span role={notice.kind === "uncertain" ? "alert" : "status"}>
+              {notice.text}
+            </span>
+          )}
+          {handoff?.assetRecovery === "refreshing" && (
+            <span role="status">Refreshing saved scene assets…</span>
+          )}
+          {handoff?.assetRecovery === "retry" && (
+            <>
+              <span role="alert">
+                Saved scene assets could not load. The preview is still visible.
+              </span>
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
-                onClick={dismissSceneReviewNotice}
+                onClick={() => void retrySceneApplyAssets(handoff)}
               >
-                Dismiss
+                Retry assets
               </Button>
-            )
+            </>
           )}
+          {showNotice &&
+            (notice.kind === "uncertain" ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void retrySceneReviewRefresh(projectId)}
+              >
+                Retry refresh
+              </Button>
+            ) : (
+              notice.kind !== "pending" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={dismissSceneReviewNotice}
+                >
+                  Dismiss
+                </Button>
+              )
+            ))}
         </div>
       )}
     </>

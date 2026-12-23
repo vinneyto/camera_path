@@ -29,11 +29,20 @@ export type SceneReviewBase = Readonly<{
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
   recreatedIds?: ReadonlySet<string>;
+  draftPlacements?: ReadonlyMap<string, string>;
 }>;
 export type SceneReviewAfter = ScenePresentation &
   Readonly<{
     intent: SceneReviewIntent;
   }>;
+/** Display-only bridge; neither presentation is a reviewed Apply handle. */
+export type SceneApplyHandoff = Readonly<{
+  held: ScenePresentation;
+  base: SceneReviewBase;
+  successor?: ScenePresentation;
+  assetRecovery?: "refreshing" | "retry";
+  assetRetry?: object;
+}>;
 export type CommentSceneProposalStatus = { revision: number } & (
   | { state: "included" }
   | { state: "canonical-conflict" | "preview-conflict"; reason: string }
@@ -73,6 +82,7 @@ export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
   pendingScenePreview: PendingScenePreview | null;
+  sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
@@ -98,6 +108,7 @@ export function createEditorStore(): EditorStoreApi {
     sceneReviewAvailable: false,
     sceneReview: null,
     pendingScenePreview: null,
+    sceneApplyHandoff: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },

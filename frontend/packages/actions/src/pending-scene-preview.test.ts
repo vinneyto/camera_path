@@ -1,6 +1,7 @@
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { createEditorStore } from "@camera-path/store";
+import type { SceneReviewBase } from "@camera-path/store/editor-store";
 import type { CommentSceneProposal } from "@camera-path/types/api";
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
@@ -23,6 +24,204 @@ const proposal = (
     },
   ],
 });
+
+it.each([
+  "takeover",
+  "editor switch",
+  "project switch",
+  "asset candidate switch",
+  "asset lease availability",
+  "asset editor switch",
+  "asset renderer switch",
+])(
+  "binds the display bridge to the verified read and current generation: %s",
+  async (ending) => {
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const client = new QueryClient();
+    const session = (user_id: string) =>
+      client.setQueryData(editorSessionQueryKey, {
+        user_id,
+        username: user_id,
+      });
+    session("editor");
+    const authority = actions.connectSceneReviewAuthority("p", client);
+    let base: SceneReviewBase = { objects: [], etag: '"7"' };
+    const assetRead = Promise.withResolvers<void>();
+    const refreshAssets = vi.fn<
+      (signal: AbortSignal, current: () => boolean) => Promise<void>
+    >(() => assetRead.promise);
+    const viewport = actions.connectSceneReview(
+      "p",
+      () => base,
+      undefined,
+      refreshAssets,
+    );
+    const access = actions.getSceneReviewEditor("p")!;
+    const selection = { kind: "comment", id: "a" } as const;
+    const first = proposal("a");
+    const other = proposal("b", "b30c7871-dab0-480d-ab15-e462a2f9f3c7");
+    function publish(proposals: CommentSceneProposal[]) {
+      expect(
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: Number(base.etag.slice(1, -1)),
+            proposals,
+            protected_object_ids: [],
+          },
+          new Map(),
+          access,
+        ),
+      ).toBe(true);
+      return store.getState().pendingScenePreview!.presentation;
+    }
+    const handoff = () => store.getState().sceneApplyHandoff;
+    actions.selectMobilePoint(selection);
+    const visible = publish([first, other]);
+    actions.recordSceneReviewFrame(visible, true);
+    const pair = actions.getPendingReviewedPair(visible, selection)!;
+    const get = Promise.withResolvers<void>();
+    const readStarted = Promise.withResolvers<void>();
+    const send = vi.fn(async () => ({
+      revision: 1,
+      reviewed_scene_revision: 7,
+      applied_scene_revision: 8,
+    }));
+    const dispatch = actions.dispatchPendingSceneApply(
+      visible,
+      selection,
+      send,
+      async (_pair, _ack, _editor, verify) => {
+        readStarted.resolve();
+        await get.promise;
+        verify?.(base);
+        return "applied";
+      },
+      access,
+    );
+    await readStarted.promise;
+    expect(actions.getPendingReviewedPair(visible, selection)).toBeNull();
+    expect(handoff()).toMatchObject({ held: visible });
+    const mesh = {
+      ...pair.objects[0]!,
+      id: "mesh",
+      format: "glb" as const,
+      primitive: null,
+      library_asset_id: "asset",
+      library_asset_file_id: "file",
+      download_url: ending === "asset lease availability" ? null : "/mesh.glb",
+    };
+    const saved = [...pair.objects, mesh];
+    base = { objects: saved, etag: '"8"' };
+    viewport.checkCanonical();
+    const unverified = publish([other]);
+    actions.completeSceneApplyHandoff(unverified);
+    expect(handoff()?.successor).toBeUndefined();
+    if (ending === "editor switch") {
+      session("another");
+      session("editor");
+    } else if (ending === "project switch") {
+      viewport.disconnect();
+      const next = actions.connectSceneReview("other", () => ({
+        etag: '"8"',
+        objects: [],
+      }));
+      next.disconnect();
+    }
+    get.resolve();
+    await dispatch;
+    expect(send).toHaveBeenCalledOnce();
+    if (ending === "takeover") {
+      expect(handoff()?.successor).toBe(unverified);
+      // The exact earlier candidate's renderer receipt cannot release a newer candidate.
+      base = { objects: saved, etag: '"9"' };
+      viewport.checkCanonical();
+      const current = publish([other]);
+      actions.completeSceneApplyHandoff(unverified);
+      expect(handoff()?.successor).toBe(current);
+      actions.completeSceneApplyHandoff(current);
+      expect(current.objects.map(({ id }) => id)).toEqual([
+        objectId,
+        "mesh",
+        other.operations[0]!.object_id,
+      ]);
+    } else if (ending.startsWith("asset ")) {
+      expect(handoff()?.successor).toBe(unverified);
+      actions.failSceneApplyAsset(unverified, mesh);
+      actions.failSceneApplyAsset(unverified, mesh);
+      expect(refreshAssets).toHaveBeenCalledOnce();
+      const [signal, ownsCandidate] = refreshAssets.mock.calls[0]!;
+      expect(ownsCandidate()).toBe(true);
+      expect(handoff()?.assetRecovery).toBe("refreshing");
+      const retired = handoff()!;
+      if (ending === "asset candidate switch") {
+        publish([{ ...other, revision: 2 }]);
+      } else if (ending === "asset lease availability") {
+        // The authoritative object hasn't changed, but ordinary review still
+        // has to retire its old availability snapshot before recomposing.
+        const renewed = { ...mesh, download_url: "/mesh.glb" };
+        base = {
+          ...base,
+          objects: [...pair.objects, renewed],
+        };
+        viewport.checkCanonical();
+        expect(store.getState().pendingScenePreview).toBeNull();
+        expect(handoff()?.successor).toBeUndefined();
+        const exact = base;
+        for (const badBase of [
+          { ...exact, etag: '"7"' },
+          {
+            ...exact,
+            objects: [
+              ...pair.objects,
+              { ...renewed, library_asset_file_id: "different" },
+            ],
+          },
+        ]) {
+          base = badBase;
+          const invalid = publish([other]);
+          expect(handoff()?.successor).toBeUndefined();
+          actions.completeSceneApplyHandoff(invalid);
+          expect(handoff()?.held).toBe(visible);
+        }
+        base = exact;
+        publish([other]);
+      } else if (ending === "asset editor switch") {
+        session("another");
+        session("editor");
+      } else {
+        viewport.disconnect();
+        actions.connectSceneReview("p", () => base).disconnect();
+      }
+      expect(signal.aborted).toBe(true);
+      expect(ownsCandidate()).toBe(false);
+      assetRead.resolve();
+      await assetRead.promise;
+      await actions.retrySceneApplyAssets(retired);
+      expect(refreshAssets).toHaveBeenCalledOnce();
+      expect(handoff()?.assetRetry).toBeUndefined();
+      if (
+        ending === "asset candidate switch" ||
+        ending === "asset lease availability"
+      ) {
+        const current = handoff()!.successor!;
+        expect(current).toBe(
+          store.getState().pendingScenePreview!.presentation,
+        );
+        expect(current).not.toBe(unverified);
+        expect(handoff()?.assetRecovery).toBe("retry");
+        expect(actions.failSceneApplyAsset(unverified, mesh)).toBe(false);
+        actions.completeSceneApplyHandoff(unverified);
+        expect(handoff()?.successor).toBe(current);
+        actions.completeSceneApplyHandoff(current);
+      }
+    }
+    expect(handoff()).toBeNull();
+    viewport.disconnect();
+    authority();
+  },
+);
 
 it("composes before selection, compares just the selected proposal, and rejects retired frames", async () => {
   const store = createEditorStore();
@@ -97,6 +296,7 @@ it("composes before selection, compares just the selected proposal, and rejects 
   const response = Promise.withResolvers<never>();
   const send = vi.fn(() => response.promise);
   const recover = vi.fn();
+  const presentationAtDispatch = preview().presentation;
   const dispatch = actions.dispatchPendingSceneApply(
     preview().presentation,
     selection,
@@ -108,8 +308,11 @@ it("composes before selection, compares just the selected proposal, and rejects 
   // POST is in flight. A 409 must still fence this exact pair on republish.
   expect(send).toHaveBeenCalledOnce();
   actions.clearPendingScenePreview();
+  expect(store.getState().pendingScenePreview).toBeNull();
+  expect(store.getState().sceneApplyHandoff?.held).toBe(presentationAtDispatch);
   response.reject(new ApiError("Rejected by the server", 409));
   await dispatch;
+  expect(store.getState().sceneApplyHandoff).toBeNull();
   publish(compatible);
   expect(preview().status.get("a")).toMatchObject({
     state: "canonical-conflict",
@@ -214,6 +417,7 @@ it("applies only the exact current Before proposal without acknowledging any Aft
     expect(preview().before).toBe(selection);
     expect(preview().presentation).toBe(presentation);
     expect(preview().rendered).toBe(false);
+    expect(store.getState().sceneApplyHandoff).toBeNull();
     response.reject(new ApiError("Rejected by the server", 409));
     await pending;
     expect(refresh).not.toHaveBeenCalled();

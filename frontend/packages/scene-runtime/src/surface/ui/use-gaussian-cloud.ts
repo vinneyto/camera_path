@@ -18,6 +18,7 @@ interface UseGaussianCloudOptions {
   onProgress?: (progress: GaussianCloudLoadProgress) => void;
   initialWorldMatrix?: readonly number[];
   resourceKey?: string;
+  retry?: object;
   source: GaussianCloudSource;
 }
 
@@ -33,6 +34,7 @@ export function useGaussianCloud({
   onProgress,
   initialWorldMatrix,
   resourceKey,
+  retry,
   source,
 }: UseGaussianCloudOptions): UseGaussianCloudResult {
   const cache = useGaussianCloudResourceCache();
@@ -47,6 +49,7 @@ export function useGaussianCloud({
     error: Error;
     name: string | undefined;
     source: GaussianCloudSource;
+    retry?: object;
   } | null>(null);
   const cloud =
     loaded &&
@@ -58,7 +61,9 @@ export function useGaussianCloud({
       ? loaded.instance
       : null;
   const error =
-    failed?.source === source && failed.name === name ? failed.error : null;
+    failed?.source === source && failed.name === name && failed.retry === retry
+      ? failed.error
+      : null;
   const notifyProgress = useEffectEvent((value: GaussianCloudLoadProgress) => {
     onProgress?.(value);
   });
@@ -67,37 +72,55 @@ export function useGaussianCloud({
 
   useEffect(() => {
     let active = true;
-    const lease = cache.acquire(
-      source,
-      { name, worldMatrix: getInitialWorldMatrix() },
-      resourceKey,
-    );
-    const unsubscribeProgress = lease.subscribeProgress((value) => {
-      if (!active) return;
-      setProgressState({ source, resourceKey, name, value });
-      // Forward the subscription event directly. Relaying it through a passive
-      // effect creates a second state update for every streamed network chunk.
-      notifyProgress(value);
-    });
-    void lease.promise
-      .then((result) => {
+    let release: (() => void) | undefined;
+    const options = { name, worldMatrix: getInitialWorldMatrix() };
+    function observe(allowNewLease: boolean) {
+      const lease = cache.acquire(source, options, resourceKey);
+      const unsubscribe = lease.subscribeProgress((value) => {
         if (!active) return;
-        setFailed(null);
-        setLoaded({ instance: result, name, source, resourceKey });
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        const error =
-          reason instanceof Error ? reason : new Error(String(reason));
-        setFailed({ error, name, source });
+        setProgressState({ source, resourceKey, name, value });
+        // Relay directly rather than scheduling an effect for every chunk.
+        notifyProgress(value);
       });
+      release = () => {
+        unsubscribe();
+        lease.release();
+      };
+      void lease.promise.then(
+        (result) => {
+          if (!active) return;
+          setFailed(null);
+          setLoaded({ instance: result, name, source, resourceKey });
+        },
+        (reason: unknown) => {
+          if (!active) return;
+          // A renewed URL can arrive while a keyed transfer is still running.
+          // It stays shared if healthy; retry once if that earlier lease fails.
+          if (
+            allowNewLease &&
+            lease.source.kind === "url" &&
+            source.kind === "url" &&
+            lease.source.url !== source.url
+          ) {
+            release?.();
+            observe(false);
+            return;
+          }
+          const error =
+            reason instanceof Error ? reason : new Error(String(reason));
+          setFailed({ error, name, source, retry });
+        },
+      );
+    }
+    observe(true);
 
     return () => {
       active = false;
-      unsubscribeProgress();
-      lease.release();
+      release?.();
     };
-  }, [cache, name, resourceKey, source]);
+    // Keyed placements can renew the lease without tearing down the instance:
+    // the cache releases on a microtask, and an acquired failure is evicted.
+  }, [cache, name, resourceKey, source, retry]);
 
   const progress =
     progressState &&

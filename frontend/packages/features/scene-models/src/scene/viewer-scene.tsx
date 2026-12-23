@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo } from "react";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { SceneClouds } from "./scene-clouds";
 import { SceneLightsContent } from "./scene-lights-content";
+import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
 
 export function ViewerScene() {
   const { viewer } = useSceneServices();
@@ -15,8 +16,8 @@ export function ViewerScene() {
     () => objects.filter((object) => !object.light && !object.skybox),
     [objects],
   );
-  const skybox = objects.find((object) => object.visible && object.skybox);
-  const skyboxId = skybox?.id;
+  const panorama = readScenePanorama(objects);
+  const skyboxId = panorama?.object.id;
   useLayoutEffect(() => {
     const transforms = resolveSceneObjectTransforms(clouds);
     expectAssets([
@@ -37,9 +38,10 @@ export function ViewerScene() {
   );
   return (
     <>
-      {skybox && (
+      {panorama && (
         <PanoramaBackground
-          url={skybox.download_url}
+          key={panorama.owner}
+          url={panorama.object.download_url}
           onReady={skyboxReady}
           onError={skyboxError}
         />

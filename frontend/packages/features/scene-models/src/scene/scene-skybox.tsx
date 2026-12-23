@@ -5,26 +5,62 @@ import { PanoramaBackground } from "@camera-path/scene-runtime/viewport/panorama
 
 export function SceneSkybox() {
   const {
-    renderObjects,
+    panorama,
     reviewAfter,
     capturePresentation,
+    applyHandoff,
     failReview,
     reportPresentationPanorama,
   } = useSceneServices();
   const presentation = reviewAfter ?? capturePresentation;
-  const skybox = renderObjects?.find(
-    (object) => object.skybox && object.visible,
-  );
-  return skybox ? (
+  const successor = applyHandoff?.successor;
+  const incoming = applyHandoff?.successorPanorama;
+  const shared = incoming && panorama?.owner === incoming.owner;
+  return [
+    ...(panorama
+      ? [
+          {
+            panorama: shared ? incoming : panorama,
+            visible: true,
+            staged: shared,
+          },
+        ]
+      : []),
+    ...(incoming && !shared
+      ? [{ panorama: incoming, visible: false, staged: true }]
+      : []),
+  ].map(({ panorama: { object, owner }, visible, staged }) => (
     <PanoramaBackground
-      url={skybox.download_url}
-      presentation={presentation}
-      onReady={
-        presentation && (() => reportPresentationPanorama?.(presentation))
-      }
+      key={owner}
+      url={object.download_url}
+      visible={visible}
+      presentation={visible ? presentation : undefined}
+      preparing={staged ? successor : undefined}
+      retry={staged ? applyHandoff?.assetRetry : undefined}
+      onReady={() => {
+        const shown = visible && presentation;
+        const preparing = staged && successor;
+        const releaseShown =
+          shown && reportPresentationPanorama?.(shown, owner);
+        const releasePreparing =
+          preparing &&
+          preparing !== shown &&
+          reportPresentationPanorama?.(preparing, owner);
+        return () => {
+          if (releaseShown) releaseShown();
+          if (releasePreparing) releasePreparing();
+        };
+      }}
       onError={
-        reviewAfter && ((error) => failReview?.(reviewAfter, error, skybox))
+        visible && reviewAfter
+          ? (error) => failReview?.(reviewAfter, error, object)
+          : undefined
+      }
+      onPreparingError={
+        staged && successor
+          ? (error) => failReview?.(successor, error, object)
+          : undefined
       }
     />
-  ) : null;
+  ));
 }

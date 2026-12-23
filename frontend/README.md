@@ -35,13 +35,20 @@ restores **After**.
 Placing a comment keeps the pending preview visible. A visible saved surface
 can receive the comment; a preview-only or changed surface blocks placement,
 including on saved geometry hidden behind it. Other geometry tools and comment
-screenshots keep their existing saved-scene behavior. **Apply**
-in the thread saves only that pin's reviewed change and keeps the thread and
-files. It requires fresh matching scene/proposal revisions and a compatible
-proposal, not an After frame. Either comparison side can open the same
-confirmation. If its result cannot be verified, **Retry refresh** only
-reads the result. The header trash button deletes the thread and its pending
-proposal, not any saved scene changes.
+screenshots keep their existing saved-scene behavior.
+
+**Apply changes** in the thread saves only that pin's reviewed change and keeps
+the thread and files. Editors can activate it directly from either comparison
+side, without a confirmation dialog or a switch to After. It requires fresh
+matching scene/proposal revisions and a compatible proposal, not an After
+frame. If a comparison was already on screen, it stays visible during Apply
+until the saved scene and its render assets can replace it. The held display
+is not another review or a way to edit the scene. If the result cannot be
+verified, **Retry refresh** only reads the result. If a saved asset fails to
+load after Apply, the editor refreshes its download once; **Retry assets**
+repeats only that read and load without applying the proposal again. The header
+trash button deletes the thread and its pending proposal, not any saved scene
+changes.
 
 ## Comment annotations
 
