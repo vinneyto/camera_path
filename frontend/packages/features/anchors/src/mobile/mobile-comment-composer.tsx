@@ -14,6 +14,7 @@ import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { CommentScreenshotButton } from "../comments/comment-screenshot-button";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
 import { COMMENT_SEND_ERRORS } from "../comments/comment-file-limits";
@@ -191,19 +192,7 @@ export function MobileCommentComposer({
           <CommentAttachmentMenu
             triggerRef={attachmentTrigger}
             locked={hidden || attachmentsLocked}
-            screenshotDisabled={Boolean(
-              attempt || annotation.frame || annotation.capturing,
-            )}
             fileDisabled={files.pickerDisabled}
-            onScreenshot={() => {
-              events.emit("stopOrbitInertia", undefined);
-              void annotation.start();
-            }}
-            onScreenshotFocus={() =>
-              attachmentTrigger.current?.form
-                ?.querySelector("textarea")
-                ?.focus({ preventScroll: true })
-            }
             onFile={files.open}
             project={projectLink}
             onProject={(next) => {
@@ -212,6 +201,21 @@ export function MobileCommentComposer({
               setProjectLink(next);
             }}
             menuZIndex={menuZIndex}
+          />
+        }
+        beforeSendAction={
+          <CommentScreenshotButton
+            disabled={Boolean(
+              hidden ||
+              attachmentsLocked ||
+              attempt ||
+              annotation.frame ||
+              annotation.capturing,
+            )}
+            onCapture={() => {
+              events.emit("stopOrbitInertia", undefined);
+              void annotation.start();
+            }}
           />
         }
         actions={

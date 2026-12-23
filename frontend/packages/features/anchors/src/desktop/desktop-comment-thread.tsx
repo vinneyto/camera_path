@@ -27,6 +27,7 @@ import { CommentHistory } from "../comments/comment-history";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
+import { CommentScreenshotButton } from "../comments/comment-screenshot-button";
 import { DesktopAnnotationLayer } from "./desktop-annotation-layer";
 import {
   DesktopCommentPanel,
@@ -234,10 +235,6 @@ export function DesktopCommentThread({
     inputRef.current?.focus({ preventScroll: true });
   }
 
-  function focusInput() {
-    inputRef.current?.focus({ preventScroll: true });
-  }
-
   async function retryOriginal() {
     if (!blocksSend) return send();
     const result = await submission.retry();
@@ -346,12 +343,7 @@ export function DesktopCommentThread({
             <CommentAttachmentMenu
               triggerRef={attachmentTrigger}
               locked={attachmentsLocked}
-              screenshotDisabled={Boolean(
-                attempt || annotation.frame || annotation.capturing,
-              )}
               fileDisabled={files.pickerDisabled}
-              onScreenshot={() => void annotation.start()}
-              onScreenshotFocus={focusInput}
               onFile={files.open}
               project={projectLink}
               onProject={(next) => {
@@ -359,6 +351,17 @@ export function DesktopCommentThread({
                 setSendError(undefined);
                 setProjectLink(next);
               }}
+            />
+          }
+          beforeSendAction={
+            <CommentScreenshotButton
+              disabled={Boolean(
+                attachmentsLocked ||
+                attempt ||
+                annotation.frame ||
+                annotation.capturing,
+              )}
+              onCapture={() => void annotation.start()}
             />
           }
           actions={
