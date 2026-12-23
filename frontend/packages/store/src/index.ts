@@ -19,3 +19,4 @@ export { useSceneReviewActive } from "./use-scene-review-active";
 export { useSceneReviewAvailable } from "./use-scene-review-available";
 export { useSceneReviewNotice } from "./use-scene-review-notice";
 export { usePendingScenePreview } from "./use-pending-scene-preview";
+export { useSceneApplyHandoff } from "./use-scene-apply-handoff";

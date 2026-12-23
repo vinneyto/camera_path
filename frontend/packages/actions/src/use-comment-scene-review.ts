@@ -213,7 +213,12 @@ export function useCommentSceneReview() {
     };
     const refresh: Parameters<
       typeof actions.dispatchSceneReviewApply
-    >[2] = async (pair, acknowledged, { isCurrent: permission, signal }) => {
+    >[2] = async (
+      pair,
+      acknowledged,
+      { isCurrent: permission, signal },
+      onVerifiedApply,
+    ) => {
       if (!permission()) return "uncertain";
       const reviewed = Number(pair.etag.slice(1, -1));
       const canonical = await readSceneReviewCanonical(
@@ -264,8 +269,10 @@ export function useCommentSceneReview() {
           !matchesReviewedScene(pair.objects, canonical.objects))
       )
         return "uncertain";
-      await canonical.publish();
-      return permission() ? "applied" : "uncertain";
+      const base = await canonical.publish();
+      if (!permission()) return "uncertain";
+      onVerifiedApply?.(base);
+      return "applied";
     };
     if (selection) {
       await actions.dispatchPendingSceneApply(

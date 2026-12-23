@@ -47,6 +47,9 @@ export function SceneModels() {
   const after = services.reviewAfter;
   const capture = services.capturePresentation;
   const presented = after ?? capture;
+  const handoff = services.applyHandoff;
+  const successor = handoff?.successor;
+  const successorObjects = handoff?.successorObjects;
   // SceneClouds memoizes world matrices by this identity; changing it on local
   // renders would report bounds again and trigger another render.
   const clouds = useMemo(
@@ -69,9 +72,29 @@ export function SceneModels() {
     () => new Map(displayedClouds.map((cloud) => [cloud.id, cloud])),
     [displayedClouds],
   );
+  const heldBase = handoff?.heldBase?.objects;
+  const heldById = useMemo(
+    () => heldBase && new Map(heldBase.map((cloud) => [cloud.id, cloud])),
+    [heldBase],
+  );
+  const preparedById = useMemo(
+    () =>
+      successorObjects &&
+      new Map(
+        successorObjects
+          .filter((object) => !object.light && !object.skybox)
+          .map((cloud) => [cloud.id, cloud]),
+      ),
+    [successorObjects],
+  );
+  const preparedClouds = useMemo(
+    () => preparedById && [...preparedById.values()],
+    [preparedById],
+  );
   function canonicalGeometry(id: string) {
     return (
       !review &&
+      !handoff &&
       isCanonicalModelGeometry(
         id,
         canonicalById,
@@ -107,6 +130,25 @@ export function SceneModels() {
       return result.status === 201 ? result.data : false;
     },
   });
+  function resourceKeyForCloud(
+    cloud: SceneObject,
+    canonical: SceneObject | undefined,
+    presentation?: typeof after,
+  ) {
+    if (
+      presentation &&
+      (!canonical ||
+        presentation.recreatedIds?.has(cloud.id) ||
+        sceneModelSourceKey(canonical) !== sceneModelSourceKey(cloud))
+    )
+      return JSON.stringify([
+        "review",
+        cloud.project_id,
+        cloud.id,
+        presentation.draftPlacements?.get(cloud.id) ?? null,
+      ]);
+    return placement.resourceKeyForCloud(cloud.id);
+  }
   const raycast = useCloudPlacementRaycast(
     canEdit && mode === "orbit" && tool.pendingCloud !== null,
     placement,
@@ -135,6 +177,7 @@ export function SceneModels() {
     if (
       !!review ||
       !!capture ||
+      !!handoff ||
       !query.isSuccess ||
       mode !== "orbit" ||
       interrupted.current ||
@@ -181,7 +224,7 @@ export function SceneModels() {
   });
   useLayoutEffect(
     () => frameInitial(),
-    [clouds, mode, query.isSuccess, revision, review, capture],
+    [clouds, mode, query.isSuccess, revision, review, capture, handoff],
   );
   useEffect(() => {
     const ids = clouds.map((c) => c.id);
@@ -233,7 +276,34 @@ export function SceneModels() {
       <SceneClouds
         clouds={displayedClouds}
         boundsSource={presented}
-        interactionDisabled={!!review || !!capture}
+        interactionDisabled={!!review || !!capture || !!handoff}
+        preparing={
+          successor && preparedClouds && preparedById
+            ? {
+                clouds: preparedClouds,
+                boundsSource: successor,
+                retry: handoff?.assetRetry,
+                resourceKeyForCloud: (id) =>
+                  resourceKeyForCloud(
+                    preparedById.get(id)!,
+                    canonicalById.get(id),
+                    successor,
+                  ),
+                onReady: (id, surface) =>
+                  services.reportPresentationBounds?.(
+                    successor,
+                    id,
+                    surface.bounds,
+                  ),
+                onLoading: (id) =>
+                  services.reportPresentationBounds?.(successor, id, null),
+                onError: (id, error) => {
+                  services.reportPresentationBounds?.(successor, id, null);
+                  services.failReview?.(successor, error, preparedById.get(id));
+                },
+              }
+            : undefined
+        }
         canonicalGeometry={canonicalGeometry}
         transformInteraction={review || capture ? undefined : transform}
         transformEditable={
@@ -242,26 +312,18 @@ export function SceneModels() {
           (tool.activeTool === null || tool.activeTool === "object-transform")
         }
         preview={
-          canEdit && mode === "orbit" && !capture ? placement.preview : null
+          canEdit && mode === "orbit" && !capture && !handoff
+            ? placement.preview
+            : null
         }
-        placed={review || capture ? null : placement.placed}
-        resourceKeyForCloud={(id) => {
-          if (after) {
-            const displayed = displayedById.get(id)!;
-            const canonical = canonicalById.get(id);
-            if (
-              !canonical ||
-              after.recreatedIds?.has(id) ||
-              sceneModelSourceKey(canonical) !== sceneModelSourceKey(displayed)
-            )
-              return JSON.stringify([
-                "review",
-                id,
-                sceneModelSourceKey(displayed),
-              ]);
-          }
-          return placement.resourceKeyForCloud(id);
-        }}
+        placed={review || capture || handoff ? null : placement.placed}
+        resourceKeyForCloud={(id) =>
+          resourceKeyForCloud(
+            displayedById.get(id)!,
+            (heldById ?? canonicalById).get(id),
+            after,
+          )
+        }
         interactive={
           mode === "orbit" &&
           (canPickMobilePoint ||
@@ -319,6 +381,7 @@ export function SceneModels() {
       />
       {!review &&
         !capture &&
+        !handoff &&
         ((canEdit && mode === "orbit" && placement.preview) ||
           placement.placed) && (
           <Suspense fallback={null}>

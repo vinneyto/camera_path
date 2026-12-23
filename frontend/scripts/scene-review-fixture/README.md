@@ -67,6 +67,36 @@ automatic writes, and header deletion of a pending proposal after Apply. Reload
 and independent scene, pin-list, exact proposal and attachment reads check the
 result. The desktop guest does not fetch or render private draft data.
 
+The focused `desktop-handoff-panorama-recovery` and
+`desktop-handoff-panorama-exhaustion` cases replace the saved panorama on its
+existing placement. The preview has a separate lease for the replacement PNG
+bytes, and the fixture fails the committed panorama GET with 503. The cases
+verify that the scene reread returns the same committed revision and URL, the
+retry uses that exact URL, and exhaustion waits for **Retry assets** before a
+third GET. The WebGL frame trace checks the preview texture stays painted until
+the committed texture takes over alongside the committed GLB, without a gap or
+another Apply. `desktop-handoff-crossed-panorama-lease` instead refreshes the
+healthy saved panorama URL in the same-revision scene reread after a committed
+GLB 503. Any request to that renewed URL is held even after the GLB retry is
+released. Takeover must retain the exact drawn WebGL texture with no extra PNG
+GET, draw the staged GLB owner and only then re-enable unrelated Apply. The
+browser counts one POST and the HTTP harness independently rereads saved state.
+`desktop-handoff-panorama-prefailed` fails the unchanged saved PNG before an
+unrelated Apply. The same mounted owner must report its existing failure to the
+successor, retry after a GET-only scene refresh, and draw the recovered texture
+with the staged GLB before unrelated Apply re-enables. No panorama edit or
+lease change is made; independent HTTP reads verify the exact saved placement,
+applied receipt and untouched proposal.
+
+`desktop-handoff-panorama-null-lease` instead makes only the browser's scene
+responses omit the saved panorama URL until **Retry assets**. The first
+automatic read still has a null lease at the committed ETag. Reads with a
+changed saved object or a different ETag do not start an image GET. A correct
+read at the committed ETag starts one actual image GET; holding its response
+proves that unrelated Apply still waits for the rendered successor. The WebGL
+frame trace confirms the recovered texture was drawn. Independent HTTP
+readback verifies the one Apply and original panorama placement.
+
 Both layouts mount a measured, nonzero timeline backed by a saved trajectory.
 The single comparison group stays centered above it, and on touch above the
 portaled sheet (including when the viewport shrinks). The test checks button

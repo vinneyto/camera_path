@@ -4,6 +4,7 @@ import type {
   EditorStoreApi,
   SavedReviewSelection,
   ScenePresentation,
+  SceneApplyHandoff,
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type {
@@ -17,6 +18,7 @@ import {
 } from "./compose-comment-scene-diffs";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { samePendingSceneBase } from "./same-pending-scene-base";
+import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
 import type {
   ReviewedScenePair,
   SceneApplyAccess,
@@ -27,6 +29,13 @@ export function createPendingScenePreviewActions(
   readBase: () => SceneReviewBase | null | undefined,
   isPinCurrent: (id: string) => boolean,
   editor: (projectId: string) => SceneApplyAccess | undefined,
+  refreshAssets: (
+    signal: AbortSignal,
+    ownsCandidate: () => boolean,
+    rediscover: boolean,
+  ) => Promise<void> = async () => {
+    throw new Error("Scene refresh is unavailable.");
+  },
 ) {
   let snapshot:
     | {
@@ -38,6 +47,16 @@ export function createPendingScenePreviewActions(
         failedAssets: readonly SceneObject[];
       }
     | undefined;
+  let drawn: ScenePresentation | undefined;
+  let handoff:
+    | {
+        pair: ReviewedScenePair;
+        access: SceneApplyAccess;
+        verified?: SceneReviewBase;
+        triedAssetRecovery?: boolean;
+        assetRefresh?: AbortController;
+      }
+    | undefined;
   const rejected = new Map<
     string,
     { etag: string; revision: number; reason: string }
@@ -45,8 +64,126 @@ export function createPendingScenePreviewActions(
 
   function clearPendingScenePreview() {
     snapshot = undefined;
-    if (store.getState().pendingScenePreview)
-      store.setState({ pendingScenePreview: null });
+    drawn = undefined;
+    const { pendingScenePreview, sceneApplyHandoff } = store.getState();
+    if (pendingScenePreview || sceneApplyHandoff?.successor)
+      store.setState({
+        pendingScenePreview: null,
+        sceneApplyHandoff: sceneApplyHandoff
+          ? withSuccessor(sceneApplyHandoff, undefined)
+          : null,
+      });
+  }
+
+  function clearSceneApplyHandoff() {
+    handoff?.assetRefresh?.abort();
+    handoff = undefined;
+    if (store.getState().sceneApplyHandoff)
+      store.setState({ sceneApplyHandoff: null });
+  }
+
+  function withSuccessor(
+    active: SceneApplyHandoff,
+    successor: ScenePresentation | undefined,
+  ) {
+    if (active.successor === successor) return active;
+    handoff?.assetRefresh?.abort();
+    if (handoff) handoff.assetRefresh = undefined;
+    return {
+      ...active,
+      successor,
+      assetRecovery: active.assetRecovery ? ("retry" as const) : undefined,
+    };
+  }
+
+  function candidate() {
+    const { pendingScenePreview } = store.getState();
+    const job = handoff;
+    const verified = job?.verified;
+    const draft = current();
+    if (
+      !job ||
+      !verified ||
+      !draft ||
+      draft.access !== job.access ||
+      draft.discovery.proposals.some(
+        ({ pin_id }) => pin_id === job.pair.pinId,
+      ) ||
+      draft.discovery.scene_revision < Number(verified.etag.slice(1, -1)) ||
+      (draft.base.etag === verified.etag &&
+        !sameSceneApplyHandoffBase(verified, draft.base))
+    )
+      return;
+    return pendingScenePreview?.presentation;
+  }
+
+  function updateHandoffCandidate() {
+    const active = store.getState().sceneApplyHandoff;
+    if (!active) return;
+    const successor = candidate();
+    if (successor !== active.successor)
+      store.setState({ sceneApplyHandoff: withSuccessor(active, successor) });
+  }
+
+  async function recoverAssets(active: SceneApplyHandoff, automatic: boolean) {
+    const job = handoff;
+    if (
+      store.getState().sceneApplyHandoff !== active ||
+      !job?.verified ||
+      editor(job.access.projectId) !== job.access ||
+      job.assetRefresh ||
+      (automatic ? !active.successor : active.assetRecovery !== "retry") ||
+      active.successor !== candidate()
+    )
+      return;
+    job.triedAssetRecovery = true;
+    const refresh = new AbortController();
+    job.assetRefresh = refresh;
+    const ownsCandidate = () => {
+      const currentHandoff = store.getState().sceneApplyHandoff;
+      return (
+        handoff === job &&
+        job.assetRefresh === refresh &&
+        !refresh.signal.aborted &&
+        editor(job.access.projectId) === job.access &&
+        currentHandoff?.held === active.held &&
+        currentHandoff.successor === active.successor
+      );
+    };
+    store.setState({
+      sceneApplyHandoff: { ...active, assetRecovery: "refreshing" },
+    });
+    try {
+      await refreshAssets(
+        AbortSignal.any([
+          refresh.signal,
+          job.access.signal,
+          AbortSignal.timeout(10_000),
+        ]),
+        ownsCandidate,
+        !active.successor,
+      );
+      // Publishing new availability retires the ordinary preview and may
+      // stage a new successor. Let that renderer use the new lease; never
+      // send a retry token or set recovery state on behalf of the retired one.
+      if (!ownsCandidate()) return;
+      // Re-sample leases and restart failed loads only, even when the server
+      // issues the identical URL (e.g. the local Library).
+      store.setState({
+        sceneApplyHandoff: {
+          ...active,
+          assetRecovery: active.successor ? undefined : "retry",
+          assetRetry: {},
+        },
+      });
+    } catch {
+      if (ownsCandidate())
+        store.setState({
+          sceneApplyHandoff: { ...active, assetRecovery: "retry" },
+        });
+    } finally {
+      if (job.assetRefresh === refresh) job.assetRefresh = undefined;
+    }
   }
 
   function current() {
@@ -88,6 +225,19 @@ export function createPendingScenePreviewActions(
     );
   }
 
+  function isSavedFile(
+    saved: SceneObject | undefined,
+    object: SceneObject,
+  ): saved is SceneObject {
+    return (
+      !!saved &&
+      saved.id === object.id &&
+      saved.library_asset_id === object.library_asset_id &&
+      saved.library_asset_file_id === object.library_asset_file_id &&
+      saved.format === object.format
+    );
+  }
+
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
     const { access, base, discovery, assets, combined } = snapshot;
@@ -122,12 +272,15 @@ export function createPendingScenePreviewActions(
           objects: counterfactual?.before ?? combined.after,
           recreatedIds:
             counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+          draftPlacements:
+            counterfactual?.beforePlacements ?? combined.afterPlacements,
         },
         status,
         before: effectiveBefore,
         rendered: false,
       },
     });
+    updateHandoffCandidate();
   }
 
   function getPendingReviewedPair(
@@ -145,6 +298,7 @@ export function createPendingScenePreviewActions(
     // Either side reviews the same compatible proposal against the saved base.
     if (
       !draft ||
+      !!handoff ||
       !proposal ||
       preview?.presentation !== presentation ||
       (preview.before && preview.before !== selection) ||
@@ -241,6 +395,64 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    clearSceneApplyHandoff,
+    holdAppliedPresentation(
+      pair: ReviewedScenePair,
+      access: SceneApplyAccess,
+      presentation: ScenePresentation,
+    ) {
+      const draft = current();
+      if (
+        !draft ||
+        draft.access !== access ||
+        drawn !== presentation ||
+        store.getState().pendingScenePreview?.presentation !== presentation
+      )
+        return;
+      const job = { pair, access };
+      handoff = job;
+      store.setState({
+        sceneApplyHandoff: { held: presentation, base: draft.base },
+      });
+      return {
+        verified(base: SceneReviewBase) {
+          if (handoff !== job || !access.isCurrent()) return;
+          handoff.verified = base;
+          updateHandoffCandidate();
+        },
+        reject() {
+          if (handoff === job) clearSceneApplyHandoff();
+        },
+      };
+    },
+    completeSceneApplyHandoff(successor: ScenePresentation) {
+      const active = store.getState().sceneApplyHandoff;
+      if (active?.successor === successor && candidate() === successor)
+        clearSceneApplyHandoff();
+    },
+    failSceneApplyAsset(successor: ScenePresentation, object: SceneObject) {
+      const active = store.getState().sceneApplyHandoff;
+      const job = handoff;
+      if (
+        !job ||
+        active?.successor !== successor ||
+        candidate() !== successor ||
+        !object.library_asset_file_id ||
+        successor.recreatedIds?.has(object.id) ||
+        !snapshot?.base.objects.some((saved) => isSavedFile(saved, object))
+      )
+        return false;
+      if (job.assetRefresh) return true;
+      if (!job.triedAssetRecovery) void recoverAssets(active, true);
+      else if (active.assetRecovery !== "retry")
+        store.setState({
+          sceneApplyHandoff: { ...active, assetRecovery: "retry" },
+        });
+      return true;
+    },
+    retrySceneApplyAssets(active: SceneApplyHandoff) {
+      return recoverAssets(active, false);
+    },
     renewPendingSceneAssets(
       assets: ReadonlyMap<string, LibraryAsset>,
       access: SceneApplyAccess,
@@ -263,7 +475,10 @@ export function createPendingScenePreviewActions(
       draft.assets = assets;
       return true;
     },
-    readPendingSceneRenderObjects(presentation: ScenePresentation) {
+    readPendingSceneRenderObjects(
+      presentation: ScenePresentation,
+      canonical?: SceneReviewBase,
+    ) {
       const draft = snapshot;
       if (
         !draft ||
@@ -271,8 +486,19 @@ export function createPendingScenePreviewActions(
         store.getState().pendingScenePreview?.presentation !== presentation
       )
         return presentation.objects;
+      const base =
+        canonical && samePendingSceneBase(canonical, draft.base)
+          ? canonical
+          : draft.base;
+      const saved = new Map(base.objects.map((object) => [object.id, object]));
       return presentation.objects.map((object) => {
-        const url = fileFor(draft.assets, object)?.download_url;
+        const canonical = saved.get(object.id);
+        const url =
+          isSavedFile(canonical, object) &&
+          !presentation.recreatedIds?.has(object.id) &&
+          canonical.download_url
+            ? canonical.download_url
+            : fileFor(draft.assets, object)?.download_url;
         return url && url !== object.download_url
           ? { ...object, download_url: url }
           : object;
@@ -319,15 +545,17 @@ export function createPendingScenePreviewActions(
       else if (preview.before && !isSelected(state, preview.before))
         publish(null);
       else if (
-        preview.rendered &&
-        (state.sceneReview ||
-          state.tool.activeTool !== null ||
-          state.playback.playing ||
-          state.camera.cameraMode !== "orbit")
-      )
-        store.setState({
-          pendingScenePreview: { ...preview, rendered: false },
-        });
+        state.sceneReview ||
+        state.tool.activeTool !== null ||
+        state.playback.playing ||
+        state.camera.cameraMode !== "orbit"
+      ) {
+        drawn = undefined;
+        if (preview.rendered)
+          store.setState({
+            pendingScenePreview: { ...preview, rendered: false },
+          });
+      }
     },
     providePendingScenePreview,
     setPendingScenePreviewSide(
@@ -353,20 +581,20 @@ export function createPendingScenePreviewActions(
       const state = store.getState();
       const preview = state.pendingScenePreview;
       if (
-        !assetsReady ||
         !current() ||
         preview?.presentation !== presentation ||
-        preview.rendered ||
-        preview.before ||
         state.sceneReview ||
         state.tool.activeTool !== null ||
         state.playback.playing ||
         state.camera.cameraMode !== "orbit"
       )
         return;
+      drawn = presentation;
+      if (!assetsReady || preview.before || preview.rendered) return;
       store.setState({ pendingScenePreview: { ...preview, rendered: true } });
     },
     invalidatePendingSceneFrame(presentation: ScenePresentation) {
+      if (drawn === presentation) drawn = undefined;
       const preview = store.getState().pendingScenePreview;
       if (preview?.presentation === presentation && preview.rendered)
         store.setState({
@@ -382,13 +610,8 @@ export function createPendingScenePreviewActions(
       if (
         !draft ||
         preview?.presentation !== presentation ||
-        draft.base.objects.some(
-          (saved) =>
-            saved.id === object.id &&
-            saved.library_asset_id === object.library_asset_id &&
-            saved.library_asset_file_id === object.library_asset_file_id &&
-            saved.format === object.format,
-        )
+        (!presentation.recreatedIds?.has(object.id) &&
+          draft.base.objects.some((saved) => isSavedFile(saved, object)))
       )
         return;
       if (!fileFor(draft.assets, object)) return;

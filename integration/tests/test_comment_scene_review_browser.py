@@ -10,7 +10,7 @@ import pytest
 import test_comment_annotations
 from conftest import ROOT
 from test_comment_threads import CREATE, note, pin_thread
-from test_library import upload
+from test_library import gaussian_ply, upload
 from test_library_bounds import glb_triangle
 from test_scene_skybox import _png
 
@@ -27,11 +27,51 @@ capture = test_comment_annotations.capture
         ("desktop", "after"),
         ("mobile", "before"),
         ("mobile", "after"),
+        ("desktop", "handoff"),
+        ("desktop", "handoff-lost"),
+        ("desktop", "handoff-rejected"),
+        ("desktop", "handoff-switch"),
+        ("desktop", "handoff-project"),
+        ("desktop", "handoff-asset-recovery"),
+        ("desktop", "handoff-asset-exhaustion"),
+        ("desktop", "handoff-panorama-recovery"),
+        ("desktop", "handoff-panorama-exhaustion"),
+        ("desktop", "handoff-panorama-prefailed"),
+        ("desktop", "handoff-panorama-null-lease"),
+        ("desktop", "handoff-crossed-panorama-lease"),
+        ("desktop", "handoff-gaussian-lease"),
     ],
-    ids=["desktop", "mobile", "desktop-before", "desktop-after", "mobile-before", "mobile-after"],
+    ids=[
+        "desktop",
+        "mobile",
+        "desktop-before",
+        "desktop-after",
+        "mobile-before",
+        "mobile-after",
+        "desktop-handoff",
+        "desktop-handoff-lost",
+        "desktop-handoff-rejected",
+        "desktop-handoff-switch",
+        "desktop-handoff-project",
+        "desktop-handoff-asset-recovery",
+        "desktop-handoff-asset-exhaustion",
+        "desktop-handoff-panorama-recovery",
+        "desktop-handoff-panorama-exhaustion",
+        "desktop-handoff-panorama-prefailed",
+        "desktop-handoff-panorama-null-lease",
+        "desktop-handoff-crossed-panorama-lease",
+        "desktop-handoff-gaussian-lease",
+    ],
 )
 def test_scene_review_browser_http(editor, layout, side, capture):
     p = editor.project(f"Review {layout}")
+    handoff = bool(side and side.startswith("handoff"))
+    next_project = editor.project("Independent project") if side == "handoff-project" else None
+    next_model = (
+        next_project.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'})
+        if next_project
+        else None
+    )
     anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
     p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
     removed = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
@@ -73,7 +113,41 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         201,
         json={"primitive": '{"type":"cube","color":"#55aa66"}', "position": [3, 0, 0]},
     ).json()["id"]
+    gaussian_fixture = {}
+    if side == "handoff-gaussian-lease":
+        gaussian = upload(editor, gaussian_ply((-0.15, 0, 0), (0.15, 0, 0), (0, 0.15, 0)))
+        replacement = upload(editor, gaussian_ply((-0.2, 0, 0), (0.2, 0, 0), (0, 0.2, 0)))
+        placement = p.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"library_asset_id": gaussian["id"], "position": [0, -0.3, 0]},
+        ).json()
+        gaussian_fixture = {
+            "gaussianId": placement["id"],
+            "gaussianPath": urlsplit(placement["download_url"]).path,
+            "replacementId": replacement["id"],
+            "replacementPath": urlsplit(replacement["download_url"]).path,
+        }
     skybox_id = str(uuid4())
+    unchanged_panorama = side in (
+        "handoff-crossed-panorama-lease",
+        "handoff-panorama-prefailed",
+        "handoff-panorama-null-lease",
+    )
+    panorama_recovery = side in ("handoff-panorama-recovery", "handoff-panorama-exhaustion")
+    if handoff:
+        # Mesh-only handoffs share a saved panorama. The panorama fault lanes
+        # replace a different saved file on the same placement.
+        saved_skybox = (
+            upload(editor, _png(rgb=b"\x5c\x34\x67"), fmt="png") if panorama_recovery else skybox
+        )
+        skybox_id = p.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"skybox": True, "library_asset_id": saved_skybox["id"]},
+        ).json()["id"]
     other_model = str(uuid4())
     prefix_model = str(uuid4())
     plan = [
@@ -111,6 +185,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         },
     ]
     diff_path = path + "/scene-diff"
+    if handoff and not panorama_recovery:
+        del plan[3]  # The Apply does not touch the saved panorama.
     draft = editor.request(
         "PUT", p.path + diff_path, json={"revision": 0, "operations": plan}
     ).json()
@@ -193,7 +269,8 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         assert p.get(diff_path).json() == draft
         assert p.get(other_path + "/scene-diff").json() == other_draft
     initial_token = editor.token
-    restored_token = editor.login() if side is None and layout == "mobile" else ""
+    restore_editor = (side is None and layout == "mobile") or side == "handoff-switch"
+    restored_token = editor.login() if restore_editor else ""
     if restored_token and restored_token == initial_token:
         raise AssertionError("Expected a separate sign-in")
     env = {
@@ -204,12 +281,16 @@ def test_scene_review_browser_http(editor, layout, side, capture):
             {
                 "backend": editor.url,
                 "project": p.id,
+                "nextProject": next_project.id if next_project else None,
+                "nextModel": next_model.json()["id"] if next_model is not None else None,
                 "pin": pin["id"],
                 "otherPin": other["id"],
                 "otherModel": other_model,
                 **conflict_fixture,
+                **gaussian_fixture,
                 "model": model["id"],
                 "asset": skybox["id"],
+                "panoramaPath": urlsplit(skybox["files"][0]["download_url"]).path,
                 "meshAsset": mesh["id"],
                 "meshPath": urlsplit(mesh["files"][0]["download_url"]).path,
                 "originalMeshPath": urlsplit(original_mesh["files"][0]["download_url"]).path,
@@ -228,12 +309,19 @@ def test_scene_review_browser_http(editor, layout, side, capture):
         cwd=ROOT / "frontend",
         env=env,
         check=True,
-        timeout=160,
+        timeout=300
+        if gaussian_fixture and os.environ.get("CP_REVIEW_RENDERER") == "webgpu"
+        else 160,
     )
     final = p.get("/scene-objects")
+    if next_project and next_model is not None:
+        alternate = next_project.get("/scene-objects")
+        assert alternate.headers["etag"] == next_model.headers["etag"]
+        assert alternate.json() == [next_model.json()]
     capture_pending = os.environ.get("CP_REVIEW_CAPTURE_PENDING") == "1"
-    if os.environ.get("CP_REVIEW_CAPTURE_DIR") and not capture_pending:
-        assert side is not None, "Visual evidence must use the read-only comparison runner"
+    if side == "handoff-rejected" or (
+        os.environ.get("CP_REVIEW_CAPTURE_DIR") and not capture_pending and not handoff
+    ):
         assert final.headers["etag"] == tag
         assert final.json() == initial.json()
         assert p.get(diff_path).json() == draft
@@ -246,6 +334,9 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     assert objects[model["id"]]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
     assert objects[plan[2]["object_id"]]["light"]["cast_shadow"]
     assert objects[skybox_id]["library_asset_file_id"] == skybox["primary_file_id"]
+    if unchanged_panorama:
+        saved = next(obj for obj in initial.json() if obj["id"] == skybox_id)
+        assert objects[skybox_id] == {**saved, "sort_order": saved["sort_order"] - 1}
     assert objects[mesh_id]["library_asset_file_id"] == mesh["primary_file_id"]
     assert objects[untouched]["position"] == [3, 0, 0]
     assert removed["id"] not in objects
@@ -254,10 +345,23 @@ def test_scene_review_browser_http(editor, layout, side, capture):
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
     if side is not None:
-        assert receipt["reviewed_scene_revision"] == int(tag.strip('"')) + int(not capture_pending)
+        assert receipt["reviewed_scene_revision"] == int(tag.strip('"')) + int(
+            not capture_pending and not handoff
+        )
         assert receipt["applied_scene_revision"] == receipt["reviewed_scene_revision"] + 1
-        assert set(objects) == {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
-    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + int(side is None)}"'
+        expected = {model["id"], mesh_id, untouched, plan[2]["object_id"], skybox_id}
+        if gaussian_fixture:
+            assert gaussian_fixture["gaussianId"] not in objects
+            replaced = [
+                o
+                for o in objects.values()
+                if o["library_asset_id"] == gaussian_fixture["replacementId"]
+            ]
+            assert len(replaced) == 1
+            expected.add(replaced[0]["id"])
+        assert set(objects) == expected
+    after_apply = 2 if gaussian_fixture else int(side is None)
+    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + after_apply}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread
     assert p.get(other_path + "/scene-diff").json() == other_draft

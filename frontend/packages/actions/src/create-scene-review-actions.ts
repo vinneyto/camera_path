@@ -24,6 +24,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         projectId: string;
         readBase: () => SceneReviewBase | null;
         isCurrent: (pinId: string) => boolean;
+        refreshAssets?: (
+          signal: AbortSignal,
+          ownsCandidate: () => boolean,
+          rediscover: boolean,
+        ) => Promise<void>;
         disconnect: () => void;
       }
     | undefined;
@@ -42,6 +47,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     () => scope?.readBase(),
     (pinId) => scope?.isCurrent(pinId) ?? false,
     getSceneReviewEditor,
+    (signal, ownsCandidate, rediscover) => {
+      if (!scope?.refreshAssets)
+        throw new Error("Scene refresh is unavailable.");
+      return scope.refreshAssets(signal, ownsCandidate, rediscover);
+    },
   );
 
   function failSceneReview(intent: SceneReviewIntent, text: string) {
@@ -118,6 +128,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
           pending.clearPendingScenePreview();
+          pending.clearSceneApplyHandoff();
           pending.clearPendingApplyConflicts();
           apply.setEditor(undefined);
         },
@@ -131,6 +142,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
         pending.clearPendingScenePreview();
+        pending.clearSceneApplyHandoff();
         pending.clearPendingApplyConflicts();
         stamp = next ? new AbortController() : undefined;
         const signal = stamp?.signal;
@@ -158,6 +170,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       projectId: string,
       readBase: () => SceneReviewBase | null,
       isCurrent: (pinId: string) => boolean = () => true,
+      refreshAssets?: NonNullable<typeof scope>["refreshAssets"],
     ) {
       scope?.disconnect();
       const unsubscribe = store.subscribe((state, previous) => {
@@ -171,6 +184,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         projectId,
         readBase,
         isCurrent,
+        refreshAssets,
         disconnect() {
           if (scope !== lease) return;
           scope = undefined;
@@ -178,6 +192,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
           pending.clearPendingScenePreview();
+          pending.clearSceneApplyHandoff();
           store.setState({ sceneReviewAvailable: false });
         },
       };
@@ -211,6 +226,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       if (
         scope?.projectId !== projectId ||
         state.sceneReview ||
+        state.sceneApplyHandoff ||
         apply.isBlocked() ||
         selection.kind !== "comment" ||
         selected(state, layout) !== selection ||
@@ -312,10 +328,28 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     ) {
       const pair = pending.getPendingReviewedPair(presentation, selection);
       if (!pair || apply.isBlocked() || !access.isCurrent()) return;
-      await apply.dispatch(
+      let handoff: ReturnType<typeof pending.holdAppliedPresentation>;
+      const outcome = await apply.dispatch(
         pair,
-        send,
-        refresh,
+        (reviewed) => {
+          const response = send(reviewed);
+          handoff = pending.holdAppliedPresentation(
+            reviewed,
+            access,
+            presentation,
+          );
+          return response;
+        },
+        async (reviewed, acknowledged, editor) => {
+          const outcome = await refresh(
+            reviewed,
+            acknowledged,
+            editor,
+            handoff?.verified,
+          );
+          if (outcome === "not-applied") handoff?.reject();
+          return outcome;
+        },
         access,
         () => !!pending.getPendingReviewedPair(presentation, selection),
       );
@@ -329,6 +363,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         notice.pair.revision === pair.revision
       )
         pending.recordPendingApplyConflict(pair, notice.text);
+      if (outcome === "rejected") handoff?.reject();
     },
     reportPendingApplyCheck(
       { pinId, etag, revision }: ReviewedScenePair,

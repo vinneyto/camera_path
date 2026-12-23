@@ -18,11 +18,15 @@ export function SceneFrameCapture({
   readOnlyReview = false,
   pixelsReadyFor,
   onReviewFrame,
+  readyHandoff,
+  onHandoffFrame,
 }: {
   after?: ScenePresentation;
   readOnlyReview?: boolean;
   pixelsReadyFor?: object;
   onReviewFrame?: (after: ScenePresentation) => void;
+  readyHandoff?: ScenePresentation;
+  onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
 } = {}) {
   const { frameCapture } = useViewportServices();
   const get = useThree((state) => state.get);
@@ -34,18 +38,23 @@ export function SceneFrameCapture({
     after?: ScenePresentation;
     readOnlyReview: boolean;
     pixelsReadyFor?: object;
+    readyHandoff?: ScenePresentation;
   }>(undefined);
   const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReviewFrame?.(stamp),
   );
+  const reportHandoffFrame = useEffectEvent(
+    (stamp: ScenePresentation, displayed: boolean) =>
+      onHandoffFrame?.(stamp, displayed),
+  );
   useFrame(() => {
     // Sample the committed render inputs, not merely the latest request or
     // a readiness report that might have arrived after this frame began.
-    frame.current = { after, readOnlyReview, pixelsReadyFor };
+    frame.current = { after, readOnlyReview, pixelsReadyFor, readyHandoff };
   });
   useLayoutEffect(() => {
-    if (pixelsReadyFor) get().invalidate();
-  }, [get, pixelsReadyFor]);
+    if (pixelsReadyFor || readyHandoff) get().invalidate();
+  }, [after, get, pixelsReadyFor, readyHandoff]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const lossError = "The scene graphics context was lost.";
@@ -88,6 +97,11 @@ export function SceneFrameCapture({
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview) frameCapture.recordView(view);
       if (view && presented.after) reportReviewFrame(presented.after);
+      if (view && presented.readyHandoff)
+        reportHandoffFrame(
+          presented.readyHandoff,
+          presented.after === presented.readyHandoff,
+        );
       if (
         presented.after ||
         presented.readOnlyReview ||

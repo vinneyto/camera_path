@@ -22,6 +22,7 @@ interface GaussianCloudResourceEntry {
 
 export interface GaussianCloudResourceLease {
   readonly promise: Promise<GaussianCloudInstance>;
+  readonly source: GaussianCloudSource;
   subscribeProgress(
     listener: (progress: GaussianCloudLoadProgress) => void,
   ): () => void;
@@ -84,6 +85,7 @@ export class GaussianCloudResourceCache {
 
     return {
       promise: entry.promise,
+      source: entry.source,
       subscribeProgress: (listener) => {
         entry.progress.listeners.add(listener);
         if (entry.progress.value) listener(entry.progress.value);

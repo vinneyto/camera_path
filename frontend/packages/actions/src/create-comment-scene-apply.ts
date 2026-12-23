@@ -1,5 +1,8 @@
 import { ApiError } from "@camera-path/api/client/orval-fetch";
-import type { SceneReviewNotice } from "@camera-path/store/editor-store";
+import type {
+  SceneReviewBase,
+  SceneReviewNotice,
+} from "@camera-path/store/editor-store";
 import type {
   CommentSceneDiffReceipt,
   SceneObject,
@@ -24,6 +27,7 @@ type Refresh = (
   pair: ReviewedScenePair,
   acknowledged: CommentSceneDiffReceipt | undefined,
   access: SceneApplyAccess,
+  onVerifiedApply?: (base: SceneReviewBase) => void,
 ) => Promise<"applied" | "not-applied" | "uncertain">;
 
 type Attempt = {
@@ -150,7 +154,7 @@ export function createCommentSceneApply(
               conflict: error.status === 409,
               pair: { etag: pair.etag, revision: pair.revision },
             });
-            return;
+            return "rejected" as const;
           }
         }
         if (attempt !== job) return;

@@ -39,6 +39,15 @@ interface SceneCloudsProps {
   ) => void;
   onError: (id: string, error: Error) => void;
   onLoading: (id: string) => void;
+  preparing?: Pick<
+    SceneCloudsProps,
+    | "clouds"
+    | "boundsSource"
+    | "resourceKeyForCloud"
+    | "onReady"
+    | "onLoading"
+    | "onError"
+  > & { retry?: object };
 }
 const ROOT_MATRIX = new Matrix4();
 const ROOT_ROTATION = new Quaternion();
@@ -59,6 +68,7 @@ export function SceneClouds({
   onReady,
   onError,
   onLoading,
+  preparing,
 }: SceneCloudsProps) {
   const candidate = transformInteraction?.preview;
   const draft =
@@ -87,11 +97,35 @@ export function SceneClouds({
       ]),
     [displayClouds, preview, placed],
   );
+  const preparedClouds = preparing?.clouds;
+  const preparedTransforms = useMemo(
+    () => preparedClouds && resolveSceneObjectTransforms(preparedClouds),
+    [preparedClouds],
+  );
+  function owner(cloud: SceneObject, resourceKey: string | undefined) {
+    return JSON.stringify([
+      resourceKey ?? [cloud.project_id, cloud.id],
+      sceneModelSourceKey(cloud),
+    ]);
+  }
   const entries = displayClouds.map((cloud) => ({
     cloud,
     resourceKey: resourceKeyForCloud(cloud.id),
     preview: false,
+    hidden: false,
   }));
+  const displayedKeys =
+    preparing &&
+    new Set(entries.map(({ cloud, resourceKey }) => owner(cloud, resourceKey)));
+  const preparedByKey = new Map<string, SceneObject>();
+  for (const cloud of preparing?.clouds ?? []) {
+    if (!preparedTransforms?.get(cloud.id)?.visible) continue;
+    const resourceKey = preparing?.resourceKeyForCloud(cloud.id);
+    const key = owner(cloud, resourceKey);
+    preparedByKey.set(key, cloud);
+    if (!displayedKeys?.has(key))
+      entries.push({ cloud, resourceKey, preview: false, hidden: true });
+  }
   for (const candidate of [preview, placed]) {
     if (
       candidate?.asset.download_url &&
@@ -101,19 +135,22 @@ export function SceneClouds({
         cloud: createPlacementPreviewCloud(candidate),
         resourceKey: candidate.resourceKey,
         preview: true,
+        hidden: false,
       });
   }
-  // A resource keeps one React/R3F owner throughout preview -> saved cloud.
-  // Mounting a second primitive for the same object loses R3F pointer registration.
+  // Shared resources keep their owner. Different incoming resources load
+  // hidden, then their exact keyed owners become visible at takeover.
   return entries
     .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
-    .map(({ cloud, resourceKey, preview }) => {
-      const owner = JSON.stringify([
-        resourceKey ?? cloud.id,
-        sceneModelSourceKey(cloud),
-      ]);
+    .map(({ cloud, resourceKey, preview, hidden }) => {
+      const key = owner(cloud, resourceKey);
+      const incoming = !preview ? preparedByKey.get(key) : undefined;
+      const forIncoming = incoming ? preparing : undefined;
+      const space = hidden ? preparedTransforms! : transforms;
+      const shown = !hidden && space.get(cloud.id)!.visible;
       const live =
         !preview &&
+        !hidden &&
         !interactionDisabled &&
         (canonicalGeometry?.(cloud.id) ?? true);
       const Component = cloud.primitive
@@ -123,35 +160,54 @@ export function SceneClouds({
           : CloudSceneObject;
       return (
         <Component
-          key={owner}
-          cloud={cloud}
-          worldMatrix={transforms.get(cloud.id)!.matrix}
+          key={key}
+          cloud={
+            incoming && incoming.download_url !== cloud.download_url
+              ? { ...cloud, download_url: incoming.download_url }
+              : cloud
+          }
+          worldMatrix={space.get(cloud.id)!.matrix}
           parentMatrix={
-            cloud.parent_id
-              ? transforms.get(cloud.parent_id)!.matrix
-              : ROOT_MATRIX
+            cloud.parent_id ? space.get(cloud.parent_id)!.matrix : ROOT_MATRIX
           }
           parentRotation={
             cloud.parent_id
-              ? transforms.get(cloud.parent_id)!.rotation
+              ? space.get(cloud.parent_id)!.rotation
               : ROOT_ROTATION
           }
           transformInteraction={live ? transformInteraction : undefined}
           transformEditable={live && transformEditable}
-          effectiveVisible={transforms.get(cloud.id)!.visible}
+          effectiveVisible={shown}
           hoverable={live && !readOnly}
           selectable={live && !readOnly}
-          boundsSource={boundsSource}
-          resourceKey={resourceKey === undefined ? undefined : owner}
-          raycastable={live && transforms.get(cloud.id)!.visible && interactive}
+          boundsSource={forIncoming?.boundsSource ?? boundsSource}
+          resourceKey={key}
+          retry={forIncoming?.retry}
+          raycastable={live && shown && interactive}
           onReady={
-            preview ? undefined : (surface) => onReady(cloud.id, surface)
-          }
-          onLoading={preview ? undefined : () => onLoading(cloud.id)}
-          onError={
-            preview || (boundsSource && !transforms.get(cloud.id)!.visible)
+            preview
               ? undefined
-              : (error) => onError(cloud.id, error)
+              : (surface) => {
+                  if (!hidden) onReady(cloud.id, surface);
+                  forIncoming?.onReady(cloud.id, surface);
+                }
+          }
+          onLoading={
+            preview
+              ? undefined
+              : () => {
+                  if (!hidden) onLoading(cloud.id);
+                  forIncoming?.onLoading(cloud.id);
+                }
+          }
+          onError={
+            preview
+              ? undefined
+              : (error) => {
+                  if (!hidden && (!boundsSource || shown))
+                    onError(cloud.id, error);
+                  forIncoming?.onError(cloud.id, error);
+                }
           }
           {...(live ? surfaceEvents : {})}
         />

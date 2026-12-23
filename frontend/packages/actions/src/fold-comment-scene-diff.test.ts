@@ -266,6 +266,12 @@ describe("combined pending comment scene diffs", () => {
       { id: skybox, skybox: true, visible: true },
     ]);
     expect(result.before).toEqual(result.after);
+    expect(result.afterPlacements.get(skybox)).toBe(
+      JSON.stringify(["a", 1, 0]),
+    );
+    expect(result.beforePlacements.get(skybox)).toBe(
+      JSON.stringify(["b", 1, 0]),
+    );
   });
 
   it("rejects a whole later draft targeting a replacement while admitting an independent move", () => {
