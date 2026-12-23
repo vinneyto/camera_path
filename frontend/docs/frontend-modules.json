@@ -6772,8 +6772,8 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 122,
-              "column": 16,
+              "line": 67,
+              "column": 10,
               "expression": "confirm"
             }
           ]
@@ -7156,7 +7156,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 91,
+              "line": 96,
               "column": 22,
               "expression": "actions.dismissSceneReviewNotice"
             }
@@ -7234,7 +7234,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 31,
+              "line": 27,
               "column": 23,
               "expression": "useCommentSceneReview"
             }
@@ -7288,7 +7288,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 28,
+              "line": 24,
               "column": 19,
               "expression": "useEditorActions"
             },
@@ -7747,7 +7747,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 32,
+              "line": 28,
               "column": 26,
               "expression": "useCameraState()"
             },
@@ -7850,7 +7850,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 34,
+              "line": 30,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -7954,7 +7954,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 29,
+              "line": 25,
               "column": 19,
               "expression": "usePendingScenePreview()"
             },
@@ -7979,7 +7979,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 33,
+              "line": 29,
               "column": 23,
               "expression": "usePlaybackState()"
             },
@@ -8140,7 +8140,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
-              "line": 30,
+              "line": 26,
               "column": 18,
               "expression": "useSceneReviewNotice()"
             }

@@ -9,11 +9,7 @@ import {
 } from "@camera-path/store";
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
-import {
-  Button,
-  ConfirmationDialog,
-  CONTEXT_MENU_Z_INDEX,
-} from "@camera-path/ui-kit";
+import { Button } from "@camera-path/ui-kit";
 import { useRef, useState } from "react";
 
 type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
@@ -34,9 +30,8 @@ export function CommentSceneReviewButton({
   const { activeTool } = useEditorTool();
   const status = preview?.status.get(selection.id);
   const stamp = preview?.presentation;
-  const [confirmation, setConfirmation] = useState<typeof stamp>();
   const [checking, setChecking] = useState(false);
-  const applyButton = useRef<HTMLButtonElement>(null);
+  const applying = useRef(false);
   const blocked =
     disabled ||
     checking ||
@@ -64,6 +59,16 @@ export function CommentSceneReviewButton({
     (!preview?.before || preview.before === selection) &&
     !blocked &&
     !rejection?.conflict;
+  function applyChanges() {
+    if (!ready || !stamp || applying.current) return;
+    // Close the same-turn gap before React can disable the button for preflight.
+    applying.current = true;
+    setChecking(true);
+    void confirm(stamp, selection).finally(() => {
+      applying.current = false;
+      setChecking(false);
+    });
+  }
   if (!status && !rejection && !outcome) return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
@@ -96,34 +101,14 @@ export function CommentSceneReviewButton({
       )}
       {status && (
         <Button
-          ref={applyButton}
           type="button"
           size="sm"
           disabled={!ready}
-          onClick={() => setConfirmation(stamp)}
+          onClick={applyChanges}
         >
           Apply changes
         </Button>
       )}
-      <ConfirmationDialog
-        open={!!confirmation && confirmation === stamp && ready}
-        onOpenChange={(open) => {
-          if (!open) setConfirmation(undefined);
-        }}
-        title="Apply reviewed scene proposal?"
-        description="This saves only the change from this thread. The pin leaves the scene; its thread and files are kept."
-        confirmLabel="Apply reviewed changes"
-        returnFocusRef={applyButton}
-        zIndex={CONTEXT_MENU_Z_INDEX + 8}
-        onConfirm={() => {
-          if (!confirmation || confirmation !== stamp || !ready) return;
-          setChecking(true);
-          setConfirmation(undefined);
-          void confirm(confirmation, selection).finally(() =>
-            setChecking(false),
-          );
-        }}
-      />
     </div>
   );
 }
