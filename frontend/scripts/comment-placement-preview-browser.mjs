@@ -55,7 +55,9 @@ try {
   });
   page.setDefaultTimeout(12000);
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route(`${origin}/api/v1/**`, async (route) => {
+  const pendingRoutes = new Set();
+  let draining = false;
+  async function handleApiRoute(route) {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
     if (request.method() !== "GET") {
@@ -86,6 +88,12 @@ try {
         body: (await response.text()).replaceAll(`${backend}/`, "/"),
       });
     return route.fulfill({ response });
+  }
+  await page.route(`${origin}/api/v1/**`, (route) => {
+    if (draining && route.request().method() === "GET") return;
+    const pending = handleApiRoute(route);
+    pendingRoutes.add(pending);
+    return pending.finally(() => pendingRoutes.delete(pending));
   });
   const query = new URLSearchParams({ project, model: id, placement: "1" });
   await page.goto(`${origin}/scripts/scene-review-fixture/http.html?${query}`, {
@@ -294,6 +302,11 @@ try {
   } else {
     assert.deepEqual(writes, []);
   }
+  // A successful submission can start background reads. Stop forwarding new
+  // reads and drain in-flight handlers before disposing the request context.
+  draining = true;
+  while (pendingRoutes.size) await Promise.all(pendingRoutes);
+  assert.equal(writes.length, capture ? 0 : 1);
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({

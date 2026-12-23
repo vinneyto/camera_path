@@ -37,8 +37,9 @@ can receive the comment; a preview-only or changed surface blocks placement,
 including on saved geometry hidden behind it. Other geometry tools and comment
 screenshots keep their existing saved-scene behavior. **Apply**
 in the thread saves only that pin's reviewed change and keeps the thread and
-files. It requires fresh matching scene/proposal revisions and a rendered After
-with ready assets. If its result cannot be verified, **Retry refresh** only
+files. It requires fresh matching scene/proposal revisions and a compatible
+proposal, not an After frame. Either comparison side can open the same
+confirmation. If its result cannot be verified, **Retry refresh** only
 reads the result. The header trash button deletes the thread and its pending
 proposal, not any saved scene changes.
 

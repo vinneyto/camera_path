@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { verifyComparison } from "./scene-review-fixture/verify-comparison.mjs";
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
@@ -27,6 +28,7 @@ const {
   etag,
   revision,
   layout,
+  side,
 } = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 const token = process.env.CP_REVIEW_HTTP_TOKEN;
@@ -63,6 +65,10 @@ const holdAsset = Promise.withResolvers();
 const assetRequested = Promise.withResolvers();
 const holdMesh = Promise.withResolvers();
 const holdStaleRefresh = Promise.withResolvers();
+const captureDir = process.env.CP_REVIEW_CAPTURE_DIR;
+const captureTheme = process.env.CP_REVIEW_CAPTURE_THEME ?? "dark";
+const heldApply = Promise.withResolvers();
+const releaseApply = Promise.withResolvers();
 const attempts = [];
 const deletes = [];
 const unexpectedWrites = [];
@@ -73,13 +79,14 @@ const assetPath = `/api/v1/library/${asset}`;
 const meshAssetPath = `/api/v1/library/${meshAsset}`;
 let issuedLease = 1;
 let minimumLease = 1;
-let stale = !mobile;
-let dropRequest = !mobile;
-let dropResponse = mobile;
+let stale = side ? !captureDir : !mobile;
+let dropRequest = !side && !mobile;
+let dropResponse = !side && mobile;
 let failReadback = false;
 let interveningEtag = etag;
 let captureHold;
 let captureRequested;
+let preflight;
 let browser;
 
 function send(method, path, body, tag) {
@@ -94,7 +101,7 @@ function send(method, path, body, tag) {
   });
 }
 
-try {
+async function run() {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({
@@ -115,6 +122,11 @@ try {
     isMobile: mobile,
     deviceScaleFactor: 1,
   });
+  if (side) {
+    await page.addInitScript((theme) => {
+      localStorage.setItem("camera-path-theme", theme);
+    }, captureTheme);
+  }
   page.setDefaultTimeout(25000);
   page.on("pageerror", (error) => {
     errors.push(error.message);
@@ -156,13 +168,23 @@ try {
       editorHeaders = {};
     }
     if (request.method() !== "GET") {
-      if (request.method() === "DELETE" && path === pinPath(conflictPin)) {
+      if (captureDir) {
+        unexpectedWrites.push([request.method(), path]);
+        return route.abort("failed");
+      } else if (
+        request.method() === "DELETE" &&
+        path === pinPath(conflictPin)
+      ) {
         deletes.push(path);
       } else if (request.method() === "POST" && path === applyPath) {
         attempts.push({
           etag: request.headers()["if-match"],
           body: request.postDataJSON(),
         });
+        if (side && attempts.length === 1) {
+          heldApply.resolve();
+          await releaseApply.promise;
+        }
         if (stale) {
           stale = false;
           const changed = await send(
@@ -186,11 +208,21 @@ try {
       url: `${backend}${path}${url.search}`,
       headers: {
         ...request.headers(),
+        // A held request may outlive the disposable server's idle socket.
+        // Use a fresh upstream connection instead of retrying a mutation.
+        connection: "close",
         ...(authenticated ? editorHeaders : {}),
       },
       maxRetries: 0,
     });
     if (expire) assert.equal(response.status(), 401);
+    if (preflight && request.method() === "GET" && path === diffPath(pin)) {
+      assert.equal(response.status(), 200);
+      const { arrived, release } = preflight;
+      preflight = undefined;
+      arrived.resolve();
+      await release.promise;
+    }
     if (path === applyPath) {
       attempts.at(-1).status = response.status();
       if (dropResponse) {
@@ -264,12 +296,67 @@ try {
   await page.waitForFunction(() => window.readReviewFrame().meshReady);
   const canvas = await page.locator("canvas").elementHandle();
   assert.equal((await frame()).backend, renderer);
-  // Discovery starts without any thread being opened. The held bytes prevent Apply, not normal panel use.
+  // Discovery starts without any thread being opened. Unresolved Library metadata prevents publishing a pair.
   await assetRequested.promise;
   assert.equal(await before.count(), 0);
   assert.deepEqual(proposalReads, []);
+  if (side) {
+    await interact(primary);
+    await close.waitFor();
+    assert.equal(await before.isDisabled(), true);
+    assert.equal(await apply.count(), 0);
+    await interact(close);
+    assert.deepEqual(attempts, []);
+  }
   holdAsset.resolve();
   await expectFrame(1.4, true, false);
+  if (side) {
+    await verifyComparison({
+      page,
+      browser,
+      layout,
+      mobile,
+      side,
+      renderer,
+      captureDir,
+      captureTheme,
+      primary,
+      primaryDot,
+      other,
+      before,
+      after,
+      apply,
+      confirm,
+      canvas,
+      interact,
+      ready,
+      save,
+      frame,
+      expectFrame,
+      read,
+      scenePath,
+      diffPath,
+      pin,
+      model,
+      etag,
+      revision,
+      attempts,
+      deletes,
+      unexpectedWrites,
+      errors,
+      holdMesh,
+      heldApply,
+      releaseApply,
+      holdStaleRefresh,
+      readInterveningEtag: () => interveningEtag,
+      holdPreflight: () =>
+        (preflight = {
+          arrived: Promise.withResolvers(),
+          release: Promise.withResolvers(),
+        }),
+    });
+    return;
+  }
   await dot.waitFor();
   assert.equal(await before.count(), 0);
 
@@ -572,7 +659,7 @@ try {
     await checkGeometry();
   }
   assert.equal(await after.getAttribute("aria-pressed"), "true");
-  if (mobile) assert.equal(await apply.isDisabled(), true);
+  if (mobile) assert.equal((await frame()).meshReady, false);
   holdMesh.resolve();
   await ready();
   if (!mobile) {
@@ -624,6 +711,7 @@ try {
     assert.deepEqual(meshReads, failed);
     await renew(3);
     await ready();
+    await page.waitForFunction(() => window.readReviewFrame().meshReady);
     await primaryDot.waitFor({ state: "detached" });
     assert.deepEqual(meshReads.slice(failed.length), [3]);
     assert.deepEqual(attempts, []);
@@ -645,7 +733,7 @@ try {
     );
   }
   await expectFrame(0, true, false);
-  assert.equal(await apply.isDisabled(), true);
+  assert.equal(await apply.isEnabled(), true);
   assert.deepEqual((await frame()).camera, camera);
   assert.notDeepEqual(await canvas.screenshot(), afterImage);
   await interact(after);
@@ -832,10 +920,15 @@ try {
   console.log(
     `${layout}/${renderer}: composed default, exact pin toggles, skipped conflict and recovery, one committed Apply, pending deletion and reload`,
   );
+}
+
+try {
+  await run();
 } finally {
   holdAsset.resolve();
   holdMesh.resolve();
   holdStaleRefresh.resolve();
+  releaseApply.resolve();
   for (const context of browser?.contexts() ?? []) {
     for (const page of context.pages())
       await page.unrouteAll({ behavior: "ignoreErrors" });

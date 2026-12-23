@@ -61,8 +61,7 @@ export function CommentSceneReviewButton({
       : null;
   const ready =
     included &&
-    !!preview?.rendered &&
-    !preview.before &&
+    (!preview?.before || preview.before === selection) &&
     !blocked &&
     !rejection?.conflict;
   if (!status && !rejection && !outcome) return null;
@@ -105,11 +104,6 @@ export function CommentSceneReviewButton({
         >
           Apply changes
         </Button>
-      )}
-      {included && !preview?.rendered && !preview?.before && !blocked && (
-        <span role="status" className="text-xs text-muted-foreground">
-          Waiting for After to render…
-        </span>
       )}
       <ConfirmationDialog
         open={!!confirmation && confirmation === stamp && ready}

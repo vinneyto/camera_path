@@ -18,8 +18,19 @@ capture = test_comment_annotations.capture
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_REVIEW_HTTP") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("layout", ["desktop", "mobile"])
-def test_scene_review_browser_http(editor, layout, capture):
+@pytest.mark.parametrize(
+    ("layout", "side"),
+    [
+        ("desktop", None),
+        ("mobile", None),
+        ("desktop", "before"),
+        ("desktop", "after"),
+        ("mobile", "before"),
+        ("mobile", "after"),
+    ],
+    ids=["desktop", "mobile", "desktop-before", "desktop-after", "mobile-before", "mobile-after"],
+)
+def test_scene_review_browser_http(editor, layout, side, capture):
     p = editor.project(f"Review {layout}")
     anchors = [p.anchor(str(i), position=[i * 2, 0, 0])["id"] for i in range(3)]
     p.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors, "tension": 0})
@@ -39,13 +50,9 @@ def test_scene_review_browser_http(editor, layout, capture):
     other = p.mutate("POST", CREATE, 201, json=note("Unrelated pin", position=[-0.8, 0, 0])).json()[
         "pin"
     ]
-    conflicted = p.mutate(
-        "POST", CREATE, 201, json=note("Conflicted pin", position=[0.8, 0, 0])
-    ).json()["pin"]
     path = pin_thread(pin["id"])
     other_path = pin_thread(other["id"])
     skybox = upload(editor, _png(), fmt="png")
-    bad_skybox = upload(editor, _png(width=16, height=16), fmt="png")
     mesh = upload(editor, glb_triangle(), fmt="glb")
     original_mesh = upload(editor, glb_triangle(), fmt="glb")
     assert mesh["id"] != original_mesh["id"]
@@ -125,7 +132,8 @@ def test_scene_review_browser_http(editor, layout, capture):
             ],
         },
     ).json()
-    conflict_path = pin_thread(conflicted["id"]) + "/scene-diff"
+    conflict_path = None
+    conflict_fixture = {}
     prefix = {
         "op": "create_model",
         "object_id": prefix_model,
@@ -135,28 +143,41 @@ def test_scene_review_browser_http(editor, layout, capture):
             "position": [0, -0.5, 0],
         },
     }
-    conflict_draft = editor.request(
-        "PUT",
-        p.path + conflict_path,
-        json={
-            "revision": 0,
-            "operations": [
-                prefix,
-                {
-                    "op": "set_skybox",
-                    "object_id": str(uuid4()),
-                    "asset": {
-                        "asset_id": bad_skybox["id"],
-                        "file_id": bad_skybox["primary_file_id"],
+    if side is None:
+        conflicted = p.mutate(
+            "POST", CREATE, 201, json=note("Conflicted pin", position=[0.8, 0, 0])
+        ).json()["pin"]
+        conflict_path = pin_thread(conflicted["id"]) + "/scene-diff"
+        bad_skybox = upload(editor, _png(width=16, height=16), fmt="png")
+        conflict_draft = editor.request(
+            "PUT",
+            p.path + conflict_path,
+            json={
+                "revision": 0,
+                "operations": [
+                    prefix,
+                    {
+                        "op": "set_skybox",
+                        "object_id": str(uuid4()),
+                        "asset": {
+                            "asset_id": bad_skybox["id"],
+                            "file_id": bad_skybox["primary_file_id"],
+                        },
                     },
-                },
-            ],
-        },
-    ).json()
-    tag = p.get("/scene-objects").headers["etag"]
+                ],
+            },
+        ).json()
+        conflict_fixture = {
+            "conflictPin": conflicted["id"],
+            "conflictModel": prefix_model,
+            "conflictDraft": conflict_draft["revision"],
+            "prefix": prefix,
+        }
+    initial = p.get("/scene-objects")
+    tag = initial.headers["etag"]
     exact_thread = p.get(path).json()
     initial_token = editor.token
-    restored_token = editor.login() if layout == "mobile" else ""
+    restored_token = editor.login() if side is None and layout == "mobile" else ""
     if restored_token and restored_token == initial_token:
         raise AssertionError("Expected a separate sign-in")
     env = {
@@ -170,10 +191,7 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "pin": pin["id"],
                 "otherPin": other["id"],
                 "otherModel": other_model,
-                "conflictPin": conflicted["id"],
-                "conflictModel": prefix_model,
-                "conflictDraft": conflict_draft["revision"],
-                "prefix": prefix,
+                **conflict_fixture,
                 "model": model["id"],
                 "asset": skybox["id"],
                 "meshAsset": mesh["id"],
@@ -185,6 +203,7 @@ def test_scene_review_browser_http(editor, layout, capture):
                 "etag": tag,
                 "revision": draft["revision"],
                 "layout": layout,
+                "side": side,
             }
         ),
     }
@@ -196,6 +215,15 @@ def test_scene_review_browser_http(editor, layout, capture):
         timeout=160,
     )
     final = p.get("/scene-objects")
+    if os.environ.get("CP_REVIEW_CAPTURE_DIR"):
+        assert side is not None, "Visual evidence must use the read-only comparison runner"
+        assert final.headers["etag"] == tag
+        assert final.json() == initial.json()
+        assert p.get(diff_path).json() == draft
+        assert p.get(other_path + "/scene-diff").json() == other_draft
+        assert {item["id"] for item in p.get("/comment-pins").json()} == {pin["id"], other["id"]}
+        assert p.get(path).json() == exact_thread
+        return
     objects = {obj["id"]: obj for obj in final.json()}
     assert objects[model["id"]]["position"] == [1.4, 0, 0]
     assert objects[model["id"]]["quaternion"] == pytest.approx([0, 0, 1 / 5**0.5, 2 / 5**0.5])
@@ -208,11 +236,12 @@ def test_scene_review_browser_http(editor, layout, capture):
     assert exact["state"] == "applied" and exact["operations"] == []
     receipt = exact["receipt"]
     assert receipt["revision"] == draft["revision"]
-    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + 1}"'
+    assert final.headers["etag"] == f'"{receipt["applied_scene_revision"] + int(side is None)}"'
     assert [item["id"] for item in p.get("/comment-pins").json()] == [other["id"]]
     assert p.get(path).json() == exact_thread
     assert p.get(other_path + "/scene-diff").json() == other_draft
-    editor.request("GET", p.path + conflict_path, 404)
+    if conflict_path is not None:
+        editor.request("GET", p.path + conflict_path, 404)
     assert {obj["id"] for obj in final.json()}.isdisjoint({other_model, prefix_model})
     image = original["message"]["annotation"]["image_url"]
     assert editor.request("GET", image).content == raw_annotation

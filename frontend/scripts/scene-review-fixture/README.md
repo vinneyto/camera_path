@@ -72,6 +72,14 @@ The single comparison group stays centered above it, and on touch above the
 portaled sheet (including when the viewport shrinks). The test checks button
 hit targets and exercises touch taps and desktop keyboard focus.
 
+The focused `desktop-before`, `desktop-after`, `mobile-before` and
+`mobile-after` cases each start with two independent drafts in a fresh scene.
+They assert both themes' computed pressed colors, no Apply before Library
+metadata resolves, the unchanged confirmation, the selected side and frame
+while Apply is held, and no acknowledged After before dispatch. A held real
+proposal GET exercises a retired handle across a side round-trip. A real 409
+requires fresh review before one explicit Apply saves only the selected draft.
+
 ## Comment placement over a pending preview
 
 ```bash
