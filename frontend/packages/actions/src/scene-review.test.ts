@@ -26,6 +26,33 @@ function fixture() {
 }
 
 describe("viewport scene review", () => {
+  it("retains the exact version and review token on only its painted presentation", () => {
+    const { actions, selection, store, base, viewport } = fixture();
+    const intent = actions.beginSceneReview("p", "mobile", selection, "older")!;
+    expect(
+      actions.provideSceneReview(intent, base, [], 1, "older-review-token"),
+    ).toBe(true);
+    const after = store.getState().sceneReview!.after!;
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    actions.recordSceneReviewFrame(after, true);
+    expect(actions.getReviewedScenePair(after)).toBeNull();
+    expect(actions.getReviewedProposalVersion(after)).toMatchObject({
+      versionId: "older",
+      reviewToken: "older-review-token",
+      pinId: "pin-a",
+    });
+    actions.selectMobilePoint({ kind: "comment", id: "second" });
+    actions.selectMobilePoint(selection);
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    const newer = actions.beginSceneReview("p", "mobile", selection, "newer")!;
+    expect(
+      actions.provideSceneReview(newer, base, [], 2, "newer-review-token"),
+    ).toBe(true);
+    actions.recordSceneReviewFrame(store.getState().sceneReview!.after!, true);
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    viewport.disconnect();
+    expect(newer.signal.aborted).toBe(true);
+  });
   it("fences before the caller starts I/O, and same-turn cancel retires queued work", () => {
     const { store, actions, begin, selection } = fixture();
     actions.changeChatMessage("keep typing");

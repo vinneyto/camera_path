@@ -47,6 +47,7 @@ export function CommentSceneReviewButton({
   const conflict = status && status.state !== "included" ? status.reason : null;
   const rejection =
     notice?.kind === "rejected" &&
+    !notice.versionId &&
     notice.pinId === selection.id &&
     (!preview ||
       (notice.pair.etag === preview.etag &&
@@ -54,7 +55,9 @@ export function CommentSceneReviewButton({
       ? notice
       : null;
   const outcome =
-    notice?.kind === "not-applied" && notice.pinId === selection.id
+    notice?.kind === "not-applied" &&
+    !notice.versionId &&
+    notice.pinId === selection.id
       ? notice
       : null;
   const ready =

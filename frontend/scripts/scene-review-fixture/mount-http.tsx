@@ -10,6 +10,7 @@ import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { useCommentUpdates } from "@camera-path/api/resources/use-comment-updates";
 import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
@@ -36,6 +37,7 @@ import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-heig
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
+const secondary = params.get("secondary");
 const traceHandoff = params.has("handoff");
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
@@ -130,6 +132,7 @@ function FrameProbe() {
     });
     const read = () => {
       let x: number | undefined;
+      let secondaryX: number | undefined;
       let meshReady = false;
       const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
@@ -138,6 +141,8 @@ function FrameProbe() {
           ids.add(object.userData.sceneObjectID);
         if (object.userData.sceneObjectID === model)
           x = object.matrixWorld.elements[12];
+        if (secondary && object.userData.sceneObjectID === secondary)
+          secondaryX = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
         if (object.userData.sceneObjectID === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
@@ -173,6 +178,7 @@ function FrameProbe() {
       return {
         project: activeProject,
         x,
+        secondaryX,
         ids: [...ids],
         visibleModels,
         backend: backend
@@ -200,6 +206,8 @@ function FrameProbe() {
             !button.disabled && button.textContent?.trim() === "Apply changes",
         ),
         acknowledgedAfter,
+        version: store.getState().sceneReview?.intent.versionId,
+        exactFrameReady: store.getState().sceneReview?.rendered,
         revision: getProjectRevision(activeProject),
       };
     };
@@ -236,6 +244,11 @@ function FrameProbe() {
 
 const settings = createUserSettingsStore();
 function ReviewScene() {
+  const projectId = useProjectId();
+  useCommentUpdates(
+    projectId,
+    params.has("conversation") ? location.origin : null,
+  );
   const { elementRef, height } = useElementHeight(true);
   const bottomOverlayHeight = height ? height + 12 : 0;
   return (

@@ -14,6 +14,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   createCommentSceneApply,
   type ReviewedScenePair,
+  type ReviewedProposalVersion,
   type SceneApplyAccess,
 } from "./create-comment-scene-apply";
 import { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
@@ -88,10 +89,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
 
   function getReviewedScenePair(
     after: SceneReviewAfter,
+    versioned = false,
   ): ReviewedScenePair | null {
     const review = store.getState().sceneReview;
     if (
       review?.after !== after ||
+      !!after.intent.versionId !== versioned ||
       !review.rendered ||
       !review.snapshot?.revision ||
       !baseMatches(after.intent, review.snapshot.base)
@@ -104,6 +107,17 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       revision: review.snapshot.revision,
       objects: review.snapshot.objects,
     };
+  }
+
+  function getReviewedProposalVersion(
+    after: SceneReviewAfter,
+  ): ReviewedProposalVersion | null {
+    const pair = getReviewedScenePair(after, true);
+    const versionId = after.intent.versionId;
+    const reviewToken = store.getState().sceneReview?.snapshot?.reviewToken;
+    return pair && versionId && reviewToken
+      ? { ...pair, versionId, reviewToken }
+      : null;
   }
 
   function getSceneReviewEditor(projectId: string) {
@@ -151,6 +165,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
             ? {
                 projectId,
                 subject: next.user_id,
+                sessionId: next.session_id,
                 signal,
                 isCurrent: () =>
                   authority === lease &&
@@ -221,6 +236,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       projectId: string,
       layout: SceneReviewIntent["layout"],
       selection: SavedReviewSelection,
+      versionId?: string,
     ) {
       const state = store.getState();
       if (
@@ -232,6 +248,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         selected(state, layout) !== selection ||
         !scope.isCurrent(selection.id) ||
         state.camera.cameraMode !== "orbit" ||
+        (versionId !== undefined && state.tool.activeTool !== null) ||
         state.playback.playing
       )
         return null;
@@ -241,6 +258,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         layout,
         selection,
         signal: controller.signal,
+        versionId,
       };
       // One synchronous transition, before returning to the caller that starts I/O.
       // In particular, do not call setActiveTool: it closes mobile selection.
@@ -257,6 +275,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       base: SceneReviewBase,
       objects: readonly SceneObject[],
       revision?: number,
+      reviewToken?: string,
     ) {
       const review = store.getState().sceneReview;
       if (review?.intent !== intent || review.snapshot) return false;
@@ -271,7 +290,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       store.setState({
         sceneReview: {
           intent,
-          snapshot: { base: { ...base }, objects: derived, revision },
+          snapshot: {
+            base: { ...base },
+            objects: derived,
+            revision,
+            reviewToken,
+          },
           after: { intent, objects: derived },
           rendered: false,
         },
@@ -319,6 +343,24 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         store.setState({ sceneReview: { ...review, rendered: false } });
     },
     getReviewedScenePair,
+    getReviewedProposalVersion,
+    async dispatchCommentProposalApply(
+      after: SceneReviewAfter,
+      send: Parameters<typeof apply.dispatchVersion>[1],
+      refresh: Parameters<typeof apply.dispatchVersion>[2],
+      access: SceneApplyAccess,
+    ) {
+      const pair = getReviewedProposalVersion(after);
+      if (!pair || apply.isBlocked() || !access.isCurrent()) return;
+      await apply.dispatchVersion(
+        pair,
+        send,
+        refresh,
+        access,
+        () => !!getReviewedProposalVersion(after),
+      );
+      endSceneReview(after.intent);
+    },
     async dispatchPendingSceneApply(
       presentation: ScenePresentation,
       selection: SavedReviewSelection,

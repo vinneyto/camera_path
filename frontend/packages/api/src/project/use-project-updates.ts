@@ -33,10 +33,19 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
     let retryRevision = false;
 
     function cachedRevision(queryKey: QueryKey) {
-      const cached = client.getQueryData<{ headers?: Headers }>(queryKey);
+      const cached = client.getQueryData<{
+        headers?: Headers;
+        data?: { scene_revision?: number };
+      }>(queryKey);
       const etag = cached?.headers?.get("ETag");
       const value = etag && /^"(\d+)"$/.exec(etag)?.[1];
-      return value ? Number(value) : -1;
+      if (value) return Number(value);
+      // Private version discovery uses an observed scene revision, not ETags
+      // that could be mistaken for canonical write preconditions.
+      const meta = client.getQueryCache().find({ queryKey, exact: true })?.meta;
+      return typeof meta?.commentProposalPinId === "string"
+        ? (cached?.data?.scene_revision ?? -1)
+        : -1;
     }
 
     async function catchUpQuery(queryKey: QueryKey, revision: number) {

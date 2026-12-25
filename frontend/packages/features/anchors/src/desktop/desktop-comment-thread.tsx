@@ -23,7 +23,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { CommentHistory } from "../comments/comment-history";
+import { CommentThreadTimeline } from "../comments/comment-thread-timeline";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
@@ -295,8 +295,13 @@ export function DesktopCommentThread({
             {deleteError}
           </p>
         )}
-        {thread ? (
-          <CommentHistory thread={thread} />
+        {thread && selection.kind === "comment" ? (
+          <CommentThreadTimeline
+            thread={thread}
+            selection={selection}
+            layout="desktop"
+            disabled={disabled || annotating || Boolean(attempt?.pending)}
+          />
         ) : (
           <div className="min-h-0 flex-1" />
         )}
@@ -326,7 +331,9 @@ export function DesktopCommentThread({
         {canReview && selection.kind === "comment" && thread && (
           <CommentSceneReviewButton
             selection={selection}
-            disabled={disabled || annotating || Boolean(attempt?.pending)}
+            disabled={
+              disabled || annotating || !!review || Boolean(attempt?.pending)
+            }
           />
         )}
         <MessageComposer

@@ -25,7 +25,7 @@ import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, Trash2, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { CommentHistory } from "../comments/comment-history";
+import { CommentThreadTimeline } from "../comments/comment-thread-timeline";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
@@ -282,11 +282,15 @@ export function MobilePointSheet({
               hidden={drawing || editDraft !== null}
               className="flex min-h-0 max-h-[min(40dvh,17rem)] flex-col overflow-y-auto overscroll-contain"
             >
-              {thread && thread.messages.length ? (
-                <CommentHistory
+              {thread &&
+              selection.kind === "comment" &&
+              thread.messages.length ? (
+                <CommentThreadTimeline
                   thread={thread}
+                  selection={selection}
+                  layout="mobile"
+                  disabled={comparisonDisabled || drawing || editDraft !== null}
                   editFirstNote={editFirstNote}
-                  compact
                 />
               ) : pin ? (
                 <div className="p-3">
@@ -336,7 +340,7 @@ export function MobilePointSheet({
             editDraft === null && (
               <CommentSceneReviewButton
                 selection={selection}
-                disabled={comparisonDisabled}
+                disabled={comparisonDisabled || !!review}
               />
             )}
           {canEdit && (

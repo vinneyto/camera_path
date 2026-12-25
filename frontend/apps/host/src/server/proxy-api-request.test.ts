@@ -29,6 +29,19 @@ function reviewedRequest(
   });
 }
 
+it("rejects exact proposal Apply when the browser cookie was replaced before dispatch", async () => {
+  const path = `${threadPath}/scene-proposals/old-version/apply`;
+  fetchMock.mockResolvedValueOnce(Response.json({ session_id: replacementId }));
+  const response = await POST(
+    reviewedRequest({ [bindingHeader]: sessionId }, path, ""),
+  );
+  expect(response.status).toBe(409);
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+    `${backend}/api/v1/auth/session`,
+  ]);
+});
+
 beforeEach(() => {
   vi.stubEnv("CAMERA_PATH_BACKEND_URL", backend);
   vi.stubEnv("NODE_ENV", "production");

@@ -21,6 +21,7 @@ interface AuthContextValue {
   loading: boolean;
   username: string | null;
   userId: string | null;
+  sessionId: string | null;
   error: Error | null;
   pending: boolean;
   challenge: ChallengeResponse | null;
@@ -198,6 +199,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading: session.isPending,
         username: session.data?.username ?? null,
         userId,
+        sessionId: editor ? (session.data?.session_id ?? null) : null,
         error: error ?? session.error,
         pending,
         challenge,

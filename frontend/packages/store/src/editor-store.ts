@@ -20,6 +20,7 @@ export type SceneReviewIntent = Readonly<{
   layout: "desktop" | "mobile";
   selection: SavedReviewSelection;
   signal: AbortSignal;
+  versionId?: string;
 }>;
 export type SceneReviewBase = Readonly<{
   objects: SceneObject[];
@@ -60,6 +61,7 @@ export type SceneReview = Readonly<{
     base: SceneReviewBase;
     objects: readonly SceneObject[];
     revision?: number;
+    reviewToken?: string;
   }> | null;
   after: SceneReviewAfter | null;
   /** This presentation reached the renderer after required assets were ready. */
@@ -69,6 +71,7 @@ export type SceneReviewNotice = Readonly<
   {
     text: string;
     pinId?: string;
+    versionId?: string;
   } & (
     | { kind: "pending" | "uncertain" | "applied" | "not-applied" | "review" }
     | {

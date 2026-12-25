@@ -13,14 +13,25 @@ export async function readSceneReviewCanonical(
   client: QueryClient,
   projectId: string,
   pinId: string,
-  options: { signal?: AbortSignal; permission: () => boolean },
+  options: {
+    signal?: AbortSignal;
+    permission: () => boolean;
+    readThread?: boolean;
+  },
 ) {
   const { signal, permission } = options;
   const sceneKey = getListSceneObjectsQueryKey(projectId);
   const pinKey = projectKeys.commentPins(projectId);
   const detailKey = projectKeys.detail(projectId);
   const threadKey = projectKeys.commentThread(projectId, pinId);
-  const keys = [sceneKey, pinKey, detailKey, threadKey];
+  // Version reviews do not need to publish dialogue. Tool activity can change
+  // at the same ETag; never race its event-triggered read with a preview read.
+  const keys = [
+    sceneKey,
+    pinKey,
+    detailKey,
+    ...(options.readThread === false ? [] : [threadKey]),
+  ];
   const cancel = () =>
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
@@ -36,7 +47,9 @@ export async function readSceneReviewCanonical(
     listSceneObjects(projectId, { signal }),
     listCommentPins(projectId, { signal }),
     getProject(projectId, { signal }),
-    getCommentThread(projectId, pinId, { signal }),
+    options.readThread === false
+      ? undefined
+      : getCommentThread(projectId, pinId, { signal }),
   ]);
   const etag = scene.headers.get("ETag");
   const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
@@ -44,15 +57,15 @@ export async function readSceneReviewCanonical(
     scene.status !== 200 ||
     pins.status !== 200 ||
     detail.status !== 200 ||
-    thread.status !== 200 ||
+    (thread && thread.status !== 200) ||
     !etag ||
     !revision ||
     !Number.isSafeInteger(Number(revision)) ||
     detail.data.id !== projectId ||
-    thread.data.pin.id !== pinId ||
+    (thread && thread.data.pin.id !== pinId) ||
     scene.data.some((object) => object.project_id !== projectId) ||
     [pins, detail, thread].some(
-      (response) => response.headers.get("ETag") !== etag,
+      (response) => response && response.headers.get("ETag") !== etag,
     )
   )
     throw new Error(
@@ -84,7 +97,7 @@ export async function readSceneReviewCanonical(
       const cachedThread = client
         .getQueryCache()
         .find({ queryKey: threadKey, exact: true });
-      if (cachedThread?.meta?.commentThreadProjectId === projectId)
+      if (thread && cachedThread?.meta?.commentThreadProjectId === projectId)
         client.setQueryData(threadKey, thread);
       assertPermission();
       client.setQueryData(pinKey, pins);

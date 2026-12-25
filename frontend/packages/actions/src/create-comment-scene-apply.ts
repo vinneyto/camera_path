@@ -5,6 +5,7 @@ import type {
 } from "@camera-path/store/editor-store";
 import type {
   CommentSceneDiffReceipt,
+  CommentProposalVersionReceipt,
   SceneObject,
 } from "@camera-path/types/api";
 
@@ -19,22 +20,27 @@ export type ReviewedScenePair = Readonly<{
 export type SceneApplyAccess = Readonly<{
   projectId: string;
   subject: string;
+  sessionId?: string;
   signal: AbortSignal;
   isCurrent: () => boolean;
 }>;
 
-type Refresh = (
-  pair: ReviewedScenePair,
-  acknowledged: CommentSceneDiffReceipt | undefined,
+export type ReviewedProposalVersion = ReviewedScenePair &
+  Readonly<{ versionId: string; reviewToken: string }>;
+
+type RefreshOutcome = "applied" | "not-applied" | "uncertain";
+type Refresh<Pair, Receipt> = (
+  pair: Pair,
+  acknowledged: Receipt | undefined,
   access: SceneApplyAccess,
   onVerifiedApply?: (base: SceneReviewBase) => void,
-) => Promise<"applied" | "not-applied" | "uncertain">;
+) => Promise<RefreshOutcome>;
 
 type Attempt = {
   owner: Pick<SceneApplyAccess, "projectId" | "subject">;
   notice: SceneReviewNotice;
   running: boolean;
-  read?: (access: SceneApplyAccess) => ReturnType<Refresh>;
+  read?: (access: SceneApplyAccess) => Promise<RefreshOutcome>;
 };
 
 export function createCommentSceneApply(
@@ -52,7 +58,11 @@ export function createCommentSceneApply(
   }
 
   function show(job: Attempt, notice: SceneReviewNotice) {
-    job.notice = { ...notice, pinId: job.notice.pinId };
+    job.notice = {
+      ...notice,
+      pinId: job.notice.pinId,
+      versionId: job.notice.versionId,
+    };
     if (attempt === job && owns(job)) publish(job.notice);
   }
 
@@ -66,7 +76,11 @@ export function createCommentSceneApply(
     if (owns(job))
       publish(
         owns(job, access) && notice
-          ? { ...notice, pinId: job.notice.pinId }
+          ? {
+              ...notice,
+              pinId: job.notice.pinId,
+              versionId: job.notice.versionId,
+            }
           : null,
       );
   }
@@ -101,6 +115,66 @@ export function createCommentSceneApply(
     });
   }
 
+  async function dispatch<
+    Pair extends ReviewedScenePair & { versionId?: string },
+    Receipt,
+  >(
+    pair: Pair,
+    send: (pair: Pair) => Promise<Receipt>,
+    refresh: Refresh<Pair, Receipt>,
+    access: SceneApplyAccess,
+    stillReviewed: () => boolean,
+  ) {
+    if (
+      attempt ||
+      access !== editor ||
+      pair.projectId !== access.projectId ||
+      !access.isCurrent()
+    )
+      return;
+    const job: Attempt = {
+      owner: { projectId: access.projectId, subject: access.subject },
+      running: true,
+      notice: {
+        kind: "pending",
+        text: "Applying scene proposal…",
+        pinId: pair.pinId,
+        versionId: pair.versionId,
+      },
+    };
+    attempt = job;
+    publish(job.notice);
+    try {
+      if (attempt !== job || !owns(job, access) || !stillReviewed()) {
+        finish(job, access, null);
+        return;
+      }
+      let acknowledged: Receipt | undefined;
+      try {
+        acknowledged = await send(pair);
+      } catch (error) {
+        if (
+          error instanceof ApiError &&
+          ([401, 403, 404, 409, 413, 422, 428].includes(error.status) ||
+            (!pair.versionId && error.status === 503))
+        ) {
+          finish(job, access, {
+            kind: "rejected",
+            text: `${error.message} The proposal was not applied. Start a fresh review.`,
+            conflict: error.status === 409,
+            pair: { etag: pair.etag, revision: pair.revision },
+          });
+          return "rejected" as const;
+        }
+      }
+      if (attempt !== job) return;
+      job.read = (editor) => refresh(pair, acknowledged, editor);
+      await reconcile(job, access);
+    } finally {
+      job.running = false;
+    }
+  }
+
   return {
     setEditor(access: SceneApplyAccess | undefined) {
       editor = access;
@@ -110,60 +184,11 @@ export function createCommentSceneApply(
       publish(attempt && owns(attempt) ? attempt.notice : null);
     },
     isBlocked: () => !!attempt,
-    async dispatch(
-      pair: ReviewedScenePair,
-      send: (pair: ReviewedScenePair) => Promise<CommentSceneDiffReceipt>,
-      refresh: Refresh,
-      access: SceneApplyAccess,
-      stillReviewed: () => boolean,
-    ) {
-      if (
-        attempt ||
-        access !== editor ||
-        pair.projectId !== access.projectId ||
-        !access.isCurrent()
-      )
-        return;
-      const job: Attempt = {
-        owner: { projectId: access.projectId, subject: access.subject },
-        running: true,
-        notice: {
-          kind: "pending",
-          text: "Applying scene proposal…",
-          pinId: pair.pinId,
-        },
-      };
-      attempt = job;
-      publish(job.notice);
-      try {
-        if (attempt !== job || !owns(job, access) || !stillReviewed()) {
-          finish(job, access, null);
-          return;
-        }
-        let acknowledged: CommentSceneDiffReceipt | undefined;
-        try {
-          acknowledged = await send(pair);
-        } catch (error) {
-          if (
-            error instanceof ApiError &&
-            [401, 403, 404, 409, 413, 422, 428, 503].includes(error.status)
-          ) {
-            finish(job, access, {
-              kind: "rejected",
-              text: `${error.message} The proposal was not applied. Start a fresh review.`,
-              conflict: error.status === 409,
-              pair: { etag: pair.etag, revision: pair.revision },
-            });
-            return "rejected" as const;
-          }
-        }
-        if (attempt !== job) return;
-        job.read = (editor) => refresh(pair, acknowledged, editor);
-        await reconcile(job, access);
-      } finally {
-        job.running = false;
-      }
-    },
+    dispatch: dispatch<ReviewedScenePair, CommentSceneDiffReceipt>,
+    dispatchVersion: dispatch<
+      ReviewedProposalVersion,
+      CommentProposalVersionReceipt
+    >,
     async retryRefresh(access: SceneApplyAccess) {
       const job = attempt;
       if (!job?.read || job.running || access !== editor || !owns(job, access))

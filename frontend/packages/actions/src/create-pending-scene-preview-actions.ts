@@ -261,6 +261,7 @@ export function createPendingScenePreviewActions(
     const notice = store.getState().sceneReviewNotice;
     const staleRejection =
       notice?.kind === "rejected" &&
+      !notice.versionId &&
       notice.pinId &&
       (notice.pair.etag !== base.etag ||
         status.get(notice.pinId)?.revision !== notice.pair.revision);

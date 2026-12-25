@@ -123,6 +123,23 @@ commits one disposable proposal per case while holding the real success
 response. That capture is labeled `pending-write` and verifies readback and
 reload. Never aim the fixture at shared data.
 
+## Immutable conversation proposals
+
+For immutable conversation proposals in the same mounted host, run:
+
+```bash
+CP_TEST_PROPOSAL_BROWSER=1 integration/.venv/bin/python -m pytest -sxq -c integration/pyproject.toml integration/tests/test_comment_proposal_browser.py
+```
+
+The opt-in test app drives real tool lifecycle and storage services in a
+disposable backend, without starting a model provider. The viewport and thread
+consume the ordinary APIs and scoped WebSocket. Both desktop and emulated touch
+test exact-version previews, reconnect, session reset, GET-only recovery after a
+lost Apply response, a real scene-conflict 409, and independent scene/receipt
+readback. `CP_TEST_PROPOSAL_PREVIEW_ONLY=1` blocks browser writes; combine it
+with `CP_TEST_PROPOSAL_CAPTURE` set to an existing private directory for PNGs.
+See the separate pinned-runtime HTTP integration tests for real model ingress.
+
 ## Comment placement over a pending preview
 
 ```bash

@@ -57,6 +57,11 @@ export async function proxyApiRequest(
       canonicalPath,
     );
   const reviewedComment = canonicalPath !== path && commentThreadPath;
+  const exactProposalApply =
+    request.method === "POST" &&
+    /^\/api\/v1\/projects\/[^/]+\/comment-pins\/[^/]+\/thread\/scene-proposals\/[^/]+\/apply$/.test(
+      path,
+    );
   // An edited recovery uses ordinary Send, but still binds the forwarded
   // credential to the editor session that opened the private draft.
   const expectedCommentSession = request.headers.get(
@@ -64,6 +69,7 @@ export async function proxyApiRequest(
   );
   const sessionBoundComment =
     reviewedComment ||
+    exactProposalApply ||
     (request.method === "POST" &&
       commentThreadPath &&
       expectedCommentSession !== null);
@@ -71,8 +77,9 @@ export async function proxyApiRequest(
     NextResponse.json(
       {
         code: REVIEWED_COMMENT_SESSION_UNVERIFIED,
-        detail:
-          "Could not verify the editor session for this reviewed comment.",
+        detail: exactProposalApply
+          ? "Could not verify the editor session for this proposal."
+          : "Could not verify the editor session for this reviewed comment.",
       },
       { status: 409, headers: { "Cache-Control": "no-store" } },
     );

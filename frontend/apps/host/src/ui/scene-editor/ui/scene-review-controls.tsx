@@ -72,7 +72,7 @@ export function SceneReviewControls({
     };
   }, [canShow, sheetTop]);
   useEffect(() => {
-    if (!intent) return;
+    if (!intent || intent.versionId) return;
     function escape(event: KeyboardEvent) {
       if (
         event.key !== "Escape" ||
@@ -118,14 +118,16 @@ export function SceneReviewControls({
                 disabled={!review.snapshot}
                 onChange={(side) => setSceneReviewSide(review.intent, side)}
               />
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => endSceneReview(review.intent)}
-              >
-                Close review
-              </Button>
+              {!review.intent.versionId && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => endSceneReview(review.intent)}
+                >
+                  Close review
+                </Button>
+              )}
             </>
           ) : (
             selection && (

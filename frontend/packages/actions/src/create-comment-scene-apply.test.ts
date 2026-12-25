@@ -44,6 +44,40 @@ function fixture(
 }
 
 describe("explicit comment scene Apply", () => {
+  it("reconciles an exact version after an ambiguous 503 without replaying it", async () => {
+    const notices: string[] = [];
+    const flow = createCommentSceneApply((notice) => {
+      if (notice) notices.push(`${notice.kind}:${notice.versionId}`);
+    });
+    const access = {
+      projectId: pair.projectId,
+      subject: "editor",
+      signal: new AbortController().signal,
+      isCurrent: () => true,
+    };
+    flow.setEditor(access);
+    const reviewed = { ...pair, versionId: "v1", reviewToken: "reviewed-v1" };
+    const send = vi.fn(async () => {
+      throw new ApiError("response unavailable", 503);
+    });
+    const read = vi
+      .fn<Parameters<typeof flow.dispatchVersion>[2]>()
+      .mockResolvedValueOnce("uncertain")
+      .mockResolvedValueOnce("applied");
+    await flow.dispatchVersion(reviewed, send, read, access, () => true);
+    await flow.retryRefresh(access);
+    expect(send.mock.calls).toEqual([[reviewed]]);
+    expect(read.mock.calls).toEqual([
+      [reviewed, undefined, access],
+      [reviewed, undefined, access],
+    ]);
+    expect(notices).toEqual([
+      "pending:v1",
+      "uncertain:v1",
+      "pending:v1",
+      "applied:v1",
+    ]);
+  });
   it("retains the exact reviewed pair and dispatches once even when called twice", async () => {
     const { dispatch, send, refresh, events, access } = fixture();
     const first = dispatch();
