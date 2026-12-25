@@ -389,7 +389,7 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
 
 @pytest.mark.parametrize("failure", ["corrupt", "transient-io", "invalid-proposal", "constraint"])
 async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
-    auth_app, monkeypatch, tmp_path, caplog, failure
+    auth_app, monkeypatch, tmp_path, failure
 ):
     settings = dispatcher_settings(
         tmp_path,
@@ -401,9 +401,11 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
     app = create_app(settings, repository)
     first_claimed, queued, settled = asyncio.Event(), asyncio.Event(), asyncio.Event()
     workers, driver_errors, rejections = [], [], []
+    recovery_passes = 0
     proposal_args = {}
     cursor_execute = aiosqlite.Cursor.execute
     claim_next = HermesCommentWork.claim_next
+    recover_interrupted = HermesCommentWork.recover_interrupted
     run = HermesCommentDispatcher.run
 
     async def cursor_with_fault(cursor, sql, *args, **kwargs):
@@ -428,6 +430,11 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
         if bound is None and queued.is_set():
             settled.set()  # Drain became idle after processing the admitted jobs.
         return bound
+
+    async def observe_recovery(work):
+        nonlocal recovery_passes
+        await recover_interrupted(work)
+        recovery_passes += 1
 
     async def observe_run(dispatcher):
         await run(dispatcher)
@@ -474,6 +481,7 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
 
     monkeypatch.setattr(aiosqlite.Cursor, "execute", cursor_with_fault)
     monkeypatch.setattr(HermesCommentWork, "claim_next", observe_claim)
+    monkeypatch.setattr(HermesCommentWork, "recover_interrupted", observe_recovery)
     monkeypatch.setattr(HermesCommentDispatcher, "run", observe_run)
     monkeypatch.setattr(HermesCommentDispatcher, "verify_runtime", verified_runtime)
     monkeypatch.setattr(HermesCommentDispatcher, "run_worker", worker)
@@ -527,12 +535,8 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
         async with repository.session_factory() as session:
             rows = (await session.scalars(select(HermesCommentJob))).all()
             jobs = {row.message_id: (row.state, row.started_at, row.finished_at) for row in rows}
-        reactivations = [
-            record.getMessage()
-            for record in caplog.records
-            if record.name == hermes_comment_dispatch.__name__
-            and record.getMessage().startswith("Hermes comment dispatcher reactivating")
-        ]
+        # Recovery runs once at startup and once more only after transient I/O.
+        assert recovery_passes == (2 if failure == "transient-io" else 1)
         if failure == "corrupt":
             assert set(driver_errors) == {(DatabaseError, sqlite3.SQLITE_CORRUPT)}
             assert (health.status_code, health.json(), [jobs[m][0] for m in messages]) == (
@@ -543,21 +547,17 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
             assert jobs[messages[1]] == ("queued", None, None)
             assert workers == messages[:1]
             assert driver_errors == [(DatabaseError, sqlite3.SQLITE_CORRUPT)]
-            assert not reactivations
         else:
             assert health.status_code == 200 and health.json() == {"status": "ok"}
             assert [jobs[m][0] for m in messages] == ["failed", "unsupported"]
             assert workers == messages
             if failure == "transient-io":
                 assert driver_errors == [(OperationalError, sqlite3.SQLITE_IOERR_READ)]
-                assert len(reactivations) == 1
             elif failure == "constraint":
                 assert driver_errors == [(IntegrityError, sqlite3.SQLITE_CONSTRAINT_TRIGGER)]
-                assert not reactivations
             else:
                 assert driver_errors == []
                 assert rejections == ["Invalid proposal operations or summary"]
-                assert not reactivations
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(
