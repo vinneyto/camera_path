@@ -6,12 +6,14 @@ import logging
 import os
 import signal
 import socket
+import sqlite3
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import OperationalError
 
 from camera_path.config import Settings
 from camera_path.services.hermes_comment_work import (
@@ -20,11 +22,21 @@ from camera_path.services.hermes_comment_work import (
     JobStale,
     ToolRejected,
 )
+from camera_path.services.io import finish_on_cancel
 
 logger = logging.getLogger(__name__)
 MAX_REQUEST = 128 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
 MAX_CALLS = 24
+RETRY_INITIAL_SECONDS = 0.05
+RETRY_MAX_SECONDS = 1.0
+
+
+def _sqlite_contention(error: OperationalError) -> bool:
+    # Extended result codes retain the primary result in the low byte.
+    return isinstance(error.orig, sqlite3.Error) and (
+        getattr(error.orig, "sqlite_errorcode", 0) & 0xFF
+    ) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
 
 
 class HermesCommentDispatcher:
@@ -88,7 +100,6 @@ class HermesCommentDispatcher:
             # overlapping server restarts. Only this holder can reconcile jobs.
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             await self.verify_runtime()
-            await self.work.recover_interrupted()
             task = asyncio.create_task(self.run(), name="hermes-comment-dispatch")
             try:
                 yield
@@ -112,6 +123,9 @@ class HermesCommentDispatcher:
         ):
             probe = await asyncio.create_subprocess_exec(
                 "git",
+                "-c",
+                f"safe.directory={self.runtime}",
+                "--no-optional-locks",
                 "-C",
                 str(self.runtime),
                 *args,
@@ -132,10 +146,29 @@ class HermesCommentDispatcher:
         if not self.python.is_file() or not os.access(self.python, os.X_OK):
             raise ValueError("The pinned Hermes comment interpreter is not installed")
 
+    async def _retry_contention(self, operation, *args):
+        delay = RETRY_INITIAL_SECONDS
+        while True:
+            try:
+                # Settle the storage operation before shutdown can release the
+                # singleton lock. The backoff itself remains cancellable.
+                return await finish_on_cancel(operation(*args))
+            except OperationalError as error:
+                if not _sqlite_contention(error):
+                    raise
+                if delay == RETRY_INITIAL_SECONDS:
+                    logger.warning(
+                        "Hermes comment %s waiting for SQLite writer", operation.__name__
+                    )
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, RETRY_MAX_SECONDS)
+
     async def run(self) -> None:
+        # Startup recovery runs under the singleton lock and precedes any claim.
+        await self._retry_contention(self.work.recover_interrupted)
         while True:
             self.wake.clear()
-            bound = await self.work.claim_next()
+            bound = await self._retry_contention(self.work.claim_next)
             if bound is None:
                 # No polling: a concurrent commit sets this same event, even if
                 # its DB write finished during the claim above.
@@ -144,7 +177,13 @@ class HermesCommentDispatcher:
             try:
                 outcome = await self.run_worker(bound)
             except asyncio.CancelledError:
-                await self.work.finish(bound, "failed")
+                # Do not back off during shutdown. Leave an interrupted job for
+                # startup reconciliation if the single finishing attempt is busy.
+                try:
+                    await finish_on_cancel(self.work.finish(bound, "failed"))
+                except OperationalError as error:
+                    if not _sqlite_contention(error):
+                        raise
                 raise
             except Exception as error:
                 logger.warning(
@@ -152,7 +191,7 @@ class HermesCommentDispatcher:
                 )
                 outcome = "failed"
             try:
-                await self.work.finish(bound, outcome)
+                await self._retry_contention(self.work.finish, bound, outcome)
             except Exception as error:
                 # Never repeat a proposal write. A subsequent startup can
                 # finalize an interrupted transaction with read-only recovery.

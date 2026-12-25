@@ -4,6 +4,21 @@ This component is off by default. Camera Path admits a job only when an authenti
 
 The job reads text and the saved scene graph, including existing placement hierarchy, local transforms, visibility and Library file identifiers/metadata. It can save one **unapplied** proposal to the originating thread. It cannot change the saved scene, create assets or placements, reparent, download media, edit skyboxes or apply a proposal. An authorized editor can review and Apply in Camera Path. Project chat and its provider settings are independent of this integration.
 
+## Opt-in backend image
+
+From a clean Camera Path checkout, build and test the optional Linux AMD64 application image:
+
+```bash
+docker buildx build --platform linux/amd64 --load --target hermes-comment \
+  --build-context hermes_comment=./integrations/hermes-comment-agent \
+  -t camera-path-backend-hermes-comment:local ./backend
+bash .github/scripts/smoke-hermes-comment.sh camera-path-backend-hermes-comment:local
+```
+
+The image includes pinned CPython 3.14.9 and the `runtime.lock` checkout installed from upstream's `uv.lock`, separate from the backend Python. The runtime and worker assets are root-owned; the same unprivileged Camera Path user runs migrations, the backend and the isolated worker. The packaged paths are configured in the image. No external runtime, git credentials, profile or `.env` mount is required. The host needs Linux Landlock ABI 4 or newer for the worker, including when running in a container.
+
+The feature remains **off** in this image unless enabled explicitly with the settings below (only the provider settings and enable flag are needed for this image). The separate CI workflow builds and runs this smoke test without pushing a tag. Normal backend builds and production tags do not select this target. The smoke uses a disposable volume, an isolated loopback provider, and the real image command, not production data or keys.
+
 ## Clean checkout: disposable backend only
 
 Requirements: Linux x86_64 or aarch64 with Landlock ABI 4 or newer (including TCP rules), `git`, Bash and `uv`. Install the pinned Hermes dependency alongside—not into—the backend virtual environment. The installer fetches the exact upstream Git commit in `runtime.lock` from Nous Research and installs its checked-in `uv.lock` with Python 3.14. No Hermes profile, credential store or existing environment is needed.
@@ -37,7 +52,7 @@ Do not put a real provider key in the checkout or command line. The backend veri
 
 ## Scope and recovery
 
-- A single event-driven dispatcher serializes work for the local SQLite file. The job starts the originating thread's `in_progress` workflow only on a successful, bound `read_thread`, not on enqueue or process startup. A verified draft marks that thread done with one agent-attributed solution; this does not mean applied. Other outcomes leave the thread unsolved. A newer human message supersedes older work on that thread; manual workflow changes supersede the agent's ownership. Stage 1 will not modify an existing draft, even for follow-ups.
+- A single event-driven dispatcher serializes work for the local SQLite file. Request cancellation during commit does not suppress the committed wake or thread events. SQLite writer contention backs off during recovery or a pending drain; an idle dispatcher does not poll. The job starts the originating thread's `in_progress` workflow only on a successful, bound `read_thread`, not on enqueue or process startup. A verified draft marks that thread done with one agent-attributed solution; this does not mean applied. Other outcomes leave the thread unsolved. A newer human message supersedes older work on that thread; manual workflow changes supersede the agent's ownership. Stage 1 will not modify an existing draft, even for follow-ups.
 - The inherited socket pair is private to one worker and cannot be reached through HTTP. The worker receives only provider configuration and job-private state, not backend credentials, addresses, session memory or a repository handle. Landlock limits filesystem access to the pinned runtime, interpreter/OS library inputs and its private temporary directory, and TCP connect to the configured provider port; this is not general network/address isolation or a sandbox for running arbitrary code. There is no shell tool. The backend's policy is the publication authority, not the prompt.
 - Durable states: `queued`, `starting`, `running`, `published`, then `saved`, `failed`, `unsupported`, `ambiguous`, or `stale`. `published` records the same commit as the draft. The next transaction checks the exact persisted draft before reporting success. On restart queued intents are picked up, interrupted unpublished jobs are closed, and a publication without confirmed readback is marked ambiguous—never retried or overwritten. Inspect the exact thread/proposal via normal editor GETs before doing anything further. No automated clarification or continuation beyond creating a fresh job for a fresh human submission.
 - Any advance of the project's canonical revision after `read_scene` conservatively rejects publication, even if the intervening edit was not to the target. An oversized scene fails rather than receiving a truncated graph. The model resolves intent and ambiguity; the backend independently validates placement identity, type, supported fields, hierarchy/deletion constraints, current owner-message version, current scene revision and empty draft slot.

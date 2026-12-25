@@ -3,7 +3,7 @@
 import hashlib
 import json
 from collections.abc import Callable
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -66,7 +66,7 @@ from camera_path.services.comment_project_links import (
     require_linkable_project,
 )
 from camera_path.services.comment_scene_view import CommentSceneView
-from camera_path.services.io import blocking_io
+from camera_path.services.io import blocking_io, finish_on_cancel
 from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.revisions import advance_project_revision, require_project_revision
 
@@ -412,6 +412,21 @@ class CommentThreads:
                 await scoped_pin(session, project_id, pin_id)
             return False
 
+    @asynccontextmanager
+    async def _submission_transaction(self, after_commit):
+        async with AsyncExitStack() as transaction:
+            session = await transaction.enter_async_context(self.sessions.begin())
+            yield session
+            await session.flush()  # Keep preparation cancellable until the actual commit.
+
+            async def commit_and_publish():
+                await transaction.aclose()
+                after_commit()
+
+            # SQLAlchemy already shields transaction exit, but without an owner
+            # the request can exit before the DB commits and lose its notifications.
+            await finish_on_cancel(commit_and_publish())
+
     async def _commit_submission(
         self,
         project_id: str,
@@ -427,7 +442,14 @@ class CommentThreads:
         client_id = str(data.client_message_id)
         events = []
         admit = self.on_hermes_job_committed if isinstance(actor, EditorPrincipal) else None
-        async with self.sessions.begin() as session:
+        queued = False
+
+        def after_commit():
+            if queued and admit is not None:
+                admit()
+            self.events.publish_committed(*events)
+
+        async with self._submission_transaction(after_commit) as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
             # cannot both write. Only a new submission advances the revision.
             current = await session.scalar(
@@ -463,6 +485,9 @@ class CommentThreads:
                     raise KeyError(receipt.message_id)
                 files = await self.files.for_message(session, project_id, receipt.message_id)
                 link = await comment_project_link(session, receipt.message_id)
+                if admit is not None:
+                    job = await session.get(HermesCommentJob, receipt.message_id)
+                    queued = job is not None and job.state == "queued"
                 return to_submission(*saved, files, link), current
 
             revision = await advance_project_revision(session, project_id, expected)
@@ -530,6 +555,7 @@ class CommentThreads:
                 )
             )
             if admit is not None:
+                queued = True
                 session.add(
                     HermesCommentJob(
                         id=message.id,
@@ -543,7 +569,4 @@ class CommentThreads:
                     )
                 )
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
-        if admit is not None:
-            admit()
-        self.events.publish_committed(*events)
         return to_submission(pin, message, owner, text, files, link), revision

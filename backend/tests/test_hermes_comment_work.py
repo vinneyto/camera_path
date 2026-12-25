@@ -1,12 +1,16 @@
 import asyncio
+import sqlite3
 import sys
+from contextlib import closing, suppress
 from pathlib import Path
 from uuid import uuid4
 
+import aiosqlite
 import pytest
 import test_auth
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 
 from camera_path.config import Settings
 from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
@@ -92,6 +96,141 @@ async def test_job_admission_is_atomic_and_wakes_only_after_commit(fixture):
     assert response.status_code == 201 and notified.is_set()
     bound = await work.claim_next()
     assert bound.message_id == response.json()["message"]["id"]
+
+
+@pytest.mark.parametrize("fail_commit", [False, True])
+async def test_cancelled_http_submission_joins_commit_and_publishes_once(
+    fixture, monkeypatch, fail_commit
+):
+    client, base, _, work, notified = fixture
+    body = note()
+    path = base + "/comment-pins/thread"
+    headers = {"If-Match": (await client.get(base)).headers["etag"]}
+    entered, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    commit = aiosqlite.Connection.commit
+
+    async def hold_commit(connection):
+        if not entered.is_set():
+            entered.set()
+            await release.wait()
+            try:
+                if fail_commit:
+                    raise sqlite3.OperationalError("fixture commit failure")
+                await commit(connection)
+            finally:
+                completed.set()
+        else:
+            await commit(connection)
+
+    monkeypatch.setattr(aiosqlite.Connection, "commit", hold_commit)
+    with work.events.subscribe(base.rsplit("/", 1)[-1]) as subscriber:
+        request = asyncio.create_task(client.post(path, headers=headers, json=body))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            assert not notified.is_set()
+            request.cancel()
+            await asyncio.sleep(0)
+            request.cancel()
+            await asyncio.sleep(0)
+            joined = not request.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+        await asyncio.wait_for(completed.wait(), 2)
+
+        pins = (await client.get(base + "/comment-pins")).json()
+        async with work.sessions() as session:
+            jobs = (await session.scalars(select(HermesCommentJob))).all()
+        if fail_commit:
+            assert pins == [] and jobs == [] and not notified.is_set()
+            assert (await client.get(base)).headers["etag"] == headers["If-Match"]
+        else:
+            (job,) = jobs
+            assert len(pins) == 1 and job.pin_id == pins[0]["id"] and job.state == "queued"
+            assert notified.is_set()
+            events = [await asyncio.wait_for(subscriber.receive(), 1) for _ in range(2)]
+            assert [event.entity for event in events] == ["comment", "message"]
+            assert events[-1].message_id == job.message_id
+            notified.clear()
+            replay = await client.post(path, headers=headers, json=body)
+            assert replay.status_code == 201 and replay.json()["message"]["id"] == job.message_id
+            assert notified.is_set()  # A still-queued receipt can prompt a drain, not a new job.
+            async with work.sessions() as session:
+                assert (await session.scalars(select(HermesCommentJob.id))).all() == [job.id]
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscriber.receive(), 0.05)
+        assert joined, "the cancelled request released ownership before commit finished"
+
+
+async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(
+    fixture, monkeypatch, tmp_path
+):
+    client, base, change, work, _ = fixture
+    observed_error, idle = asyncio.Event(), asyncio.Event()
+    claim = work.claim_next
+    attempts = 0
+
+    async def claim_with_short_busy_timeout():
+        nonlocal attempts
+        attempts += 1
+        try:
+            result = await claim()
+        except OperationalError:
+            observed_error.set()
+            raise
+        if result is None:
+            idle.set()
+        return result
+
+    async def run_worker(bound):
+        await work.read_thread(bound)
+        return "unsupported"
+
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    dispatcher = HermesCommentDispatcher(
+        work,
+        Settings(
+            _env_file=None,
+            database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite3'}",
+            hermes_comment_runtime_dir=runtime,
+            hermes_comment_model="fixture",
+            hermes_comment_base_url="http://127.0.0.1:8081/v1",
+            hermes_comment_api_key="local-fixture",
+        ),
+    )
+    monkeypatch.setattr(work, "claim_next", claim_with_short_busy_timeout)
+    monkeypatch.setattr(dispatcher, "run_worker", run_worker)
+    async with work.sessions() as session:
+        await session.execute(text("PRAGMA busy_timeout=1"))
+    task = asyncio.create_task(dispatcher.run())
+    try:
+        await asyncio.wait_for(idle.wait(), 2)
+        initial = attempts
+        await asyncio.sleep(0.15)
+        assert attempts == initial
+        idle.clear()
+        response = await change("POST", "/comment-pins/thread", note())
+        assert response.status_code == 201
+        with closing(sqlite3.connect(dispatcher.database)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            dispatcher.notify()
+            await asyncio.wait_for(observed_error.wait(), 7)
+            writer.rollback()
+        # No second wake is needed to recover outstanding drain work.
+        await asyncio.wait_for(idle.wait(), 2)
+        path = base + f"/comment-pins/{response.json()['pin']['id']}/thread"
+        assert len((await client.get(path)).json()["messages"]) == 2
+        async with work.sessions() as session:
+            assert (await session.scalar(select(HermesCommentJob))).state == "unsupported"
+        drained = attempts
+        await asyncio.sleep(0.15)
+        assert attempts == drained
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError, OperationalError):
+            await task
 
 
 async def test_same_millisecond_owner_revisions_are_not_reusable(fixture, monkeypatch):
