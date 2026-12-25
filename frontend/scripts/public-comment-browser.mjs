@@ -106,6 +106,37 @@ async function verifyLayout(mobile, editor = false) {
     });
     const named = (role, name) => page.getByRole(role, { name, exact: true });
     const press = (control) => (mobile ? control.tap() : control.click());
+    const recovering = !mobile && !editor;
+    const modelPin = named(
+      "button",
+      "Open comment: Review the green sculpture",
+    );
+    const conflictLabel = page.getByText("Conflict:", { exact: true });
+    const assetReads = (url) => reads.filter((path) => path === url).length;
+    const firstFailure = recovering
+      ? page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === cfg.modelUrl && r.status() === 503,
+        )
+      : null;
+    const siblingReady = recovering
+      ? page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === cfg.siblingUrl && r.status() === 200,
+        )
+      : null;
+    if (recovering)
+      await page.route(
+        `${cfg.origin}${cfg.modelUrl}`,
+        async (route) => {
+          // The retry must go to the real disposable backend at the same URL.
+          await route.fulfill({
+            status: 503,
+            headers: { "Cache-Control": "no-store" },
+          });
+        },
+        { times: 1 },
+      );
     const model = editor
       ? null
       : page.waitForResponse(
@@ -113,27 +144,53 @@ async function verifyLayout(mobile, editor = false) {
             new URL(r.url()).pathname === cfg.modelUrl && r.status() === 200,
           { timeout: 60000 },
         );
+    const openModelThread = () =>
+      Promise.all([
+        page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname ===
+              `${thread}/${editor ? "thread" : "public-thread"}` &&
+            response.status() === 200,
+        ),
+        press(modelPin),
+      ]);
     await page.goto(url);
     if (editor) {
       await page.waitForFunction(
         () => window.editor?.getStatus().canEdit === true,
       );
     } else {
+      if (!recovering)
+        assert.equal(bytesHash(await (await model).body()), cfg.modelHash);
       assert.deepEqual(await context.cookies(), []);
-      assert.equal(bytesHash(await (await model).body()), cfg.modelHash);
       assert.equal(await page.getByLabel("Comment history").count(), 0);
       assert.equal(await named("button", "Before").count(), 0);
     }
+    let retry;
+    if (recovering) {
+      await Promise.all([firstFailure, siblingReady]);
+      await openModelThread();
+      await conflictLabel.waitFor();
+      assert.equal(await named("button", "After").isEnabled(), false);
+      const failedPixels = await greenPixels(page, false);
+      assert.equal(assetReads(cfg.modelUrl), 1);
+      assert.equal(assetReads(cfg.siblingUrl), 1);
+      await record(page, "desktop-transient-preview-conflict");
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      assert.equal(bytesHash(await (await model).body()), cfg.modelHash);
+      await conflictLabel.waitFor({ state: "hidden" });
+      assert.equal(await named("button", "After").isEnabled(), true);
+      retry = {
+        failedPixels,
+        recoveredPixels: await greenPixels(page, true),
+        scopedGets: assetReads(cfg.modelUrl),
+        healthySiblingGets: assetReads(cfg.siblingUrl),
+      };
+      assert.equal(retry.scopedGets, 2);
+      assert.equal(retry.healthySiblingGets, 1);
+    }
     const initialPixels = await greenPixels(page, true);
-    await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname ===
-            `${thread}/${editor ? "thread" : "public-thread"}` &&
-          response.status() === 200,
-      ),
-      press(named("button", "Open comment: Review the green sculpture")),
-    ]);
+    if (!recovering) await openModelThread();
     const history = page.locator('[aria-label="Comment history"]');
     await history
       .getByText("The green sculpture is ready for review.", { exact: true })
@@ -245,6 +302,7 @@ async function verifyLayout(mobile, editor = false) {
       assert.equal(await apply.count(), 0);
       await record(page, `${layout}-conflict`);
     }
+    if (recovering) assert.equal(assetReads(cfg.siblingUrl), 1);
     assert.deepEqual(writes, [], "the browser preview must not write");
     assert.deepEqual(pageErrors, []);
     return {
@@ -254,6 +312,7 @@ async function verifyLayout(mobile, editor = false) {
       beforePixels,
       afterPixels,
       conflictPixels,
+      retry,
       writes,
     };
   } catch (error) {

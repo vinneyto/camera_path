@@ -68,6 +68,7 @@ export function connectPendingScenePreview(
         ? await listPublicPendingScenePreviews(projectId, {
             signal,
             credentials: "omit",
+            cache: "no-store",
           })
         : await listPendingCommentSceneDiffs(projectId, {
             signal,

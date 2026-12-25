@@ -9,6 +9,7 @@ import type {
 } from "@camera-path/store/editor-store";
 import type {
   PendingCommentSceneDiffs,
+  PublicPendingScenePreviews,
   SceneObject,
 } from "@camera-path/types/api";
 import {
@@ -64,6 +65,32 @@ export function createPendingScenePreviewActions(
     string,
     { etag: string; revision: number; reason: string }
   >();
+  // Keep the budget for the viewer's lifetime, even if a discovery error
+  // temporarily clears the presentation. Only remember files that failed.
+  const publicFailures = new WeakMap<
+    ScenePreviewAccess,
+    Map<
+      string,
+      { object: SceneObject; state: "failed" | "retrying" | "exhausted" }
+    >
+  >();
+
+  function retryFailedPublicAssets(
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
+    access: ScenePreviewAccess,
+  ) {
+    const blocked: SceneObject[] = [];
+    for (const failure of publicFailures.get(access)?.values() ?? []) {
+      const { object } = failure;
+      // The public URL includes the project, pin, revision, asset and file.
+      // Only a matching file in this confirmed discovery can resume or block it.
+      if (fileFor(assets, object)?.download_url !== object.download_url)
+        continue;
+      if (failure.state === "failed") failure.state = "retrying";
+      else if (failure.state === "exhausted") blocked.push(object);
+    }
+    return blocked;
+  }
 
   function clearPendingScenePreview() {
     snapshot = undefined;
@@ -334,10 +361,10 @@ export function createPendingScenePreviewActions(
 
   function providePendingScenePreview(
     base: SceneReviewBase,
-    discovery: PendingCommentSceneDiffs,
+    discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews,
     assets: ReadonlyMap<string, ScenePreviewAsset>,
     access: ScenePreviewAccess,
-    failedAssets: readonly SceneObject[] = [],
+    failedAssets?: readonly SceneObject[],
   ) {
     const canonical = readBase();
     if (
@@ -356,8 +383,15 @@ export function createPendingScenePreviewActions(
       rejected.delete(pin_id);
       return true;
     });
+    // Internal recompositions pass failures explicitly. Only a fresh,
+    // confirmed connector publication may spend a public same-URL retry.
+    const blocked =
+      failedAssets ??
+      ("preview_assets" in discovery
+        ? retryFailedPublicAssets(assets, access)
+        : []);
     const usable = new Map(assets);
-    for (const failed of failedAssets) {
+    for (const failed of blocked) {
       const asset =
         failed.library_asset_id && usable.get(failed.library_asset_id);
       if (asset)
@@ -391,7 +425,7 @@ export function createPendingScenePreviewActions(
       assets,
       access,
       combined: { ...combined, status },
-      failedAssets,
+      failedAssets: blocked,
     };
     publish(before);
     return true;
@@ -463,10 +497,13 @@ export function createPendingScenePreviewActions(
     ) {
       const draft = current();
       if (!draft || draft.access !== access) return false;
-      const stillFailed = draft.failedAssets.filter((failed) => {
-        const renewed = fileFor(assets, failed)?.download_url;
-        return !renewed || renewed === failed.download_url;
-      });
+      const stillFailed =
+        "preview_assets" in draft.discovery
+          ? retryFailedPublicAssets(assets, access)
+          : draft.failedAssets.filter((failed) => {
+              const renewed = fileFor(assets, failed)?.download_url;
+              return !renewed || renewed === failed.download_url;
+            });
       if (stillFailed.length !== draft.failedAssets.length)
         return providePendingScenePreview(
           draft.base,
@@ -618,7 +655,29 @@ export function createPendingScenePreviewActions(
           draft.base.objects.some((saved) => isSavedFile(saved, object)))
       )
         return;
-      if (!fileFor(draft.assets, object)) return;
+      const file = fileFor(draft.assets, object);
+      if (!file) return;
+      if ("preview_assets" in draft.discovery) {
+        if (!object.download_url || file.download_url !== object.download_url)
+          return;
+        let failures = publicFailures.get(draft.access);
+        if (!failures) {
+          failures = new Map();
+          publicFailures.set(draft.access, failures);
+        }
+        const key = JSON.stringify([
+          object.library_asset_id,
+          object.library_asset_file_id,
+          object.format,
+          object.download_url,
+        ]);
+        const previous = failures.get(key);
+        failures.set(key, {
+          object,
+          state:
+            previous && previous.state !== "failed" ? "exhausted" : "failed",
+        });
+      }
       providePendingScenePreview(
         draft.base,
         draft.discovery,

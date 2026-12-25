@@ -29,8 +29,8 @@ capture = test_comment_annotations.capture
 provision = test_approved_local_agent.provision
 
 
-def preview_model():
-    # An unlit green, double-sided tetrahedron identifiable in actual viewport pixels.
+def preview_model(color=(0.01, 1, 0.02, 1)):
+    # An unlit, double-sided tetrahedron identifiable in actual viewport pixels.
     a, b, c, d = (0, 1.4, 0), (-0.75, 0, 0.6), (0.75, 0, 0.6), (0, 0, -0.75)
     vertices = b"".join(struct.pack("<3f", *p) for p in (a, b, c, a, c, d, a, d, b, b, d, c))
     gltf = {
@@ -43,7 +43,7 @@ def preview_model():
             {
                 "extensions": {"KHR_materials_unlit": {}},
                 "doubleSided": True,
-                "pbrMetallicRoughness": {"baseColorFactor": [0.01, 1, 0.02, 1]},
+                "pbrMetallicRoughness": {"baseColorFactor": color},
             }
         ],
         "accessors": [
@@ -193,9 +193,32 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
             ],
         },
     )
+    sibling = p.mutate(
+        "POST", CREATE, 201, json=note("Healthy sibling proposal", position=[1.6, 0.4, 0.6])
+    ).json()["pin"]
+    sibling_asset = upload(editor, preview_model((1, 0.40, 0.05, 1)), "glb")
+    editor.request(
+        "PUT",
+        p.path + pin_thread(sibling["id"]) + "/scene-diff",
+        json={
+            "revision": 0,
+            "operations": [
+                {
+                    "op": "create_model",
+                    "object_id": str(uuid4()),
+                    "data": {
+                        "name": "Healthy sibling",
+                        "asset": {"asset_id": sibling_asset["id"], "file_id": "main"},
+                        "position": [0.9, 0, 0],
+                        "scale": [0.28, 0.28, 0.28],
+                    },
+                },
+            ],
+        },
+    )
     initial = p.get("/scene-objects")
     reader = editor.request("GET", p.path + "/public-comment-scene-diffs", auth=False).json()
-    [dependency] = reader["preview_assets"]
+    urls = {file["asset_id"]: file["download_url"] for file in reader["preview_assets"]}
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -215,7 +238,8 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                 "project": p.id,
                 "pin": pin["id"],
                 "conflict": conflict["id"],
-                "modelUrl": dependency["download_url"],
+                "modelUrl": urls[asset["id"]],
+                "siblingUrl": urls[sibling_asset["id"]],
                 "revision": initial.headers["etag"],
                 "pdfHash": hashlib.sha256(pdf).hexdigest(),
                 "modelHash": hashlib.sha256(preview_model()).hexdigest(),

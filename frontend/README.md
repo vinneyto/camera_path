@@ -24,10 +24,10 @@ providers, the full feature/slot map and review entrypoints.
 Editors and signed-out viewers of public projects see **After** by default:
 compatible pending proposals are composed in pin-ID order. This changes rendering,
 not the saved scene. Each proposal is included or skipped as a whole; a skipped
-proposal shows **Conflict** in its thread and a red dot on its pin. Signed-out
-viewers get the saved conversation, annotated screenshots, raster previews and
-file downloads, but not the composer or **Apply changes**. Against an older API,
-the signed-out view falls back to the public first note and saved scene.
+proposal shows **Conflict** in its thread. Editors also see a red dot on its pin.
+Signed-out viewers get the saved conversation, annotated screenshots, raster
+previews and file downloads, but not the composer or **Apply changes**. Against
+an older API, the signed-out view falls back to the public first note and saved scene.
 
 Open a saved pin to compare just that pin's change. **Before** omits its
 contribution from the compatible set. If another accepted operation depends on
