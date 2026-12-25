@@ -116,6 +116,12 @@ class ProjectRepository:
         return select(ProjectRecord.id, ProjectRecord.name).select_from(ProjectRecord)
 
     @classmethod
+    def publicly_readable_ids(cls):
+        return cls.readable_project_names().with_only_columns(
+            ProjectRecord.id, maintain_column_froms=True
+        )
+
+    @classmethod
     def _metadata_query(cls):
         anchors = (
             select(AnchorRecord.project_id, func.count().label("anchor_count"))

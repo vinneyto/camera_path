@@ -226,7 +226,9 @@ class CommentThreads:
     def files(self) -> CommentFiles:
         return CommentFiles(self.annotations.journal)
 
-    async def get(self, project_id: str, pin_id: str) -> tuple[CommentThread, int]:
+    async def get(
+        self, project_id: str, pin_id: str, *, public: bool = False
+    ) -> tuple[CommentThread, int]:
         originals = ready_comment_files()
         original = originals.c
         links = readable_comment_project_links().subquery()
@@ -260,6 +262,11 @@ class CommentThreads:
                         & (original.message_id == Message.id),
                     )
                     .where(ProjectRecord.id == project_id)
+                    .where(
+                        ProjectRecord.id.in_(ProjectRepository.publicly_readable_ids())
+                        if public
+                        else True
+                    )
                     .order_by(
                         func.coalesce(Message.display_sequence, Message.sequence),
                         Message.sequence,

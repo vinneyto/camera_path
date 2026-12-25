@@ -23,6 +23,17 @@ from camera_path.services.library import (
 
 router = APIRouter(route_class=AuthenticatedRoute, prefix="/library", tags=["Library"])
 
+COMMENT_FILE_RESPONSES = {
+    200: {
+        "content": {
+            "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+            "image/png": {"schema": {"type": "string", "format": "binary"}},
+        }
+    },
+    404: {"description": "The private original or thumbnail is missing or revoked."},
+    502: {"description": "Private Library storage is unavailable."},
+}
+
 
 def get_library_service(request: Request) -> LibraryService:
     return request.app.state.library_service
@@ -103,16 +114,7 @@ async def get_library_asset(
     "Requires an editor session or self-issued local client key. Originals are downloads, "
     "never inline PDFs; thumbnail=true serves a re-encoded PNG for raster images only.",
     response_class=Response,
-    responses={
-        200: {
-            "content": {
-                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
-                "image/png": {"schema": {"type": "string", "format": "binary"}},
-            }
-        },
-        404: {"description": "The private original or thumbnail is missing or revoked."},
-        502: {"description": "Private Library storage is unavailable."},
-    },
+    responses=COMMENT_FILE_RESPONSES,
 )
 @comment_client_authenticated
 async def get_comment_file_original(
@@ -122,6 +124,10 @@ async def get_comment_file_original(
     thumbnail: bool = False,
 ) -> Response:
     raw, filename = await service.comment_files.read(asset_id, file_id, thumbnail=thumbnail)
+    return comment_file_response(raw, filename, thumbnail=thumbnail)
+
+
+def comment_file_response(raw: bytes, filename: str, *, thumbnail: bool) -> Response:
     headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
     if not thumbnail:
         suffix = filename.rsplit(".", 1)[1].lower()

@@ -1,7 +1,10 @@
 "use client";
 
 import { useAuth } from "@camera-path/api/identity/auth-provider";
-import type { CommentThread } from "@camera-path/types/api";
+import type {
+  CommentThread,
+  PublicCommentThread,
+} from "@camera-path/types/api";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CommentImageLightbox } from "./comment-image-lightbox";
@@ -11,10 +14,12 @@ export function CommentHistory({
   thread,
   editFirstNote,
   compact,
+  publicProjectId,
 }: {
-  thread: CommentThread;
+  thread: CommentThread | PublicCommentThread;
   editFirstNote?: (text: string) => ReactNode;
   compact?: boolean;
+  publicProjectId?: string;
 }) {
   const { userId } = useAuth();
   // A replay can confirm the current status before history contains a new reply.
@@ -35,19 +40,25 @@ export function CommentHistory({
       className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto"
     >
       <ol className="shrink-0 space-y-3 p-3">
-        {thread.messages.map(
-          ({
+        {thread.messages.map((message) => {
+          const annotation =
+            "annotation" in message ? message.annotation : undefined;
+          const author_id = "author_id" in message ? message.author_id : null;
+          const {
             id,
             text,
             is_solution,
-            annotation,
             // Vercel can roll out before the API starts sending attachments.
             attachments: [screenshot] = annotation ? [annotation] : [],
             file_attachments = [],
             linked_project,
             author_kind,
-            author_id,
-          }) => (
+          } = message;
+          const mediaPath =
+            publicProjectId === undefined
+              ? undefined
+              : `/api/v1/projects/${encodeURIComponent(publicProjectId)}/comment-pins/${encodeURIComponent(thread.pin.id)}/public-thread/messages/${encodeURIComponent(id)}`;
+          return (
             <li
               key={id}
               className={`min-w-0 rounded-lg px-3 py-2 ${author_kind !== "local_agent" && userId != null && author_id === userId ? "ml-3 bg-ring/10" : "mr-3 bg-muted/50"}`}
@@ -70,6 +81,10 @@ export function CommentHistory({
                 </p>
               )}
               {screenshot &&
+                (!mediaPath ||
+                  (screenshot.image_url === `${mediaPath}/annotation` &&
+                    screenshot.thumbnail_url ===
+                      `${mediaPath}/annotation?thumbnail=true`)) &&
                 (!("kind" in screenshot) ||
                   screenshot.kind === "screenshot") && (
                   <CommentImageLightbox
@@ -89,6 +104,7 @@ export function CommentHistory({
                     <CommentFileOriginal
                       key={file.library_asset_id}
                       file={file}
+                      mediaPath={mediaPath}
                     />
                   ))}
                 </ul>
@@ -103,8 +119,8 @@ export function CommentHistory({
                 </Link>
               )}
             </li>
-          ),
-        )}
+          );
+        })}
         {statusText && (
           <li className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
             {statusText}

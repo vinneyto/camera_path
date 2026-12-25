@@ -1,6 +1,6 @@
 """One editable proposal per active pin, with a terminal, exactly-once apply receipt."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, overload
 
 from fastapi import HTTPException
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
@@ -12,6 +12,7 @@ from camera_path.persistence.comment_scene_diff import CommentSceneDiffRecord as
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
+from camera_path.repositories import ProjectRepository
 from camera_path.repositories.exceptions import (
     ProjectNotFoundError,
     ReferenceConflictError,
@@ -19,6 +20,13 @@ from camera_path.repositories.exceptions import (
 )
 from camera_path.services.comment_events import CommentEvent
 from camera_path.services.comment_pins import scoped_pin
+from camera_path.services.public_scene_preview import (
+    PublicScenePreviewAsset,
+    preview_asset,
+    preview_file_matches,
+    preview_references,
+    ready_preview_files,
+)
 from camera_path.services.revisions import (
     advance_project_revision,
     lock_project_revision,
@@ -28,6 +36,8 @@ from camera_path.services.scene_diff_operations import (
     NewPlacementId,
     SceneDiffCreateLight,
     SceneDiffCreateModel,
+    SceneDiffDeleteLight,
+    SceneDiffDeleteModel,
     SceneDiffExecutor,
     SceneDiffObject,
     SceneDiffOperation,
@@ -103,6 +113,13 @@ class PendingCommentSceneDiffs(SceneDiffObject):
     )
 
 
+class PublicPendingScenePreviews(PendingCommentSceneDiffs):
+    protected_object_ids: list[str] = Field(
+        description="Only protected placement IDs targeted by a pending removal."
+    )
+    preview_assets: list[PublicScenePreviewAsset]
+
+
 def receipt_for(row: Draft) -> CommentSceneDiffReceipt:
     return CommentSceneDiffReceipt(
         revision=row.revision,
@@ -151,7 +168,19 @@ class CommentSceneDiffs:
             row, _ = await self._read(session, project_id, pin_id)
             return present(row)
 
-    async def list_pending(self, project_id: str) -> PendingCommentSceneDiffs:
+    @overload
+    async def list_pending(
+        self, project_id: str, *, public: Literal[False] = False
+    ) -> PendingCommentSceneDiffs: ...
+
+    @overload
+    async def list_pending(
+        self, project_id: str, *, public: Literal[True]
+    ) -> PublicPendingScenePreviews: ...
+
+    async def list_pending(
+        self, project_id: str, *, public: bool = False
+    ) -> PendingCommentSceneDiffs:
         scoped = (
             select(Draft, CommentPinRecord.project_id)
             .join(CommentPinRecord, CommentPinRecord.id == Draft.pin_id)
@@ -172,11 +201,38 @@ class CommentSceneDiffs:
                     select(ProjectRecord.revision, pending)
                     .outerjoin(pending, scoped.c.project_id == ProjectRecord.id)
                     .where(ProjectRecord.id == project_id)
+                    .where(
+                        ProjectRecord.id.in_(ProjectRepository.publicly_readable_ids())
+                        if public
+                        else True
+                    )
                     .order_by(pending.pin_id)
                 )
             ).all()
             if not rows:
                 raise ProjectNotFoundError(project_id)
+            proposals = [
+                CommentSceneProposal(
+                    pin_id=row.pin_id,
+                    state="draft",
+                    revision=row.revision,
+                    operations=operation_list.validate_python(row.operations),
+                    receipt=None,
+                )
+                for _, row in rows
+                if row is not None
+            ]
+            public_removals = (
+                {
+                    op.object_id
+                    for proposal in proposals
+                    for op in proposal.operations
+                    if isinstance(op, (SceneDiffDeleteModel, SceneDiffDeleteLight))
+                    or (isinstance(op, SceneDiffSetSkybox) and op.asset is None)
+                }
+                if public
+                else None
+            )
             protected = list(
                 await session.scalars(
                     select(SceneObjectRecord.id)
@@ -196,25 +252,57 @@ class CommentSceneDiffs:
                     .order_by(SceneObjectRecord.id)
                 )
             )
-        return PendingCommentSceneDiffs(
-            scene_revision=rows[0][0],
-            proposals=[
-                CommentSceneProposal(
-                    pin_id=row.pin_id,
-                    state="draft",
-                    revision=row.revision,
-                    operations=operation_list.validate_python(row.operations),
-                    receipt=None,
+            if public_removals is None:
+                return PendingCommentSceneDiffs(
+                    scene_revision=rows[0][0], proposals=proposals, protected_object_ids=protected
                 )
-                for _, row in rows
-                if row is not None
-            ],
-            protected_object_ids=protected,
-        )
+            refs = [
+                (proposal, pair, panorama)
+                for proposal in proposals
+                for pair, panorama in preview_references(proposal.operations)
+            ]
+            files = await ready_preview_files(session, (pair for _, pair, _ in refs))
+            assets = {}
+            for proposal, pair, panorama in refs:
+                if pair in assets or not (file := files.get(pair)):
+                    continue
+                if preview_file_matches(file, panorama):
+                    assets[pair] = preview_asset(
+                        project_id, proposal.pin_id, proposal.revision, file
+                    )
+            return PublicPendingScenePreviews(
+                scene_revision=rows[0][0],
+                proposals=proposals,
+                protected_object_ids=[obj for obj in protected if obj in public_removals],
+                preview_assets=list(assets.values()),
+            )
+
+    async def read_public_preview_file(
+        self, project_id: str, pin_id: str, revision: int, asset_id: str, file_id: str
+    ):
+        async with self.sessions() as session:
+            # The current active draft and ready file must agree in the same read snapshot.
+            await session.execute(text("BEGIN"))
+            row, _ = await self._read(session, project_id, pin_id, public=True)
+            if row is None or row.applied_scene_revision is not None or row.revision != revision:
+                raise KeyError("Pending proposal not found")
+            pair = (asset_id, file_id)
+            formats = {
+                panorama
+                for ref, panorama in preview_references(
+                    operation_list.validate_python(row.operations)
+                )
+                if ref == pair
+            }
+            if formats:
+                file = (await ready_preview_files(session, [pair])).get(pair)
+                if file is not None and any(preview_file_matches(file, mode) for mode in formats):
+                    return file
+            raise KeyError("Pending proposal file not found")
 
     @staticmethod
     async def _read(
-        session: AsyncSession, project_id: str, pin_id: str
+        session: AsyncSession, project_id: str, pin_id: str, *, public: bool = False
     ) -> tuple[Draft | None, int]:
         # A single read keeps pin identity, proposal and canonical revision coherent.
         row = (
@@ -227,6 +315,9 @@ class CommentSceneDiffs:
                     CommentPinRecord.project_id == project_id,
                     CommentPinRecord.id == pin_id,
                     CommentPinRecord.suspended_by_anchor_id.is_(None),
+                    ProjectRecord.id.in_(ProjectRepository.publicly_readable_ids())
+                    if public
+                    else True,
                 )
             )
         ).one_or_none()

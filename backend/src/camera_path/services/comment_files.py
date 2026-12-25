@@ -21,8 +21,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_files import COMMENT_FILE_PREFIX, CommentFileOriginalRecord
+from camera_path.persistence.comment_threads import CommentMessageRecord
 from camera_path.persistence.enums import LibraryAssetStatus
-from camera_path.persistence.records import LibraryAssetFileRecord, LibraryAssetRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    LibraryAssetFileRecord,
+    LibraryAssetRecord,
+)
+from camera_path.repositories import ProjectRepository
 from camera_path.services.comment_annotations import MAX_RASTER_PIXELS, THUMBNAIL_SIZE
 from camera_path.services.io import blocking_io
 from camera_path.services.library_import_journal import LibraryImportJournal
@@ -328,19 +334,34 @@ class CommentFiles:
         ).all()
         return [file_descriptor(*row) for row in rows]
 
-    async def read(self, asset_id: str, file_id: str, *, thumbnail: bool) -> tuple[bytes, str]:
+    async def read(
+        self,
+        asset_id: str,
+        file_id: str,
+        *,
+        thumbnail: bool,
+        public_scope: tuple[str, str, str] | None = None,
+    ) -> tuple[bytes, str]:
         files = ready_comment_files().c
-        async with self.sessions() as session:
-            row = (
-                await session.execute(
-                    select(
-                        files.name,
-                        files.object_key,
-                        files.thumbnail_key,
-                        files.size_bytes,
-                    ).where(files.asset_id == asset_id, files.file_id == file_id)
+        query = select(files.name, files.object_key, files.thumbnail_key, files.size_bytes).where(
+            files.asset_id == asset_id, files.file_id == file_id
+        )
+        if public_scope is not None:
+            project_id, pin_id, message_id = public_scope
+            query = (
+                query.join(CommentMessageRecord, CommentMessageRecord.id == files.message_id)
+                .join(CommentPinRecord, CommentPinRecord.id == CommentMessageRecord.pin_id)
+                .where(
+                    files.project_id == project_id,
+                    files.message_id == message_id,
+                    CommentPinRecord.id == pin_id,
+                    CommentPinRecord.project_id == project_id,
+                    CommentPinRecord.suspended_by_anchor_id.is_(None),
+                    files.project_id.in_(ProjectRepository.publicly_readable_ids()),
                 )
-            ).one_or_none()
+            )
+        async with self.sessions() as session:
+            row = (await session.execute(query)).one_or_none()
         key = (row.thumbnail_key if thumbnail else row.object_key) if row is not None else None
         if key is None or not key.startswith(COMMENT_FILE_PREFIX):
             raise LibraryError("comment_file_not_found", 404)

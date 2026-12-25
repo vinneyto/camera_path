@@ -297,6 +297,30 @@ def test_comment_client_auth_and_revision_contract_is_scoped(app) -> None:
     assert "ETag" in apply["responses"]["200"]["headers"]
 
 
+def test_public_comment_operations_are_strictly_reads(app) -> None:
+    schema = app.openapi()
+    exposed = [
+        (method, op)
+        for path, methods in schema["paths"].items()
+        if "/public-thread" in path or "/public-comment-scene-diffs" in path
+        for method, op in methods.items()
+    ]
+    assert {op["operationId"] for _, op in exposed} == {
+        "getPublicCommentThread",
+        "getPublicCommentScreenshot",
+        "getPublicCommentAttachment",
+        "listPublicPendingScenePreviews",
+        "getPublicScenePreviewFile",
+    }
+    assert len(exposed) == 5
+    assert all(
+        method == "get" and "security" not in op and "requestBody" not in op
+        for method, op in exposed
+    )
+    messages = schema["components"]["schemas"]["PublicCommentMessage"]["properties"]
+    assert set(messages).isdisjoint({"author_id", "scene_view", "annotation"})
+
+
 def test_exported_schema_is_generated_from_the_application(app, tmp_path) -> None:
     destination = tmp_path / "openapi.json"
     export_schema(destination)

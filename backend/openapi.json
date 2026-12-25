@@ -6028,6 +6028,218 @@
         "title": "PromptInput",
         "type": "object"
       },
+      "PublicCommentMessage": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/PublicCommentScreenshot"
+            },
+            "title": "Attachments",
+            "type": "array"
+          },
+          "author_kind": {
+            "anyOf": [
+              {
+                "const": "local_agent",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Kind"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "edited_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited At"
+          },
+          "file_attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CommentFileAttachment"
+            },
+            "title": "File Attachments",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_solution": {
+            "title": "Is Solution",
+            "type": "boolean"
+          },
+          "linked_project": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentProjectLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "created_at",
+          "edited_at",
+          "is_solution",
+          "author_kind",
+          "attachments",
+          "file_attachments",
+          "linked_project"
+        ],
+        "title": "PublicCommentMessage",
+        "type": "object"
+      },
+      "PublicCommentScreenshot": {
+        "properties": {
+          "image_url": {
+            "title": "Image Url",
+            "type": "string"
+          },
+          "kind": {
+            "const": "screenshot",
+            "default": "screenshot",
+            "title": "Kind",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_url",
+          "thumbnail_url"
+        ],
+        "title": "PublicCommentScreenshot",
+        "type": "object"
+      },
+      "PublicCommentThread": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/PublicCommentMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "pin": {
+            "$ref": "#/components/schemas/CommentPin"
+          }
+        },
+        "required": [
+          "pin",
+          "messages"
+        ],
+        "title": "PublicCommentThread",
+        "type": "object"
+      },
+      "PublicPendingScenePreviews": {
+        "additionalProperties": false,
+        "properties": {
+          "preview_assets": {
+            "items": {
+              "$ref": "#/components/schemas/PublicScenePreviewAsset"
+            },
+            "title": "Preview Assets",
+            "type": "array"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/CommentSceneProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "protected_object_ids": {
+            "description": "Only protected placement IDs targeted by a pending removal.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Protected Object Ids",
+            "type": "array"
+          },
+          "scene_revision": {
+            "description": "Canonical scene revision observed during discovery.",
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Scene Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scene_revision",
+          "proposals",
+          "protected_object_ids",
+          "preview_assets"
+        ],
+        "title": "PublicPendingScenePreviews",
+        "type": "object"
+      },
+      "PublicScenePreviewAsset": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "ply",
+              "sog",
+              "glb",
+              "png"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "file_id",
+          "format",
+          "size_bytes",
+          "download_url"
+        ],
+        "title": "PublicScenePreviewAsset",
+        "type": "object"
+      },
       "RaiseCommentMarker": {
         "additionalProperties": false,
         "properties": {
@@ -15964,6 +16176,241 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/public-thread": {
+      "get": {
+        "description": "Return the active thread in posting order with its public media URLs and attribution as an agent where applicable. Editor identities and screenshot replay data are not included. No editor session or share token is needed.",
+        "operationId": "getPublicCommentThread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicCommentThread"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Project or active comment pin not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read a public project's saved comment conversation",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/public-thread/messages/{message_id}/annotation": {
+      "get": {
+        "description": "Return the saved annotated PNG, or its reduced thumbnail, only when linked to the exact message in the active thread of this publicly readable project.",
+        "operationId": "getPublicCommentScreenshot",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thumbnail",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Thumbnail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No active screenshot in the requested public thread scope."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Private image storage is unavailable."
+          }
+        },
+        "summary": "Read an active public comment's screenshot",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/public-thread/messages/{message_id}/files/{asset_id}/{file_id}": {
+      "get": {
+        "description": "The asset and file must be saved with the exact message of the active pin in this publicly readable project. Originals are downloads; thumbnail=true returns the safe reduced PNG for raster images only. Does not grant Library access.",
+        "operationId": "getPublicCommentAttachment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thumbnail",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Thumbnail",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The private original or thumbnail is missing or revoked."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Private Library storage is unavailable."
+          }
+        },
+        "summary": "Read an active public comment's original attachment",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread": {
       "get": {
         "description": "Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. A project reference is returned only while the target is readable.",
@@ -18611,6 +19058,144 @@
         "summary": "Update a speed keyframe",
         "tags": [
           "Timelines"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/public-comment-scene-diffs": {
+      "get": {
+        "description": "Return active unapplied proposals in pin ID order at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.",
+        "operationId": "listPublicPendingScenePreviews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPendingScenePreviews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Project not publicly readable."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover a public project's pending scene previews",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/public-comment-scene-diffs/{pin_id}/{revision}/files/{asset_id}/{file_id}": {
+      "get": {
+        "description": "Resolve a ready model or panorama only under the exact publicly readable project, active pin, proposal revision and file referenced by a compatible operation type. No reusable Library or storage URL is issued.",
+        "operationId": "getPublicScenePreviewFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No ready file under the current proposal scope."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "Private model storage is unavailable."
+          }
+        },
+        "summary": "Stream one file referenced by a current public scene proposal",
+        "tags": [
+          "Comment pins"
         ]
       }
     },

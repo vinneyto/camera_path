@@ -84,6 +84,11 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
     screen.queryByRole("link", { name: "Download foreign.png" }),
   ).toBeNull();
   fireEvent.click(preview);
+  const dialog = screen.getByRole("dialog", { name: "asset.png preview" });
+  expect(
+    within(dialog).getByRole("img", { hidden: true }).getAttribute("src"),
+  ).toBe(image);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close image" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("region", { name: "Comment caption" })).toBeNull();
   fireEvent.error(preview);

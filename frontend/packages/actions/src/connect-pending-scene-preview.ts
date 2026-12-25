@@ -1,11 +1,12 @@
 import {
   listPendingCommentSceneDiffs,
+  listPublicPendingScenePreviews,
   getListSceneObjectsQueryKey,
   getListCommentPinsQueryKey,
 } from "@camera-path/api/client/generated/client";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
 import type { QueryClient } from "@tanstack/react-query";
-import type { SceneApplyAccess } from "./create-comment-scene-apply";
+import type { ScenePreviewAccess } from "./scene-preview-types";
 import type { createPendingScenePreviewActions } from "./create-pending-scene-preview-actions";
 import { readPendingSceneAssets } from "./read-pending-scene-assets";
 import { pendingSceneAssetIdentity } from "./pending-scene-asset-identity";
@@ -14,7 +15,7 @@ import { samePendingSceneBase } from "./same-pending-scene-base";
 export function connectPendingScenePreview(
   projectId: string,
   client: QueryClient,
-  access: SceneApplyAccess,
+  access: ScenePreviewAccess,
   readBase: () => SceneReviewBase | null,
   {
     providePendingScenePreview,
@@ -26,6 +27,7 @@ export function connectPendingScenePreview(
     | "clearPendingScenePreview"
     | "renewPendingSceneAssets"
   >,
+  publicPreview = false,
 ) {
   const key = getListSceneObjectsQueryKey(projectId);
   const pinsKey = getListCommentPinsQueryKey(projectId);
@@ -62,12 +64,25 @@ export function connectPendingScenePreview(
 
   async function load(signal: AbortSignal) {
     async function discover() {
-      const response = await listPendingCommentSceneDiffs(projectId, {
-        signal,
-        cache: "no-store",
-      });
+      const response = publicPreview
+        ? await listPublicPendingScenePreviews(projectId, {
+            signal,
+            credentials: "omit",
+          })
+        : await listPendingCommentSceneDiffs(projectId, {
+            signal,
+            cache: "no-store",
+          });
       signal.throwIfAborted();
-      if (response.status !== 200 || !access.isCurrent())
+      if (
+        response.status !== 200 ||
+        !access.isCurrent() ||
+        (publicPreview &&
+          !(
+            "preview_assets" in response.data &&
+            Array.isArray(response.data.preview_assets)
+          ))
+      )
         throw new Error("Pending proposals are unavailable.");
       return response.data;
     }

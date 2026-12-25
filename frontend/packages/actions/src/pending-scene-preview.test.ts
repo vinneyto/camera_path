@@ -25,6 +25,72 @@ const proposal = (
   ],
 });
 
+it("keeps public rendering and comparison separate from even an available editor authority", async () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor",
+    username: "editor",
+  });
+  const disconnect = actions.connectSceneReviewAuthority("p", client);
+  const editor = actions.getSceneReviewEditor("p")!;
+  const base: SceneReviewBase = { objects: [], etag: '"7"' };
+  const viewport = actions.connectSceneReview(
+    "p",
+    () => base,
+    undefined,
+    undefined,
+    true,
+  );
+  const owner = new AbortController();
+  const viewer = {
+    projectId: "p",
+    signal: owner.signal,
+    isCurrent: () => !owner.signal.aborted,
+  };
+  const selection = { kind: "comment", id: "a" } as const;
+  actions.selectMobilePoint(selection);
+  expect(
+    actions.providePendingScenePreview(
+      base,
+      {
+        scene_revision: 7,
+        proposals: [proposal("a")],
+        protected_object_ids: [],
+      },
+      new Map(),
+      viewer,
+    ),
+  ).toBe(true);
+  const preview = () => store.getState().pendingScenePreview;
+  const after = preview()!.presentation;
+  expect(after.objects.map(({ id }) => id)).toEqual([objectId]);
+  actions.recordSceneReviewFrame(after, true);
+  expect(actions.beginSceneReview("p", "mobile", selection)).toBeNull();
+  expect(actions.getPendingReviewedPair(after, selection)).toBeNull();
+  const send = vi.fn();
+  await actions.dispatchPendingSceneApply(
+    after,
+    selection,
+    send,
+    vi.fn(),
+    editor,
+  );
+  expect(send).not.toHaveBeenCalled();
+  actions.setPendingScenePreviewSide(selection, "before");
+  expect(preview()!.presentation.objects).toEqual([]);
+  actions.setPendingScenePreviewSide(selection, "after");
+  expect(preview()!.presentation.objects.map(({ id }) => id)).toEqual([
+    objectId,
+  ]);
+  owner.abort();
+  viewport.checkCanonical();
+  expect(preview()).toBeNull();
+  viewport.disconnect();
+  disconnect();
+});
+
 it.each([
   "takeover",
   "editor switch",

@@ -30,6 +30,7 @@ from camera_path.persistence.records import (
     LibraryAssetFileRecord,
     LibraryAssetRecord,
 )
+from camera_path.repositories import ProjectRepository
 from camera_path.services.io import blocking_io
 from camera_path.services.library_import_journal import LibraryImportJournal
 from camera_path.services.library_metadata import LibraryError
@@ -215,7 +216,18 @@ class CommentAnnotations:
         session.add(CommentMessageAttachmentRecord(message_id=message, asset_id=owner.asset_id))
         return owner
 
-    async def image(self, project: str, pin: str, message: str, *, thumbnail: bool) -> bytes:
+    async def image(
+        self, project: str, pin: str, message: str, *, thumbnail: bool, public: bool = False
+    ) -> bytes:
+        public_scope = (
+            (
+                CommentPinRecord.suspended_by_anchor_id.is_(None),
+                CommentMessageAttachmentRecord.asset_id.is_not(None),
+                CommentAnnotationRecord.project_id.in_(ProjectRepository.publicly_readable_ids()),
+            )
+            if public
+            else ()
+        )
         async with self.sessions() as session:
             row = (
                 await session.execute(
@@ -248,6 +260,7 @@ class CommentAnnotations:
                         # for an archive-only snapshot, but live messages need a link.
                         CommentMessageRecord.id.is_(None)
                         | CommentMessageAttachmentRecord.asset_id.is_not(None),
+                        *public_scope,
                     )
                 )
             ).one_or_none()

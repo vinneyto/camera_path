@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  getGetPublicCommentThreadQueryKey,
   getListAreaMeasurementsQueryKey,
   getListDistanceMeasurementsQueryKey,
   getListSceneObjectsQueryKey,
@@ -176,13 +177,22 @@ it.each([
   { scene: "current", firstRevision: 4, secondRevision: 5, reads: 2 },
   { scene: "current", firstRevision: 5, secondRevision: 5, reads: 1 },
   { scene: "current", firstRevision: 4, secondRevision: 4, reads: 2 },
+  {
+    scene: "current",
+    firstRevision: 4,
+    secondRevision: 5,
+    reads: 2,
+    publicThread: true,
+  },
 ])(
-  "makes $reads thread reads for revisions $firstRevision/$secondRevision ($scene scene queries)",
-  async ({ scene, firstRevision, secondRevision, reads }) => {
+  "makes $reads thread reads for revisions $firstRevision/$secondRevision ($scene scene queries, signed-out $publicThread)",
+  async ({ scene, firstRevision, secondRevision, reads, publicThread }) => {
     vi.stubGlobal("EventSource", ProjectEventSource);
     const client = new QueryClient();
     const id = "thread-project";
-    const key = projectKeys.commentThread(id, "pin");
+    const key = publicThread
+      ? getGetPublicCommentThreadQueryKey(id, "pin")
+      : projectKeys.commentThread(id, "pin");
     const response = (revision: number) =>
       Response.json(
         { messages: [`revision ${revision}`] },
@@ -210,7 +220,7 @@ it.each([
     const { result, unmount } = renderHook(
       () => {
         useProjectUpdates(id, true);
-        return useCommentThread("pin", true);
+        return useCommentThread("pin", !publicThread);
       },
       { wrapper },
     );

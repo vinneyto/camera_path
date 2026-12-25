@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const cfg = JSON.parse(process.env.CP_PUBLIC_COMMENT_CONFIG);
+const root = `/api/v1/projects/${cfg.project}`;
+const thread = `${root}/comment-pins/${cfg.pin}`;
+const url = `${cfg.origin}/projects/${cfg.project}`;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || undefined,
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+});
+const bytesHash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const evidence = [];
+async function record(page, name) {
+  const file = `${name}.png`;
+  const bytes = await page.screenshot({
+    path: join(cfg.output, file),
+    animations: "disabled",
+  });
+  evidence.push({
+    file,
+    sha256: bytesHash(bytes),
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  });
+}
+
+// A full frame from the real viewer (not the canonical-only screenshot tool).
+async function greenPixels(page, wanted) {
+  const deadline = Date.now() + 18000;
+  let pixels;
+  do {
+    const bytes = await page.screenshot();
+    pixels = await page.evaluate(async (base64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${base64}`;
+      await img.decode();
+      const probe = document.createElement("canvas");
+      probe.width = img.naturalWidth;
+      probe.height = img.naturalHeight;
+      const ctx = probe.getContext("2d");
+      ctx.drawImage(img, 0, 0);
+      const p = ctx.getImageData(0, 0, probe.width, probe.height).data;
+      let green = 0;
+      let blue = 0;
+      for (let i = 0; i < p.length; i += 4) {
+        if (p[i + 1] > 180 && p[i] + 45 < p[i + 1] && p[i + 2] + 80 < p[i + 1])
+          green++;
+        if (
+          p[i + 2] > 120 &&
+          p[i + 2] < 180 &&
+          p[i + 2] > p[i + 1] + 20 &&
+          p[i + 2] > p[i] + 45
+        )
+          blue++;
+      }
+      return { green, blue };
+    }, bytes.toString("base64"));
+    if (wanted ? pixels.green > 100 : pixels.green < 10) return pixels;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  } while (Date.now() < deadline);
+  assert.fail(
+    `Expected ${wanted ? "visible" : "absent"} green preview; saw ${pixels.green} pixels`,
+  );
+}
+
+async function verifyLayout(mobile, editor = false) {
+  const layout = mobile ? "mobile" : "desktop";
+  const context = await browser.newContext({
+    viewport: mobile
+      ? { width: 393, height: 852 }
+      : { width: 1180, height: 800 },
+    isMobile: mobile,
+    hasTouch: mobile,
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  try {
+    if (editor)
+      await context.addCookies([
+        {
+          name: "camera-path-session",
+          value: process.env.CP_PUBLIC_COMMENT_TOKEN,
+          url: cfg.origin,
+          httpOnly: true,
+        },
+      ]);
+    page.setDefaultTimeout(20000);
+    const reads = [];
+    const writes = [];
+    page.on("request", (req) => {
+      const { pathname: path, search } = new URL(req.url());
+      if (!path.startsWith("/api/v1/")) return;
+      if (["GET", "HEAD", "OPTIONS"].includes(req.method()))
+        reads.push(path + search);
+      else writes.push([req.method(), path]);
+    });
+    const named = (role, name) => page.getByRole(role, { name, exact: true });
+    const press = (control) => (mobile ? control.tap() : control.click());
+    const model = editor
+      ? null
+      : page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === cfg.modelUrl && r.status() === 200,
+          { timeout: 60000 },
+        );
+    await page.goto(url);
+    if (editor) {
+      await page.waitForFunction(
+        () => window.editor?.getStatus().canEdit === true,
+      );
+    } else {
+      assert.deepEqual(await context.cookies(), []);
+      assert.equal(bytesHash(await (await model).body()), cfg.modelHash);
+      assert.equal(await page.getByLabel("Comment history").count(), 0);
+      assert.equal(await named("button", "Before").count(), 0);
+    }
+    const initialPixels = await greenPixels(page, true);
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `${thread}/${editor ? "thread" : "public-thread"}` &&
+          response.status() === 200,
+      ),
+      press(named("button", "Open comment: Review the green sculpture")),
+    ]);
+    const history = page.locator('[aria-label="Comment history"]');
+    await history
+      .getByText("The green sculpture is ready for review.", { exact: true })
+      .waitFor();
+    assert.deepEqual(
+      await history
+        .locator("ol > li")
+        .evaluateAll((items) =>
+          items
+            .map((li) =>
+              li
+                .querySelector(".whitespace-pre-wrap")
+                ?.textContent?.replace(/^Edit comment: /, ""),
+            )
+            .filter(Boolean),
+        ),
+      [
+        "Review the green sculpture",
+        "Editor: keep the stand as saved.",
+        "The green sculpture is ready for review.",
+      ],
+    );
+    await history.getByText("Agent", { exact: true }).waitFor();
+    const before = named("button", "Before");
+    const after = named("button", "After");
+    await after.waitFor();
+    const editorComposer = named(
+      "textbox",
+      mobile ? "Comment text" : "Comment message",
+    );
+    const apply = named("button", "Apply changes");
+    if (editor) {
+      await editorComposer.waitFor();
+      await apply.waitFor();
+      assert.equal(await apply.isEnabled(), true);
+    } else {
+      assert.equal(await editorComposer.count(), 0);
+      assert.equal(await apply.count(), 0);
+      assert.equal(
+        await page
+          .getByRole("button", {
+            name: /^(?:Send comment|Add attachment|Screenshot|Delete comment(?: pin)?)$/,
+          })
+          .count(),
+        0,
+      );
+      assert.equal(
+        await page.getByRole("button", { name: /^Edit comment:/ }).count(),
+        0,
+      );
+      assert.equal(await page.locator('input[type="file"]').count(), 0);
+      assert.equal(
+        reads.filter((path) => path.startsWith("/api/v1/library/")).length,
+        0,
+      );
+      await record(page, `${layout}-read-only-thread`);
+    }
+    await press(before);
+    assert.equal(await before.getAttribute("aria-pressed"), "true");
+    const beforePixels = await greenPixels(page, false);
+    await press(after);
+    assert.equal(await after.getAttribute("aria-pressed"), "true");
+    const afterPixels = await greenPixels(page, true);
+
+    const originalImage = editor
+      ? ""
+      : `${thread}/public-thread/messages/${cfg.pin}/annotation`;
+    if (originalImage) assert.ok(!reads.includes(originalImage));
+    await press(named("button", "Open scene annotation"));
+    const annotation = named("dialog", "Scene annotation");
+    await annotation.getByRole("img").waitFor();
+    assert.equal(
+      await annotation.getByRole("img").evaluate((img) => img.naturalWidth),
+      784,
+    );
+    if (!editor) {
+      assert.ok(reads.includes(originalImage));
+      await record(page, `${layout}-annotation`);
+    }
+    await press(annotation.getByRole("button", { name: "Close image" }));
+    await annotation.waitFor({ state: "hidden" });
+    await press(named("button", "Open Silhouette.png full size"));
+    const raster = named("dialog", "Silhouette.png preview");
+    await raster.getByRole("img").waitFor();
+    assert.equal(
+      await raster.getByRole("img").evaluate((img) => img.naturalWidth),
+      760,
+    );
+    if (!editor) await record(page, `${layout}-raster-lightbox`);
+    await press(raster.getByRole("button", { name: "Close image" }));
+    await raster.waitFor({ state: "hidden" });
+    const pdf = page.waitForEvent("download");
+    await press(named("link", "Download Workshop notes.pdf"));
+    const savedPdf = await pdf;
+    assert.equal(savedPdf.suggestedFilename(), "Workshop notes.pdf");
+    assert.equal(bytesHash(await readFile(await savedPdf.path())), cfg.pdfHash);
+    await press(named("button", mobile ? "Close" : "Close comment"));
+    await press(named("button", "Open comment: Conflicting proposal"));
+    await page
+      .getByText(/Operation 2: The target model does not exist/)
+      .waitFor();
+    assert.equal(await before.isEnabled(), false);
+    const conflictPixels = await greenPixels(page, true);
+    assert.ok(
+      conflictPixels.blue > 100,
+      "the refused deletion must leave the saved blue stand visible",
+    );
+    if (!editor) {
+      assert.equal(await apply.count(), 0);
+      await record(page, `${layout}-conflict`);
+    }
+    assert.deepEqual(writes, [], "the browser preview must not write");
+    assert.deepEqual(pageErrors, []);
+    return {
+      layout,
+      editor,
+      initialPixels,
+      beforePixels,
+      afterPixels,
+      conflictPixels,
+      writes,
+    };
+  } catch (error) {
+    await page.screenshot({
+      path: join(
+        cfg.output,
+        `debug-${layout}-${editor ? "editor" : "signed-out"}.png`,
+      ),
+    });
+    console.error(
+      JSON.stringify({ layout, editor, pageErrors, consoleErrors }),
+    );
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
+try {
+  await mkdir(cfg.output, { recursive: true });
+  const runs = [];
+  for (const [mobile, editor] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])
+    runs.push(await verifyLayout(mobile, editor));
+  await writeFile(
+    join(cfg.output, "browser-proof.json"),
+    JSON.stringify(
+      {
+        buildId: cfg.buildId,
+        revision: cfg.revision,
+        captures: evidence,
+        runs,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log(JSON.stringify({ runs, captures: evidence.length }));
+} finally {
+  await browser.close();
+}

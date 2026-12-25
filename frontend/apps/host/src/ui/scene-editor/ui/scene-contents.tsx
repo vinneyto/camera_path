@@ -56,7 +56,7 @@ export function SceneContents({
   const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
   const sceneObjects = useSceneModels();
-  const review = useSceneReview();
+  const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
   const { activeTool } = useEditorTool();
@@ -65,7 +65,8 @@ export function SceneContents({
     frameCapture.readPixelRequest,
     () => undefined,
   );
-  const { canEdit, userId } = useAuth();
+  const { canEdit, userId, loading } = useAuth();
+  const review = canEdit ? ownedReview : null;
   const handoff = canEdit ? ownedHandoff : null;
   const {
     recordSceneReviewFrame,
@@ -77,7 +78,6 @@ export function SceneContents({
     completeSceneApplyHandoff,
   } = useEditorActions();
   const normalPreview =
-    canEdit &&
     !review &&
     (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
@@ -170,7 +170,7 @@ export function SceneContents({
   );
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
-  useSceneReviewLifetime(canEdit, userId, depthSupported);
+  useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
   useLayoutEffect(() => {
     if (pixelRequest && pending)
       invalidateSceneReviewFrame(pending.presentation);

@@ -1,11 +1,14 @@
 "use client";
 import { useEditorActions } from "@camera-path/actions";
 import { connectPendingScenePreview } from "@camera-path/actions/connect-pending-scene-preview";
+import type { ScenePreviewAccess } from "@camera-path/actions/scene-preview-types";
 import {
+  getGetPublicCommentThreadQueryKey,
   getListSceneObjectsQueryKey,
   type listSceneObjectsResponse,
   type listCommentPinsResponse,
   type getCommentThreadResponse,
+  type getPublicCommentThreadResponse,
 } from "@camera-path/api/client/generated/client";
 import {
   ApiError,
@@ -22,6 +25,7 @@ import { useLayoutEffect } from "react";
 export function useSceneReviewLifetime(
   canEdit: boolean,
   userId: string | null,
+  loading: boolean,
   webgpu: boolean,
 ) {
   const projectId = useProjectId();
@@ -36,15 +40,20 @@ export function useSceneReviewLifetime(
     [projectId, client, connectSceneReviewAuthority],
   );
   useLayoutEffect(() => {
-    if (!canEdit) return;
+    if (loading) return;
     const canvas = gl.domElement;
     const key = getListSceneObjectsQueryKey(projectId);
     let usable = webgpu || !gl.getContext().isContextLost();
-    let access: ReturnType<typeof actions.getSceneReviewEditor>;
+    let access: ScenePreviewAccess | undefined;
+    let publicOwner: AbortController | undefined;
     function ownsPin(pinId: string) {
       if (!usable || !access?.isCurrent()) return false;
-      const thread = client.getQueryState<getCommentThreadResponse>(
-        projectKeys.commentThread(projectId, pinId),
+      const thread = client.getQueryState<
+        getCommentThreadResponse | getPublicCommentThreadResponse
+      >(
+        canEdit
+          ? projectKeys.commentThread(projectId, pinId)
+          : getGetPublicCommentThreadQueryKey(projectId, pinId),
       );
       if (thread?.error instanceof ApiError && thread.error.status === 404)
         return false;
@@ -104,29 +113,44 @@ export function useSceneReviewLifetime(
           refetchType: "none",
         });
     }
-    const disconnect = () => {
-      usable = false;
+    const retire = () => {
       stopDiscovery?.();
       stopDiscovery = undefined;
+      publicOwner?.abort();
+      publicOwner = undefined;
       lease?.disconnect();
       lease = undefined;
       access = undefined;
     };
+    const disconnect = () => {
+      usable = false;
+      retire();
+    };
     const sync = () => {
-      const editor = usable
-        ? actions.getSceneReviewEditor(projectId)
-        : undefined;
-      if (editor !== access) {
-        stopDiscovery?.();
-        lease?.disconnect();
-        lease = undefined;
-        access = editor?.subject === userId ? editor : undefined;
+      const editor =
+        usable && canEdit ? actions.getSceneReviewEditor(projectId) : undefined;
+      const next = editor?.subject === userId ? editor : undefined;
+      const viewer = usable && !canEdit;
+      if (viewer ? !access : next !== access) {
+        retire();
+        access = next;
+        if (viewer) {
+          const owner = new AbortController();
+          publicOwner = owner;
+          access = {
+            projectId,
+            signal: owner.signal,
+            isCurrent: () =>
+              usable && publicOwner === owner && !owner.signal.aborted,
+          };
+        }
         if (access) {
           lease = actions.connectSceneReview(
             projectId,
             readBase,
             ownsPin,
-            refreshAssets,
+            canEdit ? refreshAssets : undefined,
+            viewer,
           );
           stopDiscovery = connectPendingScenePreview(
             projectId,
@@ -134,6 +158,7 @@ export function useSceneReviewLifetime(
             access,
             readBase,
             actions,
+            viewer,
           );
         }
       }
@@ -155,5 +180,5 @@ export function useSceneReviewLifetime(
       canvas.removeEventListener("webglcontextrestored", restore);
       canvas.removeEventListener("camera-path-device-lost", disconnect);
     };
-  }, [canEdit, userId, projectId, gl, client, actions, webgpu]);
+  }, [canEdit, userId, loading, projectId, gl, client, actions, webgpu]);
 }

@@ -1,9 +1,9 @@
 import type {
   CommentSceneDiff,
-  LibraryAsset,
   SceneDiffAsset,
   SceneObject,
 } from "@camera-path/types/api";
+import type { ScenePreviewAsset } from "./scene-preview-types";
 
 const NEW_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -12,7 +12,7 @@ export function foldCommentSceneDiff(
   projectId: string,
   before: readonly SceneObject[],
   operations: readonly CommentSceneDiff["operations"][number][],
-  assets: ReadonlyMap<string, LibraryAsset>,
+  assets: ReadonlyMap<string, ScenePreviewAsset>,
   pinLinks: ReadonlySet<string> = new Set(),
   visit?: (
     operation: CommentSceneDiff["operations"][number],

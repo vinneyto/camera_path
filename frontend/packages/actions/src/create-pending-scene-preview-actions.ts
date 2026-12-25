@@ -8,7 +8,6 @@ import type {
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type {
-  LibraryAsset,
   PendingCommentSceneDiffs,
   SceneObject,
 } from "@camera-path/types/api";
@@ -23,6 +22,10 @@ import type {
   ReviewedScenePair,
   SceneApplyAccess,
 } from "./create-comment-scene-apply";
+import type {
+  ScenePreviewAccess,
+  ScenePreviewAsset,
+} from "./scene-preview-types";
 
 export function createPendingScenePreviewActions(
   store: EditorStoreApi,
@@ -41,8 +44,8 @@ export function createPendingScenePreviewActions(
     | {
         base: SceneReviewBase;
         discovery: PendingCommentSceneDiffs;
-        assets: ReadonlyMap<string, LibraryAsset>;
-        access: SceneApplyAccess;
+        assets: ReadonlyMap<string, ScenePreviewAsset>;
+        access: ScenePreviewAccess;
         combined: CommentSceneComposition;
         failedAssets: readonly SceneObject[];
       }
@@ -191,7 +194,7 @@ export function createPendingScenePreviewActions(
     if (
       !snapshot ||
       !base ||
-      editor(snapshot.access.projectId) !== snapshot.access ||
+      !snapshot.access.isCurrent() ||
       !samePendingSceneBase(snapshot.base, base)
     )
       return undefined;
@@ -208,7 +211,7 @@ export function createPendingScenePreviewActions(
   }
 
   function fileFor(
-    assets: ReadonlyMap<string, LibraryAsset>,
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
     object: SceneObject,
   ) {
     const asset =
@@ -298,6 +301,7 @@ export function createPendingScenePreviewActions(
     // Either side reviews the same compatible proposal against the saved base.
     if (
       !draft ||
+      editor(draft.access.projectId) !== draft.access ||
       !!handoff ||
       !proposal ||
       preview?.presentation !== presentation ||
@@ -331,13 +335,13 @@ export function createPendingScenePreviewActions(
   function providePendingScenePreview(
     base: SceneReviewBase,
     discovery: PendingCommentSceneDiffs,
-    assets: ReadonlyMap<string, LibraryAsset>,
-    access: SceneApplyAccess,
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
+    access: ScenePreviewAccess,
     failedAssets: readonly SceneObject[] = [],
   ) {
     const canonical = readBase();
     if (
-      editor(access.projectId) !== access ||
+      !access.isCurrent() ||
       !samePendingSceneBase(base, canonical) ||
       !/^"\d+"$/.test(base.etag) ||
       Number(base.etag.slice(1, -1)) !== discovery.scene_revision
@@ -454,8 +458,8 @@ export function createPendingScenePreviewActions(
       return recoverAssets(active, false);
     },
     renewPendingSceneAssets(
-      assets: ReadonlyMap<string, LibraryAsset>,
-      access: SceneApplyAccess,
+      assets: ReadonlyMap<string, ScenePreviewAsset>,
+      access: ScenePreviewAccess,
     ) {
       const draft = current();
       if (!draft || draft.access !== access) return false;

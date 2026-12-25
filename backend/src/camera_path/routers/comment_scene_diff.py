@@ -1,6 +1,9 @@
 from typing import Annotated
 
+from anyio import CancelScope, to_thread
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from camera_path.repositories.exceptions import RevisionConflictError
 from camera_path.routers.auth import (
@@ -25,8 +28,11 @@ from camera_path.services.comment_scene_diffs import (
     CommentSceneDiffReceipt,
     CommentSceneDiffs,
     PendingCommentSceneDiffs,
+    PublicPendingScenePreviews,
     ReplaceCommentSceneDiff,
 )
+from camera_path.services.library_storage import LibraryStorage, LibraryStorageError
+from camera_path.services.public_scene_preview import PUBLIC_PREVIEW_FILE_PATH, PUBLIC_PREVIEW_PATH
 
 MAX_DIFF_REQUEST_BYTES = 64 * 1024
 MAX_APPLY_REQUEST_BYTES = 1024
@@ -110,6 +116,101 @@ def reviewed_scene_revision(
 @authenticated
 async def list_pending_scene_diffs(project_id: str, service: Service) -> PendingCommentSceneDiffs:
     return await service.list_pending(project_id)
+
+
+@router.get(
+    PUBLIC_PREVIEW_PATH,
+    operation_id="listPublicPendingScenePreviews",
+    summary="Discover a public project's pending scene previews",
+    description="Return active unapplied proposals in pin ID order at the observed scene "
+    "revision, and only the exact ready model or panorama dependencies for read-only rendering. "
+    "This response does not write or authorize applying anything.",
+    responses={404: {"description": "Project not publicly readable."}},
+    response_model_exclude_unset=True,
+)
+async def list_public_pending_scene_previews(
+    project_id: str, service: Service
+) -> PublicPendingScenePreviews:
+    return await service.list_pending(project_id, public=True)
+
+
+class PreviewFileResponse(StreamingResponse):
+    def __init__(self, storage: LibraryStorage, key: str, size: int, media_type: str):
+        self.storage = storage
+        self.key = key
+        self.size = size
+        super().__init__(
+            (),
+            media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Length": str(size),
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # A same-origin stream avoids a detached, still usable presigned URL after
+        # proposal replacement or removal. Never buffer a model-sized object.
+        source = self.storage.open_reader(self.key)
+        try:
+            with CancelScope(shield=True):
+                reader = await to_thread.run_sync(source.__enter__)
+        except FileNotFoundError as error:
+            raise HTTPException(404, "Pending proposal file not found") from error
+        except OSError as error:
+            raise LibraryStorageError("Pending proposal file storage unavailable") from error
+
+        async def chunks():
+            remaining = self.size
+            while remaining:
+                chunk = await to_thread.run_sync(reader.read, min(remaining, 256 * 1024))
+                if not chunk:
+                    raise LibraryStorageError("Pending proposal transfer ended early")
+                remaining -= len(chunk)
+                yield chunk
+
+        self.body_iterator = chunks()
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await to_thread.run_sync(source.__exit__, None, None, None)
+
+
+@router.get(
+    PUBLIC_PREVIEW_FILE_PATH,
+    operation_id="getPublicScenePreviewFile",
+    summary="Stream one file referenced by a current public scene proposal",
+    description="Resolve a ready model or panorama only under the exact publicly readable "
+    "project, active pin, proposal revision and file referenced by a compatible operation "
+    "type. No reusable Library or storage URL is issued.",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+            }
+        },
+        404: {"description": "No ready file under the current proposal scope."},
+        502: {"description": "Private model storage is unavailable."},
+    },
+)
+async def get_public_scene_preview_file(
+    project_id: str, pin_id: str, revision: str, asset_id: str, file_id: str, service: Service
+) -> Response:
+    if not revision.isascii() or not revision.isdecimal() or len(revision) > 16:
+        raise HTTPException(404, "Pending proposal file not found")
+    number = int(revision)
+    if str(number) != revision:
+        raise HTTPException(404, "Pending proposal file not found")
+    try:
+        file = await service.read_public_preview_file(project_id, pin_id, number, asset_id, file_id)
+    except KeyError as error:
+        raise HTTPException(404, "Pending proposal file not found") from error
+    media_type = "image/png" if file.format == "png" else "application/octet-stream"
+    return PreviewFileResponse(service.scene.storage, file.object_key, file.size_bytes, media_type)
 
 
 @router.get(

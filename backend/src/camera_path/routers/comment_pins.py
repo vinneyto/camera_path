@@ -21,6 +21,7 @@ from camera_path.routers.dependencies import (
     PreconditionRequiredError,
     parse_if_match,
 )
+from camera_path.routers.library import COMMENT_FILE_RESPONSES, comment_file_response
 from camera_path.services.comment_annotations import (
     MAX_ANNOTATED_REQUEST_BYTES,
     CommentAnnotationCreate,
@@ -47,6 +48,13 @@ from camera_path.services.marker_conversions import (
     MarkerConversion,
     MarkerConversionReceipt,
     MarkerConversions,
+)
+from camera_path.services.public_comment_thread import (
+    PUBLIC_ANNOTATION_PATH,
+    PUBLIC_FILE_PATH,
+    PUBLIC_THREAD_PATH,
+    PublicCommentThread,
+    present_public_thread,
 )
 
 
@@ -312,6 +320,10 @@ async def get_comment_annotation_image(
     project_id: str, pin_id: str, message_id: str, threads: Threads, thumbnail: bool = False
 ) -> Response:
     raw = await threads.annotations.image(project_id, pin_id, message_id, thumbnail=thumbnail)
+    return comment_screenshot_response(raw)
+
+
+def comment_screenshot_response(raw: bytes) -> Response:
     return Response(
         raw,
         media_type="image/png",
@@ -322,6 +334,73 @@ async def get_comment_annotation_image(
 def set_private_revision(response: Response, revision: int) -> None:
     set_revision_etag(response, revision)
     response.headers["Cache-Control"] = "private, no-store"
+
+
+@router.get(
+    PUBLIC_THREAD_PATH,
+    operation_id="getPublicCommentThread",
+    summary="Read a public project's saved comment conversation",
+    description="Return the active thread in posting order with its public media URLs and "
+    "attribution as an agent where applicable. Editor identities and screenshot replay data "
+    "are not included. No editor session or share token is needed.",
+    responses={404: {"description": "Project or active comment pin not found."}},
+)
+async def get_public_comment_thread(
+    project_id: str, pin_id: str, response: Response, threads: Threads
+) -> PublicCommentThread:
+    try:
+        thread, revision = await threads.get(project_id, pin_id, public=True)
+    except KeyError as error:
+        raise HTTPException(404, "Comment pin not found") from error
+    set_private_revision(response, revision)
+    return present_public_thread(project_id, thread)
+
+
+@router.get(
+    PUBLIC_ANNOTATION_PATH,
+    operation_id="getPublicCommentScreenshot",
+    summary="Read an active public comment's screenshot",
+    description="Return the saved annotated PNG, or its reduced thumbnail, only when linked "
+    "to the exact message in the active thread of this publicly readable project.",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
+        404: {"description": "No active screenshot in the requested public thread scope."},
+        502: {"description": "Private image storage is unavailable."},
+    },
+)
+async def get_public_comment_screenshot(
+    project_id: str, pin_id: str, message_id: str, threads: Threads, thumbnail: bool = False
+) -> Response:
+    raw = await threads.annotations.image(
+        project_id, pin_id, message_id, thumbnail=thumbnail, public=True
+    )
+    return comment_screenshot_response(raw)
+
+
+@router.get(
+    PUBLIC_FILE_PATH,
+    operation_id="getPublicCommentAttachment",
+    summary="Read an active public comment's original attachment",
+    description="The asset and file must be saved with the exact message of the active pin "
+    "in this publicly readable project. Originals are downloads; thumbnail=true returns "
+    "the safe reduced PNG for raster images only. Does not grant Library access.",
+    response_class=Response,
+    responses=COMMENT_FILE_RESPONSES,
+)
+async def get_public_comment_attachment(
+    project_id: str,
+    pin_id: str,
+    message_id: str,
+    asset_id: str,
+    file_id: str,
+    threads: Threads,
+    thumbnail: bool = False,
+) -> Response:
+    raw, filename = await threads.files.read(
+        asset_id, file_id, thumbnail=thumbnail, public_scope=(project_id, pin_id, message_id)
+    )
+    return comment_file_response(raw, filename, thumbnail=thumbnail)
 
 
 @router.patch(

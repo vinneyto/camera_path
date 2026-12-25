@@ -3,8 +3,15 @@
 import type { CommentFileAttachment } from "@camera-path/types/api";
 import { Download, FileText } from "lucide-react";
 import { useState } from "react";
+import { CommentImageLightbox } from "./comment-image-lightbox";
 
-export function CommentFileOriginal({ file }: { file: CommentFileAttachment }) {
+export function CommentFileOriginal({
+  file,
+  mediaPath,
+}: {
+  file: CommentFileAttachment;
+  mediaPath?: string;
+}) {
   const [failedPreview, setFailedPreview] = useState<string>();
   const {
     download_url,
@@ -14,9 +21,11 @@ export function CommentFileOriginal({ file }: { file: CommentFileAttachment }) {
     media_type,
     thumbnail_url,
   } = file;
-  // Only accept the exact same-origin private route for this descriptor. Never
+  // Only accept the exact same-origin route for this descriptor. Never
   // embed original (including mislabeled PDF) bytes as a thumbnail fallback.
-  const expected = `/api/v1/library/${library_asset_id}/files/${library_file_id}/original`;
+  const expected = mediaPath
+    ? `${mediaPath}/files/${library_asset_id}/${library_file_id}`
+    : `/api/v1/library/${library_asset_id}/files/${library_file_id}/original`;
   const valid =
     /^[\w-]+$/.test(library_asset_id) && /^[\w-]+$/.test(library_file_id);
   const download =
@@ -33,13 +42,14 @@ export function CommentFileOriginal({ file }: { file: CommentFileAttachment }) {
 
   return (
     <li className="min-w-0 rounded-md border p-1.5">
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element -- private PNG uses same-origin cookies.
-        <img
-          src={preview}
+      {preview && download && (
+        <CommentImageLightbox
+          thumbnailSrc={preview}
+          originalSrc={download}
           alt={`${filename} preview`}
-          className="mb-1 max-h-24 max-w-full rounded object-contain"
-          onError={() => setFailedPreview(preview)}
+          openLabel={`Open ${filename} full size`}
+          thumbnailClassName="max-h-24"
+          onThumbnailError={() => setFailedPreview(preview)}
         />
       )}
       {download ? (
