@@ -17,6 +17,8 @@ from test_library import gaussian_ply, upload
 provision = test_approved_local_agent.provision
 NAMES = {"read_thread", "read_scene", "create_proposal"}
 PROVIDER_KEY = "hermes-comment-loopback-only"
+# Share the HTTP harness's opt-in allowance for cold starts on a slower host.
+WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
 
 
 def jobs(editor):
@@ -173,7 +175,7 @@ class ModelHandler(BaseHTTPRequestHandler):
 
 
 def wait_state(editor, submission, expected):
-    deadline = time.monotonic() + 25
+    deadline = time.monotonic() + max(25, WORKER_START_TIMEOUT)
     while time.monotonic() < deadline:
         rows = [row for row in jobs(editor) if row[2] == submission["message"]["id"]]
         if rows and rows[0][-1] == expected:
@@ -250,7 +252,7 @@ def test_actual_pinned_hermes_comment_worker(editor, provision):
                 "POST", project.path + CREATE, 201, headers={"If-Match": old_tag}, json=body
             ).json()
             thread_a = pin_thread(first["pin"]["id"])
-            assert model.started.wait(15), model.errors
+            assert model.started.wait(WORKER_START_TIMEOUT), (model.errors, jobs(editor))
             # The worker is alive, but hasn't processed the bound comment yet.
             assert jobs(editor) == [
                 (project.id, first["pin"]["id"], first["message"]["id"], 1, "starting")
@@ -343,7 +345,7 @@ def test_actual_pinned_hermes_comment_worker(editor, provision):
             for label in model.gates:
                 item, thread = submit(label)
                 ready, release = model.gates[label]
-                assert ready.wait(15), model.errors
+                assert ready.wait(WORKER_START_TIMEOUT), (model.errors, jobs(editor))
                 assert project.get(thread).json()["pin"]["status"] == "in_progress"
                 if label == "Owner edit":
                     mid = item["message"]["id"]
