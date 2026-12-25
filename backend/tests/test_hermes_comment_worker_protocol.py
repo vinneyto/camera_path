@@ -1,3 +1,4 @@
+import json
 import os
 import runpy
 import socket
@@ -10,6 +11,13 @@ import httpx
 import pytest
 
 INTEGRATION = Path(__file__).resolve().parents[2] / "integrations/hermes-comment-agent"
+
+
+def test_packaged_manifest_is_strict_json_with_read_only_tool():
+    profile = json.loads((INTEGRATION / "profile.json").read_text())
+    (tool,) = profile["tools"]
+    assert tool["name"] == "read_scene"
+    assert tool["parameters"] == {"type": "object", "properties": {}, "additionalProperties": False}
 
 
 def test_invalidated_context_cannot_reuse_a_provider_graph_receipt():
