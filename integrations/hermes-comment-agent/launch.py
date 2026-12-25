@@ -112,6 +112,9 @@ def run(runtime, ipc, deadline, profile):
 
 def main():
     runtime = Path(sys.argv[1]).resolve(strict=True)
+    dotenv = runtime / ".env"
+    if dotenv.exists() or dotenv.is_symlink():
+        raise ValueError("The dedicated comment runtime cannot contain a .env file")
     fd, deadline = int(sys.argv[2]), int(sys.argv[3])
     folder = Path.cwd()
     integration = Path(__file__).resolve().parent

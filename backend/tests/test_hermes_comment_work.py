@@ -1,4 +1,6 @@
 import asyncio
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -6,9 +8,11 @@ import test_auth
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 
+from camera_path.config import Settings
 from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
 from camera_path.services import comment_message_mutations
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
+from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
 from camera_path.services.hermes_comment_work import HermesCommentWork, JobStale, ToolRejected
 
 auth_app = test_auth.auth_app
@@ -38,6 +42,34 @@ async def fixture(auth_app):
 
 def note():
     return {"client_message_id": str(uuid4()), "text": "Hide cube", "position": [0, 0, 0]}
+
+
+async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path):
+    _, _, _, work, _ = fixture
+    runtime = tmp_path / "hermes"
+    runtime.mkdir()
+    (runtime / ".env").touch()
+    integration = Path(__file__).resolve().parents[2] / "integrations/hermes-comment-agent"
+    settings = Settings(
+        _env_file=None,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'jobs.sqlite3'}",
+        hermes_comment_runtime_dir=runtime,
+        hermes_comment_integration_dir=integration,
+        hermes_comment_model="fixture",
+        hermes_comment_base_url="http://127.0.0.1:8081/v1",
+        hermes_comment_api_key="local-fixture",
+    )
+    with pytest.raises(ValueError, match=r"cannot contain a \.env"):
+        await HermesCommentDispatcher(work, settings).verify_runtime()
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-IB",
+        str(integration / "launch.py"),
+        str(runtime),
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await process.communicate()
+    assert process.returncode == 1 and b"cannot contain a .env" in stderr
 
 
 async def test_job_admission_is_atomic_and_wakes_only_after_commit(fixture):

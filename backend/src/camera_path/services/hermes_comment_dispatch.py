@@ -100,6 +100,10 @@ class HermesCommentDispatcher:
             os.close(descriptor)
 
     async def verify_runtime(self) -> None:
+        # Upstream also loads checkout-local .env, which git status ignores.
+        dotenv = self.runtime / ".env"
+        if dotenv.exists() or dotenv.is_symlink():
+            raise ValueError("The dedicated comment runtime cannot contain a .env file")
         url, revision = (self.integration / "runtime.lock").read_text().splitlines()
         for args, expected in (
             (("rev-parse", "HEAD"), revision),
