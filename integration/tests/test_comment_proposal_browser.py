@@ -13,8 +13,19 @@ from test_comment_threads import CREATE, note, pin_thread
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_PROPOSAL_BROWSER") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("layout", ["desktop", "mobile"])
-def test_conversation_proposal_browser(editor, layout):
+@pytest.mark.parametrize(
+    ("layout", "scenario"),
+    [
+        ("desktop", "standard"),
+        ("mobile", "standard"),
+        ("desktop", "acknowledged"),
+        ("desktop", "lost"),
+    ],
+)
+def test_conversation_proposal_browser(editor, layout, scenario):
+    preview_only = os.environ.get("CP_TEST_PROPOSAL_PREVIEW_ONLY") == "1"
+    if preview_only and scenario == "lost":
+        pytest.skip("lost acknowledgement requires a browser Apply")
     driver = secrets.token_urlsafe(24)
     editor.stop()
     editor.env.update(
@@ -60,6 +71,49 @@ def test_conversation_proposal_browser(editor, layout):
     ).json()
     path = pin_thread(first["pin"]["id"])
     version_path = path + "/scene-proposals"
+    recovery = {}
+    if scenario != "standard":
+        neighbor = project.mutate(
+            "POST", CREATE, 201, json=note("Move the blue cube", position=[2, 0.6, 0])
+        ).json()
+        conflict = project.mutate(
+            "POST", CREATE, 201, json=note("Hide the coral cube", position=[-2.7, 0.6, 0])
+        ).json()
+        third = project.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={
+                "primitive": '{"type":"cube","color":"#55aa66"}',
+                "position": [-2, 0, 0],
+            },
+        ).json()
+        neighbor_id, conflict_id = neighbor["pin"]["id"], conflict["pin"]["id"]
+        for draft_path, target, changes in [
+            (path, model, {"position": [8, 0, 0]}),
+            (pin_thread(neighbor_id), other, {"position": [5, 0, 0]}),
+            (pin_thread(conflict_id), model, {"visible": False}),
+        ]:
+            assert (
+                project.mutate(
+                    "PUT",
+                    draft_path + "/scene-diff",
+                    json={
+                        "revision": 0,
+                        "operations": [
+                            {"op": "update_model", "object_id": target["id"], "changes": changes}
+                        ],
+                    },
+                ).json()["state"]
+                == "draft"
+            )
+        recovery = {
+            "neighbor": neighbor_id,
+            "conflict": conflict_id,
+            "plain": plain["pin"]["id"],
+            "plainOwner": plain["message"]["id"],
+            "third": third["id"],
+        }
     token = editor.token
     restored = editor.login()
     assert token != restored
@@ -82,12 +136,40 @@ def test_conversation_proposal_browser(editor, layout):
                     "pin": first["pin"]["id"],
                     "owner": first["message"]["id"],
                     "layout": layout,
+                    "scenario": scenario,
+                    **recovery,
                 }
             ),
         },
     )
+    if scenario != "standard":
+        saved = {obj["id"]: obj for obj in project.get("/scene-objects").json()}
+        assert saved[model["id"]]["position"] == ([0, 0, 0] if preview_only else [7, 0, 0])
+        assert saved[model["id"]]["visible"]
+        assert saved[other["id"]]["position"] == ([5, 0, 0] if scenario == "lost" else [2, 0, 0])
+        assert saved[third["id"]]["position"] == ([-3, 0, 0] if scenario == "lost" else [-2, 0, 0])
+        assert project.get(pin_thread(conflict_id) + "/scene-diff").json()["state"] == "draft"
+        assert project.get(pin_thread(neighbor_id) + "/scene-diff").json()["state"] == (
+            "applied" if scenario == "lost" else "draft"
+        )
+        if preview_only:
+            assert project.get(path + "/scene-diff").json()["state"] == "draft"
+            assert len(project.get(version_path).json()["versions"]) == 2
+        else:
+            editor.request("GET", project.path + version_path, 404)
+            versions = project.get(pin_thread(recovery["plain"]) + "/scene-proposals").json()[
+                "versions"
+            ]
+            assert [v["state"] for v in versions] == (
+                ["applied", "conflict"] if scenario == "lost" else []
+            )
+            with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+                assert db.execute("SELECT version_id FROM comment_proposal_applies").fetchall() == [
+                    (v["version_id"],) for v in versions if v["receipt"]
+                ]
+        return
     versions = project.get(version_path).json()["versions"]
-    if os.environ.get("CP_TEST_PROPOSAL_PREVIEW_ONLY") == "1":
+    if preview_only:
         assert [v["state"] for v in versions] == ["pending"] * 3
         assert project.get("/scene-objects").json() == [model, other]
         return

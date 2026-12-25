@@ -18,5 +18,6 @@ export * from "./use-user-settings";
 export { useSceneReviewActive } from "./use-scene-review-active";
 export { useSceneReviewAvailable } from "./use-scene-review-available";
 export { useSceneReviewNotice } from "./use-scene-review-notice";
+export { useSceneProposalApplyRecovery } from "./use-scene-proposal-apply-recovery";
 export { usePendingScenePreview } from "./use-pending-scene-preview";
 export { useSceneApplyHandoff } from "./use-scene-apply-handoff";

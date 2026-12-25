@@ -14,6 +14,7 @@ import {
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
 import { useSceneReviewNotice } from "@camera-path/store/use-scene-review-notice";
+import { useSceneProposalApplyRecovery } from "@camera-path/store/use-scene-proposal-apply-recovery";
 import type { SceneReview } from "@camera-path/store/editor-store";
 import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { SceneComparison } from "@camera-path/ui-kit/scene-comparison";
@@ -40,6 +41,7 @@ export function SceneReviewControls({
   const desktop = useDesktopCommentSelection();
   const preview = usePendingScenePreview();
   const notice = useSceneReviewNotice();
+  const recovery = useSceneProposalApplyRecovery();
   const handoff = useSceneApplyHandoff();
   const { playing } = usePlaybackState();
   const { cameraMode } = useCameraState();
@@ -147,7 +149,7 @@ export function SceneReviewControls({
           )}
         </div>
       )}
-      {(showNotice || handoff?.assetRecovery) && (
+      {(showNotice || handoff?.assetRecovery || recovery.length > 0) && (
         <div
           className="absolute top-3 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border bg-background/90 p-2 text-xs shadow-sm"
           style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
@@ -195,6 +197,26 @@ export function SceneReviewControls({
                 </Button>
               )
             ))}
+          {recovery.map((target) => (
+            <div
+              className="flex w-full items-center gap-2"
+              key={JSON.stringify([target.pinId, target.versionId])}
+            >
+              <span role={target.acknowledged ? "status" : "alert"}>
+                {target.acknowledged
+                  ? "Proposal applied. Could not refresh the saved scene."
+                  : "Apply could not be verified. Refresh its status without applying again."}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                disabled={target.refreshing}
+                onClick={() => void retrySceneReviewRefresh(projectId, target)}
+              >
+                Retry refresh
+              </Button>
+            </div>
+          ))}
         </div>
       )}
     </>

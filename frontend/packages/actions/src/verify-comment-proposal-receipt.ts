@@ -1,13 +1,10 @@
-import type {
-  CommentProposalVersionRead,
-  CommentProposalVersionReceipt,
-} from "@camera-path/types/api";
+import type { CommentProposalVersionRead } from "@camera-path/types/api";
 
 export function verifyCommentProposalReceipt(
   versionId: string,
   exact: CommentProposalVersionRead,
   canonicalRevision: number,
-  acknowledged: CommentProposalVersionReceipt | undefined,
+  reviewedRevision: number,
 ) {
   const { version, scene_revision: observed } = exact;
   const receipt = version.receipt;
@@ -17,10 +14,9 @@ export function verifyCommentProposalReceipt(
     receipt?.version_id === versionId &&
     Number.isSafeInteger(receipt.applied_scene_revision) &&
     receipt.applied_scene_revision > version.base_scene_revision &&
+    receipt.applied_scene_revision > reviewedRevision &&
+    Number.isSafeInteger(observed) &&
     receipt.applied_scene_revision <= observed &&
-    observed <= canonicalRevision &&
-    (!acknowledged ||
-      (acknowledged.version_id === versionId &&
-        acknowledged.applied_scene_revision === receipt.applied_scene_revision))
+    observed <= canonicalRevision
   );
 }

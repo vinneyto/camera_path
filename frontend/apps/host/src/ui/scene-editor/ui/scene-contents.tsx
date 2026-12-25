@@ -137,7 +137,8 @@ export function SceneContents({
   const virtual = showingSuccessor
     ? successor
     : (handoff?.held ?? normalPreview);
-  const after = review?.after ?? virtual;
+  const reviewSide = review?.after ?? review?.snapshot?.before;
+  const after = reviewSide ?? virtual;
   const heldObjects = useMemo(
     () => virtual && readPendingSceneRenderObjects(virtual),
     [virtual, readPendingSceneRenderObjects],
@@ -214,8 +215,9 @@ export function SceneContents({
       );
     return stamp === capture
       ? pixelRequest === frameCapture.readPixelRequest() && !state.sceneReview
-      : (state.sceneReview?.after ??
-          state.pendingScenePreview?.presentation) === stamp;
+      : (state.sceneReview
+          ? (state.sceneReview.after ?? state.sceneReview.snapshot?.before)
+          : state.pendingScenePreview?.presentation) === stamp;
   }
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
     {},
@@ -291,8 +293,8 @@ export function SceneContents({
               failSceneApplyAsset(stamp, object)
             )
               return;
-            const active = state.sceneReview?.after;
-            if (active && active === stamp)
+            const active = state.sceneReview;
+            if (active && (active.after ?? active.snapshot?.before) === stamp)
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);
           },

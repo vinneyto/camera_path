@@ -18,22 +18,17 @@ const version: CommentProposalVersion = {
 
 it("requires the exact receipt and a canonical read that has caught up", () => {
   const exact = { scene_revision: 8, version };
-  expect(verifyCommentProposalReceipt("old", exact, 8, undefined)).toBe(true);
-  expect(verifyCommentProposalReceipt("old", exact, 11, receipt)).toBe(true);
-  expect(verifyCommentProposalReceipt("old", exact, 7, receipt)).toBe(false);
-  expect(verifyCommentProposalReceipt("new", exact, 9, undefined)).toBe(false);
-  expect(
-    verifyCommentProposalReceipt("old", exact, 9, {
-      ...receipt,
-      applied_scene_revision: 9,
-    }),
-  ).toBe(false);
+  expect(verifyCommentProposalReceipt("old", exact, 8, 7)).toBe(true);
+  expect(verifyCommentProposalReceipt("old", exact, 11, 7)).toBe(true);
+  expect(verifyCommentProposalReceipt("old", exact, 7, 7)).toBe(false);
+  expect(verifyCommentProposalReceipt("new", exact, 9, 7)).toBe(false);
+  expect(verifyCommentProposalReceipt("old", exact, 9, 8)).toBe(false);
   expect(
     verifyCommentProposalReceipt(
       "old",
       { ...exact, version: { ...version, receipt: null, state: "conflict" } },
       9,
-      undefined,
+      7,
     ),
   ).toBe(false);
 });

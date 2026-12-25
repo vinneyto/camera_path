@@ -59,7 +59,8 @@ export type SceneReview = Readonly<{
   intent: SceneReviewIntent;
   snapshot: Readonly<{
     base: SceneReviewBase;
-    objects: readonly SceneObject[];
+    before?: ScenePresentation;
+    presentation: ScenePresentation;
     revision?: number;
     reviewToken?: string;
   }> | null;
@@ -81,12 +82,19 @@ export type SceneReviewNotice = Readonly<
       }
   )
 >;
+export type SceneProposalApplyRecovery = Readonly<{
+  pinId: string;
+  versionId: string;
+  acknowledged: boolean;
+  refreshing: boolean;
+}>;
 export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
   pendingScenePreview: PendingScenePreview | null;
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
+  sceneProposalApplyRecovery: readonly SceneProposalApplyRecovery[];
   sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
@@ -113,6 +121,7 @@ export function createEditorStore(): EditorStoreApi {
     pendingScenePreview: null,
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
+    sceneProposalApplyRecovery: [],
     sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },

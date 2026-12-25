@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/postcss";
@@ -7,11 +7,25 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 assert.equal(process.env.CP_TEST_PROPOSAL_BROWSER, "1");
-const { backend, project, model, other, pin, owner, layout } = JSON.parse(
-  process.env.CP_TEST_PROPOSAL_CONFIG,
-);
+const {
+  backend,
+  project,
+  model,
+  other,
+  pin,
+  owner,
+  layout,
+  scenario,
+  neighbor,
+  conflict,
+  plain,
+  plainOwner,
+  third,
+} = JSON.parse(process.env.CP_TEST_PROPOSAL_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 const captureDir = process.env.CP_TEST_PROPOSAL_CAPTURE;
+const receiptDir = process.env.CP_TEST_PROPOSAL_RECEIPTS;
+const recoveryCase = scenario !== "standard";
 const previewOnly = process.env.CP_TEST_PROPOSAL_PREVIEW_ONLY === "1";
 assert.ok(!captureDir || previewOnly, "Capture session must not Apply");
 const token = process.env.CP_TEST_PROPOSAL_TOKEN;
@@ -20,6 +34,9 @@ const projectPath = `/api/v1/projects/${project}`;
 const threadPath = `${projectPath}/comment-pins/${pin}/thread`;
 const scenePath = `${projectPath}/scene-objects`;
 const versionsPath = `${threadPath}/scene-proposals`;
+const neighborDiff = `${projectPath}/comment-pins/${neighbor}/thread/scene-diff`;
+const conflictDiff = `${projectPath}/comment-pins/${conflict}/thread/scene-diff`;
+const independentPath = `${projectPath}/comment-pins/${plain}/thread/scene-proposals`;
 const eventPath = `${projectPath}/comment-events`;
 const root = new URL("../", import.meta.url);
 const tsconfig = JSON.parse(
@@ -96,6 +113,7 @@ const publish = (object_id, x) =>
 
 const mobile = layout === "mobile";
 const attempts = [];
+const browser404s = [];
 const errors = [];
 const openRoutes = new Set();
 const receivedEvents = [];
@@ -105,6 +123,7 @@ let allowReconnect;
 let denyReceipt = false;
 let failHistory = false;
 let failSceneBeforeApply = false;
+let independentVersion;
 let browser;
 let closing = false;
 
@@ -178,6 +197,8 @@ try {
       const upstream = await fetch(`${backend}${path}${url.search}`, {
         headers: credentials,
       });
+      if (upstream.status === 404 && path.startsWith(`${versionsPath}/`))
+        browser404s.push(path);
       return route.fulfill({
         status: upstream.status,
         headers: Object.fromEntries(upstream.headers),
@@ -186,15 +207,27 @@ try {
     }
     assert.equal(method, "POST", `unexpected browser write: ${method} ${path}`);
     assert.equal(previewOnly, false, `blocked write to ${path} during capture`);
-    assert.match(path, new RegExp(`^${versionsPath}/[^/]+/apply$`));
-    assert.equal(request.headers()["if-match"], undefined);
+    const manual = recoveryCase && path === `${neighborDiff}/apply`;
+    if (manual) {
+      assert.equal(request.headers()["if-match"], (await scene()).etag);
+      assert.deepEqual(request.postDataJSON(), { revision: 1 });
+    } else {
+      assert.ok(
+        new RegExp(`^${versionsPath}/[^/]+/apply$`).test(path) ||
+          path === `${independentPath}/${independentVersion?.version_id}/apply`,
+        path,
+      );
+      assert.equal(request.headers()["if-match"], undefined);
+      assert.deepEqual(Object.keys(request.postDataJSON()), ["review_token"]);
+    }
     const session = await fetch(`${backend}/api/v1/auth/session`, {
       headers: credentials,
     });
     assert.equal(session.status, 200);
+    const { session_id: sessionId } = await session.json();
     assert.equal(
       request.headers()["x-camera-path-comment-session"],
-      (await session.json()).session_id,
+      manual ? undefined : sessionId,
     );
     const attempt = { path, payload: request.postDataJSON() };
     attempts.push(attempt);
@@ -214,11 +247,54 @@ try {
     }
     const upstream = await fetch(`${backend}${path}`, {
       method,
-      headers: { ...credentials, "Content-Type": "application/json" },
+      headers: {
+        ...credentials,
+        "Content-Type": "application/json",
+        ...(manual && { "If-Match": request.headers()["if-match"] }),
+      },
       body: request.postData(),
     });
     attempt.status = upstream.status;
-    if (attempts.length === 1) {
+    if (recoveryCase && attempts.length === 1) {
+      assert.equal(upstream.status, 200);
+      const exactPath = path.slice(0, -"/apply".length);
+      attempt.receipt = await upstream.clone().json();
+      const exact = await call(exactPath);
+      assert.equal(exact.status, 200);
+      assert.deepEqual((await exact.json()).version.receipt, attempt.receipt);
+      const committed = await scene();
+      assert.equal(
+        committed.objects.find(({ id }) => id === model).position[0],
+        3,
+      );
+      assert.equal(
+        committed.objects.find(({ id }) => id === other).position[0],
+        2,
+      );
+      const deleted = await call(`${projectPath}/comment-pins/${pin}`, {
+        method: "DELETE",
+        headers: { "If-Match": committed.etag },
+      });
+      assert.equal(deleted.status, 204);
+      const edit = await call(`${scenePath}/${model}`, {
+        method: "PATCH",
+        headers: {
+          "If-Match": (await scene()).etag,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ position: [7, 0, 0] }),
+      });
+      assert.equal(edit.status, 200);
+      attempt.laterEtag = edit.headers.get("ETag");
+      assert.ok(
+        Number(attempt.laterEtag.slice(1, -1)) >
+          attempt.receipt.applied_scene_revision,
+      );
+      attempt.exactAfterDelete = (await call(exactPath)).status;
+      assert.equal(attempt.exactAfterDelete, 404);
+      if (scenario === "lost") return route.abort();
+    }
+    if (!recoveryCase && attempts.length === 1) {
       // The exact receipt is committed, but neither the browser acknowledgement
       // nor the first independent read is delivered. Recovery must be GET-only.
       assert.equal(upstream.status, 200);
@@ -255,10 +331,28 @@ try {
   };
   const open = "Open comment: Could we move the coral cube?";
   await page.goto(
-    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model, secondary: other, conversation: "1" })}`,
+    `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model, secondary: other, conversation: "1", ...(recoveryCase && { handoff: "1" }) })}`,
     { waitUntil: "commit" },
   );
-  await frame(0);
+  if (recoveryCase)
+    await page.waitForFunction(
+      () => window.readReviewFrame?.()?.ids.length > 0,
+    );
+  else await frame(0);
+  if (recoveryCase && captureDir) {
+    // Keep x=0 through x=5 inside the unobstructed canvas on both sides.
+    await page.evaluate(async () => {
+      await window.editor.ready();
+      window.editor.setCamera({
+        ...window.editor.getCamera(),
+        position: [1.7, 5, 12.5],
+        target: [1.7, 0, 0],
+        fov: 45,
+        zoom: 1,
+      });
+      await window.editor.waitForFrame();
+    });
+  }
   const canvas = await page.locator("canvas").elementHandle();
   await click("Open comment: Ordinary note");
   await waitText("Waiting for an agent.");
@@ -305,151 +399,350 @@ try {
     ),
   );
 
-  const v1 = await publish(model, -1);
-  await frame(-1, v1.version_id, true);
+  const firstX = recoveryCase ? 3 : -1;
+  const v1 = await publish(model, firstX);
+  await frame(firstX, v1.version_id, true);
   await tool("finish", { reply: "I prepared a move for the coral cube." });
   await waitText("I prepared a move for the coral cube.");
   await revise("Keep the coral cube and move the blue cube instead.");
   const v2 = await publish(other, 1);
   await tool("finish");
-  await frame(0, v2.version_id, true);
+  if (recoveryCase)
+    await page.waitForFunction(
+      (id) =>
+        window.readReviewFrame?.()?.version === id &&
+        window.readReviewFrame().exactFrameReady,
+      v2.version_id,
+    );
+  else await frame(0, v2.version_id, true);
   assert.equal(
     await page.evaluate(() => window.readReviewFrame().secondaryX),
     1,
   );
   await waitText("Previewing v2 · not saved");
   assert.equal(await button("Select v2").getAttribute("aria-pressed"), "true");
-  await capture("latest-v2");
-  await click("Close preview");
-  await frame(0);
-  // The intent can retire before Three receives the canonical placement props.
-  await page.waitForFunction(() => window.readReviewFrame().secondaryX === 2);
-  await click("Select v1");
-  await frame(-1, v1.version_id, true);
-  assert.equal(
-    await page.evaluate(() => window.readReviewFrame().secondaryX),
-    2,
-  );
-  await capture("historical-v1");
-  await click("Before");
-  await frame(0, v1.version_id);
-  assert.equal(await button("Apply v1").isDisabled(), true);
-  await click("After");
-  await frame(-1, v1.version_id, true);
-
-  // Fail a real reconnect refresh with cached versions still mounted. A
-  // successful Retry returns the same token, version and scene revision.
-  await click("Follow latest");
-  await frame(0, v2.version_id, true);
-  const beforeRetry = await scene();
-  const history = await call(versionsPath);
-  assert.equal(history.status, 200);
-  failHistory = true;
-  await socket.close({ code: 1012 });
-  await waitText("Could not refresh proposal history.");
-  await frame(0, v2.version_id, true);
-  assert.equal(await button("Apply v2").isDisabled(), true);
-  if (mobile) {
-    // Let renderer eligibility return while the history error still blocks
-    // startup. Do not select any card: v2 is the default latest.
-    await page.evaluate(() => window.setFixtureReviewAvailable(false));
-    await waitText("v2 selected · preview not active");
-    await page.evaluate(() => window.setFixtureReviewAvailable(true));
+  if (recoveryCase) {
+    await verifyRecovery();
   } else {
-    await click("Select v1");
-  }
-  const expected = mobile ? v2 : v1;
-  await waitText(`v${expected.number} selected · preview not active`);
-  assert.equal(
-    await button(`Select v${expected.number}`).getAttribute("aria-pressed"),
-    "true",
-  );
-  failHistory = false;
-  const retryResponse = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === versionsPath &&
-      response.request().method() === "GET" &&
-      response.status() === 200,
-  );
-  await click("Retry");
-  const retry = await retryResponse;
-  assert.deepEqual(await retry.json(), await history.json());
-  await page.getByText("Could not refresh proposal history.").waitFor({
-    state: "hidden",
-  });
-  await waitText(`Previewing v${expected.number} · not saved`);
-  await frame(mobile ? 0 : -1, expected.version_id, true);
-  assert.deepEqual(attempts, []);
-  assert.deepEqual(await scene(), beforeRetry);
-  if (mobile) {
+    await capture("latest-v2");
+    await click("Close preview");
+    await frame(0);
+    // The intent can retire before Three receives the canonical placement props.
+    await page.waitForFunction(() => window.readReviewFrame().secondaryX === 2);
     await click("Select v1");
     await frame(-1, v1.version_id, true);
+    assert.equal(
+      await page.evaluate(() => window.readReviewFrame().secondaryX),
+      2,
+    );
+    await capture("historical-v1");
+    await click("Before");
+    await frame(0, v1.version_id);
+    assert.equal(await button("Apply v1").isDisabled(), true);
+    await click("After");
+    await frame(-1, v1.version_id, true);
+
+    // Fail a real reconnect refresh with cached versions still mounted. A
+    // successful Retry returns the same token, version and scene revision.
+    await click("Follow latest");
+    await frame(0, v2.version_id, true);
+    const beforeRetry = await scene();
+    const history = await call(versionsPath);
+    assert.equal(history.status, 200);
+    failHistory = true;
+    await socket.close({ code: 1012 });
+    await waitText("Could not refresh proposal history.");
+    await frame(0, v2.version_id, true);
+    assert.equal(await button("Apply v2").isDisabled(), true);
+    if (mobile) {
+      // Let renderer eligibility return while the history error still blocks
+      // startup. Do not select any card: v2 is the default latest.
+      await page.evaluate(() => window.setFixtureReviewAvailable(false));
+      await waitText("v2 selected · preview not active");
+      await page.evaluate(() => window.setFixtureReviewAvailable(true));
+    } else {
+      await click("Select v1");
+    }
+    const expected = mobile ? v2 : v1;
+    await waitText(`v${expected.number} selected · preview not active`);
+    assert.equal(
+      await button(`Select v${expected.number}`).getAttribute("aria-pressed"),
+      "true",
+    );
+    failHistory = false;
+    const retryResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === versionsPath &&
+        response.request().method() === "GET" &&
+        response.status() === 200,
+    );
+    await click("Retry");
+    const retry = await retryResponse;
+    assert.deepEqual(await retry.json(), await history.json());
+    await page.getByText("Could not refresh proposal history.").waitFor({
+      state: "hidden",
+    });
+    await waitText(`Previewing v${expected.number} · not saved`);
+    await frame(mobile ? 0 : -1, expected.version_id, true);
+    assert.deepEqual(attempts, []);
+    assert.deepEqual(await scene(), beforeRetry);
+    if (mobile) {
+      await click("Select v1");
+      await frame(-1, v1.version_id, true);
+    }
+
+    allowReconnect = Promise.withResolvers();
+    const lastConnection = connected;
+    await socket.close({ code: 1012 });
+    await revise("One more option: move the coral cube to the right.");
+    const v3 = await publish(model, 1);
+    await tool("finish");
+    // No event replay is needed: the next real socket open rereads both resources.
+    allowReconnect.resolve();
+    await button("Select v3").waitFor();
+    assert.ok(connected > lastConnection);
+    assert.equal(
+      await button("Select v1").getAttribute("aria-pressed"),
+      "true",
+    );
+    await frame(-1, v1.version_id, true);
+    assert.equal(
+      await canvas.evaluate(
+        (node) => node === document.querySelector("canvas"),
+      ),
+      true,
+    );
+    assert.deepEqual((await scene()).objects, before.objects);
+    assert.deepEqual(attempts, []);
+    assert.equal(
+      await page.getByText("Untrusted raw model argument").count(),
+      0,
+    );
+
+    // Scope reset does not carry an explicit history choice into a fresh session.
+    editorToken = undefined;
+    await page.context().clearCookies();
+    await page.evaluate(() => window.refreshReviewSession());
+    await frame(0);
+    assert.equal(await button("Select v1").count(), 0);
+    editorToken = restoredToken;
+    await page.context().addCookies([
+      {
+        name: "camera-path-session",
+        value: restoredToken,
+        url: origin,
+        httpOnly: true,
+      },
+    ]);
+    await page.evaluate(() => window.refreshReviewSession());
+    if (!(await button("Select v3").count())) {
+      const close = button(mobile ? "Close" : "Close comment");
+      if (await close.count()) await click(mobile ? "Close" : "Close comment");
+      await click(open);
+    }
+    await frame(1, v3.version_id, true);
+    assert.equal(
+      await button("Select v3").getAttribute("aria-pressed"),
+      "true",
+    );
+    await click("Select v1");
+    await frame(-1, v1.version_id, true);
+    if (!previewOnly) await verifyApply();
+    assert.deepEqual(errors, []);
+    console.log(
+      JSON.stringify({
+        layout,
+        versions: [v1.version_id, v2.version_id, v3.version_id],
+        connected,
+        historyRetryVersion: expected.number,
+        previewWriteCount: 0,
+        successfulApplyCount: attempts.filter(({ status }) => status === 200)
+          .length,
+        attemptStatuses: attempts.map(({ status }) => status),
+        renderer: (await page.evaluate(() => window.readReviewFrame())).backend,
+      }),
+    );
   }
 
-  allowReconnect = Promise.withResolvers();
-  const lastConnection = connected;
-  await socket.close({ code: 1012 });
-  await revise("One more option: move the coral cube to the right.");
-  const v3 = await publish(model, 1);
-  await tool("finish");
-  // No event replay is needed: the next real socket open rereads both resources.
-  allowReconnect.resolve();
-  await button("Select v3").waitFor();
-  assert.ok(connected > lastConnection);
-  assert.equal(await button("Select v1").getAttribute("aria-pressed"), "true");
-  await frame(-1, v1.version_id, true);
-  assert.equal(
-    await canvas.evaluate((node) => node === document.querySelector("canvas")),
-    true,
-  );
-  assert.deepEqual((await scene()).objects, before.objects);
-  assert.deepEqual(attempts, []);
-  assert.equal(await page.getByText("Untrusted raw model argument").count(), 0);
-
-  // Scope reset does not carry an explicit history choice into a fresh session.
-  editorToken = undefined;
-  await page.context().clearCookies();
-  await page.evaluate(() => window.refreshReviewSession());
-  await frame(0);
-  assert.equal(await button("Select v1").count(), 0);
-  editorToken = restoredToken;
-  await page.context().addCookies([
-    {
-      name: "camera-path-session",
-      value: restoredToken,
-      url: origin,
-      httpOnly: true,
-    },
-  ]);
-  await page.evaluate(() => window.refreshReviewSession());
-  if (!(await button("Select v3").count())) {
-    const close = button(mobile ? "Close" : "Close comment");
-    if (await close.count()) await click(mobile ? "Close" : "Close comment");
-    await click(open);
-  }
-  await frame(1, v3.version_id, true);
-  assert.equal(await button("Select v3").getAttribute("aria-pressed"), "true");
-  await click("Select v1");
-  await frame(-1, v1.version_id, true);
-  if (!previewOnly) await verifyApply();
-  assert.deepEqual(errors, []);
-  console.log(
-    JSON.stringify({
+  async function verifyRecovery() {
+    const sceneStart = await scene();
+    const ownDraft = await call(`${threadPath}/scene-diff`).then((res) =>
+      res.json(),
+    );
+    const exactPath = `${versionsPath}/${v1.version_id}`;
+    const exactBefore = (await call(exactPath).then((res) => res.json()))
+      .version;
+    await click("Select v1");
+    const compare = (x, after) =>
+      page.waitForFunction(
+        ({ x, after, version, model, other }) => {
+          const frame = window.readReviewFrame?.();
+          return (
+            frame?.version === version &&
+            frame.x === x &&
+            frame.secondaryX === 5 &&
+            frame.visibleModels.some(
+              ({ id, meshCount }) => id === model && meshCount > 0,
+            ) &&
+            frame.visibleModels.some(
+              ({ id, meshCount }) => id === other && meshCount > 0,
+            ) &&
+            (!after || frame.exactFrameReady)
+          );
+        },
+        { x, after, version: v1.version_id, model, other },
+      );
+    await compare(3, true);
+    await capture("composed-historical-after");
+    await click("Before");
+    await compare(0, false);
+    assert.equal(await button("Apply v1").isDisabled(), true);
+    await capture("composed-historical-before");
+    await click("After");
+    await compare(3, true);
+    assert.equal(
+      await canvas.evaluate(
+        (node) => node === document.querySelector("canvas"),
+      ),
+      true,
+    );
+    assert.deepEqual(await scene(), sceneStart);
+    assert.deepEqual(
+      await call(`${threadPath}/scene-diff`).then((res) => res.json()),
+      ownDraft,
+    );
+    assert.equal(ownDraft.operations[0].changes.position[0], 8);
+    assert.deepEqual(attempts, []);
+    if (!previewOnly) {
+      await fireApplyV1();
+      if (scenario === "acknowledged") {
+        await waitText("Scene proposal applied.");
+        assert.equal(await button("Retry refresh").count(), 0);
+        await page.waitForFunction(
+          (etag) => window.readFixtureCanonical()?.etag === etag,
+          attempts[0].laterEtag,
+        );
+        assert.equal(
+          (
+            await page.evaluate(() => window.readFixtureCanonical())
+          ).objects.find(({ id }) => id === model).position[0],
+          7,
+        );
+      } else {
+        const uncertain =
+          "Apply could not be verified. Refresh its status without applying again.";
+        await waitText(uncertain);
+        assert.equal(
+          await page
+            .getByText("Scene proposal applied.", { exact: true })
+            .count(),
+          0,
+        );
+        const missing = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === exactPath &&
+            response.status() === 404,
+        );
+        await click("Retry refresh");
+        await missing;
+        await waitText(uncertain);
+        assert.equal(attempts.length, 1);
+        await click("Open comment: Move the blue cube");
+        await click("Apply changes");
+        await waitText("Scene proposal applied.");
+        await waitText(uncertain);
+        assert.equal(
+          (await call(neighborDiff).then((res) => res.json())).state,
+          "applied",
+        );
+        await tool("claim", { owner: plainOwner });
+        independentVersion = await publish(third, -3);
+        await tool("finish");
+        await revise(
+          "Try a second placement for the green cube.",
+          `${projectPath}/comment-pins/${plain}/thread`,
+        );
+        const independentLatest = await publish(third, -4);
+        await tool("finish");
+        await click("Open comment: Ordinary note");
+        await page.waitForFunction(
+          (id) =>
+            window.readReviewFrame?.()?.version === id &&
+            window.readReviewFrame().exactFrameReady,
+          independentLatest.version_id,
+        );
+        await click("Select v1");
+        await page.waitForFunction(
+          (id) =>
+            window.readReviewFrame?.()?.version === id &&
+            window.readReviewFrame().exactFrameReady,
+          independentVersion.version_id,
+        );
+        const independent = (
+          await call(
+            `${independentPath}/${independentVersion.version_id}`,
+          ).then((res) => res.json())
+        ).version;
+        await click("Apply v1");
+        await waitText("Scene proposal applied.");
+        await waitText(uncertain);
+        assert.deepEqual(
+          attempts
+            .slice(1)
+            .map(({ path, status, payload }) => ({ path, status, payload })),
+          [
+            {
+              path: `${neighborDiff}/apply`,
+              status: 200,
+              payload: { revision: 1 },
+            },
+            {
+              path: `${independentPath}/${independentVersion.version_id}/apply`,
+              status: 200,
+              payload: { review_token: independent.review_token },
+            },
+          ],
+        );
+        assert.ok(browser404s.filter((path) => path === exactPath).length >= 2);
+      }
+      assert.equal(
+        attempts.filter(({ path }) => path === `${exactPath}/apply`).length,
+        1,
+      );
+      assert.deepEqual(attempts[0].payload, {
+        review_token: exactBefore.review_token,
+      });
+      assert.equal(
+        (await call(conflictDiff).then((res) => res.json())).state,
+        "draft",
+      );
+    }
+    assert.deepEqual(errors, []);
+    const result = {
       layout,
-      versions: [v1.version_id, v2.version_id, v3.version_id],
-      connected,
-      historyRetryVersion: expected.number,
-      previewWriteCount: 0,
-      successfulApplyCount: attempts.filter(({ status }) => status === 200)
-        .length,
-      attemptStatuses: attempts.map(({ status }) => status),
-      renderer: (await page.evaluate(() => window.readReviewFrame())).backend,
-    }),
-  );
+      scenario,
+      previewOnly,
+      composition: { before: [0, 5], after: [3, 5] },
+      attempts: attempts.map(
+        ({ path, status, receipt, laterEtag, exactAfterDelete }) => ({
+          path,
+          status,
+          receipt,
+          laterEtag,
+          exactAfterDelete,
+        }),
+      ),
+      browser404s,
+    };
+    if (receiptDir)
+      await writeFile(
+        join(receiptDir, `${scenario}${previewOnly ? "-preview" : ""}.json`),
+        JSON.stringify(result, null, 2),
+      );
+    console.log(JSON.stringify(result));
+  }
 
-  async function verifyApply() {
-    const beforeApply = await scene();
-
+  async function fireApplyV1() {
     await button("Apply v1").evaluate((apply) => {
       document.addEventListener(
         "click",
@@ -463,6 +756,11 @@ try {
       );
     });
     await click("Apply v1");
+  }
+
+  async function verifyApply() {
+    const beforeApply = await scene();
+    await fireApplyV1();
     await button("Retry refresh").waitFor();
     assert.equal(attempts.length, 1);
     assert.equal(attempts[0].path, `${versionsPath}/${v1.version_id}/apply`);
@@ -498,8 +796,8 @@ try {
     );
   }
 
-  async function revise(text) {
-    const saved = await call(threadPath, {
+  async function revise(text, path = threadPath) {
+    const saved = await call(path, {
       method: "POST",
       headers: {
         "If-Match": (await scene()).etag,

@@ -15,6 +15,7 @@ import { useCommentUpdates } from "@camera-path/api/resources/use-comment-update
 import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -48,6 +49,12 @@ const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
 Object.assign(window, {
+  readFixtureCanonical: () => {
+    const scene = client.getQueryData<listSceneObjectsResponse>(
+      getListSceneObjectsQueryKey(projectId),
+    );
+    return scene && { etag: scene.headers.get("ETag"), objects: scene.data };
+  },
   readReviewSession: () => client.getQueryData(editorSessionQueryKey),
   refreshReviewSession: () =>
     client.invalidateQueries({ queryKey: editorSessionQueryKey, exact: true }),

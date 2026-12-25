@@ -6,6 +6,7 @@ import type {
   SceneReviewBase,
   SceneReviewIntent,
   ScenePresentation,
+  SceneProposalApplyRecovery,
 } from "@camera-path/store/editor-store";
 import type { SceneObject, SessionResponse } from "@camera-path/types/api";
 import { readDesktopCommentSelection } from "@camera-path/store";
@@ -23,6 +24,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
   let scope:
     | {
         projectId: string;
+        signal: AbortSignal;
         readBase: () => SceneReviewBase | null;
         isCurrent: (pinId: string) => boolean;
         refreshAssets?: (
@@ -40,8 +42,13 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         disconnect: () => void;
       }
     | undefined;
-  const apply = createCommentSceneApply((notice) =>
-    store.setState({ sceneReviewNotice: notice }),
+  const apply = createCommentSceneApply(
+    (notice) => store.setState({ sceneReviewNotice: notice }),
+    (entries) => store.setState({ sceneProposalApplyRecovery: entries }),
+    (notice) => {
+      if (store.getState().sceneReviewNotice?.kind !== "rejected")
+        store.setState({ sceneReviewNotice: notice });
+    },
   );
   const pending = createPendingScenePreviewActions(
     store,
@@ -105,7 +112,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       pinId: after.intent.selection.id,
       etag: review.snapshot.base.etag,
       revision: review.snapshot.revision,
-      objects: review.snapshot.objects,
+      objects: review.snapshot.presentation.objects,
     };
   }
 
@@ -188,6 +195,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       refreshAssets?: NonNullable<typeof scope>["refreshAssets"],
     ) {
       scope?.disconnect();
+      const lifetime = new AbortController();
       const unsubscribe = store.subscribe((state, previous) => {
         const intent = state.sceneReview?.intent;
         if (intent && selected(state, intent.layout) !== intent.selection)
@@ -197,12 +205,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       });
       const lease = {
         projectId,
+        signal: lifetime.signal,
         readBase,
         isCurrent,
         refreshAssets,
         disconnect() {
           if (scope !== lease) return;
           scope = undefined;
+          lifetime.abort();
           unsubscribe();
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
@@ -273,9 +283,10 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     provideSceneReview(
       intent: SceneReviewIntent,
       base: SceneReviewBase,
-      objects: readonly SceneObject[],
+      objects: readonly SceneObject[] | ScenePresentation,
       revision?: number,
       reviewToken?: string,
+      before?: ScenePresentation,
     ) {
       const review = store.getState().sceneReview;
       if (review?.intent !== intent || review.snapshot) return false;
@@ -286,17 +297,19 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         failSceneReview(intent, "The project changed. Start a fresh review.");
         return false;
       }
-      const derived = objects.slice();
+      const presentation =
+        "objects" in objects ? objects : { objects: objects.slice() };
       store.setState({
         sceneReview: {
           intent,
           snapshot: {
             base: { ...base },
-            objects: derived,
+            before,
+            presentation,
             revision,
             reviewToken,
           },
-          after: { intent, objects: derived },
+          after: { intent, ...presentation },
           rendered: false,
         },
       });
@@ -317,7 +330,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           ...review,
           after:
             side === "after"
-              ? { intent, objects: review.snapshot.objects }
+              ? { intent, ...review.snapshot.presentation }
               : null,
           rendered: false,
         },
@@ -351,15 +364,35 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       access: SceneApplyAccess,
     ) {
       const pair = getReviewedProposalVersion(after);
-      if (!pair || apply.isBlocked() || !access.isCurrent()) return;
+      if (
+        !pair ||
+        apply.isBlocked() ||
+        apply.hasUnresolvedVersion(pair) ||
+        !access.isCurrent()
+      )
+        return;
+      const origin = scope;
+      let firstRead = true;
       await apply.dispatchVersion(
         pair,
         send,
-        refresh,
+        (reviewed, acknowledged, editor) => {
+          const viewport = firstRead && editor === access ? origin : scope;
+          firstRead = false;
+          if (viewport !== scope || viewport?.projectId !== editor.projectId)
+            return Promise.resolve("uncertain");
+          const signal = AbortSignal.any([editor.signal, viewport.signal]);
+          return refresh(reviewed, acknowledged, {
+            ...editor,
+            signal,
+            isCurrent: () => !signal.aborted && editor.isCurrent(),
+          });
+        },
         access,
         () => !!getReviewedProposalVersion(after),
       );
       endSceneReview(after.intent);
+      return origin === scope && access.isCurrent();
     },
     async dispatchPendingSceneApply(
       presentation: ScenePresentation,
@@ -440,9 +473,13 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       );
       endSceneReview(after.intent);
     },
-    async retrySceneReviewRefresh(projectId: string) {
+    async retrySceneReviewRefresh(
+      projectId: string,
+      target?: Pick<SceneProposalApplyRecovery, "pinId" | "versionId">,
+    ) {
       const access = getSceneReviewEditor(projectId);
-      if (access) await apply.retryRefresh(access);
+      if (access && scope?.projectId === projectId)
+        await apply.retryRefresh(access, target);
     },
     setSceneReviewNotice(intent: SceneReviewIntent, notice: string) {
       failSceneReview(intent, notice);

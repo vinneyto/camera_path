@@ -33,11 +33,25 @@ export function composeCommentSceneDiffs(
   {
     beforePinId,
     pinLinks,
-  }: { beforePinId?: string; pinLinks?: ReadonlySet<string> } = {},
+    exact,
+  }: {
+    beforePinId?: string;
+    pinLinks?: ReadonlySet<string>;
+    exact?: CommentSceneProposal & { versionId: string };
+  } = {},
 ): CommentSceneComposition {
   const pending = proposals
-    .filter(({ state, receipt }) => state === "draft" && receipt === null)
+    .filter(
+      ({ pin_id, state, receipt }) =>
+        pin_id !== exact?.pin_id && state === "draft" && receipt === null,
+    )
     .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
+  if (exact) {
+    // History substitutes the selected thread, giving its exact operations
+    // priority over the ordinary pin-ID order. Before omits that substitution.
+    pending.unshift(exact);
+    beforePinId = exact.pin_id;
+  }
   const status = new Map<string, CommentSceneProposalStatus>();
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
   const origins = new Map<symbol, string>();
@@ -116,13 +130,80 @@ export function composeCommentSceneDiffs(
       );
   }
 
+  const ancestors = new Set<string>();
+  if (exact) {
+    const parents = new Map(
+      canonical.map(({ id, parent_id }) => [id, parent_id]),
+    );
+    for (const op of exact.operations) {
+      const parent =
+        op.op === "create_model"
+          ? op.data.parent_id
+          : op.op === "update_model"
+            ? op.changes.parent_id
+            : undefined;
+      for (const root of [parents.get(op.object_id), parent]) {
+        for (let id = root; id && !ancestors.has(id); id = parents.get(id))
+          ancestors.add(id);
+      }
+    }
+  }
+
+  function masksExact(op: Operation) {
+    if (
+      ancestors.has(op.object_id) &&
+      (op.op === "delete_model" ||
+        (op.op === "update_model" &&
+          Object.keys(op.changes).some((field) =>
+            [
+              "parent_id",
+              "position",
+              "quaternion",
+              "scale",
+              "visible",
+            ].includes(field),
+          )))
+    )
+      return true;
+    return exact?.operations.some((selected) => {
+      if (op.op === "set_skybox" && selected.op === "set_skybox") return true;
+      if (op.object_id !== selected.object_id) return false;
+      if (op.op !== "update_model" || selected.op !== "update_model")
+        return true;
+      // Even the same value would hide the comparison by also changing
+      // Before. Disjoint fields (e.g. a name and a translation) may coexist.
+      return (
+        Object.keys(op.changes).some((field) =>
+          Object.hasOwn(selected.changes, field),
+        ) ||
+        op.changes.visible === false ||
+        op.changes.parent_id !== undefined
+      );
+    });
+  }
+
   for (const proposal of pending) {
     const { pin_id, revision, operations } = proposal;
+    if (exact && proposal !== exact && operations.some(masksExact)) {
+      status.set(pin_id, {
+        state: "preview-conflict",
+        revision,
+        reason: "This draft would mask the selected version.",
+      });
+      continue;
+    }
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     operations.forEach((op, index) => {
       if (op.op === "create_model" || op.op === "set_skybox")
-        origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
+        origins.set(
+          births[index]!,
+          JSON.stringify([
+            pin_id,
+            proposal === exact ? exact.versionId : revision,
+            index,
+          ]),
+        );
     });
     const standaloneIds = new Map(originalIds);
     const standalone = tryFold(canonical, operations, (op, index, object) => {

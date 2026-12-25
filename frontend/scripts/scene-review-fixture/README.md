@@ -138,6 +138,15 @@ test exact-version previews, reconnect, session reset, GET-only recovery after a
 lost Apply response, a real scene-conflict 409, and independent scene/receipt
 readback. `CP_TEST_PROPOSAL_PREVIEW_ONLY=1` blocks browser writes; combine it
 with `CP_TEST_PROPOSAL_CAPTURE` set to an existing private directory for PNGs.
+The two additional desktop cases check a real pin deletion and subsequent edit
+before the browser receives (or loses) the successful response. They verify
+the exact endpoint is now 404; outstanding readback does not stop unrelated
+manual and historical Apply. Both cases check the actual canvas contains the
+selected and independent placements on both sides, with the same-thread draft
+and an incompatible neighbor omitted from comparison. Select `-k acknowledged`
+in preview-only mode for the two composed comparison PNGs. Set
+`CP_TEST_PROPOSAL_RECEIPTS` to an existing private directory for the recovery
+traces (review tokens are checked but not stored).
 See the separate pinned-runtime HTTP integration tests for real model ingress.
 
 ## Comment placement over a pending preview
@@ -164,9 +173,15 @@ of submitting; that run rejects all browser writes.
   revision transport and the reviewed proposal integer in `{ revision }`.
   Neither the latest observed project revision nor a new proposal read can
   replace either half of the reviewed pair.
-- Keep readback outside the viewport intent. Applying hides the pin in the
+- For legacy manual proposals, keep readback outside the viewport intent. Applying hides the pin in the
   normal list, which can close the viewport intent before readback completes.
   The exact thread and its durable receipt remain readable, and a receipt's
   original ETag need not be the latest canonical ETag. On ambiguity refresh
   reads, not Apply. Read the proposal after observing the canonical scene: an
   earlier draft read cannot rule out a commit between the two observations.
+- For an immutable version, the scoped successful response is already an exact
+  receipt. Publish only a coherent current canonical read at or beyond its
+  revision; don't require the version to survive deletion. If the response was
+  lost, a 404 says nothing about the outcome, so keep the replay fence on that
+  exact pin/version and leave other targets eligible. Recheck the editor and
+  attached viewport before publishing a readback.

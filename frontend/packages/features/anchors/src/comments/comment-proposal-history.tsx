@@ -15,6 +15,7 @@ import {
   useEditorTool,
   usePlaybackState,
   useSceneApplyHandoff,
+  useSceneProposalApplyRecovery,
   useSceneReviewAvailable,
   useSceneReviewNotice,
 } from "@camera-path/store";
@@ -48,6 +49,7 @@ export function CommentProposalHistory({
   const [activation, setActivation] = useState(0);
   const canReview = useSceneReviewAvailable();
   const notice = useSceneReviewNotice();
+  const recovery = useSceneProposalApplyRecovery();
   const handoff = useSceneApplyHandoff();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
@@ -76,6 +78,10 @@ export function CommentProposalHistory({
       ? review
       : null;
   const busy = notice?.kind === "pending" || notice?.kind === "uncertain";
+  const waitingForReadback = recovery.some(
+    (target) =>
+      target.pinId === selection.id && target.versionId === selectedId,
+  );
   const ownRejection =
     !!selectedId &&
     notice?.kind === "rejected" &&
@@ -155,6 +161,7 @@ export function CommentProposalHistory({
     owned.rendered &&
     available &&
     !busy &&
+    !waitingForReadback &&
     !ownRejection &&
     !query.isError &&
     owned.snapshot?.reviewToken === token;
@@ -202,7 +209,7 @@ export function CommentProposalHistory({
               ? owned.snapshot
                 ? after
                   ? `Previewing v${selected.number} · not saved`
-                  : `Before v${selected.number} · saved scene`
+                  : `Before v${selected.number} · excluding this proposal`
                 : `Preparing v${selected.number}…`
               : selected.state === "applied"
                 ? `v${selected.number} was applied.`

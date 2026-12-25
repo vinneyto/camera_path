@@ -10,22 +10,22 @@ import type {
   SceneReviewIntent,
 } from "@camera-path/store/editor-store";
 import type {
+  CommentSceneProposal,
   CommentProposalVersion,
-  LibraryAsset,
 } from "@camera-path/types/api";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { REVIEWED_COMMENT_SESSION_HEADER } from "@camera-path/api/identity/reviewed-comment-session";
 import {
   applyCommentProposalVersion,
   getCommentProposalVersion,
-  getLibraryAsset,
+  listPendingCommentSceneDiffs,
   getListCommentProposalVersionsQueryKey,
   getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
-import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { composeCommentSceneDiffs } from "./compose-comment-scene-diffs";
 import { verifyCommentProposalReceipt } from "./verify-comment-proposal-receipt";
-import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
+import { readPendingSceneAssets } from "./read-pending-scene-assets";
 
 export function useCommentProposalSceneReview() {
   const actions = useEditorActions();
@@ -70,26 +70,16 @@ export function useCommentProposalSceneReview() {
 
     async function load(intent: SceneReviewIntent) {
       try {
-        const assets = new Map(
-          await Promise.all(
-            [
-              ...new Set(proposal.asset_files.map(({ asset_id }) => asset_id)),
-            ].map(async (id): Promise<[string, LibraryAsset]> => {
-              const result = await getLibraryAsset(id, { signal });
-              if (result.status !== 200 || result.data.id !== id)
-                throw new Error("An exact proposal asset is unavailable.");
-              return [id, result.data];
-            }),
-          ),
-        );
-        if (!permission()) return;
-        const [canonical, exact] = await Promise.all([
+        const discover = () =>
+          listPendingCommentSceneDiffs(projectId, { signal });
+        const [canonical, exact, discovery] = await Promise.all([
           readSceneReviewCanonical(client, projectId, pinId, {
             signal,
             permission,
             readThread: false,
           }),
           getCommentProposalVersion(projectId, pinId, versionId, { signal }),
+          discover(),
         ]);
         if (!permission()) return;
         if (
@@ -112,41 +102,69 @@ export function useCommentProposalSceneReview() {
         }
         if (
           exact.data.scene_revision !== canonical.revision ||
+          discovery.status !== 200 ||
+          discovery.data.scene_revision !== canonical.revision ||
           !canonical.pins.some(({ id }) => id === pinId)
         )
           throw new Error(
             "The saved scene changed during review. Preview this version again.",
           );
-        for (const op of version.operations) {
-          if (op.op !== "set_skybox" || !op.asset) continue;
-          const file = assets
-            .get(op.asset.asset_id)
-            ?.files.find(({ id }) => id === op.asset?.file_id);
-          if (!file?.download_url)
-            throw new Error("The exact panorama is unavailable.");
-          await assertReviewPanorama(file.download_url, signal);
-          if (!permission()) return;
-        }
+        const selected: CommentSceneProposal = {
+          pin_id: pinId,
+          state: "draft",
+          receipt: null,
+          revision: version.number,
+          operations: version.operations,
+        };
+        const neighbors = discovery.data.proposals.filter(
+          (draft) => draft.pin_id !== pinId,
+        );
+        const assets = await readPendingSceneAssets(
+          { ...discovery.data, proposals: [selected, ...neighbors] },
+          signal,
+        );
+        if (!permission()) return;
+        const confirmed = await discover();
+        if (!permission()) return;
+        if (
+          confirmed.status !== 200 ||
+          JSON.stringify(confirmed.data) !== JSON.stringify(discovery.data)
+        )
+          throw new Error(
+            "Pending proposals changed during review. Preview this version again.",
+          );
         const base = await canonical.publish({ retainMountedScene: true });
         if (!permission()) return;
-        const links = new Set(
-          canonical.pins.flatMap(
-            ({ scene_object_id }) => scene_object_id ?? [],
-          ),
-        );
-        const objects = foldCommentSceneDiff(
+        const composition = composeCommentSceneDiffs(
           projectId,
           base.objects,
-          version.operations,
+          neighbors,
           assets,
-          links,
+          {
+            exact: { ...selected, versionId },
+            pinLinks: new Set(discovery.data.protected_object_ids),
+          },
         );
+        const status = composition.status.get(pinId);
+        if (status?.state !== "included")
+          throw new Error(
+            status?.reason ?? "The exact proposal could not be previewed.",
+          );
         actions.provideSceneReview(
           intent,
           base,
-          objects,
+          {
+            objects: composition.after,
+            recreatedIds: composition.afterRecreatedIds,
+            draftPlacements: composition.afterPlacements,
+          },
           version.number,
           reviewToken,
+          {
+            objects: composition.before,
+            recreatedIds: composition.beforeRecreatedIds,
+            draftPlacements: composition.beforePlacements,
+          },
         );
       } catch (error) {
         if (permission())
@@ -164,7 +182,7 @@ export function useCommentProposalSceneReview() {
     const access = editorAccess();
     const sessionId = access?.sessionId;
     if (!access || !sessionId) return;
-    await actions.dispatchCommentProposalApply(
+    const attached = await actions.dispatchCommentProposalApply(
       after,
       async (pair) => {
         // Neither the latest version nor a mutable project revision participates in this write.
@@ -177,23 +195,31 @@ export function useCommentProposalSceneReview() {
         );
         if (
           response.status !== 200 ||
-          response.data.version_id !== pair.versionId
+          !response.data ||
+          response.data.version_id !== pair.versionId ||
+          !Number.isSafeInteger(response.data.applied_scene_revision) ||
+          response.data.applied_scene_revision <=
+            Number(pair.etag.slice(1, -1)) ||
+          response.headers.get("ETag") !==
+            `"${response.data.applied_scene_revision}"`
         )
           throw new Error("Could not verify the exact Apply receipt.");
         return response.data;
       },
       async (pair, acknowledged, { isCurrent: permission, signal }) => {
-        const exact = await getCommentProposalVersion(
-          pair.projectId,
-          pair.pinId,
-          pair.versionId,
-          { signal },
-        );
-        if (
-          !permission() ||
-          exact.status !== 200 ||
-          exact.data.version.state !== "applied"
-        )
+        // A validated POST receipt is definitive, even when deleting the pin
+        // later cascades the version away. Without it, only the exact stored
+        // receipt can prove success: a missing version cannot distinguish a
+        // lost commit acknowledgement from a write that never ran.
+        const exact = acknowledged
+          ? undefined
+          : await getCommentProposalVersion(
+              pair.projectId,
+              pair.pinId,
+              pair.versionId,
+              { signal },
+            );
+        if (!permission() || (exact && exact.status !== 200))
           return "uncertain";
         const canonical = await readSceneReviewCanonical(
           client,
@@ -203,14 +229,19 @@ export function useCommentProposalSceneReview() {
         );
         if (
           !permission() ||
-          !verifyCommentProposalReceipt(
-            pair.versionId,
-            exact.data,
-            canonical.revision,
-            acknowledged,
-          )
+          (acknowledged
+            ? canonical.revision < acknowledged.applied_scene_revision
+            : !exact ||
+              !verifyCommentProposalReceipt(
+                pair.versionId,
+                exact.data,
+                canonical.revision,
+                Number(pair.etag.slice(1, -1)),
+              ))
         )
           return "uncertain";
+        // Use the current canonical scene, never the composed preview or the
+        // historical effect of the exact proposal after later real edits.
         await canonical.publish();
         if (!permission()) return "uncertain";
         void refreshHistory(pair.pinId);
@@ -218,7 +249,7 @@ export function useCommentProposalSceneReview() {
       },
       access,
     );
-    if (access.isCurrent()) {
+    if (attached && access.isCurrent()) {
       void refreshHistory(after.intent.selection.id);
       void client.invalidateQueries({
         queryKey: getListSceneObjectsQueryKey(projectId),
