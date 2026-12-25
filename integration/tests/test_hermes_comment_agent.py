@@ -51,8 +51,9 @@ def test_hermes_comment_agent_is_off_by_default(editor):
 
 
 class LoopbackModel(ThreadingHTTPServer):
-    def __init__(self):
+    def __init__(self, model_name):
         super().__init__(("127.0.0.1", 0), ModelHandler)
+        self.model_name = model_name
         self.started = Event()
         self.release_start = Event()
         self.gates = {}
@@ -74,12 +75,12 @@ class ModelHandler(BaseHTTPRequestHandler):
             if self.path == "/api/show":
                 # The pinned custom provider probes Ollama capabilities at its
                 # own endpoint. Only the model name may be sent on that probe.
-                assert payload == {"name": "cp-loopback"}
+                assert payload == {"name": server.model_name}
                 self.send_error(404)
                 return
             assert self.path == "/v1/chat/completions"
             assert self.headers["Authorization"] == f"Bearer {PROVIDER_KEY}"
-            assert payload["model"] == "cp-loopback"
+            assert payload["model"] == server.model_name
             assert len(payload["tools"]) == len(NAMES)
             assert {item["function"]["name"] for item in payload["tools"]} == NAMES
             assert "image_url" not in json.dumps(payload)
@@ -94,6 +95,8 @@ class ModelHandler(BaseHTTPRequestHandler):
                 return
             final, tool, args = self.respond(payload["messages"])
             message = {"role": "assistant", "content": final}
+            if final is not None:
+                message["reasoning_content"] = "Fixture reasoning: never append to a thread."
             reason = "stop"
             if tool is not None:
                 reason = "tool_calls"
@@ -104,7 +107,7 @@ class ModelHandler(BaseHTTPRequestHandler):
                         "function": {"name": tool, "arguments": json.dumps(args)},
                     }
                 ]
-            response = {"id": "fixture", "created": 1, "model": "cp-loopback"}
+            response = {"id": "fixture", "created": 1, "model": server.model_name}
             if payload.get("stream"):
                 for index, call in enumerate(message.get("tool_calls", [])):
                     call["index"] = index
@@ -201,11 +204,11 @@ def wait_for(check, observe, timeout=WORKER_START_TIMEOUT):
 
 
 @contextmanager
-def enabled_fixture_model(editor, *, timeout=None):
+def enabled_fixture_model(editor, *, timeout=None, model_name="cp-loopback"):
     runtime = os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME")
     if not runtime:
         pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
-    with LoopbackModel() as model:
+    with LoopbackModel(model_name) as model:
         model.release_start.set()
         serving = Thread(target=model.serve_forever, daemon=True)
         serving.start()
@@ -214,7 +217,7 @@ def enabled_fixture_model(editor, *, timeout=None):
             editor.env.update(
                 CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
                 CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
-                CAMERA_PATH_HERMES_COMMENT_MODEL="cp-loopback",
+                CAMERA_PATH_HERMES_COMMENT_MODEL=model_name,
                 CAMERA_PATH_HERMES_COMMENT_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
                 CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
             )
@@ -243,7 +246,9 @@ def test_pinned_comment_conversation(editor, provision):
     original_a, original_b = [p.get("/scene-objects").json() for p in (project, other)]
     original_library = editor.request("GET", "/api/v1/library").json()
 
-    with enabled_fixture_model(editor) as model:
+    # This local-route alias can otherwise promote reasoning to visible text in
+    # the pinned engine. The comment integration explicitly opts out.
+    with enabled_fixture_model(editor, model_name="fixture-nemotron-3.5-lightning") as model:
         assert intake(editor) == ([], []) and not model.seen
         assert (
             editor.request(

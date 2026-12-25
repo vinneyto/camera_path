@@ -14,6 +14,7 @@ ALLOWED = {"read_scene"}
 
 def run(runtime, ipc, deadline, profile, graph_delivery):
     import httpx
+    from agent.reasoning_promotion import answer_in_reasoning_capability
     from approval.context import current_tool_call_id
     from run_agent import AIAgent
     from tools.registry import registry
@@ -93,6 +94,8 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
         cwd=str(Path.cwd()),
     )
     agent._disable_streaming = True
+    if answer_in_reasoning_capability(agent):
+        raise RuntimeError("Comment replies cannot be promoted from provider reasoning")
     expected = sanitize_tool_schemas([{"type": "function", "function": tool} for tool in tools])
     expected = {entry["function"]["name"]: entry["function"]["parameters"] for entry in expected}
     if (
@@ -149,8 +152,23 @@ def worker(runtime, fd, deadline_ns, integration):
             raise ValueError("Worker state must be fresh and job-local")
         path.mkdir(mode=0o700)
     (home / "config.yaml").write_text(
-        'model:\n  supports_vision: false\ntools:\n  tool_search:\n    enabled: "off"\n'
-        "compression:\n  enabled: false\nauxiliary:\n  title_generation:\n    enabled: false\n",
+        json.dumps(
+            {
+                "model": {"supports_vision": False},
+                "tools": {"tool_search": {"enabled": "off"}},
+                "compression": {"enabled": False},
+                "auxiliary": {"title_generation": {"enabled": False}},
+                # The engine otherwise has an automatic reasoning-to-answer
+                # promotion for some local routes, even in a fresh home.
+                "custom_providers": [
+                    {
+                        "name": "Camera Path Comments",
+                        "base_url": os.environ["CP_COMMENT_BASE_URL"],
+                        "capabilities": {"answer_in_reasoning": False},
+                    }
+                ],
+            }
+        ),
         encoding="utf-8",
     )
     profile = json.loads((integration / "profile.json").read_text())
