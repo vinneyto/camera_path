@@ -18,7 +18,6 @@ from camera_path.persistence.comment_threads import CommentMessageRecord as Mess
 from camera_path.persistence.comment_threads import CommentProjectLinkRecord
 from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
 from camera_path.persistence.enums import CommentThreadStatus
-from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
@@ -52,7 +51,6 @@ from camera_path.services.comment_pins import (
     CommentSceneObjectId,
     CommentText,
     append_reply,
-    comment_time,
     initial_message,
     initial_text_projection,
     insert_pin,
@@ -220,12 +218,12 @@ class CommentThreads:
         repository: ProjectRepository,
         annotations: CommentAnnotations,
         events: CommentEventHub | None = None,
-        on_hermes_job_committed: Callable[[], None] | None = None,
+        on_hermes_input_committed: Callable[[], None] | None = None,
     ):
         self.sessions = repository.session_factory
         self.annotations = annotations
         self.events = events or CommentEventHub()
-        self.on_hermes_job_committed = on_hermes_job_committed
+        self.on_hermes_input_committed = on_hermes_input_committed
 
     @property
     def files(self) -> CommentFiles:
@@ -320,7 +318,6 @@ class CommentThreads:
                 )
                 events.append(CommentEvent.message("created", project_id, pin.id, message.id))
             pin.status = data.status
-            pin.hermes_job_id = None  # Explicit workflow changes supersede automatic progress.
             text = (await initial_message(session, pin.id)).text
         if events:
             self.events.publish_committed(*events)
@@ -441,13 +438,13 @@ class CommentThreads:
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         events = []
-        admit = self.on_hermes_job_committed if isinstance(actor, EditorPrincipal) else None
-        queued = False
+        notify = self.on_hermes_input_committed if isinstance(actor, EditorPrincipal) else None
+        wake = False
 
         def after_commit():
-            if queued and admit is not None:
-                admit()
             self.events.publish_committed(*events)
+            if wake and notify is not None:
+                notify()
 
         async with self._submission_transaction(after_commit) as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
@@ -485,9 +482,8 @@ class CommentThreads:
                     raise KeyError(receipt.message_id)
                 files = await self.files.for_message(session, project_id, receipt.message_id)
                 link = await comment_project_link(session, receipt.message_id)
-                if admit is not None:
-                    job = await session.get(HermesCommentJob, receipt.message_id)
-                    queued = job is not None and job.state == "queued"
+                # This can wake already eligible work, never re-mark a receipt as input.
+                wake = saved[1].hermes_pending
                 return to_submission(*saved, files, link), current
 
             revision = await advance_project_revision(session, project_id, expected)
@@ -554,19 +550,7 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
-            if admit is not None:
-                queued = True
-                session.add(
-                    HermesCommentJob(
-                        id=message.id,
-                        project_id=project_id,
-                        pin_id=pin.id,
-                        message_id=message.id,
-                        message_version=1,
-                        author_id=actor.user_id,
-                        state="queued",
-                        admitted_at=comment_time(),
-                    )
-                )
+            if notify is not None:
+                wake = message.hermes_pending = True
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
         return to_submission(pin, message, owner, text, files, link), revision

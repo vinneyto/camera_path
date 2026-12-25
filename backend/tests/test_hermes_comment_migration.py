@@ -9,10 +9,10 @@ from alembic import command
 
 PRIOR = "20261222_0068"
 REVISION = "20261225_0069"
-INDEX = "ix_hermes_comment_job_dispatch"
+INDEX = "ix_comment_messages_hermes_pending"
 
 
-def test_hermes_job_migration_atomic_round_trip(tmp_path, monkeypatch):
+def test_hermes_conversation_migration_atomic_round_trip(tmp_path, monkeypatch):
     path = tmp_path / "hermes.sqlite3"
     config = migration_config(monkeypatch, path)
     command.upgrade(config, PRIOR)
@@ -35,29 +35,42 @@ def test_hermes_job_migration_atomic_round_trip(tmp_path, monkeypatch):
         db.execute(f"DROP INDEX {INDEX}")
     command.upgrade(config, REVISION)
     with closing(sqlite3.connect(path)) as db, db:
-        assert db.execute("SELECT id,text,version FROM comment_messages").fetchall() == [
-            ("note", "Existing", 1),
+        assert db.execute(
+            "SELECT id,text,version,hermes_pending FROM comment_messages"
+        ).fetchall() == [
+            ("note", "Existing", 1, 0),
         ]
-        assert not db.execute("SELECT id FROM hermes_comment_jobs").fetchall()
-        db.execute("UPDATE comment_pins SET status='in_progress', hermes_job_id='job'")
+        assert db.execute("SELECT hermes_turn_message_id FROM comment_pins").fetchone() == (None,)
+        db.execute("UPDATE comment_pins SET status='in_progress', hermes_turn_message_id='note'")
         db.execute(
             "INSERT INTO comment_scene_diffs (pin_id,revision,operations) VALUES ('note',1,'[]')"
         )
         db.execute(
-            "INSERT INTO hermes_comment_jobs "
-            "(id,project_id,pin_id,message_id,message_version,author_id,state,admitted_at) "
-            "VALUES ('job','p','note','note',1,'user','published',1)"
+            "INSERT INTO comment_messages (id,pin_id,text,hermes_reply_to_sequence,author_kind) "
+            "VALUES ('reply','note','Saved reply',1,'local_agent')"
         )
     command.downgrade(config, PRIOR)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT id,text FROM comment_messages").fetchall() == [
-            ("note", "Existing")
+        assert db.execute("SELECT id,text FROM comment_messages ORDER BY sequence").fetchall() == [
+            ("note", "Existing"),
+            ("reply", "Saved reply"),
         ]
-        assert db.execute("SELECT status FROM comment_pins").fetchall() == [("not_in_progress",)]
+        assert db.execute("SELECT status FROM comment_pins").fetchall() == [("in_progress",)]
         assert db.execute("SELECT pin_id,revision FROM comment_scene_diffs").fetchall() == [
             ("note", 1)
         ]
         assert not db.execute(
-            "SELECT name FROM sqlite_schema WHERE name='hermes_comment_jobs'"
+            "SELECT name FROM sqlite_schema WHERE name IN (?, ?)", (INDEX, "hermes_comment_jobs")
         ).fetchall()
+        for table in ("comment_pins", "comment_messages"):
+            assert all(
+                not column[1].startswith("hermes_")
+                for column in db.execute(f"PRAGMA table_info({table})")
+            )
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    command.upgrade(config, REVISION)
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute(
+            "SELECT id,hermes_pending FROM comment_messages ORDER BY sequence"
+        ).fetchall() == [("note", 0), ("reply", 0)]
+        assert db.execute("SELECT hermes_turn_message_id FROM comment_pins").fetchone() == (None,)

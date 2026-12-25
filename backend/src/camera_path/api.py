@@ -215,7 +215,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     comment_scene_diffs = CommentSceneDiffs(scene_object_service)
     hermes_comments = (
         HermesCommentDispatcher(
-            HermesCommentWork(comment_scene_diffs, comment_event_hub), configured
+            HermesCommentWork(project_repository.session_factory, comment_event_hub), configured
         )
         if configured.hermes_comment_enabled
         else None
@@ -224,7 +224,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         project_repository,
         CommentAnnotations(library_service.import_journal),
         comment_event_hub,
-        on_hermes_job_committed=hermes_comments.notify if hermes_comments is not None else None,
+        on_hermes_input_committed=hermes_comments.notify if hermes_comments is not None else None,
     )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(

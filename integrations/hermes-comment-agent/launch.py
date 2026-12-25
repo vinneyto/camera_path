@@ -8,8 +8,8 @@ import time
 from pathlib import Path
 
 MAX_REQUEST = 128 * 1024
-MAX_RESPONSE = 8 * 1024 * 1024
-ALLOWED = {"read_thread", "read_scene", "create_proposal"}
+MAX_RESPONSE = 192 * 1024
+ALLOWED = {"read_scene"}
 
 
 def run(runtime, ipc, deadline, profile, graph_delivery):
@@ -42,8 +42,6 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
             call_id = current_tool_call_id()
             with delivery.lock:
                 frame = {"tool": name, "args": args}
-                if name == "create_proposal":
-                    frame["graph_receipt"] = delivery.take_receipt(call_id, args)
                 encoded = (json.dumps(frame, allow_nan=False) + "\n").encode()
                 if len(encoded) > MAX_REQUEST:
                     return '{"error":"Tool arguments exceed the private transport limit"}'
@@ -57,8 +55,7 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
                     receipt = result.pop("graph_receipt", None)
                     if receipt is not None:
                         response = (json.dumps(result, separators=(",", ":")) + "\n").encode()
-                    # The receipt never enters Hermes' transcript, and a proposal
-                    # in the same model response as read_scene has no receipt.
+                    # Never place the private graph receipt in Hermes' transcript.
                     delivery.set_graph(call_id, response.decode(), receipt)
                 return response.decode()
 
@@ -104,25 +101,35 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
         != expected
     ):
         raise RuntimeError("Effective Hermes tool schemas differ from the Camera Path allowlist")
+    line = ipc.readline(MAX_RESPONSE + 1)
+    if not line or len(line) > MAX_RESPONSE or not line.endswith(b"\n"):
+        raise RuntimeError("Private conversation input was lost")
+    frame = json.loads(line)
+    if not isinstance(frame, dict) or set(frame) != {"conversation"}:
+        raise ValueError("Invalid private conversation input")
+    conversation = frame["conversation"]
+    hint = json.dumps(conversation["pin_placement_hint"])
     result = agent.run_conversation(
-        "Process the bound Camera Path comment using only your three job tools.",
-        system_message=profile["instructions"],
+        conversation["message"],
+        system_message=profile["instructions"] + "\nPin placement hint: " + hint,
+        conversation_history=[
+            {
+                "role": "assistant" if item["author_kind"] == "local_agent" else "user",
+                "content": item["text"],
+            }
+            for item in conversation["prior_messages"]
+        ],
     )
-    outcome = "failed"
-    if result.get("completed") is True and not result.get("failed"):
-        try:
-            value = json.loads(result.get("final_response") or "null")
-        except (ValueError, TypeError):
-            value = None
-        if (
-            isinstance(value, dict)
-            and set(value) == {"outcome"}
-            and value["outcome"] in ("ambiguous", "unsupported")
-        ):
-            outcome = value["outcome"]
-    # Success is established only by the backend's prior proposal write/readback,
-    # never by the response text or the worker's exit status.
-    ipc.write((json.dumps({"done": outcome}) + "\n").encode())
+    reply = None
+    if (
+        result.get("completed") is True
+        and not result.get("failed")
+        and not result.get("interrupted")
+    ):
+        value = result.get("final_response")
+        if isinstance(value, str):
+            reply = value.strip()
+    ipc.write((json.dumps({"done": reply}) + "\n").encode())
     ipc.flush()
 
 

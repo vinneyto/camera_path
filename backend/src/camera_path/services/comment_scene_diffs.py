@@ -249,25 +249,18 @@ class CommentSceneDiffs:
             # The no-op revision lock serializes with Apply, pin deletion and conversion.
             # No scene operations, bounds changes or project revision advances run on this path.
             await self._lock(session, project_id, pin_id)
-            return await self.replace_locked(session, pin_id, data)
-
-    @staticmethod
-    async def replace_locked(
-        session: AsyncSession, pin_id: str, data: ReplaceCommentSceneDiff
-    ) -> CommentSceneDiff:
-        """Persist typed operations under the caller's project lock and pin scope."""
-        row = await session.get(Draft, pin_id)
-        revision = row.revision if row is not None else 0
-        if data.revision != revision or (
-            row is not None and row.applied_scene_revision is not None
-        ):
-            raise RevisionConflictError("The proposal changed or has already been applied")
-        if row is None:
-            row = Draft(pin_id=pin_id)
-            session.add(row)
-        row.revision = revision + 1
-        row.operations = data.model_dump(mode="json", exclude_unset=True)["operations"]
-        return present(row)
+            row = await session.get(Draft, pin_id)
+            revision = row.revision if row is not None else 0
+            if data.revision != revision or (
+                row is not None and row.applied_scene_revision is not None
+            ):
+                raise RevisionConflictError("The proposal changed or has already been applied")
+            if row is None:
+                row = Draft(pin_id=pin_id)
+                session.add(row)
+            row.revision = revision + 1
+            row.operations = data.model_dump(mode="json", exclude_unset=True)["operations"]
+            return present(row)
 
     async def apply(
         self, project_id: str, pin_id: str, expected: int, revision: int

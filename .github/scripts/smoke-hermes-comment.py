@@ -15,8 +15,11 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 MODEL = "cp-image-smoke"
-COMMENT = "Hide the cube"
-TOOLS = ("read_thread", "read_scene", "create_proposal")
+COMMENT = "What color do you suggest?"
+REPLY = "What mood do you want?"
+FOLLOW = "Something warm."
+CONTINUATION = "Try warm white."
+TOOLS = ["read_scene"]
 BASE = "http://127.0.0.1:8000"
 
 
@@ -32,9 +35,18 @@ def api(path, *, body=None, token=None, etag=None, expected=200):
         return response.headers, json.load(response)
 
 
-def jobs():
+def intake():
     with closing(sqlite3.connect("/data/camera_path.sqlite3")) as db:
-        return db.execute("SELECT message_id, state FROM hermes_comment_jobs").fetchall()
+        assert (
+            db.execute("SELECT 1 FROM sqlite_schema WHERE name='hermes_comment_jobs'").fetchone()
+            is None
+        )
+        assert db.execute(
+            "SELECT COUNT(*) FROM comment_messages WHERE hermes_pending"
+        ).fetchone() == (0,)
+        assert db.execute(
+            "SELECT COUNT(*) FROM comment_pins WHERE hermes_turn_message_id IS NOT NULL"
+        ).fetchone() == (0,)
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -47,36 +59,23 @@ class ModelHandler(BaseHTTPRequestHandler):
                 return
             assert self.path == "/v1/chat/completions" and request["model"] == MODEL
             assert self.headers["Authorization"] == "Bearer disposable-provider-key"
-            assert sorted(tool["function"]["name"] for tool in request["tools"]) == sorted(TOOLS)
-            outputs = [
-                json.loads(msg["content"]) for msg in request["messages"] if msg["role"] == "tool"
+            assert [tool["function"]["name"] for tool in request["tools"]] == TOOLS
+            assert not any(m["role"] == "tool" for m in request["messages"])
+            messages = [
+                (m["role"], m["content"]) for m in request["messages"] if m["role"] != "system"
             ]
-            stage = len(outputs)
-            assert all(item["ok"] for item in outputs)
-            if stage > 0:
-                assert outputs[0]["result"]["message"]["text"] == COMMENT
-            if stage > 1:
-                (cube,) = outputs[1]["result"]["placements"]
-                assert cube["visible"] and cube["id"] == self.server.operation["object_id"]
-            if stage == 3:
-                assert outputs[2]["result"]["operations"] == [self.server.operation]
-            result = {"role": "assistant", "content": "{}"}
-            if stage < 3:
-                args = (
-                    {"operations": [self.server.operation], "summary": COMMENT}
-                    if stage == 2
-                    else {}
-                )
-                call = {
-                    "id": f"fixture-{stage}",
-                    "type": "function",
-                    "function": {"name": TOOLS[stage], "arguments": json.dumps(args)},
-                }
-                result.update(content=None, tool_calls=[call])
-                if request.get("stream"):
-                    call["index"] = 0
+            if messages == [("user", COMMENT)]:
+                reply = REPLY
+            else:
+                assert messages == [
+                    ("user", COMMENT),
+                    ("assistant", REPLY),
+                    ("user", FOLLOW),
+                ]
+                reply = CONTINUATION
+            result = {"role": "assistant", "content": reply}
             stream = request.get("stream")
-            choice = {"index": 0, "finish_reason": "tool_calls" if stage < 3 else "stop"}
+            choice = {"index": 0, "finish_reason": "stop"}
             choice["delta" if stream else "message"] = result
             response = json.dumps(
                 {
@@ -93,7 +92,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-            self.server.stages.append(stage)
+            self.server.replies.append(reply)
         except Exception as error:
             self.server.errors.append(repr(error))
             self.send_error(500)
@@ -103,7 +102,12 @@ def main(mode):
     assert os.getuid() == 10001
     runtime = Path(os.environ["CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR"])
     integration = Path(os.environ["CAMERA_PATH_HERMES_COMMENT_INTEGRATION_DIR"])
-    for path in (runtime, runtime / "uv.lock", integration, integration / "profile.json"):
+    for path in (
+        runtime,
+        runtime / "uv.lock",
+        integration,
+        integration / "profile.json",
+    ):
         assert path.exists() and not os.access(path, os.W_OK), path
     for path in (runtime / ".env", Path.home() / ".hermes", Path.cwd() / ".env"):
         assert not path.exists() and not path.is_symlink(), path
@@ -136,50 +140,54 @@ def main(mode):
             {"client_message_id": str(uuid4()), "text": COMMENT, "position": [0, 0, 0]},
         )
 
-    assert jobs() == []
+    intake()
     if mode == "default":
         assert "CAMERA_PATH_HERMES_COMMENT_ENABLED" not in os.environ
-        submit()
-        assert jobs() == []
-        print("Default image CMD: authenticated comment saved with no Hermes job")
+        item = submit()
+        thread = path + f"/comment-pins/{item['pin']['id']}/thread"
+        assert api(thread, token=token)[1]["messages"] == [item["message"]]
+        intake()
+        print("Default image CMD: authenticated comment saved with no Hermes input")
         return
 
     cube = mutate("/scene-objects", {"primitive": '{"type":"cube"}'})
     with ThreadingHTTPServer(("127.0.0.1", 8081), ModelHandler) as model:
-        model.errors, model.stages = [], []
-        model.operation = {
-            "op": "update_model",
-            "object_id": cube["id"],
-            "changes": {"visible": False},
-        }
+        model.errors, model.replies = [], []
         serving = Thread(target=model.serve_forever)
         serving.start()
         try:
             item = submit()
-            deadline = time.monotonic() + 50
-            while True:
-                rows = jobs()
-                if rows and rows[0][1] == "saved":
-                    break
-                assert time.monotonic() < deadline and not model.errors, (rows, model.errors)
-                assert not rows or rows[0][1] in {"queued", "starting", "running", "published"}, (
-                    rows,
-                    model.stages,
-                )
-                time.sleep(0.1)
-            thread = path + f"/comment-pins/{item['pin']['id']}/thread"
-            draft = api(thread + "/scene-diff", token=token)[1]
-            assert draft["state"] == "draft" and draft["operations"] == [model.operation]
+            thread_route = f"/comment-pins/{item['pin']['id']}/thread"
+            thread = path + thread_route
+
+            def wait_messages(length):
+                deadline = time.monotonic() + 75
+                while True:
+                    saved = api(thread, token=token)[1]
+                    if len(saved["messages"]) == length:
+                        break
+                    assert time.monotonic() < deadline and not model.errors, (
+                        saved,
+                        model.errors,
+                    )
+                    time.sleep(0.1)
+                assert saved["pin"]["status"] == "not_in_progress"
+                reply = saved["messages"][-1]
+                assert reply["author_kind"] == "local_agent" and not reply["is_solution"]
+                assert reply["author_id"] == item["message"]["author_id"]
+                return [m["text"] for m in saved["messages"]]
+
+            assert wait_messages(2) == [COMMENT, REPLY]
+            mutate(thread_route, {"client_message_id": str(uuid4()), "text": FOLLOW})
+            assert wait_messages(4) == [COMMENT, REPLY, FOLLOW, CONTINUATION]
+            assert api(thread + "/scene-diff", token=token)[1]["state"] == "none"
             assert api(path + "/scene-objects", token=token)[1] == [cube]
-            assert jobs() == [(item["message"]["id"], "saved")], jobs()
-            # Proposal readback can precede the worker's final provider turn.
-            while model.stages != [0, 1, 2, 3]:
-                assert time.monotonic() < deadline and not model.errors, model.stages
-                time.sleep(0.1)
+            assert model.replies == [REPLY, CONTINUATION] and not model.errors
+            intake()
         finally:
             model.shutdown()
             serving.join()
-    print("Enabled image CMD: pinned worker saved one unapplied draft; scene unchanged")
+    print("Enabled image CMD: pinned worker answered and continued; scene unchanged")
 
 
 if __name__ == "__main__":

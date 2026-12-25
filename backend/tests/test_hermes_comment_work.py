@@ -4,6 +4,7 @@ import signal
 import sqlite3
 import sys
 from contextlib import closing, suppress
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,11 +17,12 @@ from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
 
 from camera_path.api import create_app
 from camera_path.config import Settings
-from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
+from camera_path.persistence.comment_threads import CommentMessageRecord as Message
+from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.services import comment_message_mutations, hermes_comment_dispatch
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
-from camera_path.services.hermes_comment_work import HermesCommentWork, JobStale, ToolRejected
+from camera_path.services.hermes_comment_work import HermesCommentWork, ToolRejected, TurnStale
 
 auth_app = test_auth.auth_app
 
@@ -44,8 +46,10 @@ def dispatcher_settings(tmp_path, **kwargs):
 async def fixture(auth_app):
     app = auth_app
     notified = asyncio.Event()
-    app.state.comment_threads.on_hermes_job_committed = notified.set
-    work = HermesCommentWork(app.state.comment_scene_diffs, app.state.comment_event_hub)
+    app.state.comment_threads.on_hermes_input_committed = notified.set
+    work = HermesCommentWork(
+        app.state.project_repository.session_factory, app.state.comment_event_hub
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test"
     ) as client:
@@ -113,12 +117,12 @@ async def test_runtime_git_probe_timeout_reaps_its_subprocess(fixture, tmp_path,
     assert child.returncode == -signal.SIGKILL
 
 
-async def test_job_admission_is_atomic_and_wakes_only_after_commit(fixture):
+async def test_input_admission_is_atomic_and_wakes_only_after_commit(fixture):
     client, base, change, work, notified = fixture
     async with work.sessions.begin() as session:
         await session.execute(
-            text("""CREATE TRIGGER reject_job BEFORE INSERT ON hermes_comment_jobs
-            BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
+            text("""CREATE TRIGGER reject_input BEFORE INSERT ON comment_messages
+            WHEN NEW.hermes_pending = 1 BEGIN SELECT RAISE(ABORT, 'fixture failure'); END""")
         )
     body = note()
     previous = await client.get(base)
@@ -128,7 +132,7 @@ async def test_job_admission_is_atomic_and_wakes_only_after_commit(fixture):
     assert (await client.get(base + "/comment-pins")).json() == []
     assert await work.claim_next() is None
     async with work.sessions.begin() as session:
-        await session.execute(text("DROP TRIGGER reject_job"))
+        await session.execute(text("DROP TRIGGER reject_input"))
     response = await change("POST", "/comment-pins/thread", body)
     assert response.status_code == 201 and notified.is_set()
     bound = await work.claim_next()
@@ -177,27 +181,43 @@ async def test_cancelled_http_submission_joins_commit_and_publishes_once(
         await asyncio.wait_for(completed.wait(), 2)
 
         pins = (await client.get(base + "/comment-pins")).json()
-        async with work.sessions() as session:
-            jobs = (await session.scalars(select(HermesCommentJob))).all()
+        pending, owners = await intake(work.sessions)
+        assert owners == []
         if fail_commit:
-            assert pins == [] and jobs == [] and not notified.is_set()
+            assert pins == [] and pending == [] and not notified.is_set()
             assert (await client.get(base)).headers["etag"] == headers["If-Match"]
         else:
-            (job,) = jobs
-            assert len(pins) == 1 and job.pin_id == pins[0]["id"] and job.state == "queued"
+            (message_id,) = pending
+            assert [pin["id"] for pin in pins] == [message_id]
             assert notified.is_set()
             events = [await asyncio.wait_for(subscriber.receive(), 1) for _ in range(2)]
             assert [event.entity for event in events] == ["comment", "message"]
-            assert events[-1].message_id == job.message_id
+            assert events[-1].message_id == message_id
             notified.clear()
             replay = await client.post(path, headers=headers, json=body)
-            assert replay.status_code == 201 and replay.json()["message"]["id"] == job.message_id
-            assert notified.is_set()  # A still-queued receipt can prompt a drain, not a new job.
-            async with work.sessions() as session:
-                assert (await session.scalars(select(HermesCommentJob.id))).all() == [job.id]
+            assert replay.status_code == 201 and replay.json()["message"]["id"] == message_id
+            assert notified.is_set()  # A still eligible receipt can wake, but cannot add input.
+            assert (await intake(work.sessions)) == ([message_id], [])
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscriber.receive(), 0.05)
         assert joined, "the cancelled request released ownership before commit finished"
+
+
+async def intake(sessions):
+    async with sessions() as session:
+        pending = list(
+            await session.scalars(
+                select(Message.id)
+                .where(Message.hermes_pending.is_(True))
+                .order_by(Message.sequence)
+            )
+        )
+        owners = list(
+            await session.scalars(
+                select(Pin.hermes_turn_message_id).where(Pin.hermes_turn_message_id.is_not(None))
+            )
+        )
+    return pending, owners
 
 
 @pytest.mark.parametrize("fail_commit", [False, True])
@@ -205,22 +225,16 @@ async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_
     fixture, monkeypatch, fail_commit
 ):
     client, base, change, work, _ = fixture
-    placement = (await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})).json()
     item = (await change("POST", "/comment-pins/thread", note())).json()
     bound = await work.claim_next()
     assert bound.message_id == item["message"]["id"]
-    await work.read_thread(bound)
-    _, revision = await work.read_scene(bound)
     path = base + f"/comment-pins/{bound.pin_id}/thread"
     tag = (await client.get(base)).headers["etag"]
     entered, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
     commit = aiosqlite.Connection.commit
-    commits = 0
 
     async def hold_final_commit(connection):
-        nonlocal commits
-        commits += 1
-        if commits != 2:
+        if entered.is_set():
             return await commit(connection)
         entered.set()
         try:
@@ -232,54 +246,49 @@ async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_
             completed.set()
 
     monkeypatch.setattr(aiosqlite.Connection, "commit", hold_final_commit)
-    operations = [
-        {"op": "update_model", "object_id": placement["id"], "changes": {"visible": False}}
-    ]
     with work.events.subscribe(bound.project_id) as subscriber:
-        publish = asyncio.create_task(
-            work.publish(bound, revision, {"operations": operations, "summary": "Hide cube"})
-        )
+        finalize = asyncio.create_task(work.finish(bound, "Which cube?"))
         try:
             await asyncio.wait_for(entered.wait(), 2)
-            async with work.sessions() as session:
-                assert (await session.get(HermesCommentJob, bound.id)).state == "published"
+            assert (await intake(work.sessions)) == ([], [bound.message_id])
+            assert (await client.get(path)).json()["messages"] == [item["message"]]
             with pytest.raises(TimeoutError):
                 await asyncio.wait_for(subscriber.receive(), 0.05)
             for _ in range(2):
-                publish.cancel()
+                finalize.cancel()
                 await asyncio.sleep(0)
-            joined = not publish.done()
+            joined = not finalize.done()
         finally:
             release.set()
             with pytest.raises(asyncio.CancelledError):
-                await publish
+                await finalize
         await asyncio.wait_for(completed.wait(), 2)
         thread = (await client.get(path)).json()
-        async with work.sessions() as session:
-            state = (await session.get(HermesCommentJob, bound.id)).state
+        assert thread["pin"]["status"] == "not_in_progress"
         if fail_commit:
-            assert state == "published" and thread["pin"]["status"] == "in_progress"
-            assert len(thread["messages"]) == 1
+            assert (await intake(work.sessions)) == ([], [bound.message_id])
+            assert thread["messages"] == [item["message"]]
             assert (await client.get(base)).headers["etag"] == tag
+            await work.recover_interrupted()
         else:
-            assert state == "saved" and thread["pin"]["status"] == "done"
-            assert len(thread["messages"]) == 2 and thread["messages"][-1]["is_solution"]
-            events = [await asyncio.wait_for(subscriber.receive(), 1) for _ in range(2)]
-            assert [event.entity for event in events] == ["comment", "message"]
-            assert {event.comment_id for event in events} == {bound.pin_id}
-            assert events[-1].message_id == thread["messages"][-1]["id"]
+            assert len(thread["messages"]) == 2
+            reply = thread["messages"][-1]
+            assert reply["text"] == "Which cube?" and not reply["is_solution"]
+            assert reply["author_kind"] == "local_agent" and reply["author_id"] == bound.author_id
+            event = await asyncio.wait_for(subscriber.receive(), 1)
+            assert (event.entity, event.comment_id, event.message_id) == (
+                "message",
+                bound.pin_id,
+                reply["id"],
+            )
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscriber.receive(), 0.05)
-        assert joined, "cancelled publication did not join the final DB commit"
-    assert (await client.get(path + "/scene-diff")).json()["operations"] == operations
-    assert (await client.get(base + "/scene-objects")).json() == [placement]
-    if fail_commit:
-        await work.recover_interrupted()
-        assert (await client.get(path + "/scene-diff")).json()["operations"] == operations
-        thread = (await client.get(path)).json()
-        assert len(thread["messages"]) == 2 and not thread["messages"][-1]["is_solution"]
-        async with work.sessions() as session:
-            assert (await session.get(HermesCommentJob, bound.id)).state == "ambiguous"
+        assert joined, "cancelled finalization did not join the final DB commit"
+    assert (await client.get(path + "/scene-diff")).json()["state"] == "none"
+    assert (await intake(work.sessions)) == ([], [])
+    assert await work.claim_next() is None
+    assert await work.finish(bound, "Duplicate question?") is None
+    assert (await client.get(path)).json() == thread
 
 
 @pytest.mark.parametrize("failure", ["transient", "finish", "persistent", "fatal"])
@@ -302,8 +311,8 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
     async def cursor_with_fault(cursor, sql, *args, **kwargs):
         nonlocal attempts
         operation = sql.lstrip()
-        target = "state=?, finished_at=" if failure == "finish" else "state=? WHERE"
-        if inject and operation.startswith("UPDATE hermes_comment_jobs SET " + target):
+        target = "INSERT INTO comment_messages" if failure == "finish" else "BEGIN IMMEDIATE"
+        if inject and (failure != "finish" or workers) and operation.startswith(target):
             attempts += 1
             if failure not in {"transient", "finish"} or attempts == 1:
                 error = (
@@ -328,8 +337,8 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
 
     async def worker(dispatcher, bound):
         workers.append(bound.message_id)
-        await dispatcher.work.read_thread(bound)
-        return "unsupported"
+        await dispatcher.work.read_conversation(bound)
+        return "Which cube?"
 
     async def verified_runtime(_):
         pass
@@ -367,10 +376,12 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
         if failure in {"transient", "finish"}:
             await asyncio.wait_for(healthy_idle.wait(), 2)
             assert (await await_health(client, "ok")).json() == {"status": "ok"}
-            async with app.state.project_repository.session_factory() as session:
-                job = await session.scalar(select(HermesCommentJob))
-                assert job.state == ("failed" if failure == "finish" else "unsupported")
+            assert (await intake(app.state.project_repository.session_factory)) == ([], [])
             assert workers == [item.json()["message"]["id"]]
+            saved = (await client.get(base + f"/comment-pins/{workers[0]}/thread")).json()
+            assert [m["text"] for m in saved["messages"]] == (
+                ["Hide cube"] if failure == "finish" else ["Hide cube", "Which cube?"]
+            )
         else:
             health = await await_health(client, "failed")
             assert health.status_code == 503
@@ -380,15 +391,17 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
                 assert 2 <= attempts <= 6
             assert not workers
             assert (await client.get(base)).status_code == 200
-            async with app.state.project_repository.session_factory() as session:
-                assert (await session.scalar(select(HermesCommentJob))).state == "queued"
+            assert (await intake(app.state.project_repository.session_factory)) == (
+                [item.json()["message"]["id"]],
+                [],
+            )
         drained = claims
         await asyncio.sleep(0.15)
         assert drained == claims
 
 
-@pytest.mark.parametrize("failure", ["corrupt", "transient-io", "invalid-proposal", "constraint"])
-async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
+@pytest.mark.parametrize("failure", ["corrupt", "transient-io", "removed-tool", "constraint"])
+async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
     auth_app, monkeypatch, tmp_path, failure
 ):
     settings = dispatcher_settings(
@@ -402,7 +415,6 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
     first_claimed, queued, settled = asyncio.Event(), asyncio.Event(), asyncio.Event()
     workers, driver_errors, rejections = [], [], []
     recovery_passes = 0
-    proposal_args = {}
     cursor_execute = aiosqlite.Cursor.execute
     claim_next = HermesCommentWork.claim_next
     recover_interrupted = HermesCommentWork.recover_interrupted
@@ -456,27 +468,21 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
         class Peer:
             def write(self, payload):
                 response = json.loads(payload)
-                if receipt := response.get("graph_receipt"):
-                    if failure in {"invalid-proposal", "constraint"} and len(workers) == 1:
-                        send(
-                            {
-                                "tool": "create_proposal",
-                                "args": proposal_args,
-                                "graph_receipt": receipt,
-                            }
-                        )
-                        reader.feed_eof()
+                if "conversation" in response:
+                    assert response["conversation"]["message"] == "Hide cube"
+                    send({"tool": "read_scene", "args": {}})
+                elif response.get("graph_receipt"):
+                    if failure == "removed-tool" and len(workers) == 1:
+                        send({"tool": "create_proposal", "args": {}})
                     else:
-                        send({"done": "unsupported"})
-                        reader.feed_eof()
+                        send({"done": "Which cube?"})
                 elif not response["ok"]:
                     rejections.append(response["error"])
+                    send({"done": "I cannot publish changes."})
 
             async def drain(self):
                 pass
 
-        send({"tool": "read_thread", "args": {}})
-        send({"tool": "read_scene", "args": {}})
         return await dispatcher.serve(bound, reader, Peer())
 
     monkeypatch.setattr(aiosqlite.Cursor, "execute", cursor_with_fault)
@@ -494,27 +500,13 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
         project = (await client.post("/api/v1/projects", json={"name": "Dispatcher"})).json()
         base = f"/api/v1/projects/{project['id']}"
         if failure == "constraint":
-            placement = await client.post(
-                base + "/scene-objects",
-                headers={"If-Match": (await client.get(base)).headers["etag"]},
-                json={"primitive": '{"type":"cube"}'},
-            )
-            assert placement.status_code == 201
-            proposal_args = {
-                "operations": [
-                    {
-                        "op": "update_model",
-                        "object_id": placement.json()["id"],
-                        "changes": {"visible": False},
-                    }
-                ],
-                "summary": "Hide cube",
-            }
             async with repository.session_factory.begin() as session:
                 await session.execute(
-                    text("""CREATE TRIGGER reject_draft
-                    BEFORE INSERT ON comment_scene_diffs
-                    BEGIN SELECT RAISE(ABORT, 'fixture constraint'); END""")
+                    text("""CREATE TRIGGER reject_first_reply
+                    BEFORE INSERT ON comment_messages
+                    WHEN NEW.author_kind = 'local_agent' AND NEW.pin_id = (
+                        SELECT id FROM comment_pins ORDER BY rowid LIMIT 1
+                    ) BEGIN SELECT RAISE(ABORT, 'fixture constraint'); END""")
                 )
         messages = []
         for index in range(2):
@@ -532,32 +524,38 @@ async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
         health = await client.get("/health")
         ordinary = await client.get(base)
         assert ordinary.status_code == 200 and ordinary.json()["id"] == project["id"]
-        async with repository.session_factory() as session:
-            rows = (await session.scalars(select(HermesCommentJob))).all()
-            jobs = {row.message_id: (row.state, row.started_at, row.finished_at) for row in rows}
-        # Recovery runs once at startup and once more only after transient I/O.
+        pending, owners = await intake(repository.session_factory)
         assert recovery_passes == (2 if failure == "transient-io" else 1)
         if failure == "corrupt":
-            assert set(driver_errors) == {(DatabaseError, sqlite3.SQLITE_CORRUPT)}
-            assert (health.status_code, health.json(), [jobs[m][0] for m in messages]) == (
+            assert (health.status_code, health.json()) == (
                 503,
                 {"status": "degraded", "hermes_comment_dispatcher": "failed"},
-                ["running", "queued"],
             )
-            assert jobs[messages[1]] == ("queued", None, None)
+            assert pending == messages[1:] and owners == messages[:1]
             assert workers == messages[:1]
             assert driver_errors == [(DatabaseError, sqlite3.SQLITE_CORRUPT)]
         else:
             assert health.status_code == 200 and health.json() == {"status": "ok"}
-            assert [jobs[m][0] for m in messages] == ["failed", "unsupported"]
-            assert workers == messages
+            assert (pending, owners) == ([], []) and workers == messages
+            replies = [
+                (await client.get(base + f"/comment-pins/{mid}/thread")).json()["messages"][1:]
+                for mid in messages
+            ]
+            assert [reply["text"] for reply in replies[1]] == ["Which cube?"]
+            for mid in messages:
+                assert (await client.get(base + f"/comment-pins/{mid}/thread/scene-diff")).json()[
+                    "state"
+                ] == "none"
             if failure == "transient-io":
+                assert replies[0] == []
                 assert driver_errors == [(OperationalError, sqlite3.SQLITE_IOERR_READ)]
             elif failure == "constraint":
+                assert replies[0] == []
                 assert driver_errors == [(IntegrityError, sqlite3.SQLITE_CONSTRAINT_TRIGGER)]
             else:
+                assert [reply["text"] for reply in replies[0]] == ["I cannot publish changes."]
                 assert driver_errors == []
-                assert rejections == ["Invalid proposal operations or summary"]
+                assert rejections == ["Tool or arguments are not allowed in this turn"]
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(
@@ -581,8 +579,8 @@ async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling
         return result
 
     async def run_worker(bound):
-        await work.read_thread(bound)
-        return "unsupported"
+        await work.read_conversation(bound)
+        return "Which cube?"
 
     runtime = tmp_path / "runtime"
     runtime.mkdir()
@@ -619,8 +617,7 @@ async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling
         await asyncio.wait_for(idle.wait(), 2)
         path = base + f"/comment-pins/{response.json()['pin']['id']}/thread"
         assert len((await client.get(path)).json()["messages"]) == 2
-        async with work.sessions() as session:
-            assert (await session.scalar(select(HermesCommentJob))).state == "unsupported"
+        assert await intake(work.sessions) == ([], [])
         drained = attempts
         await asyncio.sleep(0.15)
         assert attempts == drained
@@ -630,85 +627,151 @@ async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling
             await task
 
 
-async def test_same_millisecond_owner_revisions_are_not_reusable(fixture, monkeypatch):
+async def test_same_millisecond_owner_revisions_cannot_revive_claimed_or_pending_input(
+    fixture, monkeypatch
+):
     client, base, change, work, _ = fixture
     monkeypatch.setattr(comment_message_mutations, "comment_time", lambda: 123)
-    item = (await change("POST", "/comment-pins/thread", note())).json()
-    pin = item["pin"]["id"]
-    path = f"/comment-pins/{pin}/thread/messages/{item['message']['id']}"
-    first = await change("PATCH", path, {"text": "Temporary"})
-    assert first.status_code == 200 and first.json()["message"]["edited_at"] == 123
-    async with work.sessions.begin() as session:
-        # Bind the job to this edit just for this unit fixture: actual admission is on submit only.
-        job = await session.scalar(select(HermesCommentJob))
-        job.message_version = 2
+    original = note()
+    item = (await change("POST", "/comment-pins/thread", original)).json()
     bound = await work.claim_next()
-    assert (await work.read_thread(bound))["message"]["version"] == 2
-    second = await change("PATCH", path, {"text": "Different in same millisecond"})
-    third = await change("PATCH", path, {"text": "Temporary"})
-    assert second.json()["message"]["edited_at"] == third.json()["message"]["edited_at"] == 123
-    assert third.json()["message"]["text"] == first.json()["message"]["text"]
-    with pytest.raises(JobStale, match="bound comment is no longer current"):
+    assert bound.message_version == 1
+    assert (await work.read_conversation(bound))["message"] == original["text"]
+    pin = item["pin"]["id"]
+    thread = f"/comment-pins/{pin}/thread"
+    path = thread + f"/messages/{item['message']['id']}"
+    first = await change("PATCH", path, {"text": "Temporary"})
+    second = await change("PATCH", path, {"text": original["text"]})
+    assert first.json()["message"]["edited_at"] == second.json()["message"]["edited_at"] == 123
+    with pytest.raises(TurnStale, match="message was changed or removed"):
         await work.read_scene(bound)
-    assert await work.finish(bound, "stale") == "stale"
-    thread = (await client.get(base + path.split("/messages/")[0])).json()
-    assert thread["pin"]["status"] == "not_in_progress" and len(thread["messages"]) == 1
+    assert await work.finish(bound, "This was computed before the edit") is None
+    item2 = (
+        await change("POST", thread, {"text": "Pending", "client_message_id": str(uuid4())})
+    ).json()
+    assert (await intake(work.sessions))[0] == [item2["message"]["id"]]
+    path2 = thread + f"/messages/{item2['message']['id']}"
+    assert (await change("PATCH", path2, {"text": "Edit pending input"})).status_code == 200
+    assert await work.claim_next() is None
+    saved = (await client.get(base + thread)).json()
+    assert saved["pin"]["status"] == "not_in_progress" and len(saved["messages"]) == 2
 
 
-async def test_published_draft_reconciles_exactly_without_a_write_retry(fixture, monkeypatch):
+async def test_thread_owners_serialize_recover_and_do_not_cross_scope(fixture):
+    client, base, change, work, _ = fixture
+    first = (await change("POST", "/comment-pins/thread", note())).json()
+    thread = f"/comment-pins/{first['pin']['id']}/thread"
+    follow = (
+        await change("POST", thread, {"text": "Follow-up", "client_message_id": str(uuid4())})
+    ).json()
+    other = (await change("POST", "/comment-pins/thread", {**note(), "text": "Unrelated"})).json()
+    a, b = await asyncio.gather(work.claim_next(), work.claim_next())
+    a, b = sorted((a, b), key=lambda bound: bound.pin_id != first["pin"]["id"])
+    assert (a.message_id, b.message_id) == (first["message"]["id"], other["message"]["id"])
+    assert await work.claim_next() is None
+    assert (await work.read_conversation(a))["prior_messages"] == []
+    for wrong in (
+        replace(a, project_id="foreign"),
+        replace(a, pin_id=b.pin_id),
+        replace(a, message_id=follow["message"]["id"]),
+    ):
+        with pytest.raises(TurnStale):
+            await work.read_scene(wrong)
+        assert await work.finish(wrong, "Cannot publish across scope") is None
+    # Simulate the singleton's next startup after both turn owners die. No reply
+    # is invented or replayed; the not-yet-consumed follow-up remains eligible.
+    await work.recover_interrupted()
+    assert (await intake(work.sessions)) == ([follow["message"]["id"]], [])
+    for interrupted in (a, b):
+        assert await work.finish(interrupted, "Late answer") is None
+    next_turn = await work.claim_next()
+    assert next_turn.message_id == follow["message"]["id"]
+    assert (await work.read_conversation(next_turn))["prior_messages"] == [
+        {"author_kind": "human", "text": first["message"]["text"]}
+    ]
+    result = await work.finish(next_turn, "Answer to follow-up")
+    assert await work.finish(next_turn, "Duplicate") is None
+    assert await work.claim_next() is None
+    saved = (await client.get(base + thread)).json()
+    assert [m["id"] for m in saved["messages"]] == [a.message_id, next_turn.message_id, result]
+
+
+async def test_restoring_a_pin_does_not_restore_retired_turn_ownership(fixture):
+    client, base, change, work, _ = fixture
+    first = (await change("POST", "/comment-pins/thread", note())).json()
+    pin = first["pin"]["id"]
+    path = f"/comment-pins/{pin}/thread"
+    bound = await work.claim_next()
+    follow = await change("POST", path, {"text": "Pending", "client_message_id": str(uuid4())})
+    assert follow.status_code == 201
+    assert await intake(work.sessions) == ([follow.json()["message"]["id"]], [bound.message_id])
+    for destination in ("anchor", "comment"):
+        body = {"destination": destination, "marker_id": pin, "client_conversion_id": str(uuid4())}
+        if destination == "anchor":
+            body["lift"] = 0.75
+        result = await change("POST", "/comment-pins/convert", body)
+        assert result.status_code == 200, result.text
+        with pytest.raises(TurnStale):
+            await work.read_conversation(bound)
+        assert await intake(work.sessions) == ([], [])
+    assert await work.finish(bound, "Late reply") is None
+    assert await work.claim_next() is None
+    assert (await client.get(base + path)).json()["messages"] == [
+        first["message"],
+        follow.json()["message"],
+    ]
+
+
+async def test_reply_does_not_replace_manual_proposal_or_touch_saved_scene(fixture, auth_app):
     client, base, change, work, _ = fixture
     placement = (await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})).json()
     item = (await change("POST", "/comment-pins/thread", note())).json()
     bound = await work.claim_next()
     assert bound.message_id == item["message"]["id"]
-    await work.read_thread(bound)
-    _, revision = await work.read_scene(bound)
-    finish = work.finish
-    competitor = {
-        "op": "update_model",
-        "object_id": placement["id"],
-        "changes": {"scale": [2, 2, 2]},
-    }
+    route = base + f"/comment-pins/{bound.pin_id}/thread"
+    legacy = auth_app.state.comment_scene_diffs
+    expected = await legacy.replace(
+        bound.project_id,
+        bound.pin_id,
+        ReplaceCommentSceneDiff(
+            revision=0,
+            operations=[
+                {"op": "update_model", "object_id": placement["id"], "changes": {"visible": False}}
+            ],
+        ),
+    )
+    scene_before = (await client.get(base + "/scene-objects")).json()
+    await work.finish(bound, "There is a manual draft, not applied.")
+    assert (await client.get(route + "/scene-diff")).json() == expected.model_dump(mode="json")
+    assert (await client.get(base + "/scene-objects")).json() == scene_before
+    reply = (await client.get(route)).json()["messages"][-1]
+    assert reply["author_kind"] == "local_agent" and not reply["is_solution"]
+    assert (await intake(work.sessions)) == ([], [])
 
-    async def intervening_draft(scope, outcome, **kwargs):
-        assert outcome == "saved"
-        async with work.sessions() as session:
-            assert (await session.get(HermesCommentJob, scope.id)).state == "published"
-        await work.proposals.replace(
-            scope.project_id,
-            scope.pin_id,
-            ReplaceCommentSceneDiff(revision=1, operations=[competitor]),
-        )
-        return await finish(scope, outcome, **kwargs)
 
-    monkeypatch.setattr(work, "finish", intervening_draft)
-    with pytest.raises(ToolRejected, match="readback"):
-        await work.publish(
-            bound,
-            revision,
-            {
-                "operations": [
-                    {
-                        "op": "update_model",
-                        "object_id": placement["id"],
-                        "changes": {"visible": False},
-                    }
-                ],
-                "summary": "Hide cube",
-            },
-        )
-    assert await finish(bound, "failed") is None
-    thread = base + f"/comment-pins/{bound.pin_id}/thread"
-    assert (await client.get(thread + "/scene-diff")).json() == {
-        "state": "draft",
-        "revision": 2,
-        "operations": [competitor],
-        "receipt": None,
-    }
-    assert (await client.get(base + "/scene-objects")).json() == [placement]
-    result = (await client.get(thread)).json()
-    assert result["pin"]["status"] == "not_in_progress"
-    assert result["messages"][-1]["author_kind"] == "local_agent"
-    assert not result["messages"][-1]["is_solution"]
+async def test_parked_operation_validator_rejects_foreign_and_unallowlisted_changes(fixture):
+    _, base, change, work, _ = fixture
+    placement = (await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})).json()
+    await change("POST", "/comment-pins/thread", note())
+    bound = await work.claim_next()
+    assert bound.project_id == base.rsplit("/", 1)[-1]
     async with work.sessions() as session:
-        assert (await session.get(HermesCommentJob, bound.id)).state == "ambiguous"
+        valid = {"op": "update_model", "object_id": placement["id"], "changes": {"visible": False}}
+        operations = ReplaceCommentSceneDiff(revision=0, operations=[valid]).operations
+        await work.validate_scene_operations(session, bound, operations)
+        for op, match in (
+            ({**valid, "object_id": str(uuid4())}, "existing placement"),
+            ({**valid, "changes": {"parent_id": None}}, "allowed transform/visibility"),
+            (
+                {
+                    "op": "create_model",
+                    "object_id": str(uuid4()),
+                    "data": {"name": "New", "primitive": {"type": "cube"}},
+                },
+                "Only model/light transforms",
+            ),
+        ):
+            with pytest.raises(ToolRejected, match=match):
+                await work.validate_scene_operations(
+                    session, bound, ReplaceCommentSceneDiff(revision=0, operations=[op]).operations
+                )

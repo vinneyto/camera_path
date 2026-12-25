@@ -9,12 +9,15 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", type=Path)
-    parser.add_argument("fixture", type=Path, help="JSON with read_thread and read_scene results")
+    parser.add_argument(
+        "fixture", type=Path, help="JSON with conversation input and read_scene data"
+    )
     parser.add_argument("--python", type=Path)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model", required=True)
@@ -40,7 +43,12 @@ def main():
         folder = Path(temporary)
         parent, child = socket.socketpair()
         read_fd, write_fd = os.pipe()
-        with parent, child, os.fdopen(read_fd, "rb"), os.fdopen(write_fd, "wb") as owner:
+        with (
+            parent,
+            child,
+            os.fdopen(read_fd, "rb"),
+            os.fdopen(write_fd, "wb") as owner,
+        ):
             parent.settimeout(45)
             with subprocess.Popen(
                 [
@@ -75,22 +83,32 @@ def main():
                 child.close()
                 try:
                     with parent.makefile("rwb") as stream:
+                        frame = {"conversation": fixture["conversation"]}
+                        stream.write((json.dumps(frame) + "\n").encode())
+                        stream.flush()
+                        final = None
                         for line in stream:
                             frame = json.loads(line)
                             print(json.dumps(frame), flush=True)
                             if "done" in frame:
+                                final = frame["done"]
                                 break
                             name = frame.get("tool")
-                            if name in {"read_thread", "read_scene"} and frame.get("args") == {}:
-                                reply = {"ok": True, "result": fixture[name]}
+                            if name == "read_scene" and frame.get("args") == {}:
+                                reply = {
+                                    "ok": True,
+                                    "result": fixture[name],
+                                    "graph_receipt": uuid4().hex,
+                                }
                             else:
                                 reply = {
                                     "ok": False,
-                                    "error": "Manual debug mode does not write proposals",
+                                    "error": "This debug tool or arguments are not allowed",
                                 }
                             stream.write((json.dumps(reply) + "\n").encode())
                             stream.flush()
-                    return worker.wait(timeout=5)
+                    status = worker.wait(timeout=5)
+                    return status or (0 if isinstance(final, str) and final else 1)
                 finally:
                     owner.close()  # The guardian stops and reaps its own group.
 

@@ -14,7 +14,6 @@ from camera_path.persistence import comment_annotations as _comment_annotations 
 from camera_path.persistence import comment_files as _comment_files  # noqa: F401
 from camera_path.persistence import comment_scene_diff as _comment_scene_diff  # noqa: F401
 from camera_path.persistence import comment_threads as _comment_threads  # noqa: F401
-from camera_path.persistence import hermes_comment_jobs as _hermes_comment_jobs  # noqa: F401
 from camera_path.persistence import inference_attempt as _inference_attempt  # noqa: F401
 from camera_path.persistence import inference_upload as _inference_upload  # noqa: F401
 from camera_path.persistence import marker_conversions as _marker_conversions  # noqa: F401

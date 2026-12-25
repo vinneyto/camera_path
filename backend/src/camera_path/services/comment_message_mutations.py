@@ -82,6 +82,7 @@ class CommentMessageMutations:
                 message.text = text
                 message.edited_at = comment_time()
                 message.version += 1
+                message.hermes_pending = False
                 if message.id == pin.id:
                     events.append(CommentEvent.comment("updated", project_id, pin.id))
                 events.append(CommentEvent.message("updated", project_id, pin.id, message.id))
@@ -157,6 +158,7 @@ class CommentMessageMutations:
                     session, staged, project_id, pin.id, message.id
                 )
                 message.version += 1
+                message.hermes_pending = False
                 result = await self._submission(session, pin, message, owner)
                 event = CommentEvent.message("updated", project_id, pin.id, message.id)
             self.events.publish_committed(event)
@@ -177,6 +179,7 @@ class CommentMessageMutations:
                 raise KeyError(message_id)
             await self._revoke(session, attachment)
             message.version += 1
+            message.hermes_pending = False
             event = CommentEvent.message("updated", project_id, pin.id, message.id)
         self.events.publish_committed(event)
         return revision

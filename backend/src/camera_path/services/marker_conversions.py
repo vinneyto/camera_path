@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import Anchor
@@ -204,6 +204,15 @@ class MarkerConversions:
         # inactive thread, including the cascade on true deletion.
         await session.flush()
         pin.suspended_by_anchor_id = marker_id
+        # Restoring the same pin later cannot revive work for its prior lifetime.
+        pin.hermes_turn_message_id = None
+        await session.execute(
+            update(CommentMessageRecord)
+            .where(
+                CommentMessageRecord.pin_id == pin.id, CommentMessageRecord.hermes_pending.is_(True)
+            )
+            .values(hermes_pending=False)
+        )
 
     async def _collapse_anchor(
         self,

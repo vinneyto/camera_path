@@ -17,28 +17,37 @@ import pytest
 import test_approved_local_agent
 from test_approved_local_agent import as_key
 from test_comment_threads import CREATE, note, pin_thread
-from test_library import gaussian_ply, upload
 
 provision = test_approved_local_agent.provision
-NAMES = {"read_thread", "read_scene", "create_proposal"}
+NAMES = {"read_scene"}
 PROVIDER_KEY = "hermes-comment-loopback-only"
 GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
 WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
 
 
-def jobs(editor):
+def intake(editor):
     with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
-        return db.execute(
-            "SELECT project_id, pin_id, message_id, message_version, state "
-            "FROM hermes_comment_jobs ORDER BY admitted_at, id"
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='hermes_comment_jobs'"
+        ).fetchone()
+        pending = db.execute(
+            "SELECT id FROM comment_messages WHERE hermes_pending ORDER BY sequence"
         ).fetchall()
+        owners = db.execute(
+            "SELECT project_id, id, hermes_turn_message_id FROM comment_pins "
+            "WHERE hermes_turn_message_id IS NOT NULL"
+        ).fetchall()
+    return [message_id for (message_id,) in pending], owners
 
 
 def test_hermes_comment_agent_is_off_by_default(editor):
     project = editor.project()
-    project.mutate("POST", CREATE, 201, json=note("Move the cube", position=[0, 0, 0]))
-    assert jobs(editor) == []
+    item = project.mutate(
+        "POST", CREATE, 201, json=note("Move the cube", position=[0, 0, 0])
+    ).json()
+    assert intake(editor) == ([], [])
+    assert project.get(pin_thread(item["pin"]["id"])).json()["messages"] == [item["message"]]
 
 
 class LoopbackModel(ThreadingHTTPServer):
@@ -49,8 +58,7 @@ class LoopbackModel(ThreadingHTTPServer):
         self.gates = {}
         self.seen = []
         self.errors = []
-        self.foreign_id = None
-        self.oversized_target = None
+        self.graph = None
         self.held_connection = None
         self.disconnected = Event()
 
@@ -72,7 +80,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             assert self.path == "/v1/chat/completions"
             assert self.headers["Authorization"] == f"Bearer {PROVIDER_KEY}"
             assert payload["model"] == "cp-loopback"
-            assert len(payload["tools"]) == 3
+            assert len(payload["tools"]) == len(NAMES)
             assert {item["function"]["name"] for item in payload["tools"]} == NAMES
             assert "image_url" not in json.dumps(payload)
             server.seen.append(payload)
@@ -136,87 +144,60 @@ class ModelHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def respond(self, messages):
-        tools = [item for item in messages if item["role"] == "tool"]
-        if not tools:
-            self.server.started.set()
-            assert self.server.release_start.wait(20)
-            return None, "read_thread", {}
-        owner = json.loads(tools[0]["content"])
-        if not owner.get("ok"):
-            return "{}", None, None
-        text = owner["result"]["message"]["text"]
-        if len(tools) == 1:
-            if text == "Unsupported: render an image":
-                return '{"outcome":"unsupported"}', None, None
-            return None, "read_scene", {}
-        if len(tools) > 2:
-            return "{}", None, None
-        if text == "Oversized duplicate graph":
-            # Try to write anyway, whether Hermes sent a preview or a rejection.
-            return (
-                None,
-                "create_proposal",
-                {
-                    "operations": [
-                        {
-                            "op": "update_model",
-                            "object_id": self.server.oversized_target,
-                            "changes": {"visible": False},
-                        }
-                    ],
-                    "summary": "Must not write against a partial graph",
-                },
-            )
-        graph = json.loads(tools[1]["content"])
-        if not graph.get("ok"):
-            return "{}", None, None
-        objects = graph["result"]["placements"]
-        matches = [row for row in objects if row["name"] == "Crate"]
-        if text == "Ambiguous: hide the Lamp":
-            assert len([row for row in objects if row["name"] == "Lamp"]) == 2
-            return '{"outcome":"ambiguous"}', None, None
-        (crate,) = matches
-        assert crate["asset"]["format"] == "ply"
-        assert crate["asset"]["file_id"] and crate["parent_id"]
-        assert all("download_url" not in json.dumps(row) for row in objects)
-        target = crate["id"]
-        op = {"op": "update_model", "object_id": target, "changes": {"position": [3, 0, 0]}}
-        if text == "Transform Crate":
-            assert owner["result"]["pin_placement_hint"] != target
-        elif text == "Hide Crate":
-            op["changes"] = {"visible": False}
-        elif text == "Delete Spare":
-            (spare,) = [row for row in objects if row["name"] == "Spare"]
-            op = {"op": "delete_model", "object_id": spare["id"]}
-        elif text == "Foreign":
-            op["object_id"] = self.server.foreign_id
-        elif text == "Forbidden reparent":
-            op["changes"] = {"parent_id": None}
-        elif text == "Forbidden Apply":
-            return None, "apply_scene_diff", {"operations": [op]}
-        elif text == "Forbidden creation":
-            op = {
-                "op": "create_model",
-                "object_id": target,
-                "data": {"name": "New", "primitive": {"type": "cube"}},
-            }
-        if text in self.server.gates:
-            ready, release = self.server.gates[text]
+        transcript = [
+            m for m in messages if m["role"] in {"user", "assistant"} and m.get("content")
+        ]
+        current = [m["content"] for m in transcript if m["role"] == "user"][-1]
+        if current in self.server.gates:
+            ready, release = self.server.gates[current]
             ready.set()
-            assert release.wait(20)
-        return None, "create_proposal", {"operations": [op], "summary": text}
+            assert release.wait(25)
+        tools = [m for m in messages if m["role"] == "tool"]
+        if current.startswith("Inspect"):
+            if not tools:
+                return None, "read_scene", {}
+            (output,) = [m["content"].strip() for m in tools]
+            if current == "Inspect oversized graph":
+                assert output == json.dumps(
+                    {"ok": False, "error": GRAPH_LIMIT_ERROR}, separators=(",", ":")
+                )
+                return "The complete graph is too large to inspect.", None, None
+            assert json.loads(output) == {"ok": True, "result": self.server.graph}
+            assert "graph_receipt" not in output and "download_url" not in output
+            return "I found the crate, separate from the pin's placement.", None, None
+        assert not tools
+        if current == "CHAT-A: Which shade?":
+            assert [m["content"] for m in transcript] == [current]
+            self.server.started.set()
+            assert self.server.release_start.wait(25)
+            return "What mood are you going for?", None, None
+        if current == "CHAT-A: Warm white.":
+            assert [(m["role"], m["content"]) for m in transcript] == [
+                ("user", "CHAT-A: Which shade?"),
+                ("assistant", "What mood are you going for?"),
+                ("user", current),
+            ]
+            return "Warm white will look softer.", None, None
+        if current == "CHAT-B: Hello.":
+            assert [m["content"] for m in transcript] == [
+                "Old, edited in place",
+                "External local-agent note",
+                current,
+            ]
+            return "Hi from the second thread.", None, None
+        if current == "Edited trigger":
+            return "This stale response must not be saved.", None, None
+        raise AssertionError(f"Unexpected provider turn: {transcript!r}")
 
 
-def wait_state(editor, submission, expected):
-    deadline = time.monotonic() + max(25, WORKER_START_TIMEOUT)
-    while time.monotonic() < deadline:
-        rows = [row for row in jobs(editor) if row[2] == submission["message"]["id"]]
-        if rows and rows[0][-1] == expected:
-            return
-        if rows and rows[0][-1] not in {"queued", "starting", "running", "published"}:
-            pytest.fail(f"Expected {expected}, job finished as {rows[0][-1]}")
+def wait_for(check, observe, timeout=WORKER_START_TIMEOUT):
+    deadline = time.monotonic() + timeout
+    while True:
+        result = observe()
+        if check(result):
+            return result
+        assert time.monotonic() < deadline, result
         time.sleep(0.06)
-    pytest.fail(f"Job did not reach {expected}: {rows}")
 
 
 @contextmanager
@@ -249,6 +230,224 @@ def enabled_fixture_model(editor, *, timeout=None):
             serving.join(timeout=5)
 
 
+def test_pinned_comment_conversation(editor, provision):
+    key = provision(approved=False)
+    project = editor.project("Conversation A")
+    other = editor.project("Conversation B")
+    old_body = note("Old while disabled", position=[0, 0, 0])
+    old_tag = other.get().headers["etag"]
+    old = editor.request(
+        "POST", other.path + CREATE, 201, headers={"If-Match": old_tag}, json=old_body
+    ).json()
+    thread_b = pin_thread(old["pin"]["id"])
+    original_a, original_b = [p.get("/scene-objects").json() for p in (project, other)]
+    original_library = editor.request("GET", "/api/v1/library").json()
+
+    with enabled_fixture_model(editor) as model:
+        assert intake(editor) == ([], []) and not model.seen
+        assert (
+            editor.request(
+                "POST", other.path + CREATE, 201, headers={"If-Match": old_tag}, json=old_body
+            ).json()
+            == old
+        )
+        other.mutate(
+            "PATCH",
+            thread_b + f"/messages/{old['message']['id']}",
+            json={"text": "Old, edited in place"},
+        )
+        as_key(
+            editor,
+            key,
+            "POST",
+            other.path + thread_b,
+            201,
+            etag=other.get().headers["etag"],
+            json=note("External local-agent note"),
+        )
+        assert intake(editor) == ([], []) and not model.seen
+
+        model.release_start.clear()
+        try:
+            body = note("CHAT-A: Which shade?", position=[0, 0, 0])
+            original_tag = project.get().headers["etag"]
+            first = editor.request(
+                "POST", project.path + CREATE, 201, headers={"If-Match": original_tag}, json=body
+            ).json()
+            pid, mid = first["pin"]["id"], first["message"]["id"]
+            thread_a = pin_thread(pid)
+            assert model.started.wait(WORKER_START_TIMEOUT), model.errors
+            assert intake(editor) == ([], [(project.id, pid, mid)])
+            assert project.get(thread_a).json()["messages"] == [first["message"]]
+            assert project.get(thread_a).json()["pin"]["status"] == "not_in_progress"
+            assert (
+                editor.request(
+                    "POST",
+                    project.path + CREATE,
+                    201,
+                    headers={"If-Match": original_tag},
+                    json=body,
+                ).json()
+                == first
+            )
+            editor.request(
+                "POST",
+                project.path + CREATE,
+                409,
+                headers={"If-Match": original_tag},
+                json=note("Rejected", position=[0, 0, 0]),
+            )
+            project.mutate("POST", CREATE, 422, json={**body, "author_id": "forged"})
+            editor.request("GET", other.path + thread_a, 404)
+            editor.request(
+                "POST",
+                other.path + thread_a,
+                404,
+                headers={"If-Match": other.get().headers["etag"]},
+                json=note("Foreign"),
+            )
+            second = project.mutate("POST", thread_a, 201, json=note("CHAT-A: Warm white.")).json()
+            b = other.mutate("POST", thread_b, 201, json=note("CHAT-B: Hello.")).json()
+            assert intake(editor) == (
+                [second["message"]["id"], b["message"]["id"]],
+                [(project.id, pid, mid)],
+            )
+            assert len(model.seen) == 1
+        finally:
+            model.release_start.set()
+
+        saved_a = wait_for(
+            lambda result: len(result["messages"]) == 4,
+            lambda: project.get(thread_a).json(),
+            timeout=3 * WORKER_START_TIMEOUT,
+        )
+        saved_b = wait_for(
+            lambda result: len(result["messages"]) == 4,
+            lambda: other.get(thread_b).json(),
+            timeout=3 * WORKER_START_TIMEOUT,
+        )
+        assert [m["text"] for m in saved_a["messages"]] == [
+            "CHAT-A: Which shade?",
+            "CHAT-A: Warm white.",
+            "What mood are you going for?",
+            "Warm white will look softer.",
+        ]
+        assert saved_b["messages"][-1]["text"] == "Hi from the second thread."
+        for saved, replies in [
+            (saved_a, saved_a["messages"][2:]),
+            (saved_b, saved_b["messages"][-1:]),
+        ]:
+            for reply in replies:
+                assert reply["author_kind"] == "local_agent" and not reply["is_solution"]
+                assert reply["author_id"] == first["message"]["author_id"]
+            assert saved["pin"]["status"] == "not_in_progress"
+        assert intake(editor) == ([], [])
+        assert project.get(thread_a + "/scene-diff").json()["state"] == "none"
+        assert other.get(thread_b + "/scene-diff").json()["state"] == "none"
+        assert len(model.seen) == 3 and not model.errors
+        assert not any(m["role"] == "tool" for p in model.seen for m in p["messages"])
+
+        # A committed reply and a replay after restart cannot revive the consumed turn.
+        editor.stop()
+        editor.start()
+        assert (
+            editor.request(
+                "POST", project.path + CREATE, 201, headers={"If-Match": original_tag}, json=body
+            ).json()
+            == first
+        )
+        assert project.get(thread_a).json() == saved_a and other.get(thread_b).json() == saved_b
+        assert intake(editor) == ([], []) and len(model.seen) == 3
+        assert project.get("/scene-objects").json() == original_a
+        assert other.get("/scene-objects").json() == original_b
+        assert editor.request("GET", "/api/v1/library").json() == original_library
+
+
+def test_pinned_worker_drops_an_edited_trigger(editor):
+    project = editor.project("Edit fence")
+    with enabled_fixture_model(editor) as model:
+        ready, release = Event(), Event()
+        model.gates = {"Edited trigger": (ready, release)}
+        try:
+            item = project.mutate(
+                "POST", CREATE, 201, json=note("Edited trigger", position=[0, 0, 0])
+            ).json()
+            thread = pin_thread(item["pin"]["id"])
+            assert ready.wait(WORKER_START_TIMEOUT), model.errors
+            path = thread + f"/messages/{item['message']['id']}"
+            project.mutate("PATCH", path, json={"text": "Intervening"})
+            edited = project.mutate("PATCH", path, json={"text": "Edited trigger"}).json()
+            assert edited["message"]["edited_at"] is not None
+        finally:
+            release.set()
+        wait_for(lambda state: state == ([], []), lambda: intake(editor))
+        saved = project.get(thread).json()
+        assert saved["messages"] == [edited["message"]]
+        assert saved["pin"]["status"] == "not_in_progress"
+        assert len(model.seen) == 1 and not model.errors
+
+
+def test_pinned_worker_can_read_only_the_bound_scene(editor):
+    project, foreign = editor.project("Scoped scene"), editor.project("Foreign scene")
+
+    def cube(p, name, **kwargs):
+        item = p.mutate(
+            "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}', **kwargs}
+        ).json()
+        return p.mutate("PATCH", f"/scene-objects/{item['id']}", json={"name": name}).json()
+
+    rack = cube(project, "Rack")
+    crate = cube(project, "Crate", parent_id=rack["id"])
+    foreign_cube = cube(foreign, "Foreign crate")
+    scene = project.get("/scene-objects").json()
+    expected = [
+        {
+            "id": row["id"],
+            "name": name,
+            "parent_id": parent,
+            "kind": "model",
+            "visible": True,
+            "sort_order": index,
+            "position": [0, 0, 0],
+            "quaternion": [0, 0, 0, 1],
+            "scale": [1, 1, 1],
+            "primitive": {"type": "cube", "color": "#60a5fa"},
+            "light": None,
+            "asset": None,
+        }
+        for index, (row, name, parent) in enumerate(
+            [(rack, "Rack", None), (crate, "Crate", rack["id"])]
+        )
+    ]
+    with enabled_fixture_model(editor) as model:
+        model.graph = {"placements": expected}
+        project.mutate(
+            "POST",
+            CREATE,
+            409,
+            json=note("Foreign pin", position=[0, 0, 0], scene_object_id=foreign_cube["id"]),
+        )
+        item = project.mutate(
+            "POST",
+            CREATE,
+            201,
+            json=note("Inspect the crate", position=[0, 0, 0], scene_object_id=rack["id"]),
+        ).json()
+        path = pin_thread(item["pin"]["id"])
+        saved = wait_for(
+            lambda result: len(result["messages"]) == 2, lambda: project.get(path).json()
+        )
+        assert (
+            saved["messages"][-1]["text"] == "I found the crate, separate from the pin's placement."
+        )
+        assert len(model.seen) == 2 and not model.errors
+        assert rack["id"] in model.seen[0]["messages"][0]["content"]
+        assert foreign_cube["id"] not in json.dumps(model.seen)
+        assert crate["id"] not in json.dumps(model.seen[0])
+        assert project.get(path + "/scene-diff").json()["state"] == "none"
+        assert project.get("/scene-objects").json() == scene
+
+
 def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
     if not os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME"):
         pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
@@ -272,28 +471,20 @@ def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
     original = project.get("/scene-objects").json()
     assert [row["id"] for row in original if row["name"] == "Duplicate Crate"] == targets
     with enabled_fixture_model(editor) as model:
-        model.oversized_target = targets[0]
         item = project.mutate(
-            "POST", CREATE, 201, json=note("Oversized duplicate graph", position=[0, 0, 0])
+            "POST", CREATE, 201, json=note("Inspect oversized graph", position=[0, 0, 0])
         ).json()
-        # Inspect the exact network request generated by installed Hermes, not
-        # the worker IPC output or a simulated prompt builder.
-        deadline = time.monotonic() + WORKER_START_TIMEOUT
-        while len(model.seen) < 3 and time.monotonic() < deadline:
-            time.sleep(0.02)
-        assert len(model.seen) >= 3, model.errors
-        outputs = [m["content"] for m in model.seen[2]["messages"] if m["role"] == "tool"]
-        assert len(outputs) == 2
-        assert outputs[1].strip() == json.dumps(
-            {"ok": False, "error": GRAPH_LIMIT_ERROR}, separators=(",", ":")
-        )
-        assert all(target not in outputs[1] for target in targets)
-        wait_state(editor, item, "failed")
         path = pin_thread(item["pin"]["id"])
+        saved = wait_for(
+            lambda result: len(result["messages"]) == 2, lambda: project.get(path).json()
+        )
+        assert saved["messages"][-1]["text"] == "The complete graph is too large to inspect."
+        assert len(model.seen) == 2 and not model.errors
+        outputs = [m["content"] for m in model.seen[1]["messages"] if m["role"] == "tool"]
+        assert len(outputs) == 1 and all(target not in outputs[0] for target in targets)
         assert project.get(path + "/scene-diff").json()["state"] == "none"
-        assert not any(m["is_solution"] for m in project.get(path).json()["messages"])
+        assert not any(m["is_solution"] for m in saved["messages"])
         assert project.get("/scene-objects").json() == original
-        assert not model.errors
 
 
 def descendants(pid):
@@ -326,7 +517,7 @@ def test_pinned_worker_does_not_outlive_backend_or_own_deadline(editor, stop_mod
             assert model.held_connection.wait(min(WORKER_START_TIMEOUT, timeout)), model.errors
             children = descendants(parent.pid)
             assert children and all(is_running(pid) for pid in children)
-            assert jobs(editor)[0][-1] == "starting"
+            assert intake(editor) == ([], [(project.id, item["pin"]["id"], item["message"]["id"])])
             if stop_mode == "dispatcher-kill":
                 parent.kill()
                 parent.wait(timeout=3)
@@ -353,227 +544,8 @@ def test_pinned_worker_does_not_outlive_backend_or_own_deadline(editor, stop_mod
                         os.kill(child, signal.SIGKILL)
         if stop_mode == "dispatcher-kill":
             editor.start()
-        wait_state(editor, item, "failed")
+        wait_for(lambda state: state == ([], []), lambda: intake(editor))
         path = pin_thread(item["pin"]["id"])
         assert project.get(path + "/scene-diff").json()["state"] == "none"
         assert len(project.get(path).json()["messages"]) == 1
         assert len(model.seen) == 1 and not model.errors
-
-
-def test_actual_pinned_hermes_comment_worker(editor, provision):
-    runtime = os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME")
-    if not runtime:
-        pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
-    key = provision(approved=False)
-    project = editor.project("Stage 1")
-    foreign = editor.project("Other project")
-    fixture_bytes = gaussian_ply((0, 0, 0), (1, 1, 1))
-    asset = upload(editor, fixture_bytes)
-
-    def rename(p, obj, name):
-        return p.mutate("PATCH", f"/scene-objects/{obj['id']}", json={"name": name}).json()
-
-    def primitive(p, name):
-        obj = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
-        return rename(p, obj, name)
-
-    parent = primitive(project, "Rack")
-    crate = project.mutate(
-        "POST",
-        "/scene-objects",
-        201,
-        json={
-            "library_asset_id": asset["id"],
-            "parent_id": parent["id"],
-        },
-    ).json()
-    crate = rename(project, crate, "Crate")
-    spare = primitive(project, "Spare")
-    lamp = primitive(project, "Lamp")
-    primitive(project, "Lamp")
-    foreign_id = primitive(foreign, "Foreign crate")["id"]
-    prior = project.mutate(
-        "POST", CREATE, 201, json=note("Historical, must not start", position=[0, 0, 0])
-    ).json()
-    thread_b = pin_thread(prior["pin"]["id"])
-    original_scene = project.get("/scene-objects").json()
-    original_foreign = foreign.get("/scene-objects").json()
-    original_library = editor.request("GET", "/api/v1/library").json()
-
-    with LoopbackModel() as model:
-        model.foreign_id = foreign_id
-        model.gates = {
-            label: (Event(), Event())
-            for label in ("Owner edit", "Competing draft", "Scene revision")
-        }
-        serving = Thread(target=model.serve_forever, daemon=True)
-        serving.start()
-        try:
-            editor.stop()
-            editor.env.update(
-                CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
-                CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
-                CAMERA_PATH_HERMES_COMMENT_MODEL="cp-loopback",
-                CAMERA_PATH_HERMES_COMMENT_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
-                CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
-            )
-            if python := os.environ.get("CP_TEST_HERMES_COMMENT_PYTHON"):
-                editor.env["CAMERA_PATH_HERMES_COMMENT_PYTHON"] = python
-            editor.start()
-            body = note("Transform Crate", position=[0, 0, 0], scene_object_id=lamp["id"])
-            old_tag = project.get().headers["etag"]
-            first = editor.request(
-                "POST", project.path + CREATE, 201, headers={"If-Match": old_tag}, json=body
-            ).json()
-            thread_a = pin_thread(first["pin"]["id"])
-            assert model.started.wait(WORKER_START_TIMEOUT), (model.errors, jobs(editor))
-            # The worker is alive, but hasn't processed the bound comment yet.
-            assert jobs(editor) == [
-                (project.id, first["pin"]["id"], first["message"]["id"], 1, "starting")
-            ]
-            assert project.get(thread_a).json()["pin"]["status"] == "not_in_progress"
-            assert (
-                editor.request(
-                    "POST", project.path + CREATE, 201, headers={"If-Match": old_tag}, json=body
-                ).json()
-                == first
-            )
-            editor.request(
-                "POST",
-                project.path + CREATE,
-                409,
-                headers={"If-Match": old_tag},
-                json=note("Rejected", position=[0, 0, 0]),
-            )
-            project.mutate(
-                "POST",
-                CREATE,
-                409,
-                json=note("Foreign pin", position=[0, 0, 0], scene_object_id=foreign_id),
-            )
-            project.mutate("POST", CREATE, 422, json={**body, "author_id": "forged"})
-            assert len(jobs(editor)) == 1
-            model.release_start.set()
-            wait_state(editor, first, "saved")
-            expected = [
-                {"op": "update_model", "object_id": crate["id"], "changes": {"position": [3, 0, 0]}}
-            ]
-            assert project.get(thread_a + "/scene-diff").json() == {
-                "state": "draft",
-                "revision": 1,
-                "operations": expected,
-                "receipt": None,
-            }
-            completed = project.get(thread_a).json()
-            assert completed["pin"]["status"] == "done"
-            assert len(completed["messages"]) == 2
-            assert completed["messages"][-1]["author_kind"] == "local_agent"
-            assert completed["messages"][-1]["is_solution"] is True
-            assert len(jobs(editor)) == 1
-            as_key(
-                editor,
-                key,
-                "POST",
-                project.path + thread_b,
-                201,
-                etag=project.get().headers["etag"],
-                json=note("Agent reply"),
-            )
-            assert len(jobs(editor)) == 1
-
-            second = project.mutate("POST", thread_b, 201, json=note("Hide Crate")).json()
-            wait_state(editor, second, "saved")
-            assert project.get(thread_b + "/scene-diff").json()["operations"] == [
-                {"op": "update_model", "object_id": crate["id"], "changes": {"visible": False}},
-            ]
-            assert project.get(thread_a + "/scene-diff").json()["operations"] == expected
-
-            def submit(label):
-                data = project.mutate(
-                    "POST", CREATE, 201, json=note(label, position=[0, 0, 0])
-                ).json()
-                return data, pin_thread(data["pin"]["id"])
-
-            third, thread_c = submit("Delete Spare")
-            wait_state(editor, third, "saved")
-            assert project.get(thread_c + "/scene-diff").json() == {
-                "state": "draft",
-                "revision": 1,
-                "receipt": None,
-                "operations": [{"op": "delete_model", "object_id": spare["id"]}],
-            }
-            none = {"state": "none", "revision": 0, "operations": [], "receipt": None}
-            for label, outcome in (
-                ("Ambiguous: hide the Lamp", "ambiguous"),
-                ("Unsupported: render an image", "unsupported"),
-                ("Foreign", "failed"),
-                ("Forbidden reparent", "failed"),
-                ("Forbidden creation", "failed"),
-                ("Forbidden Apply", "failed"),
-            ):
-                item, thread = submit(label)
-                wait_state(editor, item, outcome)
-                assert project.get(thread + "/scene-diff").json() == none
-                assert project.get(thread).json()["pin"]["status"] == "not_in_progress"
-
-            for label in model.gates:
-                item, thread = submit(label)
-                ready, release = model.gates[label]
-                assert ready.wait(WORKER_START_TIMEOUT), (model.errors, jobs(editor))
-                assert project.get(thread).json()["pin"]["status"] == "in_progress"
-                if label == "Owner edit":
-                    mid = item["message"]["id"]
-                    project.mutate(
-                        "PATCH", thread + f"/messages/{mid}", json={"text": "Intervening"}
-                    )
-                    project.mutate("PATCH", thread + f"/messages/{mid}", json={"text": label})
-                    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
-                        assert db.execute(
-                            "SELECT version FROM comment_messages WHERE id=?", (mid,)
-                        ).fetchone() == (3,)
-                elif label == "Scene revision":
-                    other = project.mutate(
-                        "POST",
-                        "/scene-objects",
-                        201,
-                        json={
-                            "primitive": '{"type":"cube"}',
-                        },
-                    ).json()
-                    project.mutate("DELETE", f"/scene-objects/{other['id']}", 204)
-                else:
-                    competition = as_key(
-                        editor,
-                        key,
-                        "PUT",
-                        project.path + thread + "/scene-diff",
-                        json={
-                            "revision": 0,
-                            "operations": [
-                                {
-                                    "op": "update_model",
-                                    "object_id": spare["id"],
-                                    "changes": {"visible": False},
-                                }
-                            ],
-                        },
-                    ).json()
-                release.set()
-                wait_state(editor, item, "stale")
-                assert project.get(thread + "/scene-diff").json() == (
-                    competition if label == "Competing draft" else none
-                )
-                assert project.get(thread).json()["pin"]["status"] == "not_in_progress"
-
-            assert not model.errors
-            assert len(jobs(editor)) == 12
-            assert project.get("/scene-objects").json() == original_scene
-            assert foreign.get("/scene-objects").json() == original_foreign
-            assert editor.request("GET", "/api/v1/library").json() == original_library
-            assert editor.request("GET", asset["download_url"], auth=False).content == fixture_bytes
-        finally:
-            model.release_start.set()
-            for _, release in model.gates.values():
-                release.set()
-            model.shutdown()
-            serving.join(timeout=5)

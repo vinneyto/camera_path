@@ -1,17 +1,14 @@
-"""Server-owned scope, graph reads and proposal publication for one Hermes job."""
+"""Server-owned conversation turns and the scoped, read-only Hermes scene adapter."""
 
 import json
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
-from typing import Annotated
 
-from pydantic import Field, StringConstraints, ValidationError
-from sqlalchemy import select, text, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
-from camera_path.persistence.enums import CommentThreadStatus as Status
-from camera_path.persistence.hermes_comment_jobs import HermesCommentJob as Job
 from camera_path.persistence.records import (
     CommentPinRecord as Pin,
 )
@@ -27,74 +24,46 @@ from camera_path.persistence.records import (
 from camera_path.persistence.records import (
     SceneObjectRecord as Placement,
 )
-from camera_path.repositories.exceptions import ReferenceConflictError, RevisionConflictError
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
-from camera_path.services.comment_pins import append_reply, comment_time
-from camera_path.services.comment_scene_diffs import (
-    CommentSceneDiff,
-    CommentSceneDiffs,
-    ReplaceCommentSceneDiff,
-    present,
-)
+from camera_path.services.comment_pins import CommentText, append_reply
 from camera_path.services.io import finish_on_cancel
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
     SceneDiffDeleteLight,
     SceneDiffDeleteModel,
-    SceneDiffObject,
     SceneDiffUpdateLight,
     SceneDiffUpdateModel,
     require_unreferenced_placement,
 )
 
-ACTIVE = ("starting", "running", "published")
-NOTES = {
-    "unsupported": "No proposal was saved: this request is outside the graph-only agent's scope.",
-    "ambiguous": "The comment agent could not confirm a proposal. No changes were applied.",
-    "failed": "The comment agent stopped without saving a proposal. No changes were applied.",
-    "stale": "No proposal was saved: the scene, thread or proposal changed during processing.",
-}
+REPLY_TEXT = TypeAdapter(CommentText)
+HISTORY_LIMIT = 12
 
 
 class ToolRejected(Exception):
     """Safe, content-free reason returned over the private protocol."""
 
 
-class JobStale(ToolRejected):
+class TurnStale(ToolRejected):
     pass
 
 
-class ProposalArgs(SceneDiffObject):
-    operations: list[dict] = Field(min_length=1, max_length=64)
-    summary: Annotated[
-        str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)
-    ]
-
-
 @dataclass(frozen=True)
-class BoundJob:
-    id: str
+class BoundTurn:
     project_id: str
     pin_id: str
     message_id: str
     message_version: int
     author_id: str
 
-    @classmethod
-    def from_record(cls, job: Job):
-        return cls(
-            job.id, job.project_id, job.pin_id, job.message_id, job.message_version, job.author_id
-        )
-
 
 class HermesCommentWork:
-    def __init__(self, proposals: CommentSceneDiffs, events: CommentEventHub):
-        self.proposals = proposals
-        self.sessions = proposals.sessions
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], events: CommentEventHub):
+        self.sessions = sessions
         self.events = events
 
     @asynccontextmanager
-    async def _commit(self, events=(), *, confirm=None):
+    async def _commit(self, events):
         async with AsyncExitStack() as transaction:
             session = await transaction.enter_async_context(self.sessions.begin())
             yield session
@@ -102,128 +71,118 @@ class HermesCommentWork:
 
             async def settle():
                 await transaction.aclose()
-                if confirm is not None:
-                    await confirm()
                 self.events.publish_committed(*events)
 
             await finish_on_cancel(settle())
 
-    async def claim_next(self) -> BoundJob | None:
+    async def claim_next(self) -> BoundTurn | None:
         async with self.sessions.begin() as session:
-            candidate = (
-                select(Job.id)
-                .where(Job.state == "queued")
-                .order_by(Job.admitted_at, Job.id)
-                .limit(1)
-            ).scalar_subquery()
-            row = await session.scalar(
-                update(Job)
-                .where(Job.id == candidate, Job.state == "queued")
-                .values(state="starting")
-                .returning(Job)
-            )
-            return BoundJob.from_record(row) if row is not None else None
+            # This dispatcher runs on local SQLite only. Take the writer lock
+            # before reading so there is no read->write upgrade or duplicate owner.
+            await session.execute(text("BEGIN IMMEDIATE"))
+            row = (
+                await session.execute(
+                    select(Pin, Message)
+                    .join(Message, Message.pin_id == Pin.id)
+                    .where(
+                        Message.hermes_pending.is_(True),
+                        Message.author_kind.is_(None),
+                        Message.author_id.is_not(None),
+                        Message.is_solution.is_(False),
+                        Pin.hermes_turn_message_id.is_(None),
+                        Pin.suspended_by_anchor_id.is_(None),
+                    )
+                    .order_by(Message.sequence)
+                    .limit(1)
+                )
+            ).one_or_none()
+            if row is None:
+                return None
+            pin, message = row
+            message.hermes_pending = False
+            pin.hermes_turn_message_id = message.id
+            return BoundTurn(pin.project_id, pin.id, message.id, message.version, message.author_id)
 
     async def recover_interrupted(self) -> None:
-        # Called with the single dispatcher lock, before claiming any queued job.
-        async with self.sessions() as session:
-            interrupted = [
-                BoundJob.from_record(row)
-                for row in await session.scalars(select(Job).where(Job.state.in_(ACTIVE)))
-            ]
-        for bound in interrupted:
-            await self.finish(bound, "failed")
-
-    @staticmethod
-    async def _job(session: AsyncSession, bound: BoundJob) -> Job | None:
-        job = await session.get(Job, bound.id)
-        if job is not None and BoundJob.from_record(job) == bound:
-            return job
-        return None
-
-    @staticmethod
-    async def _message(session: AsyncSession, bound: BoundJob) -> Message | None:
-        # A newer human submission supersedes an older request on the same thread.
-        # Agent replies and historical unknown authors cannot supersede it.
-        row = await session.scalar(
-            select(Message)
-            .where(
-                Message.pin_id == bound.pin_id,
-                Message.author_kind.is_(None),
-                Message.author_id.is_not(None),
-                Message.is_solution.is_(False),
+        # Only the singleton dispatcher may do this. A claimed input is already
+        # consumed: never repeat an interrupted provider turn or an ambiguous write.
+        async with self.sessions.begin() as session:
+            await session.execute(
+                update(Pin)
+                .where(Pin.hermes_turn_message_id.is_not(None))
+                .values(hermes_turn_message_id=None)
             )
-            .order_by(Message.sequence.desc())
-            .limit(1)
-        )
-        if row is not None and (row.id, row.version, row.author_id) == (
-            bound.message_id,
-            bound.message_version,
-            bound.author_id,
-        ):
-            return row
-        return None
 
-    async def _scope(self, session, bound, states):
-        job = await self._job(session, bound)
+    @staticmethod
+    async def _leased_pin(session: AsyncSession, bound: BoundTurn) -> Pin | None:
         pin = await session.get(Pin, bound.pin_id)
         if (
-            job is None
-            or job.state not in states
-            or pin is None
-            or pin.project_id != bound.project_id
-            or pin.suspended_by_anchor_id is not None
-            or (
-                job.state in {"running", "published"}
-                and (pin.hermes_job_id != bound.id or pin.status != Status.IN_PROGRESS)
-            )
+            pin is not None
+            and pin.project_id == bound.project_id
+            and pin.hermes_turn_message_id == bound.message_id
         ):
-            raise JobStale("The bound job or thread is no longer active")
-        message = await self._message(session, bound)
-        if message is None:
-            raise JobStale("The bound comment is no longer current")
-        return job, pin, message
+            return pin
+        return None
 
-    async def read_thread(self, bound: BoundJob) -> dict:
-        events = []
-        async with self._commit(events) as session:
-            current = await lock_project_revision(session, bound.project_id)
-            job, pin, owner = await self._scope(session, bound, ("starting", "running"))
+    async def require_current_turn(
+        self, session: AsyncSession, bound: BoundTurn
+    ) -> tuple[Pin, Message]:
+        """Check tool/reply authority in the same snapshot or writer transaction."""
+        pin = await self._leased_pin(session, bound)
+        if pin is None or pin.suspended_by_anchor_id is not None:
+            raise TurnStale("The bound thread or turn is no longer active")
+        owner = await session.scalar(
+            select(Message).where(
+                Message.id == bound.message_id,
+                Message.pin_id == pin.id,
+                Message.author_id == bound.author_id,
+                Message.author_kind.is_(None),
+                Message.is_solution.is_(False),
+                Message.version == bound.message_version,
+            )
+        )
+        if owner is None:
+            raise TurnStale("The triggering message was changed or removed")
+        return pin, owner
+
+    async def read_conversation(self, bound: BoundTurn) -> dict:
+        async with self.sessions() as session:
+            # SQLite does not automatically start a snapshot on SELECT.
+            await session.execute(text("BEGIN"))
+            pin, owner = await self.require_current_turn(session, bound)
+            order = func.coalesce(Message.display_sequence, Message.sequence)
             history = (
                 await session.scalars(
                     select(Message)
-                    .where(Message.pin_id == pin.id, Message.sequence <= owner.sequence)
-                    .order_by(Message.sequence.desc())
-                    .limit(13)
+                    .where(
+                        Message.pin_id == pin.id,
+                        or_(
+                            Message.sequence < owner.sequence,
+                            Message.hermes_reply_to_sequence < owner.sequence,
+                        ),
+                    )
+                    .order_by(order.desc(), Message.sequence.desc())
+                    .limit(HISTORY_LIMIT)
                 )
             ).all()
-            assert current is not None  # The scoped pin has a project FK.
-            if job.state == "starting":
-                if pin.status != Status.NOT_IN_PROGRESS or pin.hermes_job_id is not None:
-                    raise JobStale("The thread is already being handled")
-                await advance_project_revision(session, bound.project_id, current)
-                job.state, job.started_at = "running", comment_time()
-                pin.status, pin.hermes_job_id = Status.IN_PROGRESS, bound.id
-                events.append(CommentEvent.comment("updated", bound.project_id, bound.pin_id))
-            result = {
-                "message": {"id": owner.id, "version": owner.version, "text": owner.text},
+            return {
+                "message": owner.text,
                 "prior_messages": [
                     {
                         "text": item.text,
                         "author_kind": item.author_kind
                         or ("human" if item.author_id else "unknown"),
                     }
-                    for item in reversed(history[1:])
+                    for item in reversed(history)
                 ],
                 "pin_placement_hint": pin.scene_object_id,
             }
-        return result
 
-    async def read_scene(self, bound: BoundJob) -> tuple[dict, int]:
+    async def read_scene(self, bound: BoundTurn) -> tuple[dict, int]:
         async with self.sessions() as session:
             # SQLite does not automatically start a snapshot on SELECT.
             await session.execute(text("BEGIN"))
-            await self._scope(session, bound, ("running",))
+            await self.require_current_turn(session, bound)
             revision = await session.scalar(
                 select(ProjectRecord.revision).where(ProjectRecord.id == bound.project_id)
             )
@@ -289,16 +248,17 @@ class HermesCommentWork:
         assert revision is not None
         return {"placements": graph}, revision
 
-    async def _validate_operations(self, session, bound, data):
+    async def validate_scene_operations(self, session, bound: BoundTurn, operations):
         # Use the same typed payload as a manual proposal, with a much narrower
         # allowlist. Validate live placement relationships without running writes.
+        await self.require_current_turn(session, bound)
         placements = {
             row.id: row
             for row in await session.scalars(
                 select(Placement).where(Placement.project_id == bound.project_id)
             )
         }
-        for op in data.operations:
+        for op in operations:
             if not isinstance(
                 op,
                 (
@@ -333,92 +293,29 @@ class HermesCommentWork:
                         "Changes are outside the allowed transform/visibility fields"
                     )
 
-    async def publish(self, bound: BoundJob, revision: int, arguments: dict) -> dict:
+    async def finish(self, bound: BoundTurn, reply: str | None) -> str | None:
+        # Final text is untrusted worker output, not proof of any tool action.
         try:
-            args = ProposalArgs.model_validate(arguments)
-            data = ReplaceCommentSceneDiff(revision=0, operations=args.operations)
-        except ValidationError as error:
-            raise ToolRejected("Invalid proposal operations or summary") from error
-
-        async def confirm():
-            state = await self.finish(bound, "saved", expected=expected, summary=args.summary)
-            if state != "saved":
-                raise ToolRejected("Exact post-commit proposal readback could not be confirmed")
-
-        async with self._commit(confirm=confirm) as session:
-            current = await lock_project_revision(session, bound.project_id)
-            job, _, _ = await self._scope(session, bound, ("running",))
-            if current != revision:
-                raise JobStale("The scene revision changed after read_scene")
-            try:
-                await self._validate_operations(session, bound, data)
-                expected = await self.proposals.replace_locked(session, bound.pin_id, data)
-            except RevisionConflictError as error:
-                raise JobStale("The thread already has a proposal") from error
-            except ReferenceConflictError as error:
-                raise ToolRejected("The placement cannot be changed by this proposal") from error
-            # Durable marker in the SAME transaction as the proposed draft. Death
-            # after this point can never requeue or repeat the write.
-            job.state = "published"
-
-        return expected.model_dump(mode="json")
-
-    async def finish(
-        self,
-        bound: BoundJob,
-        result: str,
-        *,
-        expected: CommentSceneDiff | None = None,
-        summary: str = "",
-    ) -> str | None:
+            reply = REPLY_TEXT.validate_python(reply) if isinstance(reply, str) else None
+        except ValidationError:
+            reply = None
         events = []
         async with self._commit(events) as session:
             current = await lock_project_revision(session, bound.project_id)
-            job = await self._job(session, bound)
-            if current is None or job is None or job.state not in ACTIVE:
+            pin = await self._leased_pin(session, bound)
+            if current is None or pin is None:
                 return None
-            pin = await session.get(Pin, bound.pin_id)
-            owns_progress = (
-                pin is not None
-                and pin.project_id == bound.project_id
-                and pin.hermes_job_id == bound.id
+            owner = None
+            if reply is not None:
+                with suppress(TurnStale):
+                    _, owner = await self.require_current_turn(session, bound)
+            pin.hermes_turn_message_id = None
+            if owner is None or reply is None:
+                return None
+            await advance_project_revision(session, bound.project_id, current)
+            message = append_reply(
+                session, pin.id, reply, author_id=bound.author_id, author_kind="local_agent"
             )
-            active_pin = owns_progress and pin.suspended_by_anchor_id is None
-            owner = await self._message(session, bound) if active_pin else None
-            if job.state == "published":
-                result = "ambiguous"
-                if owner is not None and expected is not None and pin.status == Status.IN_PROGRESS:
-                    # Independent DB transaction, exact draft, while holding the same
-                    # writer lock that manual replacement and Apply take.
-                    draft, _ = await self.proposals._read(session, bound.project_id, bound.pin_id)
-                    if present(draft) == expected:
-                        result = "saved"
-            elif owner is None and owns_progress:
-                result = "stale"
-            job.state, job.finished_at = result, comment_time()
-            if owns_progress:
-                pin.hermes_job_id = None
-                if pin.status == Status.IN_PROGRESS:
-                    await advance_project_revision(session, bound.project_id, current)
-                    pin.status = Status.DONE if result == "saved" else Status.NOT_IN_PROGRESS
-                    if active_pin:
-                        events.append(
-                            CommentEvent.comment("updated", bound.project_id, bound.pin_id)
-                        )
-                    if owner is not None:
-                        reply = append_reply(
-                            session,
-                            bound.pin_id,
-                            f"Saved an unapplied proposal for review. {summary}"
-                            if result == "saved"
-                            else NOTES[result],
-                            author_id=bound.author_id,
-                            author_kind="local_agent",
-                            is_solution=result == "saved",
-                        )
-                        events.append(
-                            CommentEvent.message(
-                                "created", bound.project_id, bound.pin_id, reply.id
-                            )
-                        )
-        return result
+            message.hermes_reply_to_sequence = owner.sequence
+            events.append(CommentEvent.message("created", bound.project_id, pin.id, message.id))
+            return message.id

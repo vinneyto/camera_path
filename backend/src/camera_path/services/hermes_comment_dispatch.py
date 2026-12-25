@@ -19,16 +19,16 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 
 from camera_path.config import Settings
 from camera_path.services.hermes_comment_work import (
-    BoundJob,
+    BoundTurn,
     HermesCommentWork,
-    JobStale,
     ToolRejected,
+    TurnStale,
 )
 from camera_path.services.io import finish_on_cancel
 
 logger = logging.getLogger(__name__)
 MAX_REQUEST = 128 * 1024
-MAX_RESPONSE = 8 * 1024 * 1024
+MAX_CONTEXT_BYTES = 192 * 1024
 # Below the pinned Hermes minimum per-result budget (8,000 characters),
 # including JSON framing. The worker still verifies the actual provider payload.
 MAX_GRAPH_BYTES = 8_000
@@ -38,7 +38,7 @@ RETRY_INITIAL_SECONDS = 0.05
 RETRY_MAX_SECONDS = 1.0
 MAX_DRAIN_RESTARTS = 4
 SQLITE_CONTENTION = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
-SQLITE_JOB_ERRORS = {
+SQLITE_TURN_ERRORS = {
     sqlite3.SQLITE_CONSTRAINT,
     sqlite3.SQLITE_MISMATCH,
     sqlite3.SQLITE_RANGE,
@@ -57,8 +57,9 @@ def _sqlite_code(error: Exception) -> int:
     return getattr(original, "sqlite_errorcode", 0) & 0xFF
 
 
-def _response_bytes(response: dict) -> bytes:
-    return (json.dumps(response, allow_nan=False, separators=(",", ":")) + "\n").encode()
+def _response_bytes(response: dict, *, ensure_ascii: bool = True) -> bytes:
+    wire = json.dumps(response, ensure_ascii=ensure_ascii, allow_nan=False, separators=(",", ":"))
+    return (wire + "\n").encode()
 
 
 class HermesCommentDispatcher:
@@ -121,7 +122,7 @@ class HermesCommentDispatcher:
         descriptor = os.open(self.lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             # This feature has one dispatcher per local SQLite file, also across
-            # overlapping server restarts. Only this holder can reconcile jobs.
+            # overlapping server restarts. Only this holder can reconcile turns.
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             await self.verify_runtime()
             self.health = "starting"
@@ -211,8 +212,7 @@ class HermesCommentDispatcher:
     async def run(self) -> None:
         while True:
             try:
-                # Recovery never repeats a write: close interrupted jobs (including
-                # ambiguous publications) before admitting more from the queue.
+                # Release interrupted turn owners; never mark consumed input pending.
                 await self._retry_contention(self.work.recover_interrupted)
                 await self._drain()
             except Exception as error:
@@ -250,38 +250,46 @@ class HermesCommentDispatcher:
                 await self.wake.wait()
                 continue
             try:
-                outcome = await self.run_worker(bound)
+                reply = await self.run_worker(bound)
             except asyncio.CancelledError:
-                # Do not back off during shutdown. Leave an interrupted job for
+                # Do not back off during shutdown. Leave an interrupted turn for
                 # startup reconciliation if the single finishing attempt is busy.
                 try:
-                    await finish_on_cancel(self.work.finish(bound, "failed"))
+                    await finish_on_cancel(self.work.finish(bound, None))
                 except (DBAPIError, sqlite3.Error) as error:
                     logger.warning(
-                        "Hermes comment shutdown left job %s for recovery (SQLite primary code %d)",
-                        bound.id,
+                        "Hermes comment shutdown left turn %s (SQLite primary code %d)",
+                        bound.message_id,
                         _sqlite_code(error),
                     )
                 raise
             except Exception as error:
                 code = _sqlite_code(error)
-                # Never replay a worker/tool call. Contention closes this job;
+                # Never replay a worker/tool call. Contention closes this turn;
                 # storage failures (including non-OperationalError corruption)
-                # go to the drain supervisor, not to the next queued job.
+                # go to the drain supervisor, not to the next pending input.
                 if code not in SQLITE_CONTENTION:
-                    if code not in SQLITE_JOB_ERRORS and (
+                    if code not in SQLITE_TURN_ERRORS and (
                         code or isinstance(error, OperationalError)
                     ):
                         raise
                     logger.warning(
-                        "Hermes comment worker %s stopped (%s)", bound.id, type(error).__name__
+                        "Hermes comment worker %s stopped (%s)",
+                        bound.message_id,
+                        type(error).__name__,
                     )
-                outcome = "failed"
-            await self._retry_contention(self.work.finish, bound, outcome)
+                reply = None
+            try:
+                await self._retry_contention(self.work.finish, bound, reply)
+            except (DBAPIError, sqlite3.Error) as error:
+                if _sqlite_code(error) not in SQLITE_TURN_ERRORS:
+                    raise
+                # A rejected reply transaction must not stop later conversation turns.
+                await self._retry_contention(self.work.finish, bound, None)
             self.health = "ok"
             self._drain_restarts = 0
 
-    async def run_worker(self, bound: BoundJob) -> str:
+    async def run_worker(self, bound: BoundTurn) -> str | None:
         with TemporaryDirectory(prefix="cp-comment-") as temporary:
             folder = Path(temporary)
             parent, child = socket.socketpair()
@@ -331,8 +339,8 @@ class HermesCommentDispatcher:
                     await finish_on_cancel(start())
                     child.close()
                     reader, writer = await asyncio.open_connection(sock=parent, limit=MAX_REQUEST)
-                    outcome = await self.serve(bound, reader, writer)
-                    return outcome if await process.wait() == 0 else "failed"
+                    reply = await self.serve(bound, reader, writer)
+                    return reply if await process.wait() == 0 else None
             finally:
                 os.close(lifetime_write)
                 os.close(lifetime_read)
@@ -354,12 +362,19 @@ class HermesCommentDispatcher:
                 process.kill()
             await process.wait()
 
-    async def serve(self, bound, reader, writer) -> str:
-        revision = None
-        graph_receipt = None
-        outcome = None
-        attempted = False
-        thread_read = False
+    async def serve(self, bound, reader, writer) -> str | None:
+        # Conversation context is delivered by the backend, not requested as a
+        # model tool: ordinary chat takes no tool calls at all.
+        try:
+            context = await self.work.read_conversation(bound)
+        except TurnStale:
+            writer.close()
+            return None
+        encoded = _response_bytes({"conversation": context}, ensure_ascii=False)
+        if len(encoded) > MAX_CONTEXT_BYTES:
+            raise ToolRejected("The thread context exceeds the private transport limit")
+        writer.write(encoded)
+        await writer.drain()
         for _ in range(MAX_CALLS):
             line = await reader.readline()
             if not line or len(line) > MAX_REQUEST:
@@ -368,62 +383,24 @@ class HermesCommentDispatcher:
             if not isinstance(frame, dict):
                 break
             if set(frame) == {"done"}:
-                if outcome is not None:
-                    return outcome
-                if thread_read and frame["done"] in ("ambiguous", "unsupported"):
-                    return frame["done"]
+                return frame["done"] if isinstance(frame["done"], str) else None
+            if set(frame) != {"tool", "args"} or not isinstance(frame["args"], dict):
                 break
-            fields = {"tool", "args"}
-            if frame.get("tool") == "create_proposal" and "graph_receipt" in frame:
-                fields.add("graph_receipt")
-            if set(frame) != fields or not isinstance(frame["args"], dict):
-                break
-            tool, args = frame["tool"], frame["args"]
             try:
-                if tool == "read_thread" and not args and not attempted:
-                    result = await self.work.read_thread(bound)
-                    thread_read = True
-                elif tool == "read_scene" and not args and thread_read and not attempted:
-                    # A second read retires any before it, even if it is rejected.
-                    revision, graph_receipt = None, None
-                    result, candidate_revision = await self.work.read_scene(bound)
-                    receipt = uuid4().hex
-                    encoded = _response_bytes(
-                        {"ok": True, "result": result, "graph_receipt": receipt}
-                    )
-                    if len(encoded) > MAX_GRAPH_BYTES:
-                        raise ToolRejected(GRAPH_LIMIT_ERROR)
-                    revision, graph_receipt = candidate_revision, receipt
-                    writer.write(encoded)
-                    await writer.drain()
-                    continue
-                elif tool == "create_proposal" and not attempted:
-                    attempted = True
-                    if (
-                        revision is None
-                        or graph_receipt is None
-                        or frame.get("graph_receipt") != graph_receipt
-                    ):
-                        raise ToolRejected(
-                            "Publication requires the complete graph in the model request"
-                        )
-                    result = await self.work.publish(bound, revision, args)
-                    outcome = "saved"
-                else:
-                    raise ToolRejected("Tool or arguments are not allowed in this job state")
-                response = {"ok": True, "result": result}
-            except JobStale as error:
-                attempted, outcome = True, "stale"
-                response = {"ok": False, "error": str(error)}
-            except ToolRejected as error:
-                if attempted and outcome is None:
-                    outcome = "failed"
-                response = {"ok": False, "error": str(error)}
-            encoded = _response_bytes(response)
-            if len(encoded) > MAX_RESPONSE:
-                raise ToolRejected(
-                    "The graph exceeds the worker transport limit; no partial graph was sent"
+                if frame["tool"] != "read_scene" or frame["args"]:
+                    raise ToolRejected("Tool or arguments are not allowed in this turn")
+                result, _revision = await self.work.read_scene(bound)
+                # Slice B may bind this receipt to the exact snapshot and validated
+                # provider exchange. Slice A has no publication tool or write path.
+                encoded = _response_bytes(
+                    {"ok": True, "result": result, "graph_receipt": uuid4().hex}
                 )
+                if len(encoded) > MAX_GRAPH_BYTES:
+                    raise ToolRejected(GRAPH_LIMIT_ERROR)
+            except ToolRejected as error:
+                encoded = _response_bytes({"ok": False, "error": str(error)})
             writer.write(encoded)
             await writer.drain()
-        return outcome or "failed"
+        # Close now so a worker awaiting its response does not use up the deadline.
+        writer.close()
+        return None
