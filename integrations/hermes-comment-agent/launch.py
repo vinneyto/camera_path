@@ -128,11 +128,13 @@ def main():
             raise ValueError("Worker state must be fresh and job-local")
         path.mkdir(mode=0o700)
     (home / "config.yaml").write_text(
-        'model:\n  supports_vision: false\ntools:\n  tool_search:\n    enabled: "off"\n',
+        'model:\n  supports_vision: false\ntools:\n  tool_search:\n    enabled: "off"\n'
+        "compression:\n  enabled: false\nauxiliary:\n  title_generation:\n    enabled: false\n",
         encoding="utf-8",
     )
     profile = json.loads((integration / "profile.json").read_text())
     sys.path.insert(0, str(runtime))
+    os.environ["HERMES_SINGLE_QUERY_SESSION"] = "1"
     os.set_inheritable(fd, False)
     with socket.socket(fileno=fd) as peer, peer.makefile("rwb") as ipc:
         contain(

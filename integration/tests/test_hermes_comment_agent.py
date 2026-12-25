@@ -51,9 +51,15 @@ class ModelHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         server = self.server
         try:
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.path == "/api/show":
+                # The pinned custom provider probes Ollama capabilities at its
+                # own endpoint. Only the model name may be sent on that probe.
+                assert payload == {"name": "cp-loopback"}
+                self.send_error(404)
+                return
             assert self.path == "/v1/chat/completions"
             assert self.headers["Authorization"] == f"Bearer {PROVIDER_KEY}"
-            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert payload["model"] == "cp-loopback"
             assert len(payload["tools"]) == 3
             assert {item["function"]["name"] for item in payload["tools"]} == NAMES
