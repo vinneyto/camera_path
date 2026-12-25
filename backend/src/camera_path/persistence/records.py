@@ -361,6 +361,8 @@ class CommentPinRecord(ProjectChildRecord, Base):
     __tablename__ = "comment_pins"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Only the job that acquired workflow progress may finish it.
+    hermes_job_id: Mapped[str | None] = mapped_column(Text)
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )

@@ -16,6 +16,8 @@ class CommentMessageRecord(Base):
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[int | None] = mapped_column(BigInteger)
     edited_at: Mapped[int | None] = mapped_column(BigInteger)
+    # Unlike edited_at, this does not collide for edits in the same millisecond.
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     is_solution: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     author_kind: Mapped[str | None] = mapped_column(Text)
     scene_view: Mapped[dict[str, Any] | None] = mapped_column(JSON(none_as_null=True))

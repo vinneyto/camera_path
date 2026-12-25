@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from contextlib import AsyncExitStack
 from typing import Annotated, Literal
 from uuid import UUID
@@ -17,6 +18,7 @@ from camera_path.persistence.comment_threads import CommentMessageRecord as Mess
 from camera_path.persistence.comment_threads import CommentProjectLinkRecord
 from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
 from camera_path.persistence.enums import CommentThreadStatus
+from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import ProjectRecord
 from camera_path.repositories import ProjectNotFoundError, ProjectRepository
@@ -217,10 +219,12 @@ class CommentThreads:
         repository: ProjectRepository,
         annotations: CommentAnnotations,
         events: CommentEventHub | None = None,
+        on_hermes_job_committed: Callable[[], None] | None = None,
     ):
         self.sessions = repository.session_factory
         self.annotations = annotations
         self.events = events or CommentEventHub()
+        self.on_hermes_job_committed = on_hermes_job_committed
 
     @property
     def files(self) -> CommentFiles:
@@ -315,6 +319,7 @@ class CommentThreads:
                 )
                 events.append(CommentEvent.message("created", project_id, pin.id, message.id))
             pin.status = data.status
+            pin.hermes_job_id = None  # Explicit workflow changes supersede automatic progress.
             text = (await initial_message(session, pin.id)).text
         if events:
             self.events.publish_committed(*events)
@@ -420,6 +425,7 @@ class CommentThreads:
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         events = []
+        admit = self.on_hermes_job_committed if isinstance(actor, EditorPrincipal) else None
         async with self.sessions.begin() as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
             # cannot both write. Only a new submission advances the revision.
@@ -522,6 +528,21 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
+            if admit is not None:
+                session.add(
+                    HermesCommentJob(
+                        id=message.id,
+                        project_id=project_id,
+                        pin_id=pin.id,
+                        message_id=message.id,
+                        message_version=1,
+                        author_id=actor.user_id,
+                        state="queued",
+                        admitted_at=comment_time(),
+                    )
+                )
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
+        if admit is not None:
+            admit()
         self.events.publish_committed(*events)
         return to_submission(pin, message, owner, text, files, link), revision

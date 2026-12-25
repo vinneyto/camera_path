@@ -1,0 +1,104 @@
+"""Run the same contained Hermes worker against a local, read-only JSON fixture."""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runtime", type=Path)
+    parser.add_argument(
+        "fixture", type=Path, help="JSON with read_thread and read_scene results"
+    )
+    parser.add_argument("--python", type=Path)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--model", required=True)
+    args = parser.parse_args()
+    runtime = args.runtime.resolve(strict=True)
+    integration = Path(__file__).resolve().parent
+    interpreter = (args.python or runtime / ".venv/bin/python").absolute()
+    fixture = json.loads(args.fixture.read_text())
+    key = os.environ["CP_COMMENT_DEBUG_PROVIDER_KEY"]
+    url = urlsplit(args.base_url)
+    if (
+        not url.hostname
+        or url.username is not None
+        or url.query
+        or url.fragment
+        or not (
+            url.scheme == "https"
+            or (
+                url.scheme == "http"
+                and url.hostname in {"localhost", "127.0.0.1", "::1"}
+            )
+        )
+    ):
+        parser.error("Use a configured HTTPS model endpoint or loopback HTTP")
+    with TemporaryDirectory(prefix="cp-comment-debug-") as temporary:
+        folder = Path(temporary)
+        parent, child = socket.socketpair()
+        with parent, child:
+            parent.settimeout(45)
+            with subprocess.Popen(
+                [
+                    str(interpreter),
+                    "-IB",
+                    str(integration / "launch.py"),
+                    str(runtime),
+                    str(child.fileno()),
+                    "40",
+                ],
+                env={
+                    "PATH": os.defpath,
+                    "LANG": "C.UTF-8",
+                    "HOME": temporary,
+                    "TMPDIR": temporary,
+                    "HERMES_HOME": str(folder / "home"),
+                    "HERMES_INSTALL_STATE_DIR": str(folder / "install"),
+                    "HERMES_DISABLE_LAZY_INSTALLS": "1",
+                    "CP_COMMENT_MODEL": args.model,
+                    "CP_COMMENT_BASE_URL": args.base_url,
+                    "CP_COMMENT_PROVIDER_KEY": key,
+                    "CP_COMMENT_PROVIDER_PORT": str(
+                        url.port or (443 if url.scheme == "https" else 80)
+                    ),
+                },
+                cwd=folder,
+                pass_fds=(child.fileno(),),
+                stdin=subprocess.DEVNULL,
+            ) as worker:
+                child.close()
+                try:
+                    with parent.makefile("rwb") as stream:
+                        for line in stream:
+                            frame = json.loads(line)
+                            print(json.dumps(frame), flush=True)
+                            if "done" in frame:
+                                break
+                            name = frame.get("tool")
+                            if (
+                                name in {"read_thread", "read_scene"}
+                                and frame.get("args") == {}
+                            ):
+                                reply = {"ok": True, "result": fixture[name]}
+                            else:
+                                reply = {
+                                    "ok": False,
+                                    "error": "Manual debug mode does not write proposals",
+                                }
+                            stream.write((json.dumps(reply) + "\n").encode())
+                            stream.flush()
+                    return worker.wait(timeout=5)
+                finally:
+                    if worker.poll() is None:
+                        worker.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
