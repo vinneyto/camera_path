@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from camera_path.config import Settings
 from camera_path.services.hermes_comment_work import (
@@ -37,20 +37,24 @@ MAX_CALLS = 24
 RETRY_INITIAL_SECONDS = 0.05
 RETRY_MAX_SECONDS = 1.0
 MAX_DRAIN_RESTARTS = 4
+SQLITE_CONTENTION = {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+SQLITE_JOB_ERRORS = {
+    sqlite3.SQLITE_CONSTRAINT,
+    sqlite3.SQLITE_MISMATCH,
+    sqlite3.SQLITE_RANGE,
+    sqlite3.SQLITE_TOOBIG,
+}
 # A cold container overlay can take tens of seconds to attest the checkout.
 STARTUP_GIT_TIMEOUT = 60
 WORKER_EXIT_GRACE_SECONDS = 3
 
 
-def _sqlite_code(error: OperationalError) -> int:
+def _sqlite_code(error: Exception) -> int:
     # Extended result codes retain the primary result in the low byte.
-    if not isinstance(error.orig, sqlite3.Error):
+    original = error.orig if isinstance(error, DBAPIError) else error
+    if not isinstance(original, sqlite3.Error):
         return 0
-    return getattr(error.orig, "sqlite_errorcode", 0) & 0xFF
-
-
-def _sqlite_contention(error: OperationalError) -> bool:
-    return _sqlite_code(error) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+    return getattr(original, "sqlite_errorcode", 0) & 0xFF
 
 
 def _response_bytes(response: dict) -> bytes:
@@ -194,8 +198,8 @@ class HermesCommentDispatcher:
                 # Settle the storage operation before shutdown can release the
                 # singleton lock. The backoff itself remains cancellable.
                 return await finish_on_cancel(operation(*args))
-            except OperationalError as error:
-                if not _sqlite_contention(error):
+            except (DBAPIError, sqlite3.Error) as error:
+                if _sqlite_code(error) not in SQLITE_CONTENTION:
                     raise
                 if delay == RETRY_INITIAL_SECONDS:
                     logger.warning(
@@ -212,7 +216,7 @@ class HermesCommentDispatcher:
                 await self._retry_contention(self.work.recover_interrupted)
                 await self._drain()
             except Exception as error:
-                code = _sqlite_code(error) if isinstance(error, OperationalError) else 0
+                code = _sqlite_code(error)
                 if (
                     code not in {sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN}
                     or self._drain_restarts >= MAX_DRAIN_RESTARTS
@@ -252,23 +256,26 @@ class HermesCommentDispatcher:
                 # startup reconciliation if the single finishing attempt is busy.
                 try:
                     await finish_on_cancel(self.work.finish(bound, "failed"))
-                except OperationalError as error:
+                except (DBAPIError, sqlite3.Error) as error:
                     logger.warning(
                         "Hermes comment shutdown left job %s for recovery (SQLite primary code %d)",
                         bound.id,
                         _sqlite_code(error),
                     )
                 raise
-            except OperationalError as error:
-                # Never retry a proposal IPC write. For contention on that job
-                # close it using the ordinary backoff; I/O failures need recovery.
-                if not _sqlite_contention(error):
-                    raise
-                outcome = "failed"
             except Exception as error:
-                logger.warning(
-                    "Hermes comment worker %s stopped (%s)", bound.id, type(error).__name__
-                )
+                code = _sqlite_code(error)
+                # Never replay a worker/tool call. Contention closes this job;
+                # storage failures (including non-OperationalError corruption)
+                # go to the drain supervisor, not to the next queued job.
+                if code not in SQLITE_CONTENTION:
+                    if code not in SQLITE_JOB_ERRORS and (
+                        code or isinstance(error, OperationalError)
+                    ):
+                        raise
+                    logger.warning(
+                        "Hermes comment worker %s stopped (%s)", bound.id, type(error).__name__
+                    )
                 outcome = "failed"
             await self._retry_contention(self.work.finish, bound, outcome)
             self.health = "ok"

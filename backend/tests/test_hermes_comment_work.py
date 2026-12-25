@@ -1,4 +1,5 @@
 import asyncio
+import json
 import signal
 import sqlite3
 import sys
@@ -10,8 +11,8 @@ import aiosqlite
 import pytest
 import test_auth
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import event, select, text
+from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
 
 from camera_path.api import create_app
 from camera_path.config import Settings
@@ -305,7 +306,11 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
         if inject and operation.startswith("UPDATE hermes_comment_jobs SET " + target):
             attempts += 1
             if failure not in {"transient", "finish"} or attempts == 1:
-                error = sqlite3.OperationalError("fixture I/O failure")
+                error = (
+                    sqlite3.DatabaseError("database disk image is malformed")
+                    if failure == "fatal"
+                    else sqlite3.OperationalError("fixture I/O failure")
+                )
                 error.sqlite_errorcode = (
                     sqlite3.SQLITE_CORRUPT if failure == "fatal" else sqlite3.SQLITE_IOERR_WRITE
                 )
@@ -380,6 +385,179 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
         drained = claims
         await asyncio.sleep(0.15)
         assert drained == claims
+
+
+@pytest.mark.parametrize("failure", ["corrupt", "transient-io", "invalid-proposal", "constraint"])
+async def test_dispatcher_supervises_scene_tool_faults_without_job_replay(
+    auth_app, monkeypatch, tmp_path, caplog, failure
+):
+    settings = dispatcher_settings(
+        tmp_path,
+        jwt_secret=test_auth.SECRET,
+        auth_second_factor="off",
+        library_directory=tmp_path / "library",
+    )
+    repository = auth_app.state.project_repository
+    app = create_app(settings, repository)
+    first_claimed, queued, settled = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    workers, driver_errors, rejections = [], [], []
+    proposal_args = {}
+    cursor_execute = aiosqlite.Cursor.execute
+    claim_next = HermesCommentWork.claim_next
+    run = HermesCommentDispatcher.run
+
+    async def cursor_with_fault(cursor, sql, *args, **kwargs):
+        if "FROM scene_objects LEFT OUTER JOIN" in sql:
+            if failure == "corrupt":
+                error = sqlite3.DatabaseError("database disk image is malformed")
+                error.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
+                raise error
+            if failure == "transient-io" and not driver_errors:
+                error = sqlite3.OperationalError("disk I/O error")
+                error.sqlite_errorcode = sqlite3.SQLITE_IOERR_READ
+                raise error
+        return await cursor_execute(cursor, sql, *args, **kwargs)
+
+    def observe_driver_wrap(context):
+        error = context.sqlalchemy_exception
+        if error is not None and hasattr(error.orig, "sqlite_errorcode"):
+            driver_errors.append((type(error), error.orig.sqlite_errorcode))
+
+    async def observe_claim(work):
+        bound = await claim_next(work)
+        if bound is None and queued.is_set():
+            settled.set()  # Drain became idle after processing the admitted jobs.
+        return bound
+
+    async def observe_run(dispatcher):
+        await run(dispatcher)
+        settled.set()  # A fatal storage error stopped the drain.
+
+    async def verified_runtime(_):
+        pass
+
+    async def worker(dispatcher, bound):
+        workers.append(bound.message_id)
+        first_claimed.set()
+        await queued.wait()
+        # Replace only the external peer: exercise the real IPC router and SQL-backed tools.
+        reader = asyncio.StreamReader()
+
+        def send(frame):
+            reader.feed_data((json.dumps(frame) + "\n").encode())
+
+        class Peer:
+            def write(self, payload):
+                response = json.loads(payload)
+                if receipt := response.get("graph_receipt"):
+                    if failure in {"invalid-proposal", "constraint"} and len(workers) == 1:
+                        send(
+                            {
+                                "tool": "create_proposal",
+                                "args": proposal_args,
+                                "graph_receipt": receipt,
+                            }
+                        )
+                        reader.feed_eof()
+                    else:
+                        send({"done": "unsupported"})
+                        reader.feed_eof()
+                elif not response["ok"]:
+                    rejections.append(response["error"])
+
+            async def drain(self):
+                pass
+
+        send({"tool": "read_thread", "args": {}})
+        send({"tool": "read_scene", "args": {}})
+        return await dispatcher.serve(bound, reader, Peer())
+
+    monkeypatch.setattr(aiosqlite.Cursor, "execute", cursor_with_fault)
+    monkeypatch.setattr(HermesCommentWork, "claim_next", observe_claim)
+    monkeypatch.setattr(HermesCommentDispatcher, "run", observe_run)
+    monkeypatch.setattr(HermesCommentDispatcher, "verify_runtime", verified_runtime)
+    monkeypatch.setattr(HermesCommentDispatcher, "run_worker", worker)
+    event.listen(repository.engine.sync_engine, "handle_error", observe_driver_wrap)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        client.headers["Authorization"] = f"Bearer {await test_auth.sign_in(client)}"
+        project = (await client.post("/api/v1/projects", json={"name": "Dispatcher"})).json()
+        base = f"/api/v1/projects/{project['id']}"
+        if failure == "constraint":
+            placement = await client.post(
+                base + "/scene-objects",
+                headers={"If-Match": (await client.get(base)).headers["etag"]},
+                json={"primitive": '{"type":"cube"}'},
+            )
+            assert placement.status_code == 201
+            proposal_args = {
+                "operations": [
+                    {
+                        "op": "update_model",
+                        "object_id": placement.json()["id"],
+                        "changes": {"visible": False},
+                    }
+                ],
+                "summary": "Hide cube",
+            }
+            async with repository.session_factory.begin() as session:
+                await session.execute(
+                    text("""CREATE TRIGGER reject_draft
+                    BEFORE INSERT ON comment_scene_diffs
+                    BEGIN SELECT RAISE(ABORT, 'fixture constraint'); END""")
+                )
+        messages = []
+        for index in range(2):
+            response = await client.post(
+                base + "/comment-pins/thread",
+                headers={"If-Match": (await client.get(base)).headers["etag"]},
+                json=note(),
+            )
+            assert response.status_code == 201
+            messages.append(response.json()["message"]["id"])
+            if index == 0:
+                await asyncio.wait_for(first_claimed.wait(), 2)
+        queued.set()
+        await asyncio.wait_for(settled.wait(), 4)
+        health = await client.get("/health")
+        ordinary = await client.get(base)
+        assert ordinary.status_code == 200 and ordinary.json()["id"] == project["id"]
+        async with repository.session_factory() as session:
+            rows = (await session.scalars(select(HermesCommentJob))).all()
+            jobs = {row.message_id: (row.state, row.started_at, row.finished_at) for row in rows}
+        reactivations = [
+            record.getMessage()
+            for record in caplog.records
+            if record.name == hermes_comment_dispatch.__name__
+            and record.getMessage().startswith("Hermes comment dispatcher reactivating")
+        ]
+        if failure == "corrupt":
+            assert set(driver_errors) == {(DatabaseError, sqlite3.SQLITE_CORRUPT)}
+            assert (health.status_code, health.json(), [jobs[m][0] for m in messages]) == (
+                503,
+                {"status": "degraded", "hermes_comment_dispatcher": "failed"},
+                ["running", "queued"],
+            )
+            assert jobs[messages[1]] == ("queued", None, None)
+            assert workers == messages[:1]
+            assert driver_errors == [(DatabaseError, sqlite3.SQLITE_CORRUPT)]
+            assert not reactivations
+        else:
+            assert health.status_code == 200 and health.json() == {"status": "ok"}
+            assert [jobs[m][0] for m in messages] == ["failed", "unsupported"]
+            assert workers == messages
+            if failure == "transient-io":
+                assert driver_errors == [(OperationalError, sqlite3.SQLITE_IOERR_READ)]
+                assert len(reactivations) == 1
+            elif failure == "constraint":
+                assert driver_errors == [(IntegrityError, sqlite3.SQLITE_CONSTRAINT_TRIGGER)]
+                assert not reactivations
+            else:
+                assert driver_errors == []
+                assert rejections == ["Invalid proposal operations or summary"]
+                assert not reactivations
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(
