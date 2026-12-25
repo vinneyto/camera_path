@@ -150,7 +150,10 @@ class HermesCommentWork:
             # SQLite does not automatically start a snapshot on SELECT.
             await session.execute(text("BEGIN"))
             pin, owner = await self.require_current_turn(session, bound)
-            order = func.coalesce(Message.display_sequence, Message.sequence)
+            # Place Hermes replies after their triggering message in model history only.
+            order = func.coalesce(
+                Message.hermes_reply_to_sequence, Message.display_sequence, Message.sequence
+            )
             history = (
                 await session.scalars(
                     select(Message)

@@ -181,6 +181,8 @@ class ModelHandler(BaseHTTPRequestHandler):
                 ("user", current),
             ]
             return "Warm white will look softer.", None, None
+        if current == "CHAT-A: And the brightness?":
+            return "Start with a low intensity.", None, None
         if current == "CHAT-B: Hello.":
             assert [m["content"] for m in transcript] == [
                 "Old, edited in place",
@@ -321,7 +323,7 @@ def test_pinned_comment_conversation(editor, provision):
         finally:
             model.release_start.set()
 
-        saved_a = wait_for(
+        wait_for(
             lambda result: len(result["messages"]) == 4,
             lambda: project.get(thread_a).json(),
             timeout=3 * WORKER_START_TIMEOUT,
@@ -331,15 +333,36 @@ def test_pinned_comment_conversation(editor, provision):
             lambda: other.get(thread_b).json(),
             timeout=3 * WORKER_START_TIMEOUT,
         )
+        third_text = "CHAT-A: And the brightness?"
+        project.mutate("POST", thread_a, 201, json=note(third_text))
+        saved_a = wait_for(
+            lambda result: len(result["messages"]) == 6,
+            lambda: project.get(thread_a).json(),
+            timeout=3 * WORKER_START_TIMEOUT,
+        )
+        assert len(model.seen) == 4 and not model.errors
+        assert [
+            (m["role"], m["content"])
+            for m in model.seen[-1]["messages"]
+            if m["role"] in {"user", "assistant"}
+        ] == [
+            ("user", "CHAT-A: Which shade?"),
+            ("assistant", "What mood are you going for?"),
+            ("user", "CHAT-A: Warm white."),
+            ("assistant", "Warm white will look softer."),
+            ("user", third_text),
+        ]
         assert [m["text"] for m in saved_a["messages"]] == [
             "CHAT-A: Which shade?",
             "CHAT-A: Warm white.",
             "What mood are you going for?",
             "Warm white will look softer.",
+            third_text,
+            "Start with a low intensity.",
         ]
         assert saved_b["messages"][-1]["text"] == "Hi from the second thread."
         for saved, replies in [
-            (saved_a, saved_a["messages"][2:]),
+            (saved_a, [saved_a["messages"][index] for index in (2, 3, 5)]),
             (saved_b, saved_b["messages"][-1:]),
         ]:
             for reply in replies:
@@ -349,7 +372,6 @@ def test_pinned_comment_conversation(editor, provision):
         assert intake(editor) == ([], [])
         assert project.get(thread_a + "/scene-diff").json()["state"] == "none"
         assert other.get(thread_b + "/scene-diff").json()["state"] == "none"
-        assert len(model.seen) == 3 and not model.errors
         assert not any(m["role"] == "tool" for p in model.seen for m in p["messages"])
 
         # A committed reply and a replay after restart cannot revive the consumed turn.
@@ -362,7 +384,7 @@ def test_pinned_comment_conversation(editor, provision):
             == first
         )
         assert project.get(thread_a).json() == saved_a and other.get(thread_b).json() == saved_b
-        assert intake(editor) == ([], []) and len(model.seen) == 3
+        assert intake(editor) == ([], []) and len(model.seen) == 4
         assert project.get("/scene-objects").json() == original_a
         assert other.get("/scene-objects").json() == original_b
         assert editor.request("GET", "/api/v1/library").json() == original_library
