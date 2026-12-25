@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, FLOATING_PANEL_Z_INDEX, Tooltip } from "@camera-path/ui-kit";
+import { Button, FLOATING_PANEL_Z_INDEX } from "@camera-path/ui-kit";
 import { PanelLeft, PanelRight, Trash2, X } from "lucide-react";
 import {
   useEffect,
@@ -113,24 +113,20 @@ export function DesktopCommentPanel({
           <h2 id={titleId} className="text-sm font-semibold">
             {title}
           </h2>
-          <Tooltip label={dockLocked ? dockLockReason : toggleLabel}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={toggleLabel}
-              aria-disabled={dockLocked || undefined}
-              aria-description={dockLocked ? dockLockReason : undefined}
-              className={
-                dockLocked ? "cursor-not-allowed opacity-50" : undefined
-              }
-              onClick={() => {
-                if (!dockLocked) onToggleSide();
-              }}
-            >
-              <DockIcon aria-hidden="true" className="size-4" />
-            </Button>
-          </Tooltip>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={toggleLabel}
+            aria-disabled={dockLocked || undefined}
+            aria-description={dockLocked ? dockLockReason : undefined}
+            className={dockLocked ? "cursor-not-allowed opacity-50" : undefined}
+            onClick={() => {
+              if (!dockLocked) onToggleSide();
+            }}
+          >
+            <DockIcon aria-hidden="true" className="size-4" />
+          </Button>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {onDelete && (
