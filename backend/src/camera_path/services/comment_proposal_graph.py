@@ -29,12 +29,14 @@ def fingerprint(value) -> str:
 class PlacementGraph:
     placements: dict[str, dict]
     incarnations: dict[str, str | None]
+    # Storage identity is for the compatibility fence only, never provider data.
+    file_identities: dict[str, tuple[str, str | None]]
 
     def model_graph(self) -> dict:
         return {"placements": list(self.placements.values())}
 
     def fingerprint(self) -> str:
-        return fingerprint([self.model_graph(), self.incarnations])
+        return fingerprint([self.model_graph(), self.incarnations, self.file_identities])
 
     def dependencies(self, operations) -> tuple[str, list[SceneDiffAsset]] | None:
         # A local edit can change the world presentation of an entire subtree.
@@ -79,7 +81,13 @@ class PlacementGraph:
                 row["asset"] = {
                     key: value for key, value in asset.items() if key not in {"name", "tags"}
                 }
-            dependency_rows.append([self.incarnations[object_id], row])
+            dependency_rows.append(
+                [
+                    self.incarnations[object_id],
+                    row,
+                    self.file_identities.get(object_id),
+                ]
+            )
         return fingerprint(dependency_rows), [
             SceneDiffAsset(asset_id=asset_id, file_id=file_id)
             for asset_id, file_id in sorted(assets)
@@ -95,6 +103,8 @@ async def load_placement_graph(session: AsyncSession, project_id: str) -> Placem
             AssetFile.format,
             AssetFile.size_bytes,
             AssetFile.bbox,
+            AssetFile.object_key,
+            AssetFile.sha256,
         )
         .outerjoin(Asset, Asset.id == Placement.library_asset_id)
         .outerjoin(
@@ -107,8 +117,11 @@ async def load_placement_graph(session: AsyncSession, project_id: str) -> Placem
     )
     graph = {}
     incarnations = {}
-    for row, name, tags, file_format, size, bbox in rows:
+    file_identities = {}
+    for row, name, tags, file_format, size, bbox, key, digest in rows:
         incarnations[row.id] = row.incarnation
+        if key is not None:
+            file_identities[row.id] = (key, digest)
         graph[row.id] = {
             "id": row.id,
             "name": row.name,
@@ -133,7 +146,7 @@ async def load_placement_graph(session: AsyncSession, project_id: str) -> Placem
                 "bbox": bbox,
             },
         }
-    return PlacementGraph(graph, incarnations)
+    return PlacementGraph(graph, incarnations, file_identities)
 
 
 def deletion_targets(operations) -> set[str]:

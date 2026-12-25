@@ -20,6 +20,7 @@ import test_approved_local_agent
 from conftest import ROOT
 from test_approved_local_agent import as_key
 from test_comment_threads import CREATE, note, pin_thread
+from test_library import gaussian_ply, upload
 from websockets.sync.client import connect
 
 provision = test_approved_local_agent.provision
@@ -61,16 +62,17 @@ def test_exact_proposal_http_contract_without_optional_runtime(editor):
     # The standard HTTP contract job does not install pinned Hermes. Seed through
     # the real storage service in a separate Python process, not a fake HTTP reply.
     project = editor.project("Exact Apply contract")
+    raw = gaussian_ply((0, 0, 0))
+    asset = upload(editor, raw)
     placement = project.mutate(
         "POST",
         "/scene-objects",
         201,
-        json={
-            "primitive": '{"type":"cube"}',
-        },
+        json={"library_asset_id": asset["id"]},
     ).json()
     first = project.mutate("POST", CREATE, 201, json=note("Remove it", position=[0, 0, 0])).json()
     owner = first["message"]["id"]
+    original_revision = project.get("/scene-objects").headers["etag"]
     seeded = subprocess.run(
         [
             str(ROOT / "backend/.venv/bin/python"),
@@ -122,14 +124,19 @@ asyncio.run(main())
     assert seeded.returncode == 0, seeded.stderr.decode()
     path = pin_thread(first["pin"]["id"]) + "/scene-proposals"
     (version,) = project.get(path).json()["versions"]
+    assert version["asset_files"] == [
+        {"asset_id": asset["id"], "file_id": placement["library_asset_file_id"]},
+    ]
     exact = path + "/" + version["version_id"]
     assert project.get(exact).json()["version"] == version
     assert project.get("/scene-objects").json() == [placement]
+    assert project.get("/scene-objects").headers["etag"] == original_revision
     response = editor.request(
         "POST", project.path + exact + "/apply", 200, json={"review_token": version["review_token"]}
     )
     assert response.json()["version_id"] == version["version_id"]
     assert project.get("/scene-objects").json() == []
+    assert editor.request("GET", asset["download_url"], auth=False).content == raw
     after = project.get(exact).json()["version"]
     assert after["operations"] == version["operations"] and after["receipt"] == response.json()
 
@@ -250,7 +257,7 @@ class ModelHandler(BaseHTTPRequestHandler):
                 (context,) = [
                     m["content"].split(marker, 1)[1]
                     for m in messages
-                    if marker in m.get("content", "")
+                    if marker in (m.get("content") or "")
                 ]
                 refs, _ = json.JSONDecoder().raw_decode(context)
                 assert refs[-1] == prior
@@ -893,6 +900,58 @@ def test_pinned_conversation_publishes_and_applies_exact_historical_version(edit
         assert foreign_id not in json.dumps(failed)
         assert len(project.get(versions).json()["versions"]) == 2
         assert len(model.seen) == 9 and not model.errors
+
+
+def test_pinned_publication_fences_owner_edit_and_manual_draft_after_graph(editor):
+    project = editor.project("Publication fences")
+    target = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()["id"]
+    ops = [{"op": "update_model", "object_id": target, "changes": {"visible": False}}]
+    scene = project.get("/scene-objects").json()
+    with enabled_fixture_model(editor) as model:
+        for action in ("manual", "owner"):
+            request = f"Hide the cube, exercising the {action} fence."
+            ready, release = Event(), Event()
+            model.proposals[request] = (ops, False, None)
+            model.proposal_gates[request] = (ready, release)
+            item = project.mutate(
+                "POST", CREATE, 201, json=note(request, position=[0, 0, 0])
+            ).json()
+            path = pin_thread(item["pin"]["id"])
+            try:
+                assert ready.wait(WORKER_START_TIMEOUT), model.errors
+                _, read = project.get(path).json()["messages"]
+                assert read["tool_activity"]["tool"] == "read_scene"
+                assert read["tool_activity"]["state"] == "succeeded"
+                if action == "manual":
+                    draft = editor.request(
+                        "PUT",
+                        project.path + path + "/scene-diff",
+                        200,
+                        json={"revision": 0, "operations": ops},
+                    ).json()
+                else:
+                    project.mutate(
+                        "PATCH",
+                        path + f"/messages/{item['message']['id']}",
+                        json={"text": "The owner withdraws this request."},
+                    )
+            finally:
+                release.set()
+            wait_for(lambda state: state == ([], []), lambda: intake(editor))
+            saved = project.get(path).json()["messages"]
+            assert project.get(path + "/scene-proposals").json()["versions"] == []
+            assert project.get("/scene-objects").json() == scene
+            if action == "manual":
+                assert project.get(path + "/scene-diff").json() == draft
+                assert saved[-2]["tool_activity"]["state"] == "failed"
+                assert saved[-1]["text"] == "No proposal was saved."
+            else:
+                # The earlier inspection was real, but the now-stale turn never
+                # receives publication authority or even a publication activity row.
+                assert len(saved) == 2 and saved[0]["text"] == "The owner withdraws this request."
+        assert len(model.seen) == 6 and not model.errors
 
 
 def descendants(pid):

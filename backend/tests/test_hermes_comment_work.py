@@ -184,6 +184,42 @@ async def test_proposal_lost_commit_ack_readback_and_competing_writes(fixture, m
     assert "Private model argument" not in str(activities)
 
 
+async def test_exact_apply_conflicts_when_same_placement_id_is_recreated(fixture):
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
+    before = (await client.get(base + "/scene-objects")).json()
+    snapshot = await work.read_scene(bound)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    await work.publish(bound, attempt, snapshot, args)
+    await work.finish(bound, None)
+    exact = base + path + f"/scene-proposals/{attempt}"
+    review = (await client.get(exact)).json()["version"]
+    assert review["state"] == "pending"
+    assert (await change("DELETE", f"/scene-objects/{target}", None)).status_code == 204
+    draft = await client.put(
+        base + path + "/scene-diff",
+        json={
+            "revision": 0,
+            "operations": [
+                {
+                    "op": "create_model",
+                    "object_id": target,
+                    "data": {
+                        "name": before[0]["name"],
+                        "primitive": json.loads(before[0]["primitive"]),
+                    },
+                },
+            ],
+        },
+    )
+    assert draft.status_code == 200
+    assert (await change("POST", path + "/scene-diff/apply", {"revision": 1})).status_code == 200
+    assert (await client.get(base + "/scene-objects")).json() == before
+    rejected = await client.post(exact + "/apply", json={"review_token": review["review_token"]})
+    assert rejected.status_code == 409
+    assert (await client.get(exact)).json()["version"]["state"] == "conflict"
+    assert (await client.get(base + "/scene-objects")).json() == before
+
+
 async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path):
     _, _, _, work, _ = fixture
     runtime = tmp_path / "hermes"

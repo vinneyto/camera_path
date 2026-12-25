@@ -156,14 +156,9 @@ class HermesCommentWork:
                 .join(Pin, Pin.id == Message.pin_id)
                 .where(ToolActivity.state == "started")
             )
-            projects = set()
             for activity, message, pin in rows:
                 self._settle_activity(activity, message, False)
-                projects.add(pin.project_id)
                 events.append(CommentEvent.message("updated", pin.project_id, pin.id, message.id))
-            for project_id in projects:
-                current = await lock_project_revision(session, project_id)
-                await advance_project_revision(session, project_id, current)
 
     @staticmethod
     async def _leased_pin(session: AsyncSession, bound: BoundTurn) -> Pin | None:
@@ -285,9 +280,10 @@ class HermesCommentWork:
             raise ToolRejected("Tool is not allowed in this turn")
         events = []
         async with self._commit(events) as session:
-            revision = await lock_project_revision(session, bound.project_id)
+            # Serialize against scene/thread writes, but leave the project ETag
+            # alone. Managed activity uses no-store thread reads and invalidation.
+            await lock_project_revision(session, bound.project_id)
             pin, owner = await self.require_current_turn(session, bound)
-            await advance_project_revision(session, bound.project_id, revision)
             message = append_reply(
                 session,
                 pin.id,
@@ -350,7 +346,6 @@ class HermesCommentWork:
                 if activity.tool != "read_scene":
                     raise ToolRejected("Publication can only succeed with a committed version")
             self._settle_activity(activity, message, success)
-            await advance_project_revision(session, bound.project_id, revision)
             events.append(
                 CommentEvent.message("updated", bound.project_id, bound.pin_id, message.id)
             )
@@ -403,7 +398,7 @@ class HermesCommentWork:
         activity_id = expected["version_id"]
         events = []
         async with self._commit(events) as session:
-            revision = await lock_project_revision(session, bound.project_id)
+            await lock_project_revision(session, bound.project_id)
             row = (
                 await session.execute(
                     self._activity_query(bound).where(ToolActivity.message_id == activity_id)
@@ -440,7 +435,6 @@ class HermesCommentWork:
                 await self.validate_scene_operations(session, bound, data.operations)
             except ReferenceConflictError as error:
                 raise ToolRejected("A placement is referenced by a comment thread") from error
-            await advance_project_revision(session, bound.project_id, revision)
             session.add(ProposalVersion(**expected))
             self._settle_activity(activity, message, True)
             events.append(
@@ -542,10 +536,9 @@ class HermesCommentWork:
             for activity, message in pending:
                 self._settle_activity(activity, message, False)
                 events.append(CommentEvent.message("updated", bound.project_id, pin.id, message.id))
-            if pending or owner is not None:
-                await advance_project_revision(session, bound.project_id, current)
             if owner is None or reply is None:
                 return None
+            await advance_project_revision(session, bound.project_id, current)
             message = append_reply(
                 session, pin.id, reply, author_id=bound.author_id, author_kind="local_agent"
             )
