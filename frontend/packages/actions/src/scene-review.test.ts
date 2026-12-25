@@ -53,13 +53,21 @@ describe("viewport scene review", () => {
     );
     expect(send).toHaveBeenCalledTimes(1);
     viewport.disconnect();
-    actions.connectSceneReview("p", () => base);
+    const replacement = actions.connectSceneReview("p", () => base);
     ack.resolve(receipt);
     expect(await applying).toBe(false);
     expect(read).not.toHaveBeenCalled();
-    expect(store.getState().sceneProposalApplyRecovery).toMatchObject([
-      { versionId: "older", acknowledged: true },
-    ]);
+    const recovery = [{ versionId: "older", acknowledged: true }];
+    expect(store.getState().sceneProposalApplyRecovery).toMatchObject(recovery);
+    replacement.disconnect();
+    await actions.retrySceneReviewRefresh("p", {
+      pinId: selection.id,
+      versionId: "older",
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(store.getState().sceneProposalApplyRecovery).toMatchObject(recovery);
+    actions.connectSceneReview("p", () => base);
+    expect(read).not.toHaveBeenCalled();
     await actions.retrySceneReviewRefresh("different-project", {
       pinId: selection.id,
       versionId: "older",

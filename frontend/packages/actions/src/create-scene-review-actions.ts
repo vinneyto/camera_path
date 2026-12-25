@@ -478,7 +478,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       target?: Pick<SceneProposalApplyRecovery, "pinId" | "versionId">,
     ) {
       const access = getSceneReviewEditor(projectId);
-      if (access && scope?.projectId === projectId)
+      // Legacy reconciliation reads canonical data under editor authority.
+      // Only an exact version readback also publishes into a live viewport.
+      if (access && (!target || scope?.projectId === projectId))
         await apply.retryRefresh(access, target);
     },
     setSceneReviewNotice(intent: SceneReviewIntent, notice: string) {

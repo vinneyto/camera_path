@@ -18,6 +18,7 @@ const {
   scenario,
   neighbor,
   conflict,
+  child,
   plain,
   plainOwner,
   third,
@@ -270,6 +271,14 @@ try {
       assert.equal(
         committed.objects.find(({ id }) => id === other).position[0],
         2,
+      );
+      assert.equal(
+        committed.objects.find(({ id }) => id === child).parent_id,
+        model,
+      );
+      assert.deepEqual(
+        committed.objects.find(({ id }) => id === child).position,
+        [1, 1, 0],
       );
       const deleted = await call(`${projectPath}/comment-pins/${pin}`, {
         method: "DELETE",
@@ -575,7 +584,7 @@ try {
     await click("Select v1");
     const compare = (x, after) =>
       page.waitForFunction(
-        ({ x, after, version, model, other }) => {
+        ({ x, after, version, model, other, child }) => {
           const frame = window.readReviewFrame?.();
           return (
             frame?.version === version &&
@@ -587,10 +596,14 @@ try {
             frame.visibleModels.some(
               ({ id, meshCount }) => id === other && meshCount > 0,
             ) &&
+            frame.visibleModels.some(
+              (entry) =>
+                entry.id === child && entry.x === x + 1 && entry.meshCount > 0,
+            ) &&
             (!after || frame.exactFrameReady)
           );
         },
-        { x, after, version: v1.version_id, model, other },
+        { x, after, version: v1.version_id, model, other, child },
       );
     await compare(3, true);
     await capture("composed-historical-after");
@@ -722,7 +735,11 @@ try {
       layout,
       scenario,
       previewOnly,
-      composition: { before: [0, 5], after: [3, 5] },
+      composition: {
+        before: [0, 5],
+        after: [3, 5],
+        childWorldX: { before: 1, after: 4 },
+      },
       attempts: attempts.map(
         ({ path, status, receipt, laterEtag, exactAfterDelete }) => ({
           path,

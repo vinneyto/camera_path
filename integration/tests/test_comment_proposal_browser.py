@@ -79,6 +79,19 @@ def test_conversation_proposal_browser(editor, layout, scenario):
         conflict = project.mutate(
             "POST", CREATE, 201, json=note("Hide the coral cube", position=[-2.7, 0.6, 0])
         ).json()
+        detach = project.mutate(
+            "POST", CREATE, 201, json=note("Detach the coral cube's child", position=[1, 1.6, 0])
+        ).json()
+        child = project.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={
+                "primitive": '{"type":"cube","color":"#e9b847"}',
+                "parent_id": model["id"],
+                "position": [1, 1, 0],
+            },
+        ).json()
         third = project.mutate(
             "POST",
             "/scene-objects",
@@ -93,6 +106,7 @@ def test_conversation_proposal_browser(editor, layout, scenario):
             (path, model, {"position": [8, 0, 0]}),
             (pin_thread(neighbor_id), other, {"position": [5, 0, 0]}),
             (pin_thread(conflict_id), model, {"visible": False}),
+            (pin_thread(detach["pin"]["id"]), child, {"parent_id": None}),
         ]:
             assert (
                 project.mutate(
@@ -110,6 +124,7 @@ def test_conversation_proposal_browser(editor, layout, scenario):
         recovery = {
             "neighbor": neighbor_id,
             "conflict": conflict_id,
+            "child": child["id"],
             "plain": plain["pin"]["id"],
             "plainOwner": plain["message"]["id"],
             "third": third["id"],
@@ -146,6 +161,10 @@ def test_conversation_proposal_browser(editor, layout, scenario):
         saved = {obj["id"]: obj for obj in project.get("/scene-objects").json()}
         assert saved[model["id"]]["position"] == ([0, 0, 0] if preview_only else [7, 0, 0])
         assert saved[model["id"]]["visible"]
+        assert saved[child["id"]] == child
+        assert (
+            project.get(pin_thread(detach["pin"]["id"]) + "/scene-diff").json()["state"] == "draft"
+        )
         assert saved[other["id"]]["position"] == ([5, 0, 0] if scenario == "lost" else [2, 0, 0])
         assert saved[third["id"]]["position"] == ([-3, 0, 0] if scenario == "lost" else [-2, 0, 0])
         assert project.get(pin_thread(conflict_id) + "/scene-diff").json()["state"] == "draft"

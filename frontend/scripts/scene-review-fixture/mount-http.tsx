@@ -161,6 +161,7 @@ function FrameProbe() {
       });
       const visibleModels: {
         id: string;
+        x: number;
         owner: string;
         meshCount: number;
         gaussianOwner?: string;
@@ -178,6 +179,7 @@ function FrameProbe() {
           });
           visibleModels.push({
             id,
+            x: object.matrixWorld.elements[12],
             owner: object.uuid,
             meshCount,
             gaussianOwner,

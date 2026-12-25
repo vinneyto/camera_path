@@ -163,25 +163,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 111,
+            "line": 112,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 211,
+              "line": 277,
               "column": 7,
               "expression": "advance"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 227,
+              "line": 293,
               "column": 13,
               "expression": "advance"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 261,
+              "line": 341,
               "column": 9,
               "expression": "advance"
             }
@@ -523,19 +523,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 122,
+            "line": 123,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 226,
+              "line": 292,
               "column": 13,
               "expression": "assertSameTarget"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 257,
+              "line": 337,
               "column": 11,
               "expression": "assertSameTarget"
             }
@@ -698,6 +698,24 @@
           ]
         },
         {
+          "name": "changesExactDescendants",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+            "line": 202,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 307,
+              "column": 7,
+              "expression": "changesExactDescendants"
+            }
+          ]
+        },
+        {
           "name": "check",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -841,7 +859,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 28,
+            "line": 29,
             "column": 1
           },
           "usages": [
@@ -991,7 +1009,7 @@
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 488,
+              "line": 490,
               "column": 12,
               "expression": "apply.isBlocked"
             }
@@ -1009,7 +1027,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 482,
+              "line": 484,
               "column": 15,
               "expression": "apply.retryRefresh"
             }
@@ -1717,7 +1735,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 484,
+            "line": 486,
             "column": 5
           },
           "usages": [
@@ -2095,7 +2113,7 @@
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 490,
+              "line": 492,
               "column": 5,
               "expression": "endSceneReview"
             }
@@ -2107,7 +2125,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 490,
+            "line": 492,
             "column": 5
           },
           "usages": [
@@ -2143,7 +2161,7 @@
             },
             {
               "file": "packages/actions/src/create-scene-review-actions.ts",
-              "line": 485,
+              "line": 487,
               "column": 7,
               "expression": "failSceneReview"
             }
@@ -2269,7 +2287,7 @@
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 72,
+              "line": 73,
               "column": 14,
               "expression": "foldCommentSceneDiff"
             },
@@ -2506,6 +2524,30 @@
               "line": 31,
               "column": 20,
               "expression": "actions.getSceneReviewEditor"
+            }
+          ]
+        },
+        {
+          "name": "inheritsSelectedEffect",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+            "line": 211,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 245,
+              "column": 9,
+              "expression": "inheritsSelectedEffect"
+            },
+            {
+              "file": "packages/actions/src/compose-comment-scene-diffs.ts",
+              "line": 246,
+              "column": 9,
+              "expression": "inheritsSelectedEffect"
             }
           ]
         },
@@ -2983,13 +3025,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 152,
+            "line": 169,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 187,
+              "line": 253,
               "column": 56,
               "expression": "masksExact"
             }
@@ -3541,19 +3583,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 273,
+            "line": 353,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 286,
+              "line": 366,
               "column": 23,
               "expression": "placements"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 287,
+              "line": 367,
               "column": 22,
               "expression": "placements"
             }
@@ -3967,19 +4009,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 266,
+            "line": 346,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 284,
+              "line": 364,
               "column": 25,
               "expression": "recreated"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 285,
+              "line": 365,
               "column": 24,
               "expression": "recreated"
             }
@@ -5299,25 +5341,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 85,
+            "line": 86,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 210,
+              "line": 276,
               "column": 18,
               "expression": "target"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 226,
+              "line": 292,
               "column": 45,
               "expression": "target"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 257,
+              "line": 337,
               "column": 43,
               "expression": "target"
             }
@@ -5329,25 +5371,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-            "line": 66,
+            "line": 67,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 209,
+              "line": 275,
               "column": 24,
               "expression": "tryFold"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 225,
+              "line": 291,
               "column": 11,
               "expression": "tryFold"
             },
             {
               "file": "packages/actions/src/compose-comment-scene-diffs.ts",
-              "line": 256,
+              "line": 336,
               "column": 27,
               "expression": "tryFold"
             }
@@ -8602,7 +8644,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 487,
+            "line": 489,
             "column": 5
           },
           "usages": [
@@ -8626,7 +8668,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 490,
+            "line": 492,
             "column": 5
           },
           "usages": [
@@ -14521,7 +14563,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 487,
+            "line": 489,
             "column": 5
           },
           "usages": [
@@ -14611,7 +14653,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 484,
+            "line": 486,
             "column": 5
           },
           "usages": [
@@ -14761,7 +14803,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-scene-review-actions.ts",
-            "line": 490,
+            "line": 492,
             "column": 5
           },
           "usages": [

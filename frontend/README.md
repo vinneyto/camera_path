@@ -61,7 +61,8 @@ arrive or the comment stream reconnects. **Follow latest** restores the default.
 In both comparison sides, compatible drafts from other threads stay visible.
 Before omits the selected thread; After substitutes just the selected version.
 A neighboring draft that would hide or overwrite the selected change is omitted
-from both sides. The editable draft on that thread is not modified.
+from both sides, including edits that interfere with inherited transform or
+visibility on child models. The editable draft on that thread is not modified.
 
 **Apply vN** is separate from preview and from the editable manual draft. It
 requires the selected After preview to render and applies only that version.
