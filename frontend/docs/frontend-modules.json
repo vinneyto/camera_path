@@ -7875,7 +7875,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 239,
+              "line": 249,
               "column": 42,
               "expression": "apply"
             }
@@ -8313,7 +8313,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 110,
+              "line": 120,
               "column": 23,
               "expression": "actions.dismissSceneReviewNotice"
             },
@@ -8337,13 +8337,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 109,
+              "line": 119,
               "column": 16,
               "expression": "actions.endSceneReview"
             },
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 118,
+              "line": 128,
               "column": 5,
               "expression": "actions.endSceneReview"
             }
@@ -8379,7 +8379,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 98,
+              "line": 100,
               "column": 12,
               "expression": "start"
             }

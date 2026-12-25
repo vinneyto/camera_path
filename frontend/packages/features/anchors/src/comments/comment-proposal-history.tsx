@@ -93,16 +93,26 @@ export function CommentProposalHistory({
     !playing &&
     cameraMode === "orbit" &&
     activeTool === null;
+  // Recover blocked startup without tearing down an already-owned preview.
+  const historyBlocksStartup = query.isError && !owned;
   const startPreview = useEffectEvent(() => {
     if (!selected || busy || ownRejection || query.isError) return;
     return start(layout, selection, selected);
   });
   const canonicalRevision = data?.scene_revision;
   useLayoutEffect(() => {
-    if (!previewId || !token || !available) return;
+    if (!previewId || !token || !available || historyBlocksStartup) return;
     // Same-version activity/reconnect reads do not replace the presentation.
     return startPreview();
-  }, [selection, previewId, token, available, canonicalRevision, activation]);
+  }, [
+    selection,
+    previewId,
+    token,
+    available,
+    historyBlocksStartup,
+    canonicalRevision,
+    activation,
+  ]);
 
   function select(versionId: string | undefined) {
     if (busy) return;

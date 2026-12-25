@@ -103,6 +103,7 @@ let socket;
 let connected = 0;
 let allowReconnect;
 let denyReceipt = false;
+let failHistory = false;
 let failSceneBeforeApply = false;
 let browser;
 let closing = false;
@@ -164,6 +165,11 @@ try {
       ? { Authorization: `Bearer ${editorToken}` }
       : {};
     if (method === "GET") {
+      if (failHistory && path === versionsPath)
+        return route.fulfill({
+          status: 503,
+          json: { detail: "Fixture interrupted proposal history" },
+        });
       if (denyReceipt && path === attempts[0]?.path.slice(0, -"/apply".length))
         return route.fulfill({
           status: 503,
@@ -330,6 +336,56 @@ try {
   assert.equal(await button("Apply v1").isDisabled(), true);
   await click("After");
   await frame(-1, v1.version_id, true);
+
+  // Fail a real reconnect refresh with cached versions still mounted. A
+  // successful Retry returns the same token, version and scene revision.
+  await click("Follow latest");
+  await frame(0, v2.version_id, true);
+  const beforeRetry = await scene();
+  const history = await call(versionsPath);
+  assert.equal(history.status, 200);
+  failHistory = true;
+  await socket.close({ code: 1012 });
+  await waitText("Could not refresh proposal history.");
+  await frame(0, v2.version_id, true);
+  assert.equal(await button("Apply v2").isDisabled(), true);
+  if (mobile) {
+    // Let renderer eligibility return while the history error still blocks
+    // startup. Do not select any card: v2 is the default latest.
+    await page.evaluate(() => window.setFixtureReviewAvailable(false));
+    await waitText("v2 selected · preview not active");
+    await page.evaluate(() => window.setFixtureReviewAvailable(true));
+  } else {
+    await click("Select v1");
+  }
+  const expected = mobile ? v2 : v1;
+  await waitText(`v${expected.number} selected · preview not active`);
+  assert.equal(
+    await button(`Select v${expected.number}`).getAttribute("aria-pressed"),
+    "true",
+  );
+  failHistory = false;
+  const retryResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === versionsPath &&
+      response.request().method() === "GET" &&
+      response.status() === 200,
+  );
+  await click("Retry");
+  const retry = await retryResponse;
+  assert.deepEqual(await retry.json(), await history.json());
+  await page.getByText("Could not refresh proposal history.").waitFor({
+    state: "hidden",
+  });
+  await waitText(`Previewing v${expected.number} · not saved`);
+  await frame(mobile ? 0 : -1, expected.version_id, true);
+  assert.deepEqual(attempts, []);
+  assert.deepEqual(await scene(), beforeRetry);
+  if (mobile) {
+    await click("Select v1");
+    await frame(-1, v1.version_id, true);
+  }
+
   allowReconnect = Promise.withResolvers();
   const lastConnection = connected;
   await socket.close({ code: 1012 });
@@ -382,6 +438,7 @@ try {
       layout,
       versions: [v1.version_id, v2.version_id, v3.version_id],
       connected,
+      historyRetryVersion: expected.number,
       previewWriteCount: 0,
       successfulApplyCount: attempts.filter(({ status }) => status === 200)
         .length,

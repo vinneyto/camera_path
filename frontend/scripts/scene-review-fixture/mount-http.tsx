@@ -1,4 +1,5 @@
 import "../../src/app/globals.css";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
@@ -216,6 +217,11 @@ function FrameProbe() {
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
+    if (params.has("conversation"))
+      Object.assign(window, {
+        setFixtureReviewAvailable: (available: boolean) =>
+          flushSync(() => store.setState({ sceneReviewAvailable: available })),
+      });
     const stop = traceHandoff
       ? afterRender(() => {
           if (!drawing.current) return;
