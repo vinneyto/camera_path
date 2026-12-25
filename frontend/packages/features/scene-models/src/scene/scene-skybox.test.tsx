@@ -21,6 +21,7 @@ vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", () => ({
 }));
 vi.mock("@camera-path/scene-runtime/viewport/scene-services-provider", () => ({
   useSceneServices: () => runtime.services,
+  useOptionalSceneServices: () => runtime.services,
 }));
 
 afterEach(() => {
@@ -112,4 +113,42 @@ it("reports a failed unchanged saved skybox once to each staged successor and re
   view.unmount();
   act(() => failures[1]());
   expect(failReview).toHaveBeenCalledTimes(failureCount + 1);
+});
+
+it("settles a retiring panorama load and does not start a denied remount", () => {
+  runtime.scene = new Scene();
+  const settle = vi.fn();
+  const beginAssetLoad = vi
+    .fn()
+    .mockReturnValueOnce(settle)
+    .mockReturnValue(false);
+  const image = new Image();
+  Object.defineProperties(image, {
+    naturalWidth: { value: 1024 },
+    naturalHeight: { value: 512 },
+  });
+  const texture = new Texture(image);
+  const load = vi
+    .spyOn(TextureLoader.prototype, "load")
+    .mockReturnValue(texture);
+  const object = { id: "skybox", download_url: "/scoped.png" };
+  const failReview = vi.fn();
+  runtime.services = {
+    panorama: { owner: "preview-panorama", object },
+    reviewAfter: { objects: [object] },
+    beginAssetLoad,
+    failReview,
+  };
+  render(<SceneSkybox />).unmount();
+  expect(settle).toHaveBeenCalledExactlyOnceWith(false);
+  act(() => load.mock.calls[0][1]?.(texture));
+  expect(settle).toHaveBeenCalledExactlyOnceWith(false);
+  render(<SceneSkybox />);
+  expect(failReview).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledExactlyOnceWith(
+    object.download_url,
+    expect.any(Function),
+    undefined,
+    expect.any(Function),
+  );
 });

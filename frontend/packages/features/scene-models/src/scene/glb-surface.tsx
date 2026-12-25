@@ -7,6 +7,7 @@ import {
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
 import {
   useEffect,
@@ -60,6 +61,7 @@ export function GlbSurface({
   onPointerCancel,
 }: GlbSurfaceProps) {
   const { accentColor } = useUserSettings();
+  const beginAssetLoad = useOptionalSceneServices()?.beginAssetLoad;
   const group = useRef<Group>(null);
   const [outlineTarget, setOutlineTarget] = useState<{
     fileKey: string;
@@ -75,6 +77,9 @@ export function GlbSurface({
   );
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const downloadUrl = useEffectEvent(() => url);
+  const claimLoad = useEffectEvent((source: string) =>
+    beginAssetLoad?.(source),
+  );
   const hasUrl = Boolean(url);
 
   useEffect(() => {
@@ -85,6 +90,13 @@ export function GlbSurface({
       return;
     }
     if (!parent || !hasUrl) return;
+    const settle = claimLoad(source);
+    if (settle === false) {
+      reportError(
+        new Error("Public preview asset retry is no longer available"),
+      );
+      return;
+    }
     const controller = new AbortController();
     let resource: GLTF | undefined;
     let unregisterOutlineDepth: (() => void) | undefined;
@@ -157,6 +169,7 @@ export function GlbSurface({
       target.add(resource.scene);
       unregisterOutlineDepth = registerMeshOutlineDepth(resource.scene);
       setOutlineTarget({ fileKey, root: resource.scene });
+      if (settle) settle(true);
       reportReady({
         bounds: {
           center: sphere.center.toArray(),
@@ -168,6 +181,7 @@ export function GlbSurface({
     }
 
     void load(parent, source).catch((error: unknown) => {
+      settle?.(false);
       releaseResource();
       if (!controller.signal.aborted) {
         reportError(
@@ -179,6 +193,7 @@ export function GlbSurface({
     });
 
     return () => {
+      settle?.(false);
       controller.abort();
       releaseResource();
     };

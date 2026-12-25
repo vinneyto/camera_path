@@ -381,12 +381,31 @@ it("retries a failed public file at its same scoped URL after fresh discovery", 
       expect.objectContaining({ credentials: "omit", cache: "no-store" }),
     );
     const recovered = h.preview().presentation;
+    const complete = h.actions.beginPendingSceneAssetLoad(
+      recovered,
+      model.download_url!,
+    );
+    expect(complete).toBeTypeOf("function");
+    if (complete) complete(true);
+    if (complete) complete(false); // Cleanup of a healthy owner is not a failure.
     h.actions.recordPendingSceneFrame(recovered, true);
     await h.invalidate();
     await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(6));
     expect(h.preview().presentation).toBe(recovered);
     expect(h.preview().rendered).toBe(true);
     expect(h.actions.getPendingReviewedPair(recovered, h.selection)).toBeNull();
+    h.publicDiscovery.mockRejectedValueOnce(new Error("unavailable"));
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.preview()).toBeNull());
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    expect(h.preview().status.get("pin")?.state).toBe("included");
+    expect(
+      h.actions.beginPendingSceneAssetLoad(
+        h.preview().presentation,
+        model.download_url!,
+      ),
+    ).toBeUndefined();
   } finally {
     h.stop();
   }
@@ -415,6 +434,11 @@ it("does not repeat a failed public retry across overlapping and later refreshes
     await vi.waitFor(() =>
       expect(h.preview().status.get("pin")?.state).toBe("included"),
     );
+    const retry = h.preview().presentation;
+    const { download_url } = retry.objects.find(({ id }) => id === objectId)!;
+    expect(
+      h.actions.beginPendingSceneAssetLoad(retry, download_url!),
+    ).toBeTypeOf("function");
     fail();
     const exhausted = h.preview();
     held.resolve(await discover(...h.publicDiscovery.mock.calls[2]));
@@ -436,6 +460,87 @@ it("does not repeat a failed public retry across overlapping and later refreshes
     await vi.waitFor(() =>
       expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict"),
     );
+  } finally {
+    h.stop();
+  }
+});
+
+it.each([true, false])(
+  "retires a public preview with an identical rediscovery (retry started: %s)",
+  async (started) => {
+    const h = setup(true);
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const { presentation } = h.preview();
+      const model = presentation.objects.find(({ id }) => id === objectId)!;
+      h.actions.failPendingSceneAsset(presentation, model);
+      await h.invalidate();
+      await vi.waitFor(() =>
+        expect(h.preview().status.get("pin")?.state).toBe("included"),
+      );
+      const attempted = h.preview().presentation;
+      const settle = started
+        ? h.actions.beginPendingSceneAssetLoad(attempted, model.download_url!)
+        : undefined;
+      if (started) {
+        expect(settle).toBeTypeOf("function");
+        await h.invalidate();
+        await vi.waitFor(() =>
+          expect(h.publicDiscovery).toHaveBeenCalledTimes(6),
+        );
+        expect(h.preview().presentation).toBe(attempted);
+      }
+
+      h.publicDiscovery.mockRejectedValueOnce(new Error("unavailable"));
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).toBeNull());
+      // The retired renderer never reports a failure. Even a late success
+      // must not hand the spent retry back to the next owner.
+      if (settle) settle(true);
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).not.toBeNull());
+      expect(h.preview().status.get("pin")?.state).toBe(
+        started ? "canonical-conflict" : "included",
+      );
+      expect(
+        h.preview().presentation.objects.some(({ id }) => id === objectId),
+      ).toBe(!started);
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("does not give a new renderer a retry spent by an aborted owner", async () => {
+  const h = setup(true);
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const { presentation } = h.preview();
+    const model = presentation.objects.find(({ id }) => id === objectId)!;
+    h.actions.failPendingSceneAsset(presentation, model);
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    const attempted = h.preview().presentation;
+    const url = model.download_url!;
+    const settle = h.actions.beginPendingSceneAssetLoad(attempted, url);
+    expect(settle).toBeTypeOf("function");
+    if (settle) settle(false);
+    expect(h.actions.beginPendingSceneAssetLoad(attempted, url)).toBe(false);
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict"),
+    );
+    h.replace(2);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.eligible()).toBe(2));
+    const replacement = h.preview().presentation;
+    const next = replacement.objects.find(({ id }) => id === objectId)!;
+    expect(next.download_url).not.toBe(url);
+    expect(
+      h.actions.beginPendingSceneAssetLoad(replacement, next.download_url!),
+    ).toBeUndefined();
   } finally {
     h.stop();
   }

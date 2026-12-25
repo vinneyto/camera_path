@@ -72,6 +72,7 @@ export function SceneContents({
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
+    beginPendingSceneAssetLoad,
     failPendingSceneAsset,
     failSceneApplyAsset,
     readPendingSceneRenderObjects,
@@ -271,6 +272,10 @@ export function SceneContents({
               }
             : undefined,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
+          beginAssetLoad:
+            normalPreview && after === normalPreview
+              ? (url) => beginPendingSceneAssetLoad(normalPreview, url)
+              : undefined,
           reportPresentationBounds: (stamp, id, value) => {
             if (!ownsPresentation(stamp)) return;
             if (!value && stamp === after) invalidateSceneReviewFrame(stamp);

@@ -71,8 +71,15 @@ export function createPendingScenePreviewActions(
     ScenePreviewAccess,
     Map<
       string,
-      { object: SceneObject; state: "failed" | "retrying" | "exhausted" }
+      {
+        object: SceneObject;
+        state: "failed" | "eligible" | "retrying" | "recovered" | "exhausted";
+      }
     >
+  >();
+  const publicPresentations = new WeakMap<
+    ScenePresentation,
+    ScenePreviewAccess
   >();
 
   function retryFailedPublicAssets(
@@ -86,13 +93,21 @@ export function createPendingScenePreviewActions(
       // Only a matching file in this confirmed discovery can resume or block it.
       if (fileFor(assets, object)?.download_url !== object.download_url)
         continue;
-      if (failure.state === "failed") failure.state = "retrying";
+      if (failure.state === "failed") failure.state = "eligible";
       else if (failure.state === "exhausted") blocked.push(object);
     }
     return blocked;
   }
 
   function clearPendingScenePreview() {
+    // Retire the permit synchronously, before React tears down the renderer.
+    // An abort is not a renderer failure and might never be reported back.
+    if (snapshot) {
+      for (const failure of publicFailures.get(snapshot.access)?.values() ??
+        []) {
+        if (failure.state === "retrying") failure.state = "exhausted";
+      }
+    }
     snapshot = undefined;
     drawn = undefined;
     const { pendingScenePreview, sceneApplyHandoff } = store.getState();
@@ -294,17 +309,20 @@ export function createPendingScenePreviewActions(
       notice.pinId &&
       (notice.pair.etag !== base.etag ||
         status.get(notice.pinId)?.revision !== notice.pair.revision);
+    const presentation: ScenePresentation = {
+      objects: counterfactual?.before ?? combined.after,
+      recreatedIds:
+        counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+      draftPlacements:
+        counterfactual?.beforePlacements ?? combined.afterPlacements,
+    };
+    if ("preview_assets" in discovery)
+      publicPresentations.set(presentation, access);
     store.setState({
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
-        presentation: {
-          objects: counterfactual?.before ?? combined.after,
-          recreatedIds:
-            counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
-          draftPlacements:
-            counterfactual?.beforePlacements ?? combined.afterPlacements,
-        },
+        presentation,
         status,
         before: effectiveBefore,
         rendered: false,
@@ -642,6 +660,25 @@ export function createPendingScenePreviewActions(
           pendingScenePreview: { ...preview, rendered: false },
         });
     },
+    beginPendingSceneAssetLoad(presentation: ScenePresentation, url: string) {
+      const access = publicPresentations.get(presentation);
+      const failure = access && publicFailures.get(access)?.get(url);
+      if (!failure) return;
+      if (
+        current()?.access !== access ||
+        store.getState().pendingScenePreview?.presentation !== presentation
+      )
+        return false as const;
+      if (failure.state === "recovered") return;
+      if (failure.state !== "eligible") return false as const;
+      // Only a new renderer load can spend the retry, not a discovery,
+      // reinclusion in the fold, or a duplicate readiness notification.
+      failure.state = "retrying";
+      return (ready: boolean) => {
+        if (failure.state === "retrying")
+          failure.state = ready ? "recovered" : "exhausted";
+      };
+    },
     failPendingSceneAsset(
       presentation: ScenePresentation,
       object: SceneObject,
@@ -665,18 +702,12 @@ export function createPendingScenePreviewActions(
           failures = new Map();
           publicFailures.set(draft.access, failures);
         }
-        const key = JSON.stringify([
-          object.library_asset_id,
-          object.library_asset_file_id,
-          object.format,
-          object.download_url,
-        ]);
+        // The scoped URL identifies the exact project, draft revision and file;
+        // the object and file lookup above also validate its format.
+        const key = object.download_url;
         const previous = failures.get(key);
-        failures.set(key, {
-          object,
-          state:
-            previous && previous.state !== "failed" ? "exhausted" : "failed",
-        });
+        if (!previous) failures.set(key, { object, state: "failed" });
+        else if (previous.state !== "failed") previous.state = "exhausted";
       }
       providePendingScenePreview(
         draft.base,

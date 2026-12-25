@@ -10,6 +10,7 @@ import {
   type Texture,
 } from "three";
 import { useViewportServices } from "./viewport-provider";
+import { useOptionalSceneServices } from "./scene-services-provider";
 
 const MESSAGE_ID = "scene.skybox";
 const UNAVAILABLE = "Skybox image unavailable.";
@@ -18,6 +19,7 @@ type PanoramaLoad = {
   url: string | null;
   status: "loading" | "ready" | "failed";
   texture?: Texture;
+  settle?: (ready: boolean) => void;
   notifiedSuccessors?: WeakSet<object>;
 };
 
@@ -43,11 +45,13 @@ export function PanoramaBackground({
   const scene = useThree((state) => state.scene);
   const registerBackground = useOptionalRenderPipeline()?.registerBackground;
   const { setMessage } = useViewportServices();
+  const beginAssetLoad = useOptionalSceneServices()?.beginAssetLoad;
   const lifecycle = useRef<{
     updateLease: (retry: object | undefined) => void;
     syncBackground: () => void;
   }>(null);
   const downloadUrl = useEffectEvent(() => url);
+  const claimLoad = useEffectEvent((url: string) => beginAssetLoad?.(url));
   const isVisible = useEffectEvent(() => visible);
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
@@ -106,6 +110,7 @@ export function PanoramaBackground({
       const previous = load;
       const attempt: PanoramaLoad = { url, status: "loading" };
       load = attempt;
+      previous?.settle?.(false);
       previous?.texture?.dispose();
       clearError?.();
       clearError = undefined;
@@ -113,6 +118,7 @@ export function PanoramaBackground({
       function reportFailure() {
         if (load !== attempt || attempt.status !== "loading") return;
         attempt.status = "failed";
+        attempt.settle?.(false);
         const latest = downloadUrl();
         // Let an in-flight lease finish. Only a failure needs the newer URL.
         if (latest && latest !== url) startLoad(latest);
@@ -122,6 +128,9 @@ export function PanoramaBackground({
         }
       }
       if (!url) return reportFailure();
+      const settle = claimLoad(url);
+      if (settle === false) return reportFailure();
+      attempt.settle = settle;
       attempt.texture = new TextureLoader().load(
         url,
         (loaded) => {
@@ -139,6 +148,7 @@ export function PanoramaBackground({
           loaded.colorSpace = SRGBColorSpace;
           attempt.texture = loaded;
           attempt.status = "ready";
+          attempt.settle?.(true);
           syncBackground();
         },
         undefined,
@@ -163,6 +173,7 @@ export function PanoramaBackground({
     };
     return () => {
       const texture = load?.texture;
+      load?.settle?.(false);
       load = undefined;
       lifecycle.current = null;
       detach?.();

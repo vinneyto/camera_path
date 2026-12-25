@@ -26,6 +26,10 @@ export interface SceneSurfaceReady {
   bounds: SceneSurfaceBounds;
 }
 
+/** Deny a new load, allow it untracked, or require its owner to settle it. */
+export type SceneAssetLoadClaim =
+  false | undefined | ((ready: boolean) => void);
+
 export type SceneSurfacePointerHandler = (
   hit: SceneSurfaceHit,
   event: ThreeEvent<PointerEvent>,

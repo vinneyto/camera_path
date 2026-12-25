@@ -331,8 +331,142 @@ async function verifyLayout(mobile, editor = false) {
   }
 }
 
+async function verifyInterruptedRetry() {
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 800 },
+  });
+  const page = await context.newPage();
+  const discoveryUrl = `${root}/public-comment-scene-diffs`;
+  const isAsset = (request, path) =>
+    request.method() === "GET" && new URL(request.url()).pathname === path;
+  const reads = [];
+  const writes = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (!path.startsWith("/api/v1/")) return;
+    if (request.method() === "GET") reads.push(path);
+    else writes.push([request.method(), path]);
+  });
+  const requests = (path) => reads.filter((value) => value === path).length;
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  try {
+    page.setDefaultTimeout(20000);
+    await page.route(`${cfg.origin}${cfg.modelUrl}`, async (route) => {
+      switch (requests(cfg.modelUrl)) {
+        case 1:
+          await route.fulfill({
+            status: 503,
+            headers: { "Cache-Control": "no-store" },
+          });
+          break;
+        case 2: {
+          // The disposable origin answers the exact retry, but Chromium must
+          // still be waiting for its bytes when discovery retires the owner.
+          const response = await route.fetch();
+          held.resolve({
+            status: response.status(),
+            hash: bytesHash(await response.body()),
+          });
+          await release.promise;
+          try {
+            await route.fulfill({ response });
+          } catch {
+            // The page has already canceled the request.
+          } finally {
+            released.resolve();
+          }
+          break;
+        }
+        default:
+          await route.continue();
+      }
+    });
+    const siblingReady = page.waitForResponse(
+      (response) =>
+        isAsset(response.request(), cfg.siblingUrl) && response.ok(),
+    );
+    await page.goto(url);
+    await siblingReady;
+    await page
+      .getByRole("button", {
+        name: "Open comment: Review the green sculpture",
+        exact: true,
+      })
+      .click();
+    const conflict = page.getByText("Conflict:", { exact: true });
+    const after = page.getByRole("button", { name: "After", exact: true });
+    await conflict.waitFor();
+    assert.equal(requests(cfg.modelUrl), 1);
+    assert.equal(requests(cfg.siblingUrl), 1);
+    const refresh = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await refresh();
+    const retry = await Promise.race([
+      held.promise,
+      page
+        .waitForTimeout(15_000)
+        .then(() => assert.fail("Retry did not start")),
+    ]);
+    assert.deepEqual(retry, { status: 200, hash: cfg.modelHash });
+    await conflict.waitFor({ state: "hidden" });
+    assert.equal(await after.isEnabled(), true);
+    const aborted = page.waitForEvent("requestfailed", {
+      predicate: (request) => isAsset(request, cfg.modelUrl),
+    });
+    await page.route(
+      `${cfg.origin}${discoveryUrl}`,
+      (route) => route.fulfill({ status: 503 }),
+      { times: 1 },
+    );
+    await refresh();
+    const cancellation = (await aborted).failure()?.errorText;
+    assert.equal(cancellation, "net::ERR_ABORTED");
+    assert.equal(requests(cfg.modelUrl), 2);
+    release.resolve();
+    await released.promise;
+
+    // Let the identical discovery complete, including the confirmation. The
+    // sibling's remount proves the new composition reached the renderer.
+    const siblingRemount = page.waitForResponse(
+      (response) =>
+        isAsset(response.request(), cfg.siblingUrl) && response.ok(),
+    );
+    await refresh();
+    await siblingRemount;
+    assert.equal(
+      requests(cfg.modelUrl),
+      2,
+      "retired retry must not start a third scoped GET",
+    );
+    await conflict.waitFor();
+    assert.equal(await after.isEnabled(), false);
+    const pixels = await greenPixels(page, false);
+    await record(page, "desktop-interrupted-preview-retry");
+    assert.equal(requests(cfg.modelUrl), 2);
+    assert.equal(requests(cfg.siblingUrl), 2);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(pageErrors, []);
+    return {
+      retry,
+      cancellation,
+      scopedGets: requests(cfg.modelUrl),
+      healthySiblingGets: requests(cfg.siblingUrl),
+      pixels,
+      writes,
+    };
+  } finally {
+    release.resolve();
+    await context.close();
+  }
+}
+
 try {
   await mkdir(cfg.output, { recursive: true });
+  const interrupted = await verifyInterruptedRetry();
   const runs = [];
   for (const [mobile, editor] of [
     [false, false],
@@ -349,12 +483,13 @@ try {
         revision: cfg.revision,
         captures: evidence,
         runs,
+        interrupted,
       },
       null,
       2,
     ) + "\n",
   );
-  console.log(JSON.stringify({ runs, captures: evidence.length }));
+  console.log(JSON.stringify({ runs, interrupted, captures: evidence.length }));
 } finally {
   await browser.close();
 }

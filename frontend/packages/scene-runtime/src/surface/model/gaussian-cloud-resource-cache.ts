@@ -4,7 +4,10 @@ import type {
   GaussianCloudOptions,
   GaussianRenderingBackend,
 } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
-import type { GaussianCloudSource } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import type {
+  GaussianCloudSource,
+  SceneAssetLoadClaim,
+} from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 
 interface GaussianCloudResourceEntry {
   disposed: boolean;
@@ -38,6 +41,7 @@ export class GaussianCloudResourceCache {
     source: GaussianCloudSource,
     options: GaussianCloudOptions = {},
     resourceKey?: string,
+    claimLoad?: (url: string) => SceneAssetLoadClaim,
   ): GaussianCloudResourceLease {
     const name = options.name;
     let entry = this.entries.find(
@@ -51,6 +55,8 @@ export class GaussianCloudResourceCache {
     );
 
     if (entry === undefined) {
+      const settle =
+        source.kind === "url" ? claimLoad?.(source.url) : undefined;
       const controller = new AbortController();
       const progress = {
         value: null as GaussianCloudLoadProgress | null,
@@ -62,22 +68,37 @@ export class GaussianCloudResourceCache {
         progress,
         resourceKey,
         name,
-        promise: this.backend.createCloud(source, {
-          ...options,
-          signal: controller.signal,
-          onProgress: (update) => {
-            progress.value = update;
-            for (const listener of progress.listeners) listener(update);
-          },
-        }),
+        promise:
+          settle === false
+            ? Promise.reject(
+                new Error("Public preview asset retry is no longer available"),
+              )
+            : this.backend.createCloud(source, {
+                ...options,
+                signal: controller.signal,
+                onProgress: (update) => {
+                  progress.value = update;
+                  for (const listener of progress.listeners) listener(update);
+                },
+              }),
         source,
         users: 0,
       };
       this.entries.push(entry);
       const createdEntry = entry;
-      void entry.promise.catch(() => {
-        this.remove(createdEntry);
-      });
+      if (settle)
+        controller.signal.addEventListener("abort", () => settle(false), {
+          once: true,
+        });
+      void entry.promise.then(
+        () => {
+          if (settle) settle(!controller.signal.aborted);
+        },
+        () => {
+          if (settle) settle(false);
+          this.remove(createdEntry);
+        },
+      );
     }
 
     entry.users += 1;

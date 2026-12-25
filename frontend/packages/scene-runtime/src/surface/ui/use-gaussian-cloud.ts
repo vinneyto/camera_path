@@ -5,6 +5,7 @@ import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surfa
 import type { GaussianCloudInstance } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type { GaussianCloudSource } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { useGaussianCloudResourceCache } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
+import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 
 interface LoadedGaussianCloud {
   instance: GaussianCloudInstance;
@@ -38,6 +39,8 @@ export function useGaussianCloud({
   source,
 }: UseGaussianCloudOptions): UseGaussianCloudResult {
   const cache = useGaussianCloudResourceCache();
+  const beginAssetLoad = useOptionalSceneServices()?.beginAssetLoad;
+  const claimLoad = useEffectEvent((url: string) => beginAssetLoad?.(url));
   const [progressState, setProgressState] = useState<{
     source: GaussianCloudSource;
     resourceKey: string | undefined;
@@ -75,7 +78,9 @@ export function useGaussianCloud({
     let release: (() => void) | undefined;
     const options = { name, worldMatrix: getInitialWorldMatrix() };
     function observe(allowNewLease: boolean) {
-      const lease = cache.acquire(source, options, resourceKey);
+      const lease = cache.acquire(source, options, resourceKey, (url) =>
+        claimLoad(url),
+      );
       const unsubscribe = lease.subscribeProgress((value) => {
         if (!active) return;
         setProgressState({ source, resourceKey, name, value });

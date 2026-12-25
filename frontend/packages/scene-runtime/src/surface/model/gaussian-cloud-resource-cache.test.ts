@@ -180,3 +180,28 @@ it("shares progress, replays it on preview handoff, and aborts only after the fi
   expect(savedProgress).toHaveBeenCalledTimes(1);
   expect(previewProgress).toHaveBeenCalledTimes(1);
 });
+
+it("claims only a new cloud owner and blocks a denied load before the backend", async () => {
+  const instance = createInstance();
+  const backend = createBackend(instance);
+  const held = Promise.withResolvers<GaussianCloudInstance>();
+  vi.mocked(backend.createCloud).mockReturnValueOnce(held.promise);
+  const cache = new GaussianCloudResourceCache(backend);
+  const settle = vi.fn();
+  const claim = vi.fn().mockReturnValueOnce(settle).mockReturnValue(false);
+  const first = cache.acquire(source, {}, "owner", claim);
+  const shared = cache.acquire(source, {}, "owner", claim);
+  expect(claim).toHaveBeenCalledExactlyOnceWith(source.url);
+  first.release();
+  await Promise.resolve();
+  expect(settle).not.toHaveBeenCalled();
+  shared.release();
+  await Promise.resolve();
+  expect(settle).toHaveBeenCalledExactlyOnceWith(false);
+  const denied = cache.acquire(source, {}, "owner", claim);
+  await expect(denied.promise).rejects.toThrow("retry is no longer available");
+  held.resolve(instance);
+  await first.promise;
+  expect(settle).not.toHaveBeenCalledWith(true);
+  expect(backend.createCloud).toHaveBeenCalledOnce();
+});
