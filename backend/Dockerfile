@@ -45,6 +45,8 @@ RUN --mount=from=hermes-uv,source=/uv,target=/usr/local/bin/uv \
        bash /opt/hermes-comment/install-runtime.sh /opt/hermes-runtime /opt/hermes-python/bin/python3.14 \
     && test ! -e /opt/hermes-runtime/.env && test ! -L /opt/hermes-runtime/.env \
     && chmod -R a+rX,go-w /opt/hermes-runtime
+# The multi-file COPY's numeric mode also applies to the destination directory.
+RUN chmod 0755 /opt/hermes-comment
 ENV CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=/opt/hermes-runtime \
     CAMERA_PATH_HERMES_COMMENT_INTEGRATION_DIR=/opt/hermes-comment
 USER camera-path
