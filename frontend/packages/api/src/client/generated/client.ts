@@ -34,6 +34,7 @@ import type {
   ApiKeyCreate,
   ApiKeyIssued,
   ApiKeySummary,
+  ApplyCommentProposalVersion,
   ApplyCommentSceneDiff,
   AreaMeasurement,
   AreaMeasurementCreate,
@@ -62,6 +63,9 @@ import type {
   CommentPin,
   CommentPinCreate,
   CommentPinUpdate,
+  CommentProposalVersionRead,
+  CommentProposalVersionReceipt,
+  CommentProposalVersionsRead,
   CommentSceneDiff,
   CommentSceneDiffReceipt,
   CommentThread,
@@ -12870,7 +12874,7 @@ export const getGetCommentThreadUrl = (projectId: string,
 }
 
 /**
- * Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. A project reference is returned only while the target is readable.
+ * Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. Server-managed tool entries include sanitized activity and any exact published version link. A project reference is returned only while the target is readable.
  * @summary Read a comment thread
  */
 export const getCommentThread = async (projectId: string,
@@ -14214,6 +14218,435 @@ export const useApplyCommentSceneDiff = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getApplyCommentSceneDiffMutationOptions(options), queryClient);
+    }
+
+export type listCommentProposalVersionsResponse200 = {
+  data: CommentProposalVersionsRead
+  status: 200
+}
+
+export type listCommentProposalVersionsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type listCommentProposalVersionsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type listCommentProposalVersionsResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type listCommentProposalVersionsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type listCommentProposalVersionsResponseSuccess = (listCommentProposalVersionsResponse200) & {
+  headers: Headers;
+};
+export type listCommentProposalVersionsResponseError = (listCommentProposalVersionsResponse401 | listCommentProposalVersionsResponse404 | listCommentProposalVersionsResponse409 | listCommentProposalVersionsResponse422) & {
+  headers: Headers;
+};
+
+export type listCommentProposalVersionsResponse = (listCommentProposalVersionsResponseSuccess | listCommentProposalVersionsResponseError)
+
+export const getListCommentProposalVersionsUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-proposals`
+}
+
+/**
+ * List all conversational versions oldest first, including applied and conflicting versions. Review tokens are only returned for compatible pending versions. This list is independent of the legacy manual draft and does not change it.
+ * @summary List a comment thread's immutable scene proposal versions as an editor
+ */
+export const listCommentProposalVersions = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listCommentProposalVersionsResponse> => {
+
+  return orvalFetch<listCommentProposalVersionsResponse>(getListCommentProposalVersionsUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListCommentProposalVersionsQueryKey = (projectId: string,
+    pinId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-proposals`
+    ] as const;
+    }
+
+
+export const getListCommentProposalVersionsQueryOptions = <TData = Awaited<ReturnType<typeof listCommentProposalVersions>>, TError = void | ErrorResponse>(projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListCommentProposalVersionsQueryKey(projectId,pinId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listCommentProposalVersions>>> = ({ signal }) => listCommentProposalVersions(projectId,pinId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListCommentProposalVersionsQueryResult = NonNullable<Awaited<ReturnType<typeof listCommentProposalVersions>>>
+export type ListCommentProposalVersionsQueryError = void | ErrorResponse
+
+
+export function useListCommentProposalVersions<TData = Awaited<ReturnType<typeof listCommentProposalVersions>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentProposalVersions>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentProposalVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentProposalVersions<TData = Awaited<ReturnType<typeof listCommentProposalVersions>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listCommentProposalVersions>>,
+          TError,
+          Awaited<ReturnType<typeof listCommentProposalVersions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListCommentProposalVersions<TData = Awaited<ReturnType<typeof listCommentProposalVersions>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List a comment thread's immutable scene proposal versions as an editor
+ */
+
+export function useListCommentProposalVersions<TData = Awaited<ReturnType<typeof listCommentProposalVersions>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listCommentProposalVersions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListCommentProposalVersionsQueryOptions(projectId,pinId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getCommentProposalVersionResponse200 = {
+  data: CommentProposalVersionRead
+  status: 200
+}
+
+export type getCommentProposalVersionResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentProposalVersionResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type getCommentProposalVersionResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type getCommentProposalVersionResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type getCommentProposalVersionResponseSuccess = (getCommentProposalVersionResponse200) & {
+  headers: Headers;
+};
+export type getCommentProposalVersionResponseError = (getCommentProposalVersionResponse401 | getCommentProposalVersionResponse404 | getCommentProposalVersionResponse409 | getCommentProposalVersionResponse422) & {
+  headers: Headers;
+};
+
+export type getCommentProposalVersionResponse = (getCommentProposalVersionResponseSuccess | getCommentProposalVersionResponseError)
+
+export const getGetCommentProposalVersionUrl = (projectId: string,
+    pinId: string,
+    versionId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-proposals/${versionId}`
+}
+
+/**
+ * Return the immutable operations, identity, and current review eligibility for one version in this exact thread. A missing or foreign version never falls back to latest.
+ * @summary Read an exact scene proposal version as an editor
+ */
+export const getCommentProposalVersion = async (projectId: string,
+    pinId: string,
+    versionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentProposalVersionResponse> => {
+
+  return orvalFetch<getCommentProposalVersionResponse>(getGetCommentProposalVersionUrl(projectId,pinId,versionId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentProposalVersionQueryKey = (projectId: string,
+    pinId: string,
+    versionId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-proposals/${versionId}`
+    ] as const;
+    }
+
+
+export const getGetCommentProposalVersionQueryOptions = <TData = Awaited<ReturnType<typeof getCommentProposalVersion>>, TError = void | ErrorResponse>(projectId: string,
+    pinId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentProposalVersionQueryKey(projectId,pinId,versionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentProposalVersion>>> = ({ signal }) => getCommentProposalVersion(projectId,pinId,versionId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined && versionId !== null && versionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentProposalVersionQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentProposalVersion>>>
+export type GetCommentProposalVersionQueryError = void | ErrorResponse
+
+
+export function useGetCommentProposalVersion<TData = Awaited<ReturnType<typeof getCommentProposalVersion>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string,
+    versionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentProposalVersion>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentProposalVersion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentProposalVersion<TData = Awaited<ReturnType<typeof getCommentProposalVersion>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentProposalVersion>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentProposalVersion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentProposalVersion<TData = Awaited<ReturnType<typeof getCommentProposalVersion>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read an exact scene proposal version as an editor
+ */
+
+export function useGetCommentProposalVersion<TData = Awaited<ReturnType<typeof getCommentProposalVersion>>, TError = void | ErrorResponse>(
+ projectId: string,
+    pinId: string,
+    versionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentProposalVersion>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentProposalVersionQueryOptions(projectId,pinId,versionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type applyCommentProposalVersionResponse200 = {
+  data: CommentProposalVersionReceipt
+  status: 200
+}
+
+export type applyCommentProposalVersionResponse401 = {
+  data: void
+  status: 401
+}
+
+export type applyCommentProposalVersionResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type applyCommentProposalVersionResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type applyCommentProposalVersionResponse413 = {
+  data: void
+  status: 413
+}
+
+export type applyCommentProposalVersionResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type applyCommentProposalVersionResponseSuccess = (applyCommentProposalVersionResponse200) & {
+  headers: Headers;
+};
+export type applyCommentProposalVersionResponseError = (applyCommentProposalVersionResponse401 | applyCommentProposalVersionResponse404 | applyCommentProposalVersionResponse409 | applyCommentProposalVersionResponse413 | applyCommentProposalVersionResponse422) & {
+  headers: Headers;
+};
+
+export type applyCommentProposalVersionResponse = (applyCommentProposalVersionResponseSuccess | applyCommentProposalVersionResponseError)
+
+export const getApplyCommentProposalVersionUrl = (projectId: string,
+    pinId: string,
+    versionId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/thread/scene-proposals/${versionId}/apply`
+}
+
+/**
+ * Explicit editor-session-only Apply. Supply the review token for the exact version in the path. Relevant canonical scene changes conflict; comment-only writes do not. An identical retry returns the saved receipt without reapplying. No project If-Match is used.
+ * @summary Apply an exact reviewed scene proposal version as an editor
+ */
+export const applyCommentProposalVersion = async (projectId: string,
+    pinId: string,
+    versionId: string,
+    applyCommentProposalVersionBody: ApplyCommentProposalVersion, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<applyCommentProposalVersionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<applyCommentProposalVersionResponse>(getApplyCommentProposalVersionUrl(projectId,pinId,versionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(applyCommentProposalVersionBody)
+  }
+);}
+
+
+
+
+
+export const getApplyCommentProposalVersionMutationKey = () => ['applyCommentProposalVersion'] as const;
+
+export const getApplyCommentProposalVersionMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentProposalVersion>>, TError,ApplyCommentProposalVersionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyCommentProposalVersion>>, TError,ApplyCommentProposalVersionMutationVariables, TContext> => {
+
+const mutationKey = getApplyCommentProposalVersionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyCommentProposalVersion>>, ApplyCommentProposalVersionMutationVariables> = (props) => {
+          const {projectId,pinId,versionId,data} = props ?? {};
+
+          return  applyCommentProposalVersion(projectId,pinId,versionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyCommentProposalVersionMutationResult = NonNullable<Awaited<ReturnType<typeof applyCommentProposalVersion>>>
+    export type ApplyCommentProposalVersionMutationBody = ApplyCommentProposalVersion
+    export type ApplyCommentProposalVersionMutationError = void | ErrorResponse
+    export type ApplyCommentProposalVersionMutationVariables = {projectId: string;pinId: string;versionId: string;data: ApplyCommentProposalVersion}
+
+    /**
+ * @summary Apply an exact reviewed scene proposal version as an editor
+ */
+export const useApplyCommentProposalVersion = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyCommentProposalVersion>>, TError,ApplyCommentProposalVersionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyCommentProposalVersion>>,
+        TError,
+        ApplyCommentProposalVersionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getApplyCommentProposalVersionMutationOptions(options), queryClient);
     }
 
 export type setCommentThreadWorkflowResponse200 = {

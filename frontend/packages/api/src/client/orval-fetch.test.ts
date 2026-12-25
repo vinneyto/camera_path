@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyCommentProposalVersion,
   applyCommentSceneDiff,
   createAnchor,
   getProjectCover,
@@ -96,6 +97,36 @@ describe("resource revision transport", () => {
 
 describe("generated scene diff writes", () => {
   const diff = `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-diff`;
+
+  it.each([undefined, 12])(
+    "applies the selected immutable version using its token, not cached project revision (%s)",
+    async (cachedRevision) => {
+      if (cachedRevision !== undefined)
+        rememberProjectRevision(projectId, cachedRevision);
+      const request = { review_token: "a".repeat(64) };
+      const fetcher = vi.fn(async (_url: string, _options: RequestInit) =>
+        Response.json(
+          { version_id: "old", applied_scene_revision: 13 },
+          { headers: { ETag: '"13"' } },
+        ),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      await expect(
+        applyCommentProposalVersion(projectId, "pin", "old", request),
+      ).resolves.toMatchObject({ status: 200, data: { version_id: "old" } });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-proposals/old/apply`,
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify(request),
+        }),
+      );
+      expect(
+        new Headers(fetcher.mock.calls[0][1].headers).has("If-Match"),
+      ).toBe(false);
+      expect(getProjectRevision(projectId)).toBe(13);
+    },
+  );
 
   it("sends the exact reviewed If-Match on Apply despite a newer cached revision", async () => {
     rememberProjectRevision(projectId, 12);

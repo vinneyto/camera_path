@@ -13,11 +13,14 @@ import pytest
 INTEGRATION = Path(__file__).resolve().parents[2] / "integrations/hermes-comment-agent"
 
 
-def test_packaged_manifest_is_strict_json_with_read_only_tool():
+def test_packaged_manifest_is_strict_json_with_only_graph_tools():
     profile = json.loads((INTEGRATION / "profile.json").read_text())
-    (tool,) = profile["tools"]
+    tool, proposal = profile["tools"]
     assert tool["name"] == "read_scene"
     assert tool["parameters"] == {"type": "object", "properties": {}, "additionalProperties": False}
+    assert proposal["name"] == "create_proposal"
+    assert proposal["parameters"]["required"] == ["operations", "summary"]
+    assert set(proposal["parameters"]["properties"]) == {"operations", "summary"}
 
 
 def test_invalidated_context_cannot_reuse_a_provider_graph_receipt():

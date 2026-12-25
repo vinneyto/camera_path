@@ -70,6 +70,120 @@ def note():
     return {"client_message_id": str(uuid4()), "text": "Hide cube", "position": [0, 0, 0]}
 
 
+async def proposal_turn(fixture):
+    client, base, change, work, _ = fixture
+    target = await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})
+    assert target.status_code == 201
+    target_id = target.json()["id"]
+    first = await change("POST", "/comment-pins/thread", note())
+    assert first.status_code == 201
+    bound = await work.claim_next()
+    assert bound.message_id == first.json()["message"]["id"]
+    path = f"/comment-pins/{bound.pin_id}/thread"
+    args = {
+        "summary": "Private model argument",
+        "operations": [
+            {"op": "update_model", "object_id": target_id, "changes": {"visible": False}}
+        ],
+    }
+    return client, base, change, work, bound, path, args, target_id
+
+
+@pytest.mark.parametrize("drift", ["owner", "manual", "canonical"])
+async def test_proposal_rejects_stale_turn_or_basis(fixture, drift):
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
+    snapshot = await work.read_scene(bound)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    if drift == "owner":
+        message = path + f"/messages/{bound.message_id}"
+        assert (await change("PATCH", message, {"text": "Change and restore"})).status_code == 200
+        assert (await change("PATCH", message, {"text": "Hide cube"})).status_code == 200
+    elif drift == "manual":
+        draft = await client.put(
+            base + path + "/scene-diff", json={"revision": 0, "operations": args["operations"]}
+        )
+        assert draft.status_code == 200 and draft.json()["revision"] == 1
+    else:
+        assert (
+            await change("PATCH", f"/scene-objects/{target}", {"position": [1, 0, 0]})
+        ).status_code == 200
+    original = (await client.get(base + "/scene-objects")).json()
+    with pytest.raises(TurnStale):
+        await work.publish(bound, attempt, snapshot, args)
+    await work.finish_tool(bound, attempt, success=False)
+    await work.finish(bound, None)
+    assert (await client.get(base + path + "/scene-proposals")).json()["versions"] == []
+    assert (await client.get(base + "/scene-objects")).json() == original
+    assert (await client.get(base + path)).json()["messages"][-1]["tool_activity"][
+        "state"
+    ] == "failed"
+    if drift == "manual":
+        assert (await client.get(base + path + "/scene-diff")).json() == draft.json()
+
+
+async def test_proposal_lost_commit_ack_readback_and_competing_writes(fixture, monkeypatch):
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
+    snapshot = await work.read_scene(bound)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    rival = await work.begin_tool(bound, "create_proposal")
+    entered, release = asyncio.Event(), asyncio.Event()
+    commit = aiosqlite.Connection.commit
+    commits = 0
+
+    async def drop_ack(connection):
+        nonlocal commits
+        if not entered.is_set():
+            entered.set()
+            await release.wait()
+            await commit(connection)
+            commits += 1
+            raise sqlite3.OperationalError("fixture: lost commit acknowledgement")
+        await commit(connection)
+
+    monkeypatch.setattr(aiosqlite.Connection, "commit", drop_ack)
+    with work.events.subscribe(bound.project_id) as events:
+        task = asyncio.create_task(work.publish(bound, attempt, snapshot, args))
+        try:
+            await asyncio.wait_for(entered.wait(), 3)
+            assert (await client.get(base + path + "/scene-proposals")).json()["versions"] == []
+            activity = (await client.get(base + path)).json()["messages"][-2]["tool_activity"]
+            assert activity["state"] == "started" and activity["proposal_version_id"] is None
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(events.receive(), 0.02)
+            competitor = asyncio.create_task(work.publish(bound, rival, snapshot, args))
+        finally:
+            release.set()
+        assert (await task)["version_id"] == attempt and commits == 1
+        with pytest.raises(TurnStale, match="proposal changed"):
+            await competitor
+        assert (await asyncio.wait_for(events.receive(), 1)).message_id == attempt
+        assert (await work.publish(bound, attempt, snapshot, args))["version_id"] == attempt
+        with pytest.raises(ToolRejected, match="confirm the exact"):
+            await work.publish(
+                bound,
+                attempt,
+                snapshot,
+                {
+                    **args,
+                    "operations": [
+                        {"op": "delete_model", "object_id": target},
+                    ],
+                },
+            )
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(events.receive(), 0.02)
+    await work.finish(bound, None)  # Settles only the interrupted competitor.
+    (saved,) = (await client.get(base + path + "/scene-proposals")).json()["versions"]
+    assert saved["version_id"] == attempt and saved["operations"] == args["operations"]
+    activities = (await client.get(base + path)).json()["messages"][1:]
+    assert [entry["tool_activity"]["state"] for entry in activities] == ["succeeded", "failed"]
+    assert (
+        await change("PATCH", path + f"/messages/{attempt}", {"text": "Forged"})
+    ).status_code == 409
+    assert (await change("DELETE", path + f"/messages/{attempt}", None)).status_code == 409
+    assert "Private model argument" not in str(activities)
+
+
 async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path):
     _, _, _, work, _ = fixture
     runtime = tmp_path / "hermes"
@@ -419,7 +533,7 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
         assert drained == claims
 
 
-@pytest.mark.parametrize("failure", ["corrupt", "transient-io", "removed-tool", "constraint"])
+@pytest.mark.parametrize("failure", ["corrupt", "transient-io", "unverified-tool", "constraint"])
 async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
     auth_app, monkeypatch, tmp_path, failure
 ):
@@ -491,7 +605,7 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
                     assert response["conversation"]["message"] == "Hide cube"
                     send({"tool": "read_scene", "args": {}})
                 elif response.get("graph_receipt"):
-                    if failure == "removed-tool" and len(workers) == 1:
+                    if failure == "unverified-tool" and len(workers) == 1:
                         send({"tool": "create_proposal", "args": {}})
                     else:
                         send({"done": "Which cube?"})
@@ -560,21 +674,26 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
                 (await client.get(base + f"/comment-pins/{mid}/thread")).json()["messages"][1:]
                 for mid in messages
             ]
-            assert [reply["text"] for reply in replies[1]] == ["Which cube?"]
+            assert [reply["text"] for reply in replies[1]] == ["Inspected scene", "Which cube?"]
             for mid in messages:
                 assert (await client.get(base + f"/comment-pins/{mid}/thread/scene-diff")).json()[
                     "state"
                 ] == "none"
             if failure == "transient-io":
-                assert replies[0] == []
+                assert [reply["text"] for reply in replies[0]] == ["Scene inspection failed"]
                 assert driver_errors == [(OperationalError, sqlite3.SQLITE_IOERR_READ)]
             elif failure == "constraint":
                 assert replies[0] == []
                 assert driver_errors == [(IntegrityError, sqlite3.SQLITE_CONSTRAINT_TRIGGER)]
             else:
-                assert [reply["text"] for reply in replies[0]] == ["I cannot publish changes."]
+                assert [reply["text"] for reply in replies[0]] == [
+                    "Inspected scene",
+                    "I cannot publish changes.",
+                ]
                 assert driver_errors == []
-                assert rejections == ["Tool or arguments are not allowed in this turn"]
+                assert rejections == [
+                    "Publication requires a fresh, complete scene read delivered to the model"
+                ]
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(

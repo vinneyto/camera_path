@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
 from camera_path.persistence.comment_annotations import CommentMessageAttachmentRecord
 from camera_path.persistence.comment_files import CommentFileOriginalRecord
+from camera_path.persistence.comment_proposals import CommentToolActivityRecord
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
@@ -49,6 +50,8 @@ class CommentMessageMutations:
         if target is None:
             raise KeyError(message_id)
         message, attachment = target
+        if await session.get(CommentToolActivityRecord, message.id) is not None:
+            raise ReferenceConflictError("Tool activity is managed by the server")
         return pin, message, attachment
 
     async def _submission(

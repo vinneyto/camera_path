@@ -75,6 +75,7 @@ from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
+from camera_path.services.comment_proposal_versions import CommentProposalVersions
 from camera_path.services.comment_scene_diffs import CommentSceneDiffs
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.distance_measurements import DistanceMeasurementService
@@ -356,6 +357,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         AreaMeasurementRepository(project_repository.session_factory)
     )
     application.state.comment_scene_diffs = comment_scene_diffs
+    application.state.comment_proposal_versions = CommentProposalVersions(scene_object_service)
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor

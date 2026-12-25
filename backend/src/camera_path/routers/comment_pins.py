@@ -278,6 +278,7 @@ async def delete_comment_pin(
     description="Read the pin (including workflow status) and its private messages in posting "
     "order. "
     "Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. "
+    "Server-managed tool entries include sanitized activity and any exact published version link. "
     "A project reference is returned only while the target is readable.",
     responses={404: {"description": "Project or pin not found."}},
 )

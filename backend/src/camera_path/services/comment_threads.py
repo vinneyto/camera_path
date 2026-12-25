@@ -14,6 +14,10 @@ from camera_path.persistence.comment_annotations import CommentAnnotationRecord 
 from camera_path.persistence.comment_annotations import (
     CommentMessageAttachmentRecord as MessageLink,
 )
+from camera_path.persistence.comment_proposals import (
+    CommentProposalVersionRecord as ProposalVersion,
+)
+from camera_path.persistence.comment_proposals import CommentToolActivityRecord as ToolActivity
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.comment_threads import CommentProjectLinkRecord
 from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
@@ -107,6 +111,13 @@ class CommentThreadCreate(CommentThreadMessageCreate):
     scene_object_id: CommentSceneObjectId = None
 
 
+class CommentToolActivity(BaseModel):
+    tool: Literal["read_scene", "create_proposal"]
+    state: Literal["started", "succeeded", "failed"]
+    finished_at: int | None
+    proposal_version_id: str | None
+
+
 class CommentThreadMessage(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -134,7 +145,13 @@ class CommentThreadMessage(BaseModel):
     author_kind: Literal["local_agent"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="Present for messages submitted with a local issuer key; otherwise omitted.",
+        description="Present for attributed agent messages; otherwise omitted.",
+    )
+    tool_activity: CommentToolActivity | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Server-authored tool activity. A proposal link appears only "
+        "on committed publication.",
     )
 
 
@@ -171,6 +188,7 @@ def to_message(
     annotation: Attachment | None,
     files: list[CommentFileAttachment],
     linked_project: CommentProjectLink | None,
+    activity: CommentToolActivity | None = None,
 ) -> CommentThreadMessage:
     attachment = to_attachment(annotation) if annotation is not None else None
     return CommentThreadMessage(
@@ -186,6 +204,7 @@ def to_message(
         file_attachments=files,
         linked_project=linked_project,
         annotation=attachment,
+        tool_activity=activity,
     )
 
 
@@ -246,6 +265,8 @@ class CommentThreads:
                             initial_text_projection(),
                             links.c.project_id,
                             links.c.name,
+                            ToolActivity,
+                            ProposalVersion.version_id,
                             *descriptor_columns(original),
                         )
                         .outerjoin(
@@ -257,6 +278,12 @@ class CommentThreads:
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
                     .outerjoin(links, links.c.message_id == Message.id)
+                    .outerjoin(ToolActivity, ToolActivity.message_id == Message.id)
+                    .outerjoin(
+                        ProposalVersion,
+                        (ProposalVersion.version_id == ToolActivity.message_id)
+                        & (ProposalVersion.pin_id == Pin.id),
+                    )
                     .outerjoin(
                         originals,
                         (original.project_id == Pin.project_id)
@@ -276,7 +303,18 @@ class CommentThreads:
         if pin is None:
             raise KeyError(pin_id)
         messages = {}
-        for _, _, message, screenshot, _, target_id, target_name, *original_metadata in rows:
+        for (
+            _,
+            _,
+            message,
+            screenshot,
+            _,
+            target_id,
+            target_name,
+            activity,
+            version_id,
+            *original_metadata,
+        ) in rows:
             if message is None:
                 continue
             if message.id not in messages:
@@ -285,7 +323,17 @@ class CommentThreads:
                     if target_id is not None
                     else None
                 )
-                messages[message.id] = to_message(message, screenshot, [], link)
+                tool = (
+                    None
+                    if activity is None
+                    else CommentToolActivity(
+                        tool=activity.tool,
+                        state=activity.state,
+                        finished_at=activity.finished_at,
+                        proposal_version_id=version_id,
+                    )
+                )
+                messages[message.id] = to_message(message, screenshot, [], link, tool)
             if original_metadata[0] is not None:
                 messages[message.id].file_attachments.append(file_descriptor(*original_metadata))
         return CommentThread(pin=to_pin(pin, text), messages=list(messages.values())), revision

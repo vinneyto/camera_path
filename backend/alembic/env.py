@@ -12,6 +12,7 @@ from camera_path.persistence import api_keys as _api_keys  # noqa: F401
 from camera_path.persistence import cli_auth as _cli_auth  # noqa: F401
 from camera_path.persistence import comment_annotations as _comment_annotations  # noqa: F401
 from camera_path.persistence import comment_files as _comment_files  # noqa: F401
+from camera_path.persistence import comment_proposals as _comment_proposals  # noqa: F401
 from camera_path.persistence import comment_scene_diff as _comment_scene_diff  # noqa: F401
 from camera_path.persistence import comment_threads as _comment_threads  # noqa: F401
 from camera_path.persistence import inference_attempt as _inference_attempt  # noqa: F401

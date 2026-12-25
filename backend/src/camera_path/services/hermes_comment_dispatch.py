@@ -375,6 +375,7 @@ class HermesCommentDispatcher:
             raise ToolRejected("The thread context exceeds the private transport limit")
         writer.write(encoded)
         await writer.drain()
+        graph_receipt = snapshot = None
         for _ in range(MAX_CALLS):
             line = await reader.readline()
             if not line or len(line) > MAX_REQUEST:
@@ -384,20 +385,46 @@ class HermesCommentDispatcher:
                 break
             if set(frame) == {"done"}:
                 return frame["done"] if isinstance(frame["done"], str) else None
-            if set(frame) != {"tool", "args"} or not isinstance(frame["args"], dict):
+            if not isinstance(frame.get("args"), dict):
                 break
+            activity_id = None
             try:
-                if frame["tool"] != "read_scene" or frame["args"]:
+                tool = frame.get("tool")
+                if tool == "read_scene" and set(frame) == {"tool", "args"} and not frame["args"]:
+                    graph_receipt = snapshot = None
+                    activity_id = await self.work.begin_tool(bound, tool)
+                    scene = await self.work.read_scene(bound)
+                    receipt = uuid4().hex
+                    encoded = _response_bytes(
+                        {
+                            "ok": True,
+                            "result": scene.graph.model_graph(),
+                            "graph_receipt": receipt,
+                        }
+                    )
+                    if len(encoded) > MAX_GRAPH_BYTES:
+                        raise ToolRejected(GRAPH_LIMIT_ERROR)
+                    await self.work.finish_tool(bound, activity_id, success=True)
+                    graph_receipt, snapshot = receipt, scene
+                elif (
+                    tool == "create_proposal"
+                    and set(frame) == {"tool", "args", "graph_receipt"}
+                    and graph_receipt is not None
+                    and frame["graph_receipt"] == graph_receipt
+                ):
+                    graph_receipt = None  # The worker proved one provider call; never reuse it.
+                    activity_id = await self.work.begin_tool(bound, tool)
+                    result = await self.work.publish(bound, activity_id, snapshot, frame["args"])
+                    encoded = _response_bytes({"ok": True, "result": result})
+                elif tool == "create_proposal":
+                    raise ToolRejected(
+                        "Publication requires a fresh, complete scene read delivered to the model"
+                    )
+                else:
                     raise ToolRejected("Tool or arguments are not allowed in this turn")
-                result, _revision = await self.work.read_scene(bound)
-                # Slice B may bind this receipt to the exact snapshot and validated
-                # provider exchange. Slice A has no publication tool or write path.
-                encoded = _response_bytes(
-                    {"ok": True, "result": result, "graph_receipt": uuid4().hex}
-                )
-                if len(encoded) > MAX_GRAPH_BYTES:
-                    raise ToolRejected(GRAPH_LIMIT_ERROR)
             except ToolRejected as error:
+                if activity_id is not None:
+                    await self.work.finish_tool(bound, activity_id, success=False)
                 encoded = _response_bytes({"ok": False, "error": str(error)})
             writer.write(encoded)
             await writer.drain()

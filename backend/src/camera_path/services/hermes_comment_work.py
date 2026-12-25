@@ -1,22 +1,23 @@
-"""Server-owned conversation turns and the scoped, read-only Hermes scene adapter."""
+"""Server-owned conversation turns and scoped Hermes scene tools."""
 
-import json
+import sqlite3
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import Annotated
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import StringConstraints, TypeAdapter, ValidationError
 from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from camera_path.persistence.comment_proposals import (
+    CommentProposalVersionRecord as ProposalVersion,
+)
+from camera_path.persistence.comment_proposals import CommentToolActivityRecord as ToolActivity
+from camera_path.persistence.comment_scene_diff import CommentSceneDiffRecord as ManualDraft
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.records import (
     CommentPinRecord as Pin,
-)
-from camera_path.persistence.records import (
-    LibraryAssetFileRecord as AssetFile,
-)
-from camera_path.persistence.records import (
-    LibraryAssetRecord as Asset,
 )
 from camera_path.persistence.records import (
     ProjectRecord,
@@ -24,13 +25,26 @@ from camera_path.persistence.records import (
 from camera_path.persistence.records import (
     SceneObjectRecord as Placement,
 )
+from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
-from camera_path.services.comment_pins import MAX_COMMENT_LENGTH, CommentText, append_reply
+from camera_path.services.comment_pins import (
+    MAX_COMMENT_LENGTH,
+    CommentText,
+    append_reply,
+    comment_time,
+)
+from camera_path.services.comment_proposal_graph import (
+    PlacementGraph,
+    load_placement_graph,
+    proposal_summary,
+)
+from camera_path.services.comment_scene_diffs import OperationList
 from camera_path.services.io import finish_on_cancel
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
     SceneDiffDeleteLight,
     SceneDiffDeleteModel,
+    SceneDiffObject,
     SceneDiffUpdateLight,
     SceneDiffUpdateModel,
     require_unreferenced_placement,
@@ -39,6 +53,11 @@ from camera_path.services.scene_diff_operations import (
 REPLY_TEXT = TypeAdapter(CommentText)
 TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
 HISTORY_LIMIT = 12
+PROPOSAL_HISTORY_LIMIT = 4
+ACTIVITY_TEXT = {
+    "read_scene": ("Inspecting scene", "Inspected scene", "Scene inspection failed"),
+    "create_proposal": ("Preparing proposal", "Published proposal", "Proposal was not published"),
+}
 
 
 class ToolRejected(Exception):
@@ -56,6 +75,23 @@ class BoundTurn:
     message_id: str
     message_version: int
     author_id: str
+
+
+@dataclass(frozen=True)
+class SceneRead:
+    graph: PlacementGraph
+    revision: int
+    manual_fence: tuple[int, int | None] | None
+    version_number: int
+
+
+class ProposalArgs(SceneDiffObject):
+    operations: OperationList
+    # Accept a model summary in the tool protocol, but derive visible audit text
+    # from typed operations rather than copying any untrusted string argument.
+    summary: Annotated[
+        str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)
+    ]
 
 
 class HermesCommentWork:
@@ -107,12 +143,27 @@ class HermesCommentWork:
     async def recover_interrupted(self) -> None:
         # Only the singleton dispatcher may do this. A claimed input is already
         # consumed: never repeat an interrupted provider turn or an ambiguous write.
-        async with self.sessions.begin() as session:
+        events = []
+        async with self._commit(events) as session:
             await session.execute(
                 update(Pin)
                 .where(Pin.hermes_turn_message_id.is_not(None))
                 .values(hermes_turn_message_id=None)
             )
+            rows = await session.execute(
+                select(ToolActivity, Message, Pin)
+                .join(Message, Message.id == ToolActivity.message_id)
+                .join(Pin, Pin.id == Message.pin_id)
+                .where(ToolActivity.state == "started")
+            )
+            projects = set()
+            for activity, message, pin in rows:
+                self._settle_activity(activity, message, False)
+                projects.add(pin.project_id)
+                events.append(CommentEvent.message("updated", pin.project_id, pin.id, message.id))
+            for project_id in projects:
+                current = await lock_project_revision(session, project_id)
+                await advance_project_revision(session, project_id, current)
 
     @staticmethod
     async def _leased_pin(session: AsyncSession, bound: BoundTurn) -> Pin | None:
@@ -160,6 +211,9 @@ class HermesCommentWork:
                     select(Message)
                     .where(
                         Message.pin_id == pin.id,
+                        ~select(ToolActivity.message_id)
+                        .where(ToolActivity.message_id == Message.id)
+                        .exists(),
                         or_(
                             Message.sequence < owner.sequence,
                             Message.hermes_reply_to_sequence < owner.sequence,
@@ -169,6 +223,17 @@ class HermesCommentWork:
                     .limit(HISTORY_LIMIT)
                 )
             ).all()
+            versions = await session.scalars(
+                select(ProposalVersion)
+                .join(Message, Message.id == ProposalVersion.version_id)
+                .where(
+                    ProposalVersion.pin_id == pin.id,
+                    Message.pin_id == pin.id,
+                    Message.hermes_reply_to_sequence < owner.sequence,
+                )
+                .order_by(ProposalVersion.number.desc())
+                .limit(PROPOSAL_HISTORY_LIMIT)
+            )
             return {
                 "message": owner.text,
                 "prior_messages": [
@@ -180,9 +245,29 @@ class HermesCommentWork:
                     for item in reversed(history)
                 ],
                 "pin_placement_hint": pin.scene_object_id,
+                "prior_proposals": [
+                    {
+                        "version_id": row.version_id,
+                        "number": row.number,
+                        "summary": row.summary,
+                        "operations": row.operations,
+                    }
+                    for row in reversed(versions.all())
+                ],
             }
 
-    async def read_scene(self, bound: BoundTurn) -> tuple[dict, int]:
+    @staticmethod
+    async def _proposal_fence(session: AsyncSession, pin_id: str) -> tuple:
+        manual = await session.get(ManualDraft, pin_id)
+        latest = await session.scalar(
+            select(func.max(ProposalVersion.number)).where(ProposalVersion.pin_id == pin_id)
+        )
+        return (
+            None if manual is None else (manual.revision, manual.applied_scene_revision),
+            latest or 0,
+        )
+
+    async def read_scene(self, bound: BoundTurn) -> SceneRead:
         async with self.sessions() as session:
             # SQLite does not automatically start a snapshot on SELECT.
             await session.execute(text("BEGIN"))
@@ -190,67 +275,195 @@ class HermesCommentWork:
             revision = await session.scalar(
                 select(ProjectRecord.revision).where(ProjectRecord.id == bound.project_id)
             )
-            rows = (
-                await session.execute(
-                    select(
-                        Placement,
-                        Asset.name,
-                        Asset.tags,
-                        AssetFile.format,
-                        AssetFile.size_bytes,
-                        AssetFile.bbox,
-                    )
-                    .outerjoin(Asset, Asset.id == Placement.library_asset_id)
-                    .outerjoin(
-                        AssetFile,
-                        (AssetFile.asset_id == Placement.library_asset_id)
-                        & (AssetFile.id == Placement.library_asset_file_id),
-                    )
-                    .where(Placement.project_id == bound.project_id)
-                    .order_by(Placement.sort_order)
-                )
-            ).all()
-            graph = []
-            for row, name, tags, file_format, size, bbox in rows:
-                graph.append(
-                    {
-                        "id": row.id,
-                        "name": row.name,
-                        "parent_id": row.parent_id,
-                        "kind": "skybox"
-                        if row.is_skybox
-                        else "light"
-                        if row.light is not None
-                        else "model",
-                        "visible": row.visible,
-                        "sort_order": row.sort_order,
-                        "position": [row.position_x, row.position_y, row.position_z],
-                        "quaternion": [
-                            row.quaternion_x,
-                            row.quaternion_y,
-                            row.quaternion_z,
-                            row.quaternion_w,
-                        ],
-                        "scale": [row.scale_x, row.scale_y, row.scale_z],
-                        "primitive": json.loads(row.primitive)
-                        if row.primitive is not None
-                        else None,
-                        "light": row.light,
-                        "asset": None
-                        if row.library_asset_id is None
-                        else {
-                            "id": row.library_asset_id,
-                            "file_id": row.library_asset_file_id,
-                            "name": name,
-                            "tags": tags,
-                            "format": file_format,
-                            "size_bytes": size,
-                            "bbox": bbox,
-                        },
-                    }
-                )
+            graph = await load_placement_graph(session, bound.project_id)
+            manual, latest = await self._proposal_fence(session, bound.pin_id)
         assert revision is not None
-        return {"placements": graph}, revision
+        return SceneRead(graph, revision, manual, latest)
+
+    async def begin_tool(self, bound: BoundTurn, tool: str) -> str:
+        if tool not in ACTIVITY_TEXT:
+            raise ToolRejected("Tool is not allowed in this turn")
+        events = []
+        async with self._commit(events) as session:
+            revision = await lock_project_revision(session, bound.project_id)
+            pin, owner = await self.require_current_turn(session, bound)
+            await advance_project_revision(session, bound.project_id, revision)
+            message = append_reply(
+                session,
+                pin.id,
+                ACTIVITY_TEXT[tool][0],
+                author_id=bound.author_id,
+                author_kind="local_agent",
+            )
+            message.hermes_reply_to_sequence = owner.sequence
+            await session.flush()  # The relational activity references this exact message.
+            session.add(
+                ToolActivity(
+                    message_id=message.id,
+                    turn_message_id=bound.message_id,
+                    turn_message_version=bound.message_version,
+                    tool=tool,
+                    state="started",
+                )
+            )
+            events.append(CommentEvent.message("created", bound.project_id, pin.id, message.id))
+            return message.id
+
+    @staticmethod
+    def _settle_activity(activity, message, success: bool) -> None:
+        activity.state = "succeeded" if success else "failed"
+        activity.finished_at = comment_time()
+        message.text = ACTIVITY_TEXT[activity.tool][1 if success else 2]
+
+    @staticmethod
+    def _activity_query(bound: BoundTurn):
+        return (
+            select(ToolActivity, Message)
+            .join(Message, Message.id == ToolActivity.message_id)
+            .join(Pin, Pin.id == Message.pin_id)
+            .where(
+                Pin.project_id == bound.project_id,
+                Message.pin_id == bound.pin_id,
+                Message.author_id == bound.author_id,
+                Message.author_kind == "local_agent",
+                ToolActivity.turn_message_id == bound.message_id,
+                ToolActivity.turn_message_version == bound.message_version,
+            )
+        )
+
+    async def finish_tool(self, bound: BoundTurn, activity_id: str, *, success: bool) -> None:
+        events = []
+        async with self._commit(events) as session:
+            revision = await lock_project_revision(session, bound.project_id)
+            if revision is None:
+                return
+            row = (
+                await session.execute(
+                    self._activity_query(bound).where(ToolActivity.message_id == activity_id)
+                )
+            ).one_or_none()
+            if row is None or row[0].state != "started":
+                return
+            activity, message = row
+            if success:
+                await self.require_current_turn(session, bound)
+                if activity.tool != "read_scene":
+                    raise ToolRejected("Publication can only succeed with a committed version")
+            self._settle_activity(activity, message, success)
+            await advance_project_revision(session, bound.project_id, revision)
+            events.append(
+                CommentEvent.message("updated", bound.project_id, bound.pin_id, message.id)
+            )
+
+    async def publish(
+        self, bound: BoundTurn, activity_id: str, snapshot: SceneRead, raw: dict
+    ) -> dict:
+        try:
+            data = ProposalArgs.model_validate(raw)
+        except ValidationError as error:
+            raise ToolRejected("Invalid proposal operations or summary") from error
+        dependencies = snapshot.graph.dependencies(data.operations)
+        if dependencies is None:
+            raise ToolRejected(
+                "A proposal target is not an identified placement in the inspected scene"
+            )
+        dependency_fingerprint, assets = dependencies
+        expected = {
+            "version_id": activity_id,
+            "pin_id": bound.pin_id,
+            "turn_message_id": bound.message_id,
+            "number": snapshot.version_number + 1,
+            "base_scene_revision": snapshot.revision,
+            "operations": data.model_dump(mode="json", include={"operations"})["operations"],
+            "asset_files": [item.model_dump(mode="json") for item in assets],
+            "dependency_fingerprint": dependency_fingerprint,
+            "summary": proposal_summary(data.operations),
+        }
+        try:
+            await self._write_proposal(bound, snapshot, data, expected)
+        except (DBAPIError, sqlite3.Error):
+            # A commit failure can be reported after SQLite committed. Never replay
+            # the write. Only exact, scoped readback may recover its tool outcome.
+            if not await self._publication_matches(bound, expected):
+                raise
+            self.events.publish_committed(
+                CommentEvent.message(
+                    "updated",
+                    bound.project_id,
+                    bound.pin_id,
+                    activity_id,
+                )
+            )
+        else:
+            if not await self._publication_matches(bound, expected):
+                raise ToolRejected("Could not confirm the exact published proposal")
+        return {key: expected[key] for key in ("version_id", "number", "summary")}
+
+    async def _write_proposal(self, bound, snapshot, data, expected):
+        activity_id = expected["version_id"]
+        events = []
+        async with self._commit(events) as session:
+            revision = await lock_project_revision(session, bound.project_id)
+            row = (
+                await session.execute(
+                    self._activity_query(bound).where(ToolActivity.message_id == activity_id)
+                )
+            ).one_or_none()
+            if row is None or row[0].tool != "create_proposal":
+                raise ToolRejected("No authorized publication invocation")
+            activity, message = row
+            if activity.state == "succeeded":
+                # Idempotent exact replay uses only committed readback below.
+                return
+            if activity.state != "started":
+                raise ToolRejected("Publication invocation already ended")
+            await self.require_current_turn(session, bound)
+            if await self._proposal_fence(session, bound.pin_id) != (
+                snapshot.manual_fence,
+                snapshot.version_number,
+            ):
+                raise TurnStale("A proposal changed after the scene was inspected")
+            if (
+                await session.scalar(
+                    select(ProposalVersion.version_id).where(
+                        ProposalVersion.pin_id == bound.pin_id,
+                        ProposalVersion.turn_message_id == bound.message_id,
+                    )
+                )
+                is not None
+            ):
+                raise ToolRejected("This turn already published a proposal")
+            graph = await load_placement_graph(session, bound.project_id)
+            if graph.fingerprint() != snapshot.graph.fingerprint():
+                raise TurnStale("The saved scene changed after it was inspected")
+            try:
+                await self.validate_scene_operations(session, bound, data.operations)
+            except ReferenceConflictError as error:
+                raise ToolRejected("A placement is referenced by a comment thread") from error
+            await advance_project_revision(session, bound.project_id, revision)
+            session.add(ProposalVersion(**expected))
+            self._settle_activity(activity, message, True)
+            events.append(
+                CommentEvent.message("updated", bound.project_id, bound.pin_id, activity_id)
+            )
+
+    async def _publication_matches(self, bound, expected) -> bool:
+        async with self.sessions() as session:
+            row = (
+                await session.execute(
+                    self._activity_query(bound)
+                    .join(ProposalVersion, ProposalVersion.version_id == ToolActivity.message_id)
+                    .add_columns(ProposalVersion)
+                    .where(
+                        ToolActivity.message_id == expected["version_id"],
+                        ToolActivity.tool == "create_proposal",
+                        ToolActivity.state == "succeeded",
+                    )
+                )
+            ).one_or_none()
+            return row is not None and all(
+                getattr(row[2], key) == value for key, value in expected.items()
+            )
 
     async def validate_scene_operations(self, session, bound: BoundTurn, operations):
         # Use the same typed payload as a manual proposal, with a much narrower
@@ -321,9 +534,18 @@ class HermesCommentWork:
                 with suppress(TurnStale):
                     _, owner = await self.require_current_turn(session, bound)
             pin.hermes_turn_message_id = None
+            pending = (
+                await session.execute(
+                    self._activity_query(bound).where(ToolActivity.state == "started")
+                )
+            ).all()
+            for activity, message in pending:
+                self._settle_activity(activity, message, False)
+                events.append(CommentEvent.message("updated", bound.project_id, pin.id, message.id))
+            if pending or owner is not None:
+                await advance_project_revision(session, bound.project_id, current)
             if owner is None or reply is None:
                 return None
-            await advance_project_revision(session, bound.project_id, current)
             message = append_reply(
                 session, pin.id, reply, author_id=bound.author_id, author_kind="local_agent"
             )

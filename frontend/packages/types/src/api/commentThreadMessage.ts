@@ -10,6 +10,7 @@ import type { CommentAttachment } from './commentAttachment';
 import type { CommentFileAttachment } from './commentFileAttachment';
 import type { CommentProjectLink } from './commentProjectLink';
 import type { CommentSceneView } from './commentSceneView';
+import type { CommentToolActivity } from './commentToolActivity';
 
 export interface CommentThreadMessage {
   annotation?: CommentAnnotation | null;
@@ -17,7 +18,7 @@ export interface CommentThreadMessage {
   attachments: CommentAttachment[];
   /** Verified user ID; null for unknown authors. */
   author_id: string | null;
-  /** Present for messages submitted with a local issuer key; otherwise omitted. */
+  /** Present for attributed agent messages; otherwise omitted. */
   author_kind?: 'local_agent' | null;
   created_at: number | null;
   edited_at: number | null;
@@ -30,4 +31,6 @@ export interface CommentThreadMessage {
   /** Rendered viewpoint, independent of the optional frozen annotation. */
   scene_view?: CommentSceneView | null;
   text: string;
+  /** Server-authored tool activity. A proposal link appears only on committed publication. */
+  tool_activity?: CommentToolActivity | null;
 }

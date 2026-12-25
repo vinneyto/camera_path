@@ -19,7 +19,7 @@ COMMENT = "What color do you suggest?"
 REPLY = "What mood do you want?"
 FOLLOW = "Something warm."
 CONTINUATION = "Try warm white."
-TOOLS = ["read_scene"]
+TOOLS = {"create_proposal", "read_scene"}
 BASE = "http://127.0.0.1:8000"
 
 
@@ -59,7 +59,7 @@ class ModelHandler(BaseHTTPRequestHandler):
                 return
             assert self.path == "/v1/chat/completions" and request["model"] == MODEL
             assert self.headers["Authorization"] == "Bearer disposable-provider-key"
-            assert [tool["function"]["name"] for tool in request["tools"]] == TOOLS
+            assert {tool["function"]["name"] for tool in request["tools"]} == TOOLS
             assert not any(m["role"] == "tool" for m in request["messages"])
             messages = [
                 (m["role"], m["content"]) for m in request["messages"] if m["role"] != "system"

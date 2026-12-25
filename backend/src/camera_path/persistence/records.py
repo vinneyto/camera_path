@@ -295,6 +295,9 @@ class SceneObjectRecord(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Unlike a manual proposal's caller-supplied ID, this never survives recreation.
+    # Nullable for code-only rollback: unstamped placements cannot authorize a proposal.
+    incarnation: Mapped[str | None] = mapped_column(Text, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(Text, nullable=False)
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True

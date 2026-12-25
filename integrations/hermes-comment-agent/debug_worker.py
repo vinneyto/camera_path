@@ -89,7 +89,8 @@ def main():
                         final = None
                         for line in stream:
                             frame = json.loads(line)
-                            print(json.dumps(frame), flush=True)
+                            visible = {"tool": frame["tool"]} if "tool" in frame else frame
+                            print(json.dumps(visible), flush=True)
                             if "done" in frame:
                                 final = frame["done"]
                                 break

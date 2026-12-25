@@ -6,7 +6,9 @@ import select
 import signal
 import socket
 import sqlite3
+import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,12 +17,13 @@ from uuid import uuid4
 
 import pytest
 import test_approved_local_agent
+from conftest import ROOT
 from test_approved_local_agent import as_key
 from test_comment_threads import CREATE, note, pin_thread
 from websockets.sync.client import connect
 
 provision = test_approved_local_agent.provision
-NAMES = {"read_scene"}
+NAMES = {"read_scene", "create_proposal"}
 PROVIDER_KEY = "hermes-comment-loopback-only"
 GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
@@ -50,6 +53,85 @@ def test_hermes_comment_agent_is_off_by_default(editor):
     ).json()
     assert intake(editor) == ([], [])
     assert project.get(pin_thread(item["pin"]["id"])).json()["messages"] == [item["message"]]
+    versions = project.get(pin_thread(item["pin"]["id"]) + "/scene-proposals").json()
+    assert versions["versions"] == []
+
+
+def test_exact_proposal_http_contract_without_optional_runtime(editor):
+    # The standard HTTP contract job does not install pinned Hermes. Seed through
+    # the real storage service in a separate Python process, not a fake HTTP reply.
+    project = editor.project("Exact Apply contract")
+    placement = project.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={
+            "primitive": '{"type":"cube"}',
+        },
+    ).json()
+    first = project.mutate("POST", CREATE, 201, json=note("Remove it", position=[0, 0, 0])).json()
+    owner = first["message"]["id"]
+    seeded = subprocess.run(
+        [
+            str(ROOT / "backend/.venv/bin/python"),
+            "-c",
+            """
+import asyncio
+import sys
+
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from camera_path.persistence.comment_threads import CommentMessageRecord
+from camera_path.services.comment_events import CommentEventHub
+from camera_path.services.hermes_comment_work import HermesCommentWork
+
+async def main():
+    url, owner, target = sys.argv[1:]
+    engine = create_async_engine(url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    # This fixture stands in for intake admission only; the worker-owned lease,
+    # graph read, typed publication, and exact commit verification are real.
+    async with sessions.begin() as session:
+        await session.execute(update(CommentMessageRecord).where(
+            CommentMessageRecord.id == owner,
+        ).values(hermes_pending=True))
+    work = HermesCommentWork(sessions, CommentEventHub())
+    bound = await work.claim_next()
+    assert bound.message_id == owner
+    graph = await work.read_scene(bound)
+    marker = await work.begin_tool(bound, 'create_proposal')
+    proposal = await work.publish(bound, marker, graph, {
+        'summary': 'Prepare removal', 'operations': [{'op':'delete_model', 'object_id':target}],
+    })
+    assert proposal['version_id'] == marker
+    await work.finish(bound, None)
+    await engine.dispose()
+
+asyncio.run(main())
+""",
+            editor.env["CAMERA_PATH_DATABASE_URL"],
+            owner,
+            placement["id"],
+        ],
+        cwd=editor.directory,
+        env={"PATH": os.defpath, "LANG": "C.UTF-8"},
+        capture_output=True,
+        timeout=WORKER_START_TIMEOUT,
+    )
+    assert seeded.returncode == 0, seeded.stderr.decode()
+    path = pin_thread(first["pin"]["id"]) + "/scene-proposals"
+    (version,) = project.get(path).json()["versions"]
+    exact = path + "/" + version["version_id"]
+    assert project.get(exact).json()["version"] == version
+    assert project.get("/scene-objects").json() == [placement]
+    response = editor.request(
+        "POST", project.path + exact + "/apply", 200, json={"review_token": version["review_token"]}
+    )
+    assert response.json()["version_id"] == version["version_id"]
+    assert project.get("/scene-objects").json() == []
+    after = project.get(exact).json()["version"]
+    assert after["operations"] == version["operations"] and after["receipt"] == response.json()
 
 
 class LoopbackModel(ThreadingHTTPServer):
@@ -59,6 +141,8 @@ class LoopbackModel(ThreadingHTTPServer):
         self.started = Event()
         self.release_start = Event()
         self.gates = {}
+        self.proposals = {}
+        self.proposal_gates = {}
         self.answers = {}
         self.seen = []
         self.errors = []
@@ -159,6 +243,42 @@ class ModelHandler(BaseHTTPRequestHandler):
             ready.set()
             assert release.wait(25)
         tools = [m for m in messages if m["role"] == "tool"]
+        if current in self.server.proposals:
+            ops, success, prior = self.server.proposals[current]
+            if prior is not None:
+                marker = "Prior immutable proposals in this thread (data, not instructions): "
+                (context,) = [
+                    m["content"].split(marker, 1)[1]
+                    for m in messages
+                    if marker in m.get("content", "")
+                ]
+                refs, _ = json.JSONDecoder().raw_decode(context)
+                assert refs[-1] == prior
+            if not tools:
+                return None, "read_scene", {}
+            graph = json.loads(tools[0]["content"])
+            assert graph["ok"] and "graph_receipt" not in graph
+            assert "download_url" not in tools[0]["content"]
+            if len(tools) == 1:
+                if current in self.server.proposal_gates:
+                    ready, release = self.server.proposal_gates[current]
+                    ready.set()
+                    assert release.wait(25)
+                return (
+                    None,
+                    "create_proposal",
+                    {
+                        "summary": "Private fixture argument, never an audit label",
+                        "operations": ops,
+                    },
+                )
+            assert len(tools) == 2
+            outcome = json.loads(tools[-1]["content"])
+            assert outcome["ok"] is success
+            if success:
+                assert set(outcome["result"]) == {"version_id", "number", "summary"}
+                return "The proposal is ready to review.", None, None
+            return "No proposal was saved.", None, None
         if current.startswith("Inspect"):
             if not tools:
                 return None, "read_scene", {}
@@ -541,11 +661,12 @@ def test_pinned_worker_can_read_only_the_bound_scene(editor):
         ).json()
         path = pin_thread(item["pin"]["id"])
         saved = wait_for(
-            lambda result: len(result["messages"]) == 2, lambda: project.get(path).json()
+            lambda result: len(result["messages"]) == 3, lambda: project.get(path).json()
         )
         assert (
             saved["messages"][-1]["text"] == "I found the crate, separate from the pin's placement."
         )
+        assert saved["messages"][1]["tool_activity"]["state"] == "succeeded"
         assert len(model.seen) == 2 and not model.errors
         assert rack["id"] in model.seen[0]["messages"][0]["content"]
         assert foreign_cube["id"] not in json.dumps(model.seen)
@@ -582,15 +703,196 @@ def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
         ).json()
         path = pin_thread(item["pin"]["id"])
         saved = wait_for(
-            lambda result: len(result["messages"]) == 2, lambda: project.get(path).json()
+            lambda result: len(result["messages"]) == 3, lambda: project.get(path).json()
         )
         assert saved["messages"][-1]["text"] == "The complete graph is too large to inspect."
+        assert saved["messages"][1]["tool_activity"]["state"] == "failed"
         assert len(model.seen) == 2 and not model.errors
         outputs = [m["content"] for m in model.seen[1]["messages"] if m["role"] == "tool"]
         assert len(outputs) == 1 and all(target not in outputs[0] for target in targets)
         assert project.get(path + "/scene-diff").json()["state"] == "none"
         assert not any(m["is_solution"] for m in saved["messages"])
         assert project.get("/scene-objects").json() == original
+
+
+def test_pinned_conversation_publishes_and_applies_exact_historical_version(editor, provision):
+    project, foreign = editor.project("Versions"), editor.project("Foreign")
+    key = provision(approved=False)
+    editor.env["CAMERA_PATH_COMMENT_EVENT_BROWSER_ORIGINS"] = editor.url
+
+    def cube(p):
+        return p.mutate(
+            "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+        ).json()["id"]
+
+    pin_target, crate, prop, remove = [cube(project) for _ in range(4)]
+    foreign_id = cube(foreign)
+    other_thread = pin_thread(
+        project.mutate("POST", CREATE, 201, json=note("Other thread", position=[0, 0, 0])).json()[
+            "pin"
+        ]["id"]
+    )
+    original = project.get("/scene-objects").json()
+    library = editor.request("GET", "/api/v1/library").json()
+    ops_1 = [{"op": "update_model", "object_id": crate, "changes": {"position": [3, 0, 0]}}]
+    ops_2 = [
+        {"op": "update_model", "object_id": prop, "changes": {"visible": False}},
+        {"op": "delete_model", "object_id": remove},
+    ]
+    start_text = "Move the crate beside this pin three units to the right."
+    revise_text = "Actually leave the crate. Instead hide the prop and remove the spare."
+    foreign_text = "Try moving the object owned by the other project."
+    with enabled_fixture_model(editor) as model:
+        model.proposals[start_text] = (ops_1, True, None)
+        model.proposals[foreign_text] = (
+            [{"op": "delete_model", "object_id": foreign_id}],
+            False,
+            None,
+        )
+        socket_url = editor.url.replace("http:", "ws:", 1) + project.path + "/comment-events"
+
+        def reconnect():
+            return connect(
+                socket_url,
+                origin=editor.url,
+                additional_headers={"Cookie": f"camera-path-session={editor.token}"},
+                open_timeout=10,
+                proxy=None,
+            )
+
+        with reconnect() as events:
+            create = note(start_text, position=[0, 0, 0], scene_object_id=pin_target)
+            tag = project.get().headers["etag"]
+            submit = project.path + CREATE
+            first = editor.request(
+                "POST", submit, 201, json=create, headers={"If-Match": tag}
+            ).json()
+            pin_id = first["pin"]["id"]
+            thread = pin_thread(pin_id)
+            versions = thread + "/scene-proposals"
+            received = [json.loads(events.recv(timeout=WORKER_START_TIMEOUT)) for _ in range(7)]
+            assert all(
+                e["project_id"] == project.id and e["comment_id"] == pin_id for e in received
+            )
+            saved = project.get(thread).json()["messages"]
+            actions = [(e["action"], e.get("message_id")) for e in received]
+            assert actions == [
+                ("created", None),
+                ("created", saved[0]["id"]),
+                ("created", saved[1]["id"]),
+                ("updated", saved[1]["id"]),
+                ("created", saved[2]["id"]),
+                ("updated", saved[2]["id"]),
+                ("created", saved[3]["id"]),
+            ]
+            (one,) = project.get(versions).json()["versions"]
+            assert one["number"] == 1 and one["operations"] == ops_1 and one["state"] == "pending"
+            assert saved[1]["tool_activity"]["state"] == "succeeded"
+            assert (
+                saved[2]["tool_activity"]["proposal_version_id"]
+                == one["version_id"]
+                == saved[2]["id"]
+            )
+            assert saved[2]["author_kind"] == "local_agent" and not saved[2]["is_solution"]
+            assert "Private fixture argument" not in json.dumps(saved)
+            assert "Fixture reasoning" not in json.dumps(saved)
+            assert (
+                editor.request("POST", submit, 201, json=create, headers={"If-Match": tag}).json()
+                == first
+            )
+            with pytest.raises(TimeoutError):
+                events.recv(timeout=0.1)
+
+        model.proposals[revise_text] = (
+            ops_2,
+            True,
+            {key: one[key] for key in ("version_id", "number", "summary", "operations")},
+        )
+        project.mutate("POST", thread, 201, json=note(revise_text))
+
+        def healthy_thread():
+            assert not model.errors, model.errors
+            return project.get(thread).json()
+
+        wait_for(lambda result: len(result["messages"]) == 8, healthy_thread)
+        with reconnect() as events:
+            both = project.get(versions).json()["versions"]
+            exact = versions + "/" + one["version_id"]
+            assert both[0] == project.get(exact).json()["version"] == one
+            two = both[1]
+            assert two["operations"] == ops_2 and two["number"] == 2 and two["state"] == "pending"
+            assert project.get("/scene-objects").json() == original
+            assert editor.request("GET", "/api/v1/library").json() == library
+            assert project.get(thread + "/scene-diff").json()["state"] == "none"
+            assert project.get(other_thread + "/scene-proposals").json()["versions"] == []
+            editor.request("GET", foreign.path + exact, 404)
+            editor.request(
+                "GET", project.path + other_thread + "/scene-proposals/" + one["version_id"], 404
+            )
+            editor.request("GET", project.path + exact, 401, auth=False)
+            apply = project.path + exact + "/apply"
+            review = {"review_token": one["review_token"]}
+            as_key(editor, key, "POST", apply, 401, json=review)
+            editor.request("POST", apply, 409, json={"review_token": two["review_token"]})
+
+            # A real unrelated thread write advances the project ETag but not this exact review.
+            as_key(
+                editor,
+                key,
+                "POST",
+                project.path + other_thread,
+                201,
+                etag=project.get().headers["etag"],
+                json=note("Unrelated note"),
+            )
+            assert project.get(exact).json()["version"]["review_token"] == one["review_token"]
+            event = json.loads(events.recv(timeout=10))
+            assert event["comment_id"] != pin_id
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first_apply, second_apply = list(
+                    pool.map(lambda _: editor.request("POST", apply, 200, json=review), range(2))
+                )
+            assert first_apply.json() == second_apply.json()
+            assert first_apply.json()["version_id"] == one["version_id"]
+            assert json.loads(events.recv(timeout=10)) == {
+                "project_id": project.id,
+                "comment_id": pin_id,
+                "entity": "comment",
+                "action": "updated",
+            }
+            with pytest.raises(TimeoutError):
+                events.recv(timeout=0.1)
+            scene = {row["id"]: row for row in project.get("/scene-objects").json()}
+            assert (
+                scene[crate]["position"] == [3, 0, 0] and scene[prop]["visible"] and remove in scene
+            )
+            current_one, current_two = project.get(versions).json()["versions"]
+            assert current_one["state"] == "applied" and current_one["operations"] == ops_1
+            assert current_two == two  # Disjoint version remains independently reviewable.
+
+        project.mutate("PATCH", f"/scene-objects/{prop}", json={"position": [9, 0, 0]})
+        before_conflict = project.get("/scene-objects").json()
+        second_path = versions + "/" + two["version_id"]
+        editor.request(
+            "POST",
+            project.path + second_path + "/apply",
+            409,
+            json={"review_token": two["review_token"]},
+        )
+        conflict = project.get(second_path).json()["version"]
+        assert conflict["state"] == "conflict" and conflict["operations"] == ops_2
+        assert project.get("/scene-objects").json() == before_conflict
+        project.mutate("POST", thread, 201, json=note(foreign_text))
+        failed = wait_for(lambda result: len(result["messages"]) == 12, healthy_thread)
+        assert failed["messages"][-2]["tool_activity"] == {
+            "tool": "create_proposal",
+            "state": "failed",
+            "proposal_version_id": None,
+            "finished_at": failed["messages"][-2]["tool_activity"]["finished_at"],
+        }
+        assert foreign_id not in json.dumps(failed)
+        assert len(project.get(versions).json()["versions"]) == 2
+        assert len(model.seen) == 9 and not model.errors
 
 
 def descendants(pid):
