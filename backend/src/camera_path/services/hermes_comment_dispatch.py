@@ -7,10 +7,12 @@ import os
 import signal
 import socket
 import sqlite3
+import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
@@ -27,16 +29,32 @@ from camera_path.services.io import finish_on_cancel
 logger = logging.getLogger(__name__)
 MAX_REQUEST = 128 * 1024
 MAX_RESPONSE = 8 * 1024 * 1024
+# Below the pinned Hermes minimum per-result budget (8,000 characters),
+# including JSON framing. The worker still verifies the actual provider payload.
+MAX_GRAPH_BYTES = 8_000
+GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 MAX_CALLS = 24
 RETRY_INITIAL_SECONDS = 0.05
 RETRY_MAX_SECONDS = 1.0
+MAX_DRAIN_RESTARTS = 4
+# A cold container overlay can take tens of seconds to attest the checkout.
+STARTUP_GIT_TIMEOUT = 60
+WORKER_EXIT_GRACE_SECONDS = 3
+
+
+def _sqlite_code(error: OperationalError) -> int:
+    # Extended result codes retain the primary result in the low byte.
+    if not isinstance(error.orig, sqlite3.Error):
+        return 0
+    return getattr(error.orig, "sqlite_errorcode", 0) & 0xFF
 
 
 def _sqlite_contention(error: OperationalError) -> bool:
-    # Extended result codes retain the primary result in the low byte.
-    return isinstance(error.orig, sqlite3.Error) and (
-        getattr(error.orig, "sqlite_errorcode", 0) & 0xFF
-    ) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+    return _sqlite_code(error) in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
+
+
+def _response_bytes(response: dict) -> bytes:
+    return (json.dumps(response, allow_nan=False, separators=(",", ":")) + "\n").encode()
 
 
 class HermesCommentDispatcher:
@@ -44,6 +62,8 @@ class HermesCommentDispatcher:
         self.work = work
         self.settings = settings
         self.wake = asyncio.Event()
+        self.health = "starting"
+        self._drain_restarts = 0
         self.base_url = settings.hermes_comment_base_url
         url = urlsplit(self.base_url)
         if (
@@ -100,6 +120,8 @@ class HermesCommentDispatcher:
             # overlapping server restarts. Only this holder can reconcile jobs.
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             await self.verify_runtime()
+            self.health = "starting"
+            self._drain_restarts = 0
             task = asyncio.create_task(self.run(), name="hermes-comment-dispatch")
             try:
                 yield
@@ -121,10 +143,24 @@ class HermesCommentDispatcher:
             (("remote", "get-url", "origin"), url),
             (("status", "--porcelain", "--untracked-files=all"), ""),
         ):
+            if await self._git(*args) != expected:
+                raise ValueError(
+                    "The Hermes comment runtime must be a clean checkout of runtime.lock"
+                )
+        if not self.python.is_file() or not os.access(self.python, os.X_OK):
+            raise ValueError("The pinned Hermes comment interpreter is not installed")
+
+    async def _git(self, *args) -> str | None:
+        probe = None
+
+        async def start():
+            nonlocal probe
             probe = await asyncio.create_subprocess_exec(
                 "git",
                 "-c",
                 f"safe.directory={self.runtime}",
+                "-c",
+                "core.fsmonitor=false",
                 "--no-optional-locks",
                 "-C",
                 str(self.runtime),
@@ -135,16 +171,21 @@ class HermesCommentDispatcher:
                     "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_CONFIG_GLOBAL": os.devnull,
                 },
+                start_new_session=True,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            stdout, _ = await probe.communicate()
-            if probe.returncode or stdout.decode().strip() != expected:
-                raise ValueError(
-                    "The Hermes comment runtime must be a clean checkout of runtime.lock"
-                )
-        if not self.python.is_file() or not os.access(self.python, os.X_OK):
-            raise ValueError("The pinned Hermes comment interpreter is not installed")
+
+        try:
+            async with asyncio.timeout(STARTUP_GIT_TIMEOUT):
+                await finish_on_cancel(start())
+                stdout, _ = await probe.communicate()
+                return stdout.decode().strip() if probe.returncode == 0 else None
+        finally:
+            if probe is not None and probe.returncode is None:
+                with suppress(ProcessLookupError):
+                    os.killpg(probe.pid, signal.SIGKILL)
+                await finish_on_cancel(probe.communicate())
 
     async def _retry_contention(self, operation, *args):
         delay = RETRY_INITIAL_SECONDS
@@ -164,12 +205,42 @@ class HermesCommentDispatcher:
             delay = min(delay * 2, RETRY_MAX_SECONDS)
 
     async def run(self) -> None:
-        # Startup recovery runs under the singleton lock and precedes any claim.
-        await self._retry_contention(self.work.recover_interrupted)
+        while True:
+            try:
+                # Recovery never repeats a write: close interrupted jobs (including
+                # ambiguous publications) before admitting more from the queue.
+                await self._retry_contention(self.work.recover_interrupted)
+                await self._drain()
+            except Exception as error:
+                code = _sqlite_code(error) if isinstance(error, OperationalError) else 0
+                if (
+                    code not in {sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN}
+                    or self._drain_restarts >= MAX_DRAIN_RESTARTS
+                ):
+                    self.health = "failed"
+                    logger.error(
+                        "Hermes comment dispatcher stopped (%s, SQLite primary code %d)",
+                        type(error).__name__,
+                        code,
+                    )
+                    return
+                self.health = "recovering"
+                self._drain_restarts += 1
+                logger.warning(
+                    "Hermes comment dispatcher reactivating (%d/%d, SQLite primary code %d)",
+                    self._drain_restarts,
+                    MAX_DRAIN_RESTARTS,
+                    code,
+                )
+                await asyncio.sleep(RETRY_INITIAL_SECONDS * 2 ** (self._drain_restarts - 1))
+
+    async def _drain(self) -> None:
         while True:
             self.wake.clear()
             bound = await self._retry_contention(self.work.claim_next)
             if bound is None:
+                self.health = "ok"
+                self._drain_restarts = 0
                 # No polling: a concurrent commit sets this same event, even if
                 # its DB write finished during the claim above.
                 await self.wake.wait()
@@ -182,27 +253,34 @@ class HermesCommentDispatcher:
                 try:
                     await finish_on_cancel(self.work.finish(bound, "failed"))
                 except OperationalError as error:
-                    if not _sqlite_contention(error):
-                        raise
+                    logger.warning(
+                        "Hermes comment shutdown left job %s for recovery (SQLite primary code %d)",
+                        bound.id,
+                        _sqlite_code(error),
+                    )
                 raise
+            except OperationalError as error:
+                # Never retry a proposal IPC write. For contention on that job
+                # close it using the ordinary backoff; I/O failures need recovery.
+                if not _sqlite_contention(error):
+                    raise
+                outcome = "failed"
             except Exception as error:
                 logger.warning(
                     "Hermes comment worker %s stopped (%s)", bound.id, type(error).__name__
                 )
                 outcome = "failed"
-            try:
-                await self._retry_contention(self.work.finish, bound, outcome)
-            except Exception as error:
-                # Never repeat a proposal write. A subsequent startup can
-                # finalize an interrupted transaction with read-only recovery.
-                logger.error(
-                    "Hermes comment job %s could not finish (%s)", bound.id, type(error).__name__
-                )
+            await self._retry_contention(self.work.finish, bound, outcome)
+            self.health = "ok"
+            self._drain_restarts = 0
 
     async def run_worker(self, bound: BoundJob) -> str:
         with TemporaryDirectory(prefix="cp-comment-") as temporary:
             folder = Path(temporary)
             parent, child = socket.socketpair()
+            # Only the backend owns the write end. EOF remains observable even
+            # if it dies before the guardian starts; no PPID lookup is needed.
+            lifetime_read, lifetime_write = os.pipe()
             process = writer = None
             try:
                 key = self.settings.hermes_comment_api_key.get_secret_value()
@@ -219,39 +297,59 @@ class HermesCommentDispatcher:
                     "CP_COMMENT_PROVIDER_KEY": key,
                     "CP_COMMENT_PROVIDER_PORT": str(self.provider_port),
                 }
-                async with asyncio.timeout(self.settings.hermes_comment_timeout_seconds):
+                timeout = self.settings.hermes_comment_timeout_seconds
+                deadline = time.monotonic_ns() + timeout * 1_000_000_000
+
+                async def start():
+                    nonlocal process
                     process = await asyncio.create_subprocess_exec(
                         str(self.python),
                         "-IB",
                         str(self.integration / "launch.py"),
                         str(self.runtime),
                         str(child.fileno()),
-                        str(self.settings.hermes_comment_timeout_seconds - 1),
+                        str(lifetime_read),
+                        str(deadline),
                         env=env,
                         cwd=folder,
-                        pass_fds=(child.fileno(),),
+                        pass_fds=(child.fileno(), lifetime_read),
                         start_new_session=True,
                         stdin=asyncio.subprocess.DEVNULL,
                         stdout=asyncio.subprocess.DEVNULL,
                         stderr=asyncio.subprocess.DEVNULL,
                     )
+
+                async with asyncio.timeout(timeout):
+                    # Keep ownership even when cancellation lands during fork/exec.
+                    await finish_on_cancel(start())
                     child.close()
                     reader, writer = await asyncio.open_connection(sock=parent, limit=MAX_REQUEST)
                     outcome = await self.serve(bound, reader, writer)
                     return outcome if await process.wait() == 0 else "failed"
             finally:
+                os.close(lifetime_write)
+                os.close(lifetime_read)
                 child.close()
                 if writer is not None:
                     writer.close()
                 else:
                     parent.close()
                 if process is not None and process.returncode is None:
-                    with suppress(ProcessLookupError):
-                        os.killpg(process.pid, signal.SIGKILL)
-                    await process.wait()
+                    await finish_on_cancel(self._join_guardian(process))
+
+    @staticmethod
+    async def _join_guardian(process) -> None:
+        try:
+            await asyncio.wait_for(process.wait(), WORKER_EXIT_GRACE_SECONDS)
+        except TimeoutError:
+            # Only the exact child; its worker is separately bound to its death.
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
 
     async def serve(self, bound, reader, writer) -> str:
         revision = None
+        graph_receipt = None
         outcome = None
         attempted = False
         thread_read = False
@@ -268,7 +366,10 @@ class HermesCommentDispatcher:
                 if thread_read and frame["done"] in ("ambiguous", "unsupported"):
                     return frame["done"]
                 break
-            if set(frame) != {"tool", "args"} or not isinstance(frame["args"], dict):
+            fields = {"tool", "args"}
+            if frame.get("tool") == "create_proposal" and "graph_receipt" in frame:
+                fields.add("graph_receipt")
+            if set(frame) != fields or not isinstance(frame["args"], dict):
                 break
             tool, args = frame["tool"], frame["args"]
             try:
@@ -276,9 +377,29 @@ class HermesCommentDispatcher:
                     result = await self.work.read_thread(bound)
                     thread_read = True
                 elif tool == "read_scene" and not args and thread_read and not attempted:
-                    result, revision = await self.work.read_scene(bound)
-                elif tool == "create_proposal" and revision is not None and not attempted:
+                    # A second read retires any before it, even if it is rejected.
+                    revision, graph_receipt = None, None
+                    result, candidate_revision = await self.work.read_scene(bound)
+                    receipt = uuid4().hex
+                    encoded = _response_bytes(
+                        {"ok": True, "result": result, "graph_receipt": receipt}
+                    )
+                    if len(encoded) > MAX_GRAPH_BYTES:
+                        raise ToolRejected(GRAPH_LIMIT_ERROR)
+                    revision, graph_receipt = candidate_revision, receipt
+                    writer.write(encoded)
+                    await writer.drain()
+                    continue
+                elif tool == "create_proposal" and not attempted:
                     attempted = True
+                    if (
+                        revision is None
+                        or graph_receipt is None
+                        or frame.get("graph_receipt") != graph_receipt
+                    ):
+                        raise ToolRejected(
+                            "Publication requires the complete graph in the model request"
+                        )
                     result = await self.work.publish(bound, revision, args)
                     outcome = "saved"
                 else:
@@ -291,7 +412,7 @@ class HermesCommentDispatcher:
                 if attempted and outcome is None:
                     outcome = "failed"
                 response = {"ok": False, "error": str(error)}
-            encoded = (json.dumps(response, allow_nan=False, separators=(",", ":")) + "\n").encode()
+            encoded = _response_bytes(response)
             if len(encoded) > MAX_RESPONSE:
                 raise ToolRejected(
                     "The graph exceeds the worker transport limit; no partial graph was sent"

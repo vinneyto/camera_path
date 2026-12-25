@@ -4,7 +4,7 @@ import json
 import os
 import socket
 import sys
-import threading
+import time
 from pathlib import Path
 
 MAX_REQUEST = 128 * 1024
@@ -12,31 +12,55 @@ MAX_RESPONSE = 8 * 1024 * 1024
 ALLOWED = {"read_thread", "read_scene", "create_proposal"}
 
 
-def run(runtime, ipc, deadline, profile):
+def run(runtime, ipc, deadline, profile, graph_delivery):
+    import httpx
+    from approval.context import current_tool_call_id
     from run_agent import AIAgent
     from tools.registry import registry
     from tools.schema_sanitizer import sanitize_tool_schemas
 
-    lock = threading.Lock()
+    base_url = os.environ["CP_COMMENT_BASE_URL"]
+    model = os.environ["CP_COMMENT_MODEL"]
+    delivery = graph_delivery(httpx.URL(base_url.rstrip("/") + "/chat/completions"), model)
+
+    class CommentAgent(AIAgent):
+        def _interruptible_api_call(self, *args, **kwargs):
+            delivery.begin_call()
+            return super()._interruptible_api_call(*args, **kwargs)
+
+        def _create_openai_client(self, *args, **kwargs):
+            client = super()._create_openai_client(*args, **kwargs)
+            # At the SDK HTTP boundary, after persistence, context management,
+            # normalisation and SDK transforms; not merely the agent's transcript.
+            hooks = client._client.event_hooks
+            hooks["request"].append(delivery.on_request)
+            hooks["response"].append(delivery.on_response)
+            return client
 
     def handler(name):
         def call(args, **_):
-            encoded = (
-                json.dumps({"tool": name, "args": args}, allow_nan=False) + "\n"
-            ).encode()
-            if len(encoded) > MAX_REQUEST:
-                return '{"error":"Tool arguments exceed the private transport limit"}'
-            with lock:
+            call_id = current_tool_call_id()
+            with delivery.lock:
+                frame = {"tool": name, "args": args}
+                if name == "create_proposal":
+                    frame["graph_receipt"] = delivery.take_receipt(call_id, args)
+                encoded = (json.dumps(frame, allow_nan=False) + "\n").encode()
+                if len(encoded) > MAX_REQUEST:
+                    return '{"error":"Tool arguments exceed the private transport limit"}'
                 ipc.write(encoded)
                 ipc.flush()
                 response = ipc.readline(MAX_RESPONSE + 1)
-            if (
-                not response
-                or len(response) > MAX_RESPONSE
-                or not response.endswith(b"\n")
-            ):
-                raise RuntimeError("Private IPC response was lost")
-            return response.decode()
+                if not response or len(response) > MAX_RESPONSE or not response.endswith(b"\n"):
+                    raise RuntimeError("Private IPC response was lost")
+                if name == "read_scene":
+                    result = json.loads(response)
+                    receipt = result.pop("graph_receipt", None)
+                    if receipt is not None:
+                        response = (json.dumps(result, separators=(",", ":")) + "\n").encode()
+                    # The receipt never enters Hermes' transcript, and a proposal
+                    # in the same model response as read_scene has no receipt.
+                    delivery.set_graph(call_id, response.decode(), receipt)
+                return response.decode()
 
         return call
 
@@ -54,12 +78,12 @@ def run(runtime, ipc, deadline, profile):
         )
     if not Path(sys.modules["run_agent"].__file__).resolve().is_relative_to(runtime):
         raise ValueError("Hermes must load from the pinned runtime source")
-    agent = AIAgent(
+    agent = CommentAgent(
         provider="custom",
         api_mode="chat_completions",
-        base_url=os.environ["CP_COMMENT_BASE_URL"],
+        base_url=base_url,
         api_key=os.environ.pop("CP_COMMENT_PROVIDER_KEY"),
-        model=os.environ["CP_COMMENT_MODEL"],
+        model=model,
         enabled_toolsets=[toolset],
         quiet_mode=True,
         skip_context_files=True,
@@ -71,23 +95,15 @@ def run(runtime, ipc, deadline, profile):
         run_budget_seconds=deadline,
         cwd=str(Path.cwd()),
     )
-    expected = sanitize_tool_schemas(
-        [{"type": "function", "function": tool} for tool in tools]
-    )
-    expected = {
-        entry["function"]["name"]: entry["function"]["parameters"] for entry in expected
-    }
+    agent._disable_streaming = True
+    expected = sanitize_tool_schemas([{"type": "function", "function": tool} for tool in tools])
+    expected = {entry["function"]["name"]: entry["function"]["parameters"] for entry in expected}
     if (
         len(agent.tools) != len(expected)
-        or {
-            entry["function"]["name"]: entry["function"]["parameters"]
-            for entry in agent.tools
-        }
+        or {entry["function"]["name"]: entry["function"]["parameters"] for entry in agent.tools}
         != expected
     ):
-        raise RuntimeError(
-            "Effective Hermes tool schemas differ from the Camera Path allowlist"
-        )
+        raise RuntimeError("Effective Hermes tool schemas differ from the Camera Path allowlist")
     result = agent.run_conversation(
         "Process the bound Camera Path comment using only your three job tools.",
         system_message=profile["instructions"],
@@ -110,16 +126,11 @@ def run(runtime, ipc, deadline, profile):
     ipc.flush()
 
 
-def main():
-    runtime = Path(sys.argv[1]).resolve(strict=True)
-    dotenv = runtime / ".env"
-    if dotenv.exists() or dotenv.is_symlink():
-        raise ValueError("The dedicated comment runtime cannot contain a .env file")
-    fd, deadline = int(sys.argv[2]), int(sys.argv[3])
+def worker(runtime, fd, deadline_ns, integration):
     folder = Path.cwd()
-    integration = Path(__file__).resolve().parent
     sys.path.insert(0, str(integration))  # Python -I excludes the script directory.
     from containment import contain
+    from provider_delivery import GraphDelivery
 
     sys.path.pop(0)
 
@@ -140,11 +151,26 @@ def main():
     os.environ["HERMES_SINGLE_QUERY_SESSION"] = "1"
     os.set_inheritable(fd, False)
     with socket.socket(fileno=fd) as peer, peer.makefile("rwb") as ipc:
-        contain(
-            runtime, folder, integration, int(os.environ["CP_COMMENT_PROVIDER_PORT"])
-        )
-        run(runtime, ipc, deadline, profile)
+        contain(runtime, folder, integration, int(os.environ["CP_COMMENT_PROVIDER_PORT"]))
+        deadline = max(0.1, (deadline_ns - time.monotonic_ns()) / 1e9 - 1)
+        run(runtime, ipc, deadline, profile, GraphDelivery)
+
+
+def main():
+    runtime = Path(sys.argv[1]).resolve(strict=True)
+    dotenv = runtime / ".env"
+    if dotenv.exists() or dotenv.is_symlink():
+        raise ValueError("The dedicated comment runtime cannot contain a .env file")
+    fd, lifetime, deadline_ns = map(int, sys.argv[2:])
+    integration = Path(__file__).resolve().parent
+    sys.path.insert(0, str(integration))
+    from worker_lifetime import supervise
+
+    sys.path.pop(0)
+    return supervise(
+        lifetime, fd, deadline_ns, lambda: worker(runtime, fd, deadline_ns, integration)
+    )
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

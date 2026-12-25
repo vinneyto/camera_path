@@ -35,7 +35,7 @@ FROM ghcr.io/astral-sh/uv:0.11.7@sha256:240fb85ab0f263ef12f492d8476aa3a2e4e1e333
 FROM app-runtime AS hermes-comment
 USER root
 COPY --from=hermes-python /usr/local/ /opt/hermes-python/
-COPY --from=hermes_comment --chmod=644 containment.py launch.py profile.json runtime.lock /opt/hermes-comment/
+COPY --from=hermes_comment --chmod=644 containment.py launch.py provider_delivery.py worker_lifetime.py profile.json runtime.lock /opt/hermes-comment/
 RUN --mount=from=hermes-uv,source=/uv,target=/usr/local/bin/uv \
     --mount=from=hermes_comment,source=install-runtime.sh,target=/opt/hermes-comment/install-runtime.sh \
     --mount=type=cache,target=/root/.cache/uv \

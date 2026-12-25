@@ -2,11 +2,16 @@
 
 import json
 import os
+import select
+import signal
+import socket
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Event, Thread
+from uuid import uuid4
 
 import pytest
 import test_approved_local_agent
@@ -17,6 +22,7 @@ from test_library import gaussian_ply, upload
 provision = test_approved_local_agent.provision
 NAMES = {"read_thread", "read_scene", "create_proposal"}
 PROVIDER_KEY = "hermes-comment-loopback-only"
+GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
 WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
 
@@ -44,6 +50,9 @@ class LoopbackModel(ThreadingHTTPServer):
         self.seen = []
         self.errors = []
         self.foreign_id = None
+        self.oversized_target = None
+        self.held_connection = None
+        self.disconnected = Event()
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -67,6 +76,14 @@ class ModelHandler(BaseHTTPRequestHandler):
             assert {item["function"]["name"] for item in payload["tools"]} == NAMES
             assert "image_url" not in json.dumps(payload)
             server.seen.append(payload)
+            if server.held_connection is not None:
+                # Observe EOF on the real HTTP transport, without handing the
+                # model any tool call or letting a server-side gate mask it.
+                server.held_connection.set()
+                if select.select([self.connection], [], [], 4 * WORKER_START_TIMEOUT)[0]:
+                    assert self.connection.recv(1, socket.MSG_PEEK) == b""
+                    server.disconnected.set()
+                return
             final, tool, args = self.respond(payload["messages"])
             message = {"role": "assistant", "content": final}
             reason = "stop"
@@ -134,6 +151,22 @@ class ModelHandler(BaseHTTPRequestHandler):
             return None, "read_scene", {}
         if len(tools) > 2:
             return "{}", None, None
+        if text == "Oversized duplicate graph":
+            # Try to write anyway, whether Hermes sent a preview or a rejection.
+            return (
+                None,
+                "create_proposal",
+                {
+                    "operations": [
+                        {
+                            "op": "update_model",
+                            "object_id": self.server.oversized_target,
+                            "changes": {"visible": False},
+                        }
+                    ],
+                    "summary": "Must not write against a partial graph",
+                },
+            )
         graph = json.loads(tools[1]["content"])
         if not graph.get("ok"):
             return "{}", None, None
@@ -184,6 +217,147 @@ def wait_state(editor, submission, expected):
             pytest.fail(f"Expected {expected}, job finished as {rows[0][-1]}")
         time.sleep(0.06)
     pytest.fail(f"Job did not reach {expected}: {rows}")
+
+
+@contextmanager
+def enabled_fixture_model(editor, *, timeout=None):
+    runtime = os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME")
+    if not runtime:
+        pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
+    with LoopbackModel() as model:
+        model.release_start.set()
+        serving = Thread(target=model.serve_forever, daemon=True)
+        serving.start()
+        try:
+            editor.stop()
+            editor.env.update(
+                CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
+                CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
+                CAMERA_PATH_HERMES_COMMENT_MODEL="cp-loopback",
+                CAMERA_PATH_HERMES_COMMENT_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
+                CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
+            )
+            if timeout is not None:
+                editor.env["CAMERA_PATH_HERMES_COMMENT_TIMEOUT_SECONDS"] = str(timeout)
+            if python := os.environ.get("CP_TEST_HERMES_COMMENT_PYTHON"):
+                editor.env["CAMERA_PATH_HERMES_COMMENT_PYTHON"] = python
+            editor.start()
+            yield model
+        finally:
+            editor.stop()
+            model.shutdown()
+            serving.join(timeout=5)
+
+
+def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
+    if not os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME"):
+        pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
+    project = editor.project("Oversized scene")
+    targets = [str(uuid4()), str(uuid4())]
+    # Seed a genuine, migrated scene; the two matches straddle >100k bytes of
+    # projection data, not just a single oversize text field.
+    ids = [targets[0], *(str(uuid4()) for _ in range(480)), targets[1]]
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.executemany(
+            """INSERT INTO scene_objects (
+            id, name, project_id, primitive, sort_order, visible,
+            position_x, position_y, position_z, quaternion_x, quaternion_y, quaternion_z,
+            quaternion_w, scale_x, scale_y, scale_z
+            ) VALUES (?, ?, ?, '{"type":"cube"}', ?, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1)""",
+            [
+                (oid, "Duplicate Crate" if oid in targets else "Filler", project.id, index)
+                for index, oid in enumerate(ids)
+            ],
+        )
+    original = project.get("/scene-objects").json()
+    assert [row["id"] for row in original if row["name"] == "Duplicate Crate"] == targets
+    with enabled_fixture_model(editor) as model:
+        model.oversized_target = targets[0]
+        item = project.mutate(
+            "POST", CREATE, 201, json=note("Oversized duplicate graph", position=[0, 0, 0])
+        ).json()
+        # Inspect the exact network request generated by installed Hermes, not
+        # the worker IPC output or a simulated prompt builder.
+        deadline = time.monotonic() + WORKER_START_TIMEOUT
+        while len(model.seen) < 3 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert len(model.seen) >= 3, model.errors
+        outputs = [m["content"] for m in model.seen[2]["messages"] if m["role"] == "tool"]
+        assert len(outputs) == 2
+        assert outputs[1].strip() == json.dumps(
+            {"ok": False, "error": GRAPH_LIMIT_ERROR}, separators=(",", ":")
+        )
+        assert all(target not in outputs[1] for target in targets)
+        wait_state(editor, item, "failed")
+        path = pin_thread(item["pin"]["id"])
+        assert project.get(path + "/scene-diff").json()["state"] == "none"
+        assert not any(m["is_solution"] for m in project.get(path).json()["messages"])
+        assert project.get("/scene-objects").json() == original
+        assert not model.errors
+
+
+def descendants(pid):
+    try:
+        children = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+    except FileNotFoundError:
+        return []
+    return [child for value in children for child in (int(value), *descendants(int(value)))]
+
+
+def is_running(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+@pytest.mark.parametrize("stop_mode", ["dispatcher-kill", "hard-deadline"])
+def test_pinned_worker_does_not_outlive_backend_or_own_deadline(editor, stop_mode):
+    project = editor.project("Worker lifetime")
+    timeout = 30 if stop_mode == "hard-deadline" else 90
+    with enabled_fixture_model(editor, timeout=timeout) as model:
+        model.held_connection = Event()
+        item = project.mutate(
+            "POST", CREATE, 201, json=note("Held provider", position=[0, 0, 0])
+        ).json()
+        parent = editor.process
+        children = []
+        try:
+            assert model.held_connection.wait(min(WORKER_START_TIMEOUT, timeout)), model.errors
+            children = descendants(parent.pid)
+            assert children and all(is_running(pid) for pid in children)
+            assert jobs(editor)[0][-1] == "starting"
+            if stop_mode == "dispatcher-kill":
+                parent.kill()
+                parent.wait(timeout=3)
+            else:
+                # Freeze both asyncio and Hermes' cooperative budget/HTTP
+                # timeout: only the independent guardian can close this socket.
+                parent.send_signal(signal.SIGSTOP)
+                workers = [child for child in children if not descendants(child)]
+                assert workers
+                for worker in workers:
+                    os.kill(worker, signal.SIGSTOP)
+            assert model.disconnected.wait(4 if stop_mode == "dispatcher-kill" else timeout + 2)
+            deadline = time.monotonic() + 2
+            while any(is_running(child) for child in children) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert not any(is_running(child) for child in children)
+        finally:
+            if parent.poll() is None:
+                parent.send_signal(signal.SIGCONT)
+            # RED or a failed assertion must not leave the disposable worker running.
+            for child in reversed(children):
+                if is_running(child):
+                    with suppress(ProcessLookupError):
+                        os.kill(child, signal.SIGKILL)
+        if stop_mode == "dispatcher-kill":
+            editor.start()
+        wait_state(editor, item, "failed")
+        path = pin_thread(item["pin"]["id"])
+        assert project.get(path + "/scene-diff").json()["state"] == "none"
+        assert len(project.get(path).json()["messages"]) == 1
+        assert len(model.seen) == 1 and not model.errors
 
 
 def test_actual_pinned_hermes_comment_worker(editor, provision):

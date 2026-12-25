@@ -109,7 +109,9 @@ def main(mode):
         assert not path.exists() and not path.is_symlink(), path
     version = subprocess.check_output([runtime / ".venv/bin/python", "-V"], text=True).strip()
     assert version == "Python 3.14.9", version
-    for _ in range(60):
+    # The enabled application attests a cold, root-owned Hermes checkout first.
+    readiness_deadline = time.monotonic() + 90
+    while time.monotonic() < readiness_deadline:
         try:
             assert api("/health")[1] == {"status": "ok"}
             break

@@ -396,8 +396,13 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         expose_headers=["ETag"],
     )
 
-    @application.get("/health", include_in_schema=False)
-    async def health() -> dict[str, str]:
+    @application.get("/health", include_in_schema=False, response_model=None)
+    async def health() -> dict[str, str] | JSONResponse:
+        if hermes_comments is not None and hermes_comments.health != "ok":
+            return JSONResponse(
+                status_code=503,
+                content={"status": "degraded", "hermes_comment_dispatcher": hermes_comments.health},
+            )
         return {"status": "ok"}
 
     @application.get(JOB_SKILL_PATH, include_in_schema=False)

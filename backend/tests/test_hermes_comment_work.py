@@ -1,4 +1,5 @@
 import asyncio
+import signal
 import sqlite3
 import sys
 from contextlib import closing, suppress
@@ -12,14 +13,30 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
+from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.persistence.hermes_comment_jobs import HermesCommentJob
-from camera_path.services import comment_message_mutations
+from camera_path.services import comment_message_mutations, hermes_comment_dispatch
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
 from camera_path.services.hermes_comment_work import HermesCommentWork, JobStale, ToolRejected
 
 auth_app = test_auth.auth_app
+
+
+def dispatcher_settings(tmp_path, **kwargs):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir(exist_ok=True)
+    return Settings(
+        _env_file=None,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite3'}",
+        hermes_comment_enabled=True,
+        hermes_comment_runtime_dir=runtime,
+        hermes_comment_model="fixture",
+        hermes_comment_base_url="http://127.0.0.1:8081/v1",
+        hermes_comment_api_key="local-fixture",
+        **kwargs,
+    )
 
 
 @pytest.fixture
@@ -74,6 +91,25 @@ async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path)
     )
     _, stderr = await process.communicate()
     assert process.returncode == 1 and b"cannot contain a .env" in stderr
+
+
+async def test_runtime_git_probe_timeout_reaps_its_subprocess(fixture, tmp_path, monkeypatch):
+    _, _, _, work, _ = fixture
+    dispatcher = HermesCommentDispatcher(work, dispatcher_settings(tmp_path))
+    spawn = asyncio.create_subprocess_exec
+    started = []
+
+    async def hold_git(_git, *_args, **kwargs):
+        process = await spawn(sys.executable, "-c", "import time; time.sleep(60)", **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(hermes_comment_dispatch, "STARTUP_GIT_TIMEOUT", 0.1)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", hold_git)
+    with pytest.raises(TimeoutError):
+        await dispatcher._git("rev-parse", "HEAD")
+    (child,) = started
+    assert child.returncode == -signal.SIGKILL
 
 
 async def test_job_admission_is_atomic_and_wakes_only_after_commit(fixture):
@@ -161,6 +197,189 @@ async def test_cancelled_http_submission_joins_commit_and_publishes_once(
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscriber.receive(), 0.05)
         assert joined, "the cancelled request released ownership before commit finished"
+
+
+@pytest.mark.parametrize("fail_commit", [False, True])
+async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_events(
+    fixture, monkeypatch, fail_commit
+):
+    client, base, change, work, _ = fixture
+    placement = (await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})).json()
+    item = (await change("POST", "/comment-pins/thread", note())).json()
+    bound = await work.claim_next()
+    assert bound.message_id == item["message"]["id"]
+    await work.read_thread(bound)
+    _, revision = await work.read_scene(bound)
+    path = base + f"/comment-pins/{bound.pin_id}/thread"
+    tag = (await client.get(base)).headers["etag"]
+    entered, release, completed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    commit = aiosqlite.Connection.commit
+    commits = 0
+
+    async def hold_final_commit(connection):
+        nonlocal commits
+        commits += 1
+        if commits != 2:
+            return await commit(connection)
+        entered.set()
+        try:
+            await release.wait()
+            if fail_commit:
+                raise sqlite3.OperationalError("fixture final commit failure")
+            await commit(connection)
+        finally:
+            completed.set()
+
+    monkeypatch.setattr(aiosqlite.Connection, "commit", hold_final_commit)
+    operations = [
+        {"op": "update_model", "object_id": placement["id"], "changes": {"visible": False}}
+    ]
+    with work.events.subscribe(bound.project_id) as subscriber:
+        publish = asyncio.create_task(
+            work.publish(bound, revision, {"operations": operations, "summary": "Hide cube"})
+        )
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            async with work.sessions() as session:
+                assert (await session.get(HermesCommentJob, bound.id)).state == "published"
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(subscriber.receive(), 0.05)
+            for _ in range(2):
+                publish.cancel()
+                await asyncio.sleep(0)
+            joined = not publish.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await publish
+        await asyncio.wait_for(completed.wait(), 2)
+        thread = (await client.get(path)).json()
+        async with work.sessions() as session:
+            state = (await session.get(HermesCommentJob, bound.id)).state
+        if fail_commit:
+            assert state == "published" and thread["pin"]["status"] == "in_progress"
+            assert len(thread["messages"]) == 1
+            assert (await client.get(base)).headers["etag"] == tag
+        else:
+            assert state == "saved" and thread["pin"]["status"] == "done"
+            assert len(thread["messages"]) == 2 and thread["messages"][-1]["is_solution"]
+            events = [await asyncio.wait_for(subscriber.receive(), 1) for _ in range(2)]
+            assert [event.entity for event in events] == ["comment", "message"]
+            assert {event.comment_id for event in events} == {bound.pin_id}
+            assert events[-1].message_id == thread["messages"][-1]["id"]
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscriber.receive(), 0.05)
+        assert joined, "cancelled publication did not join the final DB commit"
+    assert (await client.get(path + "/scene-diff")).json()["operations"] == operations
+    assert (await client.get(base + "/scene-objects")).json() == [placement]
+    if fail_commit:
+        await work.recover_interrupted()
+        assert (await client.get(path + "/scene-diff")).json()["operations"] == operations
+        thread = (await client.get(path)).json()
+        assert len(thread["messages"]) == 2 and not thread["messages"][-1]["is_solution"]
+        async with work.sessions() as session:
+            assert (await session.get(HermesCommentJob, bound.id)).state == "ambiguous"
+
+
+@pytest.mark.parametrize("failure", ["transient", "finish", "persistent", "fatal"])
+async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_path, failure):
+    settings = dispatcher_settings(
+        tmp_path,
+        jwt_secret=test_auth.SECRET,
+        auth_second_factor="off",
+        library_directory=tmp_path / "library",
+    )
+    app = create_app(settings, auth_app.state.project_repository)
+    healthy_idle, fault = asyncio.Event(), asyncio.Event()
+    claims, attempts, workers = 0, 0, []
+    original_claim = HermesCommentWork.claim_next
+    inject = False
+
+    # aiosqlite's cursor is the path SQLAlchemy uses for a real claim statement.
+    cursor_execute = aiosqlite.Cursor.execute
+
+    async def cursor_with_fault(cursor, sql, *args, **kwargs):
+        nonlocal attempts
+        operation = sql.lstrip()
+        target = "state=?, finished_at=" if failure == "finish" else "state=? WHERE"
+        if inject and operation.startswith("UPDATE hermes_comment_jobs SET " + target):
+            attempts += 1
+            if failure not in {"transient", "finish"} or attempts == 1:
+                error = sqlite3.OperationalError("fixture I/O failure")
+                error.sqlite_errorcode = (
+                    sqlite3.SQLITE_CORRUPT if failure == "fatal" else sqlite3.SQLITE_IOERR_WRITE
+                )
+                fault.set()
+                raise error
+        return await cursor_execute(cursor, sql, *args, **kwargs)
+
+    async def observe_claim(work):
+        nonlocal claims
+        claims += 1
+        result = await original_claim(work)
+        if result is None:
+            healthy_idle.set()
+        return result
+
+    async def worker(dispatcher, bound):
+        workers.append(bound.message_id)
+        await dispatcher.work.read_thread(bound)
+        return "unsupported"
+
+    async def verified_runtime(_):
+        pass
+
+    async def await_health(client, expected):
+        async with asyncio.timeout(4):
+            while True:
+                result = await client.get("/health")
+                if result.json().get("hermes_comment_dispatcher", "ok") == expected:
+                    return result
+                await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(aiosqlite.Cursor, "execute", cursor_with_fault)
+    monkeypatch.setattr(HermesCommentWork, "claim_next", observe_claim)
+    monkeypatch.setattr(HermesCommentDispatcher, "verify_runtime", verified_runtime)
+    monkeypatch.setattr(HermesCommentDispatcher, "run_worker", worker)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        await asyncio.wait_for(healthy_idle.wait(), 2)
+        assert (await await_health(client, "ok")).json() == {"status": "ok"}
+        client.headers["Authorization"] = f"Bearer {await test_auth.sign_in(client)}"
+        project = (await client.post("/api/v1/projects", json={"name": "Dispatcher"})).json()
+        base = f"/api/v1/projects/{project['id']}"
+        healthy_idle.clear()
+        inject = True
+        item = await client.post(
+            base + "/comment-pins/thread",
+            headers={"If-Match": (await client.get(base)).headers["etag"]},
+            json=note(),
+        )
+        assert item.status_code == 201
+        await asyncio.wait_for(fault.wait(), 1)
+        if failure in {"transient", "finish"}:
+            await asyncio.wait_for(healthy_idle.wait(), 2)
+            assert (await await_health(client, "ok")).json() == {"status": "ok"}
+            async with app.state.project_repository.session_factory() as session:
+                job = await session.scalar(select(HermesCommentJob))
+                assert job.state == ("failed" if failure == "finish" else "unsupported")
+            assert workers == [item.json()["message"]["id"]]
+        else:
+            health = await await_health(client, "failed")
+            assert health.status_code == 503
+            if failure == "fatal":
+                assert attempts == 1
+            else:
+                assert 2 <= attempts <= 6
+            assert not workers
+            assert (await client.get(base)).status_code == 200
+            async with app.state.project_repository.session_factory() as session:
+                assert (await session.scalar(select(HermesCommentJob))).state == "queued"
+        drained = claims
+        await asyncio.sleep(0.15)
+        assert drained == claims
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(

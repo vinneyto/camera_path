@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import subprocess
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -13,9 +14,7 @@ from urllib.parse import urlsplit
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", type=Path)
-    parser.add_argument(
-        "fixture", type=Path, help="JSON with read_thread and read_scene results"
-    )
+    parser.add_argument("fixture", type=Path, help="JSON with read_thread and read_scene results")
     parser.add_argument("--python", type=Path)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model", required=True)
@@ -33,17 +32,15 @@ def main():
         or url.fragment
         or not (
             url.scheme == "https"
-            or (
-                url.scheme == "http"
-                and url.hostname in {"localhost", "127.0.0.1", "::1"}
-            )
+            or (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"})
         )
     ):
         parser.error("Use a configured HTTPS model endpoint or loopback HTTP")
     with TemporaryDirectory(prefix="cp-comment-debug-") as temporary:
         folder = Path(temporary)
         parent, child = socket.socketpair()
-        with parent, child:
+        read_fd, write_fd = os.pipe()
+        with parent, child, os.fdopen(read_fd, "rb"), os.fdopen(write_fd, "wb") as owner:
             parent.settimeout(45)
             with subprocess.Popen(
                 [
@@ -52,7 +49,8 @@ def main():
                     str(integration / "launch.py"),
                     str(runtime),
                     str(child.fileno()),
-                    "40",
+                    str(read_fd),
+                    str(time.monotonic_ns() + 40_000_000_000),
                 ],
                 env={
                     "PATH": os.defpath,
@@ -70,7 +68,8 @@ def main():
                     ),
                 },
                 cwd=folder,
-                pass_fds=(child.fileno(),),
+                pass_fds=(child.fileno(), read_fd),
+                start_new_session=True,
                 stdin=subprocess.DEVNULL,
             ) as worker:
                 child.close()
@@ -82,10 +81,7 @@ def main():
                             if "done" in frame:
                                 break
                             name = frame.get("tool")
-                            if (
-                                name in {"read_thread", "read_scene"}
-                                and frame.get("args") == {}
-                            ):
+                            if name in {"read_thread", "read_scene"} and frame.get("args") == {}:
                                 reply = {"ok": True, "result": fixture[name]}
                             else:
                                 reply = {
@@ -96,8 +92,7 @@ def main():
                             stream.flush()
                     return worker.wait(timeout=5)
                 finally:
-                    if worker.poll() is None:
-                        worker.kill()
+                    owner.close()  # The guardian stops and reaps its own group.
 
 
 if __name__ == "__main__":
