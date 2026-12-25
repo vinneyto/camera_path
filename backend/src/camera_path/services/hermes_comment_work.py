@@ -1,6 +1,8 @@
 """Server-owned conversation turns and scoped Hermes scene tools."""
 
+import json
 import sqlite3
+from collections import defaultdict
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Annotated
@@ -39,6 +41,7 @@ from camera_path.services.comment_proposal_graph import (
     proposal_summary,
 )
 from camera_path.services.comment_scene_diffs import OperationList
+from camera_path.services.hermes_comment_protocol import MAX_CONTEXT_BYTES, conversation_bytes
 from camera_path.services.io import finish_on_cancel
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
@@ -192,6 +195,23 @@ class HermesCommentWork:
             raise TurnStale("The triggering message was changed or removed")
         return pin, owner
 
+    @classmethod
+    async def retire_pin_turn(cls, session: AsyncSession, pin: Pin) -> None:
+        """Retire a scoped pin's work inside the transaction that suspends it."""
+        pin.hermes_turn_message_id = None
+        await session.execute(
+            update(Message)
+            .where(Message.pin_id == pin.id, Message.hermes_pending.is_(True))
+            .values(hermes_pending=False)
+        )
+        rows = await session.execute(
+            select(ToolActivity, Message)
+            .join(Message, Message.id == ToolActivity.message_id)
+            .where(Message.pin_id == pin.id, ToolActivity.state == "started")
+        )
+        for activity, message in rows:
+            cls._settle_activity(activity, message, False)
+
     async def read_conversation(self, bound: BoundTurn) -> dict:
         async with self.sessions() as session:
             # SQLite does not automatically start a snapshot on SELECT.
@@ -202,8 +222,8 @@ class HermesCommentWork:
                 Message.hermes_reply_to_sequence, Message.display_sequence, Message.sequence
             )
             history = (
-                await session.scalars(
-                    select(Message)
+                await session.execute(
+                    select(Message, order)
                     .where(
                         Message.pin_id == pin.id,
                         ~select(ToolActivity.message_id)
@@ -218,8 +238,8 @@ class HermesCommentWork:
                     .limit(HISTORY_LIMIT)
                 )
             ).all()
-            versions = await session.scalars(
-                select(ProposalVersion)
+            versions = await session.execute(
+                select(ProposalVersion, Message.hermes_reply_to_sequence)
                 .join(Message, Message.id == ProposalVersion.version_id)
                 .where(
                     ProposalVersion.pin_id == pin.id,
@@ -229,27 +249,45 @@ class HermesCommentWork:
                 .order_by(ProposalVersion.number.desc())
                 .limit(PROPOSAL_HISTORY_LIMIT)
             )
-            return {
-                "message": owner.text,
-                "prior_messages": [
+            # Keep replies and exact proposal references with their cause when
+            # dropping old context. Never shorten the trigger or a version payload.
+            messages_by_turn = defaultdict(list)
+            proposals_by_turn = defaultdict(list)
+            for item, sequence in reversed(history):
+                messages_by_turn[sequence].append(
                     {
                         "text": item.text,
                         "author_kind": item.author_kind
                         or ("human" if item.author_id else "unknown"),
                     }
-                    for item in reversed(history)
-                ],
-                "pin_placement_hint": pin.scene_object_id,
-                "prior_proposals": [
+                )
+            for row, sequence in reversed(versions.all()):
+                proposals_by_turn[sequence].append(
                     {
                         "version_id": row.version_id,
                         "number": row.number,
                         "summary": row.summary,
                         "operations": row.operations,
                     }
-                    for row in reversed(versions.all())
-                ],
+                )
+            context = {
+                "message": owner.text,
+                "prior_messages": [],
+                "pin_placement_hint": pin.scene_object_id,
+                "prior_proposals": [],
             }
+            for sequence in sorted(
+                messages_by_turn.keys() | proposals_by_turn.keys(), reverse=True
+            ):
+                extended = {
+                    **context,
+                    "prior_messages": messages_by_turn[sequence] + context["prior_messages"],
+                    "prior_proposals": proposals_by_turn[sequence] + context["prior_proposals"],
+                }
+                if len(conversation_bytes(extended)) > MAX_CONTEXT_BYTES:
+                    break  # Keep a chronological suffix, including at the byte boundary.
+                context = extended
+            return context
 
     @staticmethod
     async def _proposal_fence(session: AsyncSession, pin_id: str) -> tuple:
@@ -455,9 +493,12 @@ class HermesCommentWork:
                     )
                 )
             ).one_or_none()
-            return row is not None and all(
-                getattr(row[2], key) == value for key, value in expected.items()
-            )
+            if row is None:
+                return False
+            # JSON objects are order-independent; values are exact after input
+            # normalization. Python numeric equality would lose signed zero.
+            actual = {key: getattr(row[2], key) for key in expected}
+            return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
     async def validate_scene_operations(self, session, bound: BoundTurn, operations):
         # Use the same typed payload as a manual proposal, with a much narrower

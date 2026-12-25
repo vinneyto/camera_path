@@ -103,6 +103,14 @@ def _compatible(row: Version, operations, graph: PlacementGraph, protected: set[
     return dependencies is not None and dependencies[0] == row.dependency_fingerprint
 
 
+def _stored_operations(row: Version):
+    # The immutable JSON is canonicalized at publication. Rebuild the typed
+    # operations for compatibility checks and execution without normalizing again.
+    return operation_list.validate_python(
+        row.operations, context={"stored_proposal_operations": True}
+    )
+
+
 def _present(row: Version, applied: Applied | None, operations, graph, protected):
     compatible = applied is None and _compatible(row, operations, graph, protected)
     return CommentProposalVersion(
@@ -146,7 +154,7 @@ class CommentProposalVersions:
             if version_id is not None:
                 query = query.where(Version.version_id == version_id)
             rows = [
-                (version, applied, operation_list.validate_python(version.operations))
+                (version, applied, _stored_operations(version))
                 for version, applied in await session.execute(query)
             ]
             if version_id is not None and not rows:
@@ -193,7 +201,7 @@ class CommentProposalVersions:
                 raise RevisionConflictError("The review does not belong to this exact version")
             if applied := await session.get(Applied, row.version_id):
                 return _receipt(applied)
-            operations = operation_list.validate_python(row.operations)
+            operations = _stored_operations(row)
             graph = await load_placement_graph(session, project_id)
             protected = await _protected_targets(session, deletion_targets(operations))
             if not _compatible(row, operations, graph, protected):

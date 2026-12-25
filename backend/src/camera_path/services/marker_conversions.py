@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, ValidationError
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import Anchor
@@ -40,6 +40,7 @@ from camera_path.services.comment_pins import (
 )
 from camera_path.services.comment_scene_view import CommentSceneView
 from camera_path.services.comment_threads import CommentActor
+from camera_path.services.hermes_comment_work import HermesCommentWork
 from camera_path.services.revisions import (
     advance_project_revision,
     lock_project_revision,
@@ -132,6 +133,8 @@ class MarkerConversions:
                 applied = await advance_project_revision(session, project_id, expected)
                 if isinstance(data, RaiseCommentMarker):
                     await self._raise_comment(session, project_id, data.marker_id, data.lift)
+                    # Invalidate the inaccessible thread as a whole after the
+                    # marker swap and activity retirement commit together.
                     events.append(CommentEvent.comment("deleted", project_id, data.marker_id))
                 else:
                     new_message_id = await self._collapse_anchor(
@@ -205,14 +208,7 @@ class MarkerConversions:
         await session.flush()
         pin.suspended_by_anchor_id = marker_id
         # Restoring the same pin later cannot revive work for its prior lifetime.
-        pin.hermes_turn_message_id = None
-        await session.execute(
-            update(CommentMessageRecord)
-            .where(
-                CommentMessageRecord.pin_id == pin.id, CommentMessageRecord.hermes_pending.is_(True)
-            )
-            .values(hermes_pending=False)
-        )
+        await HermesCommentWork.retire_pin_turn(session, pin)
 
     async def _collapse_anchor(
         self,

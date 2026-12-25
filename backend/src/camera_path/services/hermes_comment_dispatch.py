@@ -18,6 +18,11 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
 
 from camera_path.config import Settings
+from camera_path.services.hermes_comment_protocol import (
+    MAX_CONTEXT_BYTES,
+    conversation_bytes,
+    response_bytes,
+)
 from camera_path.services.hermes_comment_work import (
     BoundTurn,
     HermesCommentWork,
@@ -28,7 +33,6 @@ from camera_path.services.io import finish_on_cancel
 
 logger = logging.getLogger(__name__)
 MAX_REQUEST = 128 * 1024
-MAX_CONTEXT_BYTES = 192 * 1024
 # Below the pinned Hermes minimum per-result budget (8,000 characters),
 # including JSON framing. The worker still verifies the actual provider payload.
 MAX_GRAPH_BYTES = 8_000
@@ -55,11 +59,6 @@ def _sqlite_code(error: Exception) -> int:
     if not isinstance(original, sqlite3.Error):
         return 0
     return getattr(original, "sqlite_errorcode", 0) & 0xFF
-
-
-def _response_bytes(response: dict, *, ensure_ascii: bool = True) -> bytes:
-    wire = json.dumps(response, ensure_ascii=ensure_ascii, allow_nan=False, separators=(",", ":"))
-    return (wire + "\n").encode()
 
 
 class HermesCommentDispatcher:
@@ -370,7 +369,7 @@ class HermesCommentDispatcher:
         except TurnStale:
             writer.close()
             return None
-        encoded = _response_bytes({"conversation": context}, ensure_ascii=False)
+        encoded = conversation_bytes(context)
         if len(encoded) > MAX_CONTEXT_BYTES:
             raise ToolRejected("The thread context exceeds the private transport limit")
         writer.write(encoded)
@@ -395,7 +394,7 @@ class HermesCommentDispatcher:
                     activity_id = await self.work.begin_tool(bound, tool)
                     scene = await self.work.read_scene(bound)
                     receipt = uuid4().hex
-                    encoded = _response_bytes(
+                    encoded = response_bytes(
                         {
                             "ok": True,
                             "result": scene.graph.model_graph(),
@@ -415,7 +414,7 @@ class HermesCommentDispatcher:
                     graph_receipt = None  # The worker proved one provider call; never reuse it.
                     activity_id = await self.work.begin_tool(bound, tool)
                     result = await self.work.publish(bound, activity_id, snapshot, frame["args"])
-                    encoded = _response_bytes({"ok": True, "result": result})
+                    encoded = response_bytes({"ok": True, "result": result})
                 elif tool == "create_proposal":
                     raise ToolRejected(
                         "Publication requires a fresh, complete scene read delivered to the model"
@@ -425,7 +424,7 @@ class HermesCommentDispatcher:
             except ToolRejected as error:
                 if activity_id is not None:
                     await self.work.finish_tool(bound, activity_id, success=False)
-                encoded = _response_bytes({"ok": False, "error": str(error)})
+                encoded = response_bytes({"ok": False, "error": str(error)})
             writer.write(encoded)
             await writer.drain()
         # Close now so a worker awaiting its response does not use up the deadline.

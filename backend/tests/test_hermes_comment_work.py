@@ -23,6 +23,7 @@ from camera_path.services import comment_message_mutations, hermes_comment_dispa
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
 from camera_path.services.hermes_comment_work import HermesCommentWork, ToolRejected, TurnStale
+from camera_path.services.scene_transforms import normalize_quaternion
 
 auth_app = test_auth.auth_app
 
@@ -218,6 +219,83 @@ async def test_exact_apply_conflicts_when_same_placement_id_is_recreated(fixture
     assert rejected.status_code == 409
     assert (await client.get(exact)).json()["version"]["state"] == "conflict"
     assert (await client.get(base + "/scene-objects")).json() == before
+
+
+@pytest.mark.parametrize("quaternion", [(1, 1, 2, 7), (-0.0, 1, 2, 7)])
+async def test_proposal_quaternion_is_normalized_once_and_applied_exactly(
+    fixture, auth_app, monkeypatch, quaternion
+):
+    client, base, change, work, bound, path, args, _ = await proposal_turn(fixture)
+    before = (await client.get(base + "/scene-objects")).json()
+    snapshot = await work.read_scene(bound)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    args["operations"][0]["changes"] = {"quaternion": quaternion}
+    expected = json.dumps(normalize_quaternion(quaternion))
+    await work.publish(bound, attempt, snapshot, args)
+    await work.finish(bound, None)
+    follow = await change("POST", path, {"text": "Follow-up", "client_message_id": str(uuid4())})
+    assert follow.status_code == 201
+    current = await work.claim_next()
+    (prior,) = (await work.read_conversation(current))["prior_proposals"]
+    assert prior["version_id"] == attempt
+    assert json.dumps(prior["operations"][0]["changes"]["quaternion"]) == expected
+
+    list_path = base + path + "/scene-proposals"
+    exact = list_path + f"/{attempt}"
+    version = (await client.get(exact)).json()["version"]
+    (listed,) = (await client.get(list_path)).json()["versions"]
+    assert json.dumps(version["operations"][0]["changes"]["quaternion"]) == expected
+    assert json.dumps(listed["operations"]) == json.dumps(version["operations"])
+    assert (await client.get(base + "/scene-objects")).json() == before
+
+    executor = auth_app.state.comment_proposal_versions.executor
+    execute = executor.execute
+    seen = []
+
+    async def observe(session, project_id, op):
+        seen.append(json.dumps(op.changes["quaternion"]))
+        return await execute(session, project_id, op)
+
+    monkeypatch.setattr(executor, "execute", observe)
+    review = {"review_token": version["review_token"]}
+    applied = await client.post(exact + "/apply", json=review)
+    assert applied.status_code == 200 and applied.json()["version_id"] == attempt
+    retry = await client.post(exact + "/apply", json=review)
+    assert retry.json() == applied.json()
+    assert seen == [expected]
+    saved = (await client.get(exact)).json()["version"]
+    assert json.dumps(saved["operations"]) == json.dumps(version["operations"])
+    # SQLite's ordinary REAL placement columns don't encode negative zero.
+    canonical = (await client.get(base + "/scene-objects")).json()[0]["quaternion"]
+    assert json.dumps(canonical) == expected.replace("-0.0", "0.0")
+
+
+async def test_proposal_replay_distinguishes_signed_zero(fixture):
+    client, base, _, work, bound, path, args, _ = await proposal_turn(fixture)
+    snapshot = await work.read_scene(bound)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    changes = {"quaternion": [-0.0, 1, 2, 7], "position": [0, -0.0, 0]}
+    args["operations"][0]["changes"] = changes
+    saved = await work.publish(bound, attempt, snapshot, args)
+    assert await work.publish(bound, attempt, snapshot, args) == saved
+    with work.events.subscribe(bound.project_id) as subscriber:
+        for field in ("quaternion", "position"):
+            original = changes[field]
+            changes[field] = [abs(x) for x in original]
+            try:
+                with pytest.raises(ToolRejected, match="confirm the exact"):
+                    await work.publish(bound, attempt, snapshot, args)
+            finally:
+                changes[field] = original
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscriber.receive(), 0.02)
+    exact = base + path + f"/scene-proposals/{attempt}"
+    version = (await client.get(exact)).json()["version"]
+    actual = version["operations"][0]["changes"]
+    assert json.dumps(actual["quaternion"]) == json.dumps(
+        normalize_quaternion(changes["quaternion"])
+    )
+    assert json.dumps(actual["position"]) == "[0.0, -0.0, 0.0]"
 
 
 async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path):
@@ -901,6 +979,101 @@ async def test_restoring_a_pin_does_not_restore_retired_turn_ownership(fixture):
         first["message"],
         follow.json()["message"],
     ]
+
+
+async def test_conversion_settles_only_its_started_tools_atomically(fixture, monkeypatch):
+    client, base, change, work, bound, path, args, _ = await proposal_turn(fixture)
+    snapshot = await work.read_scene(bound)
+    completed = await work.begin_tool(bound, "read_scene")
+    await work.finish_tool(bound, completed, success=True)
+    retired = await work.begin_tool(bound, "create_proposal")
+    interrupted_read = await work.begin_tool(bound, "read_scene")
+    assert (
+        await change("POST", path, {"text": "Pending", "client_message_id": str(uuid4())})
+    ).status_code == 201
+    other = await change("POST", "/comment-pins/thread", {**note(), "text": "Other pin"})
+    assert other.status_code == 201
+    sibling = await work.claim_next()
+    other_tool = await work.begin_tool(sibling, "read_scene")
+    scene = (await client.get(base + "/scene-objects")).json()
+    payload = {
+        "destination": "anchor",
+        "marker_id": bound.pin_id,
+        "client_conversion_id": str(uuid4()),
+        "lift": 0.75,
+    }
+    foreign = (await client.post("/api/v1/projects", json={"name": "Foreign"})).json()
+    foreign_base = f"/api/v1/projects/{foreign['id']}"
+    foreign_tag = (await client.get(foreign_base)).headers["etag"]
+    rejected = await client.post(
+        foreign_base + "/comment-pins/convert", json=payload, headers={"If-Match": foreign_tag}
+    )
+    assert rejected.status_code == 404
+    assert (await client.get(foreign_base)).headers["etag"] == foreign_tag
+    entered, release = asyncio.Event(), asyncio.Event()
+    commit = aiosqlite.Connection.commit
+
+    async def hold_commit(connection):
+        if not entered.is_set():
+            entered.set()
+            await release.wait()
+        await commit(connection)
+
+    monkeypatch.setattr(aiosqlite.Connection, "commit", hold_commit)
+    with work.events.subscribe(bound.project_id) as subscriber:
+        raising = asyncio.create_task(change("POST", "/comment-pins/convert", payload))
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            before = (await client.get(base + path)).json()["messages"]
+            assert [m["tool_activity"]["state"] for m in before[1:4]] == [
+                "succeeded",
+                "started",
+                "started",
+            ]
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(subscriber.receive(), 0.02)
+        finally:
+            release.set()
+            response = await raising
+        assert response.status_code == 200, response.text
+        # A committed thread deletion/creation invalidates the inaccessible/restored
+        # thread as a whole; no separate activity event is needed while suspended.
+        event = await asyncio.wait_for(subscriber.receive(), 1)
+        assert (event.action, event.comment_id) == ("deleted", bound.pin_id)
+        assert (await client.get(base + path)).status_code == 404
+        restored = await change(
+            "POST",
+            "/comment-pins/convert",
+            {
+                "destination": "comment",
+                "marker_id": bound.pin_id,
+                "client_conversion_id": str(uuid4()),
+            },
+        )
+        assert restored.status_code == 200, restored.text
+        event = await asyncio.wait_for(subscriber.receive(), 1)
+        assert (event.action, event.comment_id) == ("created", bound.pin_id)
+        current = (await client.get(base + path)).json()["messages"]
+        assert [m["id"] for m in current] == [m["id"] for m in before]
+        assert current[1] == before[1] and current[1]["id"] == completed
+        for entry, activity_id in zip(current[2:4], (retired, interrupted_read), strict=True):
+            assert entry["id"] == activity_id and entry["tool_activity"]["state"] == "failed"
+            assert entry["tool_activity"]["finished_at"] is not None
+            assert entry["tool_activity"]["proposal_version_id"] is None
+        assert await work.finish(bound, "Late reply after restore") is None
+        with pytest.raises(ToolRejected):
+            await work.publish(bound, retired, snapshot, args)
+        with pytest.raises(TurnStale):
+            await work.begin_tool(bound, "read_scene")
+        assert await work.claim_next() is None
+        unrelated = (await client.get(base + f"/comment-pins/{sibling.pin_id}/thread")).json()
+        assert unrelated["messages"][-1]["id"] == other_tool
+        assert unrelated["messages"][-1]["tool_activity"]["state"] == "started"
+        await work.read_scene(sibling)
+        assert (await client.get(base + path + "/scene-proposals")).json()["versions"] == []
+        assert (await client.get(base + "/scene-objects")).json() == scene
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscriber.receive(), 0.02)
 
 
 async def test_reply_does_not_replace_manual_proposal_or_touch_saved_scene(fixture, auth_app):
