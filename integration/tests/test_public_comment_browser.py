@@ -176,7 +176,18 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                     "data": {
                         "name": "Green sculpture",
                         "asset": {"asset_id": asset["id"], "file_id": "main"},
-                        "scale": [0.72, 0.72, 0.72],
+                        "position": [-0.72, 0, 0],
+                        "scale": [0.55, 0.55, 0.55],
+                    },
+                },
+                {
+                    "op": "create_model",
+                    "object_id": str(uuid4()),
+                    "data": {
+                        "name": "Green sculpture — second placement",
+                        "asset": {"asset_id": asset["id"], "file_id": "main"},
+                        "position": [0.72, 0, 0],
+                        "scale": [0.55, 0.55, 0.55],
                     },
                 },
             ],
@@ -219,6 +230,31 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
     initial = p.get("/scene-objects")
     reader = editor.request("GET", p.path + "/public-comment-scene-diffs", auth=False).json()
     urls = {file["asset_id"]: file["download_url"] for file in reader["preview_assets"]}
+    sky = editor.project("Public panorama — synthetic QA")
+    sky_pin = sky.mutate(
+        "POST", CREATE, 201, json=note("Review the violet panorama", position=[0, 0.5, 0])
+    ).json()["pin"]
+    image = BytesIO()
+    Image.new("RGB", (64, 32), "#b028dd").save(image, "PNG")
+    png = image.getvalue()
+    sky_asset = upload(editor, png, "png")
+    editor.request(
+        "PUT",
+        sky.path + pin_thread(sky_pin["id"]) + "/scene-diff",
+        json={
+            "revision": 0,
+            "operations": [
+                {
+                    "op": "set_skybox",
+                    "object_id": str(uuid4()),
+                    "asset": {"asset_id": sky_asset["id"], "file_id": "main"},
+                },
+            ],
+        },
+    )
+    sky_initial = sky.get("/scene-objects")
+    sky_reader = editor.request("GET", sky.path + "/public-comment-scene-diffs", auth=False).json()
+    [sky_file] = sky_reader["preview_assets"]
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -243,6 +279,11 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                 "revision": initial.headers["etag"],
                 "pdfHash": hashlib.sha256(pdf).hexdigest(),
                 "modelHash": hashlib.sha256(preview_model()).hexdigest(),
+                "panorama": {
+                    "project": sky.id,
+                    "url": sky_file["download_url"],
+                    "hash": hashlib.sha256(png).hexdigest(),
+                },
             }
         ),
     )
@@ -276,7 +317,7 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                 ["node", "scripts/public-comment-browser.mjs"],
                 cwd=frontend,
                 check=True,
-                timeout=220,
+                timeout=280,
                 env=env,
             )
         finally:
@@ -289,3 +330,6 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
     final = p.get("/scene-objects")
     assert final.content == initial.content
     assert final.headers["etag"] == initial.headers["etag"]
+    sky_final = sky.get("/scene-objects")
+    assert sky_final.content == sky_initial.content
+    assert sky_final.headers["etag"] == sky_initial.headers["etag"]

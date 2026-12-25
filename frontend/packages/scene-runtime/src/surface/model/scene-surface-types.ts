@@ -26,9 +26,11 @@ export interface SceneSurfaceReady {
   bounds: SceneSurfaceBounds;
 }
 
-/** Deny a new load, allow it untracked, or require its owner to settle it. */
-export type SceneAssetLoadClaim =
-  false | undefined | ((ready: boolean) => void);
+/** Proposal files share immutable bytes, not renderer objects. Ordinary URLs fall through. */
+export type ReadPublicSceneAsset = (
+  url: string,
+  consumer: AbortSignal,
+) => { promise: Promise<Blob>; signal: AbortSignal; ready(): void } | undefined;
 
 export type SceneSurfacePointerHandler = (
   hit: SceneSurfaceHit,

@@ -72,7 +72,8 @@ export function SceneContents({
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
-    beginPendingSceneAssetLoad,
+    publicSceneAssetAuthorization,
+    readPendingSceneAsset,
     failPendingSceneAsset,
     failSceneApplyAsset,
     readPendingSceneRenderObjects,
@@ -272,9 +273,14 @@ export function SceneContents({
               }
             : undefined,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
-          beginAssetLoad:
+          publicAssetAuthorization:
             normalPreview && after === normalPreview
-              ? (url) => beginPendingSceneAssetLoad(normalPreview, url)
+              ? (url) => publicSceneAssetAuthorization(normalPreview, url)
+              : undefined,
+          readPublicAsset:
+            normalPreview && after === normalPreview
+              ? (url, signal) =>
+                  readPendingSceneAsset(normalPreview, url, signal)
               : undefined,
           reportPresentationBounds: (stamp, id, value) => {
             if (!ownsPresentation(stamp)) return;

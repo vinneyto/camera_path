@@ -181,27 +181,78 @@ it("shares progress, replays it on preview handoff, and aborts only after the fi
   expect(previewProgress).toHaveBeenCalledTimes(1);
 });
 
-it("claims only a new cloud owner and blocks a denied load before the backend", async () => {
+it("keeps distinct Gaussian cache keys but decodes a shared acquisition locally", async () => {
+  const left = createInstance();
+  const right = createInstance();
+  const backend = createBackend(left);
+  vi.mocked(backend.createCloud)
+    .mockResolvedValueOnce(left)
+    .mockResolvedValueOnce(right);
+  const cache = new GaussianCloudResourceCache(backend);
+  const held = Promise.withResolvers<Blob>();
+  const acquire = vi.fn((_url: string, signal: AbortSignal) => ({
+    promise: held.promise,
+    signal,
+    ready: vi.fn(),
+  }));
+  const file = { kind: "url", url: "/opaque", format: "sog" } as const;
+  const a = cache.acquire(file, {}, "left", acquire);
+  const b = cache.acquire(file, {}, "right", acquire);
+  expect(backend.createCloud).not.toHaveBeenCalled();
+  held.resolve(new Blob(["cloud"]));
+  await expect(a.promise).resolves.toBe(left);
+  await expect(b.promise).resolves.toBe(right);
+  const args = vi
+    .mocked(backend.createCloud)
+    .mock.calls.map(([source]) => source);
+  expect(args).toEqual([
+    expect.objectContaining({
+      kind: "buffer",
+      name: expect.stringMatching(/\.sog$/),
+    }),
+    expect.objectContaining({
+      kind: "buffer",
+      name: expect.stringMatching(/\.sog$/),
+    }),
+  ]);
+  if (args[0].kind !== "buffer" || args[1].kind !== "buffer")
+    throw new Error("Expected file buffers");
+  expect(args[0].buffer).not.toBe(args[1].buffer);
+  a.release();
+  await vi.waitFor(() => expect(left.dispose).toHaveBeenCalledOnce());
+  expect(right.dispose).not.toHaveBeenCalled();
+  b.release();
+  await vi.waitFor(() => expect(right.dispose).toHaveBeenCalledOnce());
+});
+
+it("keeps just one public reader per Gaussian resource owner and fences late decode", async () => {
   const instance = createInstance();
   const backend = createBackend(instance);
   const held = Promise.withResolvers<GaussianCloudInstance>();
   vi.mocked(backend.createCloud).mockReturnValueOnce(held.promise);
   const cache = new GaussianCloudResourceCache(backend);
-  const settle = vi.fn();
-  const claim = vi.fn().mockReturnValueOnce(settle).mockReturnValue(false);
-  const first = cache.acquire(source, {}, "owner", claim);
-  const shared = cache.acquire(source, {}, "owner", claim);
-  expect(claim).toHaveBeenCalledExactlyOnceWith(source.url);
+  const ready = vi.fn();
+  const read = vi.fn((_url: string, signal: AbortSignal) => ({
+    promise: Promise.resolve(new Blob(["cloud"])),
+    signal,
+    ready,
+  }));
+  const first = cache.acquire(source, {}, "owner", read);
+  const shared = cache.acquire(source, {}, "owner", read);
+  expect(read).toHaveBeenCalledExactlyOnceWith(
+    source.url,
+    expect.any(AbortSignal),
+  );
+  await vi.waitFor(() => expect(backend.createCloud).toHaveBeenCalledOnce());
   first.release();
   await Promise.resolve();
-  expect(settle).not.toHaveBeenCalled();
+  expect(read.mock.calls[0][1].aborted).toBe(false);
   shared.release();
   await Promise.resolve();
-  expect(settle).toHaveBeenCalledExactlyOnceWith(false);
-  const denied = cache.acquire(source, {}, "owner", claim);
-  await expect(denied.promise).rejects.toThrow("retry is no longer available");
+  expect(read.mock.calls[0][1].aborted).toBe(true);
   held.resolve(instance);
-  await first.promise;
-  expect(settle).not.toHaveBeenCalledWith(true);
+  await expect(first.promise).rejects.toMatchObject({ name: "AbortError" });
+  expect(ready).not.toHaveBeenCalled();
+  expect(instance.dispose).toHaveBeenCalledOnce();
   expect(backend.createCloud).toHaveBeenCalledOnce();
 });

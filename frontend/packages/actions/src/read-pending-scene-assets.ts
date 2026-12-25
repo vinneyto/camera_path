@@ -53,23 +53,25 @@ export async function readPendingSceneAssets(
       asset.files.push({ id: file_id, format, size_bytes, download_url });
       resolved.set(asset_id, asset);
     }
-  } else {
-    await Promise.all(
-      [...ids].map(async (id) => {
-        let asset: LibraryAsset;
-        try {
-          const response = await getLibraryAsset(id, { signal });
-          if (response.status !== 200 || response.data.id !== id) return;
-          asset = response.data;
-        } catch (error) {
-          if (error instanceof ApiError && [403, 404].includes(error.status))
-            return;
-          throw error;
-        }
-        resolved.set(id, asset);
-      }),
-    );
+    signal.throwIfAborted();
+    // Public PNGs are checked by the scoped acquisition owner after confirmation.
+    return resolved;
   }
+  await Promise.all(
+    [...ids].map(async (id) => {
+      let asset: LibraryAsset;
+      try {
+        const response = await getLibraryAsset(id, { signal });
+        if (response.status !== 200 || response.data.id !== id) return;
+        asset = response.data;
+      } catch (error) {
+        if (error instanceof ApiError && [403, 404].includes(error.status))
+          return;
+        throw error;
+      }
+      resolved.set(id, asset);
+    }),
+  );
   await Promise.all(
     [...panoramas].map(async ([id, files]) => {
       const asset = resolved.get(id);

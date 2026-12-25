@@ -6,12 +6,13 @@ import type {
 } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type {
   GaussianCloudSource,
-  SceneAssetLoadClaim,
+  ReadPublicSceneAsset,
 } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 
 interface GaussianCloudResourceEntry {
   disposed: boolean;
   controller: AbortController;
+  authorization?: AbortSignal;
   progress: {
     value: GaussianCloudLoadProgress | null;
     listeners: Set<(progress: GaussianCloudLoadProgress) => void>;
@@ -41,12 +42,14 @@ export class GaussianCloudResourceCache {
     source: GaussianCloudSource,
     options: GaussianCloudOptions = {},
     resourceKey?: string,
-    claimLoad?: (url: string) => SceneAssetLoadClaim,
+    readPublicAsset?: ReadPublicSceneAsset,
+    authorization?: AbortSignal,
   ): GaussianCloudResourceLease {
     const name = options.name;
     let entry = this.entries.find(
       (candidate) =>
         !candidate.disposed &&
+        candidate.authorization === authorization &&
         (resourceKey === undefined
           ? candidate.resourceKey === undefined &&
             candidate.name === name &&
@@ -55,50 +58,59 @@ export class GaussianCloudResourceCache {
     );
 
     if (entry === undefined) {
-      const settle =
-        source.kind === "url" ? claimLoad?.(source.url) : undefined;
       const controller = new AbortController();
+      const publicFile =
+        source.kind === "url"
+          ? readPublicAsset?.(source.url, controller.signal)
+          : undefined;
       const progress = {
         value: null as GaussianCloudLoadProgress | null,
         listeners: new Set<(progress: GaussianCloudLoadProgress) => void>(),
       };
+      const createOptions: GaussianCloudOptions = {
+        ...options,
+        signal: publicFile?.signal ?? controller.signal,
+        onProgress: (update) => {
+          progress.value = update;
+          for (const listener of progress.listeners) listener(update);
+        },
+      };
+      const promise =
+        publicFile && source.kind === "url"
+          ? publicFile.promise.then(async (blob) => {
+              // Each placement owns its decode (some workers transfer buffers).
+              const buffer = await blob.arrayBuffer();
+              publicFile.signal.throwIfAborted();
+              const cloud = await this.backend.createCloud(
+                {
+                  kind: "buffer",
+                  buffer,
+                  name: source.format ? `preview.${source.format}` : source.url,
+                },
+                createOptions,
+              );
+              if (publicFile.signal.aborted) {
+                cloud.dispose();
+                publicFile.signal.throwIfAborted();
+              }
+              publicFile.ready();
+              return cloud;
+            })
+          : this.backend.createCloud(source, createOptions);
       entry = {
         disposed: false,
         controller,
+        authorization,
         progress,
         resourceKey,
         name,
-        promise:
-          settle === false
-            ? Promise.reject(
-                new Error("Public preview asset retry is no longer available"),
-              )
-            : this.backend.createCloud(source, {
-                ...options,
-                signal: controller.signal,
-                onProgress: (update) => {
-                  progress.value = update;
-                  for (const listener of progress.listeners) listener(update);
-                },
-              }),
+        promise,
         source,
         users: 0,
       };
       this.entries.push(entry);
       const createdEntry = entry;
-      if (settle)
-        controller.signal.addEventListener("abort", () => settle(false), {
-          once: true,
-        });
-      void entry.promise.then(
-        () => {
-          if (settle) settle(!controller.signal.aborted);
-        },
-        () => {
-          if (settle) settle(false);
-          this.remove(createdEntry);
-        },
-      );
+      void entry.promise.catch(() => this.remove(createdEntry));
     }
 
     entry.users += 1;

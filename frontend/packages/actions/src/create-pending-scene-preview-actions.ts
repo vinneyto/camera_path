@@ -10,6 +10,7 @@ import type {
 import type {
   PendingCommentSceneDiffs,
   PublicPendingScenePreviews,
+  PublicScenePreviewAsset,
   SceneObject,
 } from "@camera-path/types/api";
 import {
@@ -19,6 +20,7 @@ import {
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { samePendingSceneBase } from "./same-pending-scene-base";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
+import { PublicPreviewFiles } from "./public-preview-files";
 import type {
   ReviewedScenePair,
   SceneApplyAccess,
@@ -44,11 +46,12 @@ export function createPendingScenePreviewActions(
   let snapshot:
     | {
         base: SceneReviewBase;
-        discovery: PendingCommentSceneDiffs;
+        discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews;
         assets: ReadonlyMap<string, ScenePreviewAsset>;
         access: ScenePreviewAccess;
         combined: CommentSceneComposition;
         failedAssets: readonly SceneObject[];
+        blockedPublic: readonly PublicScenePreviewAsset[];
       }
     | undefined;
   let drawn: ScenePresentation | undefined;
@@ -65,49 +68,17 @@ export function createPendingScenePreviewActions(
     string,
     { etag: string; revision: number; reason: string }
   >();
-  // Keep the budget for the viewer's lifetime, even if a discovery error
-  // temporarily clears the presentation. Only remember files that failed.
-  const publicFailures = new WeakMap<
-    ScenePreviewAccess,
-    Map<
-      string,
-      {
-        object: SceneObject;
-        state: "failed" | "eligible" | "retrying" | "recovered" | "exhausted";
-      }
-    >
-  >();
+  let publicOwner:
+    { access: ScenePreviewAccess; files: PublicPreviewFiles } | undefined;
   const publicPresentations = new WeakMap<
     ScenePresentation,
-    ScenePreviewAccess
+    Map<string, PublicScenePreviewAsset>
   >();
 
-  function retryFailedPublicAssets(
-    assets: ReadonlyMap<string, ScenePreviewAsset>,
-    access: ScenePreviewAccess,
-  ) {
-    const blocked: SceneObject[] = [];
-    for (const failure of publicFailures.get(access)?.values() ?? []) {
-      const { object } = failure;
-      // The public URL includes the project, pin, revision, asset and file.
-      // Only a matching file in this confirmed discovery can resume or block it.
-      if (fileFor(assets, object)?.download_url !== object.download_url)
-        continue;
-      if (failure.state === "failed") failure.state = "eligible";
-      else if (failure.state === "exhausted") blocked.push(object);
-    }
-    return blocked;
-  }
-
   function clearPendingScenePreview() {
-    // Retire the permit synchronously, before React tears down the renderer.
-    // An abort is not a renderer failure and might never be reported back.
-    if (snapshot) {
-      for (const failure of publicFailures.get(snapshot.access)?.values() ??
-        []) {
-        if (failure.state === "retrying") failure.state = "exhausted";
-      }
-    }
+    // Retire acquired bytes and cancel transport before renderer teardown.
+    // A PNG may already have an owner even if the fold never published.
+    publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
     const { pendingScenePreview, sceneApplyHandoff } = store.getState();
@@ -317,7 +288,12 @@ export function createPendingScenePreviewActions(
         counterfactual?.beforePlacements ?? combined.afterPlacements,
     };
     if ("preview_assets" in discovery)
-      publicPresentations.set(presentation, access);
+      publicPresentations.set(
+        presentation,
+        new Map(
+          discovery.preview_assets.map((file) => [file.download_url, file]),
+        ),
+      );
     store.setState({
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
@@ -401,25 +377,27 @@ export function createPendingScenePreviewActions(
       rejected.delete(pin_id);
       return true;
     });
-    // Internal recompositions pass failures explicitly. Only a fresh,
-    // confirmed connector publication may spend a public same-URL retry.
-    const blocked =
-      failedAssets ??
-      ("preview_assets" in discovery
-        ? retryFailedPublicAssets(assets, access)
-        : []);
+    const blockedPublic =
+      "preview_assets" in discovery
+        ? publicOwner?.access === access
+          ? publicOwner.files.blocked(discovery.preview_assets)
+          : discovery.preview_assets
+        : [];
     const usable = new Map(assets);
-    for (const failed of blocked) {
-      const asset =
-        failed.library_asset_id && usable.get(failed.library_asset_id);
+    function removeFile(
+      assetId: string | null | undefined,
+      fileId: string | null | undefined,
+    ) {
+      const asset = assetId && usable.get(assetId);
       if (asset)
         usable.set(asset.id, {
           ...asset,
-          files: asset.files.filter(
-            ({ id }) => id !== failed.library_asset_file_id,
-          ),
+          files: asset.files.filter(({ id }) => id !== fileId),
         });
     }
+    for (const file of blockedPublic) removeFile(file.asset_id, file.file_id);
+    for (const failed of failedAssets ?? [])
+      removeFile(failed.library_asset_id, failed.library_asset_file_id);
     const combined = composeCommentSceneDiffs(
       access.projectId,
       base.objects,
@@ -443,7 +421,8 @@ export function createPendingScenePreviewActions(
       assets,
       access,
       combined: { ...combined, status },
-      failedAssets: blocked,
+      failedAssets: failedAssets ?? [],
+      blockedPublic,
     };
     publish(before);
     return true;
@@ -451,6 +430,17 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    confirmPublicSceneAssets(
+      files: readonly PublicScenePreviewAsset[],
+      access: ScenePreviewAccess,
+    ) {
+      if (!access.isCurrent()) return;
+      if (publicOwner?.access !== access) {
+        publicOwner?.files.suspend();
+        publicOwner = { access, files: new PublicPreviewFiles(access) };
+      }
+      return publicOwner.files.confirm(files);
+    },
     clearSceneApplyHandoff,
     holdAppliedPresentation(
       pair: ReviewedScenePair,
@@ -515,13 +505,25 @@ export function createPendingScenePreviewActions(
     ) {
       const draft = current();
       if (!draft || draft.access !== access) return false;
-      const stillFailed =
-        "preview_assets" in draft.discovery
-          ? retryFailedPublicAssets(assets, access)
-          : draft.failedAssets.filter((failed) => {
-              const renewed = fileFor(assets, failed)?.download_url;
-              return !renewed || renewed === failed.download_url;
-            });
+      if ("preview_assets" in draft.discovery) {
+        const blocked = publicOwner?.files.blocked(
+          draft.discovery.preview_assets,
+        );
+        if (
+          blocked?.length !== draft.blockedPublic.length ||
+          blocked?.some((file, i) => file !== draft.blockedPublic[i])
+        )
+          return providePendingScenePreview(
+            draft.base,
+            draft.discovery,
+            assets,
+            access,
+          );
+      }
+      const stillFailed = draft.failedAssets.filter((failed) => {
+        const renewed = fileFor(assets, failed)?.download_url;
+        return !renewed || renewed === failed.download_url;
+      });
       if (stillFailed.length !== draft.failedAssets.length)
         return providePendingScenePreview(
           draft.base,
@@ -660,24 +662,33 @@ export function createPendingScenePreviewActions(
           pendingScenePreview: { ...preview, rendered: false },
         });
     },
-    beginPendingSceneAssetLoad(presentation: ScenePresentation, url: string) {
-      const access = publicPresentations.get(presentation);
-      const failure = access && publicFailures.get(access)?.get(url);
-      if (!failure) return;
+    publicSceneAssetAuthorization(
+      presentation: ScenePresentation,
+      url: string,
+    ) {
+      const file = publicPresentations.get(presentation)?.get(url);
+      if (file) return publicOwner?.files.authorization(file);
+    },
+    readPendingSceneAsset(
+      presentation: ScenePresentation,
+      url: string,
+      signal: AbortSignal,
+    ) {
+      const file = publicPresentations.get(presentation)?.get(url);
+      if (!file) return;
       if (
-        current()?.access !== access ||
+        !publicOwner ||
+        current()?.access !== publicOwner.access ||
         store.getState().pendingScenePreview?.presentation !== presentation
       )
-        return false as const;
-      if (failure.state === "recovered") return;
-      if (failure.state !== "eligible") return false as const;
-      // Only a new renderer load can spend the retry, not a discovery,
-      // reinclusion in the fold, or a duplicate readiness notification.
-      failure.state = "retrying";
-      return (ready: boolean) => {
-        if (failure.state === "retrying")
-          failure.state = ready ? "recovered" : "exhausted";
-      };
+        return {
+          promise: Promise.reject<Blob>(
+            new Error("Public preview is no longer current."),
+          ),
+          signal,
+          ready() {},
+        };
+      return publicOwner.files.acquire(file, signal);
     },
     failPendingSceneAsset(
       presentation: ScenePresentation,
@@ -697,17 +708,18 @@ export function createPendingScenePreviewActions(
       if ("preview_assets" in draft.discovery) {
         if (!object.download_url || file.download_url !== object.download_url)
           return;
-        let failures = publicFailures.get(draft.access);
-        if (!failures) {
-          failures = new Map();
-          publicFailures.set(draft.access, failures);
-        }
-        // The scoped URL identifies the exact project, draft revision and file;
-        // the object and file lookup above also validate its format.
-        const key = object.download_url;
-        const previous = failures.get(key);
-        if (!previous) failures.set(key, { object, state: "failed" });
-        else if (previous.state !== "failed") previous.state = "exhausted";
+        const publicFile = publicPresentations
+          .get(presentation)
+          ?.get(object.download_url);
+        if (!publicFile || publicOwner?.access !== draft.access) return;
+        publicOwner.files.fail(publicFile);
+        providePendingScenePreview(
+          draft.base,
+          draft.discovery,
+          draft.assets,
+          draft.access,
+        );
+        return;
       }
       providePendingScenePreview(
         draft.base,

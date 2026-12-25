@@ -44,11 +44,18 @@ async function greenPixels(page, wanted) {
       const ctx = probe.getContext("2d");
       ctx.drawImage(img, 0, 0);
       const p = ctx.getImageData(0, 0, probe.width, probe.height).data;
+      const columns = new Uint32Array(probe.width);
       let green = 0;
       let blue = 0;
       for (let i = 0; i < p.length; i += 4) {
-        if (p[i + 1] > 180 && p[i] + 45 < p[i + 1] && p[i + 2] + 80 < p[i + 1])
+        if (
+          p[i + 1] > 180 &&
+          p[i] + 45 < p[i + 1] &&
+          p[i + 2] + 80 < p[i + 1]
+        ) {
           green++;
+          columns[(i / 4) % probe.width]++;
+        }
         if (
           p[i + 2] > 120 &&
           p[i + 2] < 180 &&
@@ -57,13 +64,23 @@ async function greenPixels(page, wanted) {
         )
           blue++;
       }
-      return { green, blue };
+      const greenBands = [];
+      let total = 0;
+      for (const column of [...columns, 0]) {
+        if (column) total += column;
+        else if (total) {
+          if (total > 100) greenBands.push(total);
+          total = 0;
+        }
+      }
+      return { green, blue, greenBands };
     }, bytes.toString("base64"));
-    if (wanted ? pixels.green > 100 : pixels.green < 10) return pixels;
+    if (wanted ? pixels.greenBands.length === 2 : pixels.green < 10)
+      return pixels;
     await new Promise((resolve) => setTimeout(resolve, 200));
   } while (Date.now() < deadline);
   assert.fail(
-    `Expected ${wanted ? "visible" : "absent"} green preview; saw ${pixels.green} pixels`,
+    `Expected ${wanted ? "two visible" : "no"} green placements; saw ${JSON.stringify(pixels)}`,
   );
 }
 
@@ -302,7 +319,14 @@ async function verifyLayout(mobile, editor = false) {
       assert.equal(await apply.count(), 0);
       await record(page, `${layout}-conflict`);
     }
-    if (recovering) assert.equal(assetReads(cfg.siblingUrl), 1);
+    if (recovering) {
+      assert.equal(assetReads(cfg.siblingUrl), 1);
+      assert.equal(
+        assetReads(cfg.modelUrl),
+        2,
+        "healthy remount reuses the acquired file",
+      );
+    }
     assert.deepEqual(writes, [], "the browser preview must not write");
     assert.deepEqual(pageErrors, []);
     return {
@@ -464,6 +488,163 @@ async function verifyInterruptedRetry() {
   }
 }
 
+async function verifyPanorama(mode) {
+  const { project, url, hash } = cfg.panorama;
+  const api = `/api/v1/projects/${project}/public-comment-scene-diffs`;
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 800 },
+  });
+  const page = await context.newPage();
+  const transfers = [];
+  const writes = [];
+  const errors = [];
+  let discovers = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/v1/") && request.method() !== "GET")
+      writes.push([request.method(), path]);
+    if (path === url)
+      transfers.push({
+        method: request.method(),
+        type: request.resourceType(),
+      });
+  });
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname === api && response.ok()) discovers++;
+  });
+  async function discovery(event, count = 2) {
+    const target = discovers + count;
+    await page.evaluate(
+      (event) => window.dispatchEvent(new Event(event)),
+      event,
+    );
+    const start = Date.now();
+    while (discovers < target && Date.now() - start < 15000)
+      await page.waitForTimeout(70);
+    assert.ok(
+      discovers >= target,
+      `Expected ${target} public discoveries, got ${discovers}`,
+    );
+  }
+  async function violet(wanted) {
+    const deadline = Date.now() + 15000;
+    let rgb;
+    do {
+      const image = await page.screenshot({
+        clip: { x: 180, y: 180, width: 4, height: 4 },
+      });
+      rgb = await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const c = document.createElement("canvas").getContext("2d");
+        c.drawImage(img, 0, 0);
+        return Array.from(c.getImageData(2, 2, 1, 1).data).slice(0, 3);
+      }, image.toString("base64"));
+      const [r, g, b] = rgb;
+      if ((r > g + 55 && b > g + 70) === wanted) return rgb;
+      await page.waitForTimeout(100);
+    } while (Date.now() < deadline);
+    assert.fail(
+      `Expected ${wanted ? "violet panorama" : "default background"}; observed ${rgb}`,
+    );
+  }
+  try {
+    page.setDefaultTimeout(20000);
+    const sourceHashes = [];
+    await page.route(`${cfg.origin}${url}`, async (route) => {
+      if (mode === "recovering" && transfers.length === 1) {
+        await route.fulfill({
+          status: 503,
+          headers: { "Cache-Control": "no-store" },
+        });
+        return;
+      }
+      const response = await route.fetch();
+      const bytes = await response.body();
+      sourceHashes.push(bytesHash(bytes));
+      if (mode === "malformed") {
+        // Same authorized PNG URL, valid header, truncated data: decoding fails.
+        await route.fulfill({
+          status: response.status(),
+          contentType: "image/png",
+          body: bytes.subarray(0, 40),
+        });
+      } else {
+        await route.fulfill({ response });
+      }
+    });
+    await page.goto(`${cfg.origin}/projects/${project}`);
+    await page
+      .getByRole("button", {
+        name: "Open comment: Review the violet panorama",
+        exact: true,
+      })
+      .click();
+    const conflict = page.getByText("Conflict:", { exact: true });
+    const before = page.getByRole("button", { name: "Before", exact: true });
+    const after = page.getByRole("button", { name: "After", exact: true });
+    let initial;
+    if (mode !== "valid") {
+      await conflict.waitFor();
+      assert.equal(await after.isEnabled(), false);
+      initial = await violet(false);
+      assert.equal(transfers.length, 1);
+      await discovery("online", 3);
+    }
+    let restored;
+    if (mode === "malformed") {
+      await discovery("focus");
+      await discovery("online");
+      assert.equal(await after.isEnabled(), false);
+      await conflict.waitFor();
+      await violet(false);
+      await record(page, "desktop-panorama-conflict");
+    } else {
+      restored = await violet(true);
+      await conflict.waitFor({ state: "hidden" });
+      await before.click();
+      await violet(false);
+      await after.click();
+      await violet(true);
+      await discovery("focus");
+      await discovery("online");
+      if (mode === "valid") await record(page, "desktop-public-panorama");
+    }
+    assert.equal(transfers.length, mode === "valid" ? 1 : 2);
+    assert.ok(
+      transfers.every(
+        ({ method, type }) => method === "GET" && type === "fetch",
+      ),
+    );
+    assert.deepEqual(
+      sourceHashes,
+      Array(mode === "malformed" ? 2 : 1).fill(hash),
+    );
+    assert.deepEqual(writes, []);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await context.cookies(), []);
+    return {
+      mode,
+      discovers,
+      transfers,
+      sourceHashes,
+      initial,
+      restored,
+      writes,
+    };
+  } catch (error) {
+    await page.screenshot({
+      path: join(cfg.output, `debug-panorama-${mode}.png`),
+    });
+    console.error(JSON.stringify({ mode, discovers, transfers, errors }));
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await mkdir(cfg.output, { recursive: true });
   const interrupted = await verifyInterruptedRetry();
@@ -475,6 +656,9 @@ try {
     [true, true],
   ])
     runs.push(await verifyLayout(mobile, editor));
+  const panoramas = [];
+  for (const mode of ["valid", "recovering", "malformed"])
+    panoramas.push(await verifyPanorama(mode));
   await writeFile(
     join(cfg.output, "browser-proof.json"),
     JSON.stringify(
@@ -484,12 +668,15 @@ try {
         captures: evidence,
         runs,
         interrupted,
+        panoramas,
       },
       null,
       2,
     ) + "\n",
   );
-  console.log(JSON.stringify({ runs, interrupted, captures: evidence.length }));
+  console.log(
+    JSON.stringify({ runs, interrupted, panoramas, captures: evidence.length }),
+  );
 } finally {
   await browser.close();
 }

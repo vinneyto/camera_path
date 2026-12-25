@@ -21,11 +21,13 @@ export function connectPendingScenePreview(
     providePendingScenePreview,
     clearPendingScenePreview,
     renewPendingSceneAssets,
+    confirmPublicSceneAssets,
   }: Pick<
     ReturnType<typeof createPendingScenePreviewActions>,
     | "providePendingScenePreview"
     | "clearPendingScenePreview"
     | "renewPendingSceneAssets"
+    | "confirmPublicSceneAssets"
   >,
   publicPreview = false,
 ) {
@@ -34,6 +36,8 @@ export function connectPendingScenePreview(
   let request: AbortController | undefined;
   let disposed = false;
   let queued = false;
+  let confirmingFiles: AbortSignal | undefined;
+  let authorized: { discovery: string; base: SceneReviewBase } | undefined;
   let published:
     | {
         base: SceneReviewBase;
@@ -43,6 +47,7 @@ export function connectPendingScenePreview(
     | undefined;
   function retire() {
     published = undefined;
+    authorized = undefined;
     clearPendingScenePreview();
   }
 
@@ -90,7 +95,8 @@ export function connectPendingScenePreview(
     function retireIfChanged(identity: string) {
       // Another thread's new revision can invalidate the selected thread's
       // combined frame even when its own Apply pair has not changed.
-      if (published && published.discovery !== identity) retire();
+      const current = authorized ?? published;
+      if (current && current.discovery !== identity) retire();
     }
     try {
       const discovery = await discover();
@@ -120,6 +126,34 @@ export function connectPendingScenePreview(
         refresh();
         return;
       }
+      if (
+        "preview_assets" in discovery &&
+        Array.isArray(discovery.preview_assets)
+      ) {
+        authorized = { discovery: identity, base };
+        const checks = confirmPublicSceneAssets(
+          discovery.preview_assets,
+          access,
+        );
+        if (checks) {
+          // A periodic discovery can supersede this waiter, not the shared
+          // file transfer. Changed or unavailable discovery retires both.
+          confirmingFiles = signal;
+          try {
+            await checks;
+          } finally {
+            if (confirmingFiles === signal) confirmingFiles = undefined;
+          }
+          if (signal.aborted || !access.isCurrent()) return;
+          const latest = JSON.stringify(await discover());
+          if (latest !== identity) {
+            retireIfChanged(latest);
+            refresh();
+            return;
+          }
+          if (!samePendingSceneBase(base, readBase())) return;
+        }
+      }
       const fingerprint = pendingSceneAssetIdentity(discovery, assets);
       if (
         published &&
@@ -146,7 +180,11 @@ export function connectPendingScenePreview(
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (event.type !== "updated") return;
     const next = readBase();
-    if (published && !samePendingSceneBase(published.base, next)) retire();
+    const current = authorized ?? published;
+    if (current && !samePendingSceneBase(current.base, next)) {
+      request?.abort();
+      retire();
+    }
     // Pin invalidation is also the existing comment-event/reconnect path.
     if (
       next?.etag !== canonical?.etag ||
@@ -163,7 +201,11 @@ export function connectPendingScenePreview(
   // Proposal-only edits currently have no event. Bound the visible staleness
   // while focused; Apply separately checks the exact pin before sending.
   const interval = window.setInterval(() => {
-    if (!request && document.visibilityState === "visible") refresh();
+    if (
+      (!request || (confirmingFiles && !confirmingFiles.aborted)) &&
+      document.visibilityState === "visible"
+    )
+      refresh();
   }, 20_000);
   refresh();
   return () => {
@@ -173,5 +215,6 @@ export function connectPendingScenePreview(
     window.clearInterval(interval);
     window.removeEventListener("focus", refresh);
     window.removeEventListener("online", refresh);
+    if (publicPreview) retire();
   };
 }
