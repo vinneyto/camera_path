@@ -19,9 +19,11 @@ from camera_path.api import create_app
 from camera_path.config import Settings
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.records import CommentPinRecord as Pin
+from camera_path.persistence.records import SceneObjectRecord
 from camera_path.services import comment_message_mutations, hermes_comment_dispatch
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
+from camera_path.services.hermes_comment_protocol import MAX_CONTEXT_BYTES, conversation_bytes
 from camera_path.services.hermes_comment_work import HermesCommentWork, ToolRejected, TurnStale
 from camera_path.services.scene_transforms import normalize_quaternion
 
@@ -88,6 +90,79 @@ async def proposal_turn(fixture):
         ],
     }
     return client, base, change, work, bound, path, args, target_id
+
+
+@pytest.mark.parametrize(
+    ("short_notes", "more_proposals", "keep_original"),
+    [(10, 0, True), (11, 0, False), (4, 4, False)],
+    ids=["exactly-fits", "dialogue-limit", "proposal-limit"],
+)
+async def test_conversation_ipc_limits_keep_complete_groups(
+    fixture, tmp_path, short_notes, more_proposals, keep_original
+):
+    _, _, change, work, bound, path, args, _ = await proposal_turn(fixture)
+
+    async def publish(turn):
+        graph = await work.read_scene(turn)
+        marker = await work.begin_tool(turn, "create_proposal")
+        return {**await work.publish(turn, marker, graph, args), "operations": args["operations"]}
+
+    async def submit(message):
+        result = await change("POST", path, {"text": message, "client_message_id": str(uuid4())})
+        assert result.status_code == 201
+        return result.json()["message"]["id"]
+
+    original = await publish(bound)
+    notes = [f"Short note {i}" for i in range(short_notes)]
+    first = await submit(notes[0])  # Type-ahead: the reply is appended after this newer note.
+    await work.finish(bound, "Answer to original request")
+    proposals = []
+    for index, message in enumerate(notes):
+        message_id = await submit(message) if index else first
+        turn = await work.claim_next()
+        assert turn.message_id == message_id
+        if index < more_proposals:
+            proposals.append(await publish(turn))
+        await work.finish(turn, None)
+
+    latest = "Follow-up 🎥"
+    message_id = await submit(latest)
+    current = await work.claim_next()
+    assert current.message_id == message_id
+    await submit("Not yet visible")
+    neighbor = await change("POST", "/comment-pins/thread", {**note(), "text": "Other pin"})
+    assert neighbor.status_code == 201
+
+    sent = []
+
+    class Peer:
+        def write(self, payload):
+            sent.append(payload)
+
+        async def drain(self):
+            pass
+
+    reader = asyncio.StreamReader()
+    reader.feed_data(b'{"done":"Got it"}\n')
+    dispatcher = HermesCommentDispatcher(work, dispatcher_settings(tmp_path))
+    assert await dispatcher.serve(current, reader, Peer()) == "Got it"
+    (outbound,) = sent
+    assert len(outbound) < MAX_CONTEXT_BYTES  # Only source counts can trim this frame.
+    prior = [{"text": value, "author_kind": "human"} for value in notes]
+    if keep_original:
+        prior[:0] = [
+            {"text": "Hide cube", "author_kind": "human"},
+            {"text": "Answer to original request", "author_kind": "local_agent"},
+        ]
+        proposals.insert(0, original)
+    assert outbound == conversation_bytes(
+        {
+            "message": latest,
+            "prior_messages": prior,
+            "pin_placement_hint": None,
+            "prior_proposals": proposals,
+        }
+    )
 
 
 @pytest.mark.parametrize("drift", ["owner", "manual", "canonical"])
@@ -225,7 +300,7 @@ async def test_exact_apply_conflicts_when_same_placement_id_is_recreated(fixture
 async def test_proposal_quaternion_is_normalized_once_and_applied_exactly(
     fixture, auth_app, monkeypatch, quaternion
 ):
-    client, base, change, work, bound, path, args, _ = await proposal_turn(fixture)
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
     before = (await client.get(base + "/scene-objects")).json()
     snapshot = await work.read_scene(bound)
     attempt = await work.begin_tool(bound, "create_proposal")
@@ -265,9 +340,14 @@ async def test_proposal_quaternion_is_normalized_once_and_applied_exactly(
     assert seen == [expected]
     saved = (await client.get(exact)).json()["version"]
     assert json.dumps(saved["operations"]) == json.dumps(version["operations"])
-    # SQLite's ordinary REAL placement columns don't encode negative zero.
-    canonical = (await client.get(base + "/scene-objects")).json()[0]["quaternion"]
+    # Read the saved components independently of the ordinary scene DTO, which
+    # normalizes for presentation. SQLite REAL columns don't encode negative zero.
+    async with work.sessions() as session:
+        row = await session.get(SceneObjectRecord, target)
+        canonical = tuple(getattr(row, f"quaternion_{axis}") for axis in "xyzw")
     assert json.dumps(canonical) == expected.replace("-0.0", "0.0")
+    scene = (await client.get(base + "/scene-objects")).json()
+    assert json.dumps(scene[0]["quaternion"]) == json.dumps(normalize_quaternion(canonical))
 
 
 async def test_proposal_replay_distinguishes_signed_zero(fixture):

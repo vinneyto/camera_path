@@ -3,6 +3,21 @@ import math
 import pytest
 
 
+def test_ordinary_scene_quaternion_wire_values(editor):
+    p = editor.project()
+    obj = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
+    updated = p.mutate("PATCH", f"/scene-objects/{obj['id']}", json={"quaternion": [1, 1, 2, 7]})
+    # Exact legacy wire values, not just an equivalent unit rotation.
+    expected = (
+        b'"quaternion":[0.13483997249264837,0.13483997249264837,'
+        b"0.26967994498529674,0.9438798074485389]"
+    )
+    state = p.get("/scene-objects")
+    assert expected in updated.content and expected in state.content
+    assert state.json() == [updated.json()]
+    assert state.headers["etag"] == updated.headers["etag"]
+
+
 def test_project_metadata_bounds_follow_model_geometry(editor):
     p = editor.project()
     p.anchor(position=[100, 200, 300])

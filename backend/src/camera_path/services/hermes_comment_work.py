@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from pydantic import StringConstraints, TypeAdapter, ValidationError
-from sqlalchemy import func, or_, select, text, update
+from sqlalchemy import and_, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -217,68 +217,97 @@ class HermesCommentWork:
             # SQLite does not automatically start a snapshot on SELECT.
             await session.execute(text("BEGIN"))
             pin, owner = await self.require_current_turn(session, bound)
-            # Place Hermes replies after their triggering message in model history only.
-            order = func.coalesce(
-                Message.hermes_reply_to_sequence, Message.display_sequence, Message.sequence
-            )
-            history = (
-                await session.execute(
-                    select(Message, order)
-                    .where(
-                        Message.pin_id == pin.id,
-                        ~select(ToolActivity.message_id)
-                        .where(ToolActivity.message_id == Message.id)
-                        .exists(),
-                        or_(
-                            Message.sequence < owner.sequence,
-                            Message.hermes_reply_to_sequence < owner.sequence,
-                        ),
-                    )
-                    .order_by(order.desc(), Message.sequence.desc())
-                    .limit(HISTORY_LIMIT)
-                )
-            ).all()
-            versions = await session.execute(
-                select(ProposalVersion, Message.hermes_reply_to_sequence)
-                .join(Message, Message.id == ProposalVersion.version_id)
-                .where(
-                    ProposalVersion.pin_id == pin.id,
-                    Message.pin_id == pin.id,
-                    Message.hermes_reply_to_sequence < owner.sequence,
-                )
-                .order_by(ProposalVersion.number.desc())
-                .limit(PROPOSAL_HISTORY_LIMIT)
-            )
-            # Keep replies and exact proposal references with their cause when
-            # dropping old context. Never shorten the trigger or a version payload.
-            messages_by_turn = defaultdict(list)
-            proposals_by_turn = defaultdict(list)
-            for item, sequence in reversed(history):
-                messages_by_turn[sequence].append(
-                    {
-                        "text": item.text,
-                        "author_kind": item.author_kind
-                        or ("human" if item.author_id else "unknown"),
-                    }
-                )
-            for row, sequence in reversed(versions.all()):
-                proposals_by_turn[sequence].append(
-                    {
-                        "version_id": row.version_id,
-                        "number": row.number,
-                        "summary": row.summary,
-                        "operations": row.operations,
-                    }
-                )
             context = {
                 "message": owner.text,
                 "prior_messages": [],
                 "pin_placement_hint": pin.scene_object_id,
                 "prior_proposals": [],
             }
-            for sequence in sorted(
-                messages_by_turn.keys() | proposals_by_turn.keys(), reverse=True
-            ):
+            # Every eligible group includes its original note, so the latest
+            # HISTORY_LIMIT roots suffice. Membership uses the real sequence, not
+            # the display slot; even replies posted after the new input count.
+            group = func.coalesce(Message.hermes_reply_to_sequence, Message.sequence)
+            prior_pin = Message.pin_id == pin.id
+            is_root = Message.hermes_reply_to_sequence.is_(None)
+            display_order = func.coalesce(Message.display_sequence, Message.sequence)
+            recent_roots = (
+                select(Message.sequence)
+                .where(prior_pin, is_root, Message.sequence < owner.sequence)
+                .order_by(display_order.desc(), Message.sequence.desc())
+                .limit(HISTORY_LIMIT)
+            )
+            version_link = and_(
+                ProposalVersion.version_id == Message.id, ProposalVersion.pin_id == pin.id
+            )
+            is_dialogue = (
+                ~select(ToolActivity.message_id)
+                .where(ToolActivity.message_id == Message.id)
+                .exists()
+            )
+            # Count all members before loading any dialogue text or proposal JSON.
+            counts = await session.execute(
+                select(
+                    group,
+                    func.count().filter(is_dialogue),
+                    func.count(ProposalVersion.version_id),
+                )
+                .select_from(Message)
+                .outerjoin(ProposalVersion, version_link)
+                .where(prior_pin, group.in_(recent_roots))
+                .group_by(group)
+                .order_by(func.max(display_order).filter(is_root).desc(), group.desc())
+            )
+            groups = []  # Newest first; both source caps keep a chronological suffix.
+            message_count = proposal_count = 0
+            for sequence, messages, proposals in counts:
+                message_count += messages
+                proposal_count += proposals
+                if message_count > HISTORY_LIMIT or proposal_count > PROPOSAL_HISTORY_LIMIT:
+                    break
+                groups.append(sequence)
+            if not groups:
+                return context
+
+            selection = (prior_pin, group.in_(groups))
+            history = await session.execute(
+                select(group, Message.text, Message.author_kind, Message.author_id)
+                .where(*selection, is_dialogue)
+                .order_by(Message.sequence)
+            )
+            versions = await session.execute(
+                select(
+                    group,
+                    ProposalVersion.version_id,
+                    ProposalVersion.number,
+                    ProposalVersion.summary,
+                    ProposalVersion.operations,
+                )
+                .select_from(Message)
+                .join(ProposalVersion, version_link)
+                .where(*selection)
+                .order_by(ProposalVersion.number)
+            )
+            messages_by_turn = defaultdict(list)
+            proposals_by_turn = defaultdict(list)
+            for sequence, message, author_kind, author_id in history:
+                messages_by_turn[sequence].append(
+                    {
+                        "text": message,
+                        "author_kind": author_kind or ("human" if author_id else "unknown"),
+                    }
+                )
+            for sequence, version_id, number, summary, operations in versions:
+                proposals_by_turn[sequence].append(
+                    {
+                        "version_id": version_id,
+                        "number": number,
+                        "summary": summary,
+                        "operations": operations,
+                    }
+                )
+            # Trim the same groups for byte size, without shortening the trigger
+            # or any immutable proposal payload.
+            for sequence in groups:
                 extended = {
                     **context,
                     "prior_messages": messages_by_turn[sequence] + context["prior_messages"],

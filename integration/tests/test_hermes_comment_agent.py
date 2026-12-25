@@ -1046,7 +1046,15 @@ def test_pinned_conversation_publishes_and_applies_exact_historical_version(edit
             assert (
                 scene[crate]["position"] == [3, 0, 0] and scene[prop]["visible"] and remove in scene
             )
-            assert scene[crate]["quaternion"] == normalized_quaternion
+            # The ordinary scene DTO normalizes at presentation; verify the exact
+            # executor result in storage independently of that legacy wire value.
+            with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+                rotation = db.execute(
+                    "SELECT quaternion_x, quaternion_y, quaternion_z, quaternion_w "
+                    "FROM scene_objects WHERE id = ?",
+                    (crate,),
+                ).fetchone()
+            assert rotation == tuple(normalized_quaternion)
             current_one, current_two = project.get(versions).json()["versions"]
             assert current_one["state"] == "applied" and current_one["operations"] == ops_1_saved
             assert current_two == two  # Disjoint version remains independently reviewable.

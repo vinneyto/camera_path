@@ -54,7 +54,6 @@ def _validate_quaternion(value: QuaternionComponents, info: ValidationInfo) -> Q
 
 
 Quaternion = Annotated[QuaternionComponents, AfterValidator(_validate_quaternion)]
-StoredQuaternion = Annotated[QuaternionComponents, AfterValidator(require_normalized_quaternion)]
 
 
 async def require_scene_model_file(session: AsyncSession, asset_id: str, file_id: str | None):
@@ -84,7 +83,7 @@ class SceneObject(BaseModel):
     skybox: bool = Field(default=False, description="A background, not scene geometry.")
     visible: bool
     position: Vec3
-    quaternion: StoredQuaternion
+    quaternion: Quaternion
     scale: Scale3
     name: str
     format: SceneAssetFormat | None
