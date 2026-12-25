@@ -6,7 +6,7 @@ import logging
 import os
 import signal
 import socket
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -94,10 +94,8 @@ class HermesCommentDispatcher:
                 yield
             finally:
                 task.cancel()
-                try:
+                with suppress(asyncio.CancelledError):
                     await task
-                except asyncio.CancelledError:
-                    pass
         finally:
             os.close(descriptor)
 
@@ -164,6 +162,7 @@ class HermesCommentDispatcher:
             parent, child = socket.socketpair()
             process = writer = None
             try:
+                key = self.settings.hermes_comment_api_key.get_secret_value()
                 env = {
                     "PATH": os.defpath,
                     "LANG": "C.UTF-8",
@@ -174,7 +173,7 @@ class HermesCommentDispatcher:
                     "HERMES_DISABLE_LAZY_INSTALLS": "1",
                     "CP_COMMENT_MODEL": self.settings.hermes_comment_model,
                     "CP_COMMENT_BASE_URL": self.base_url,
-                    "CP_COMMENT_PROVIDER_KEY": self.settings.hermes_comment_api_key.get_secret_value(),
+                    "CP_COMMENT_PROVIDER_KEY": key,
                     "CP_COMMENT_PROVIDER_PORT": str(self.provider_port),
                 }
                 async with asyncio.timeout(self.settings.hermes_comment_timeout_seconds):
@@ -204,10 +203,8 @@ class HermesCommentDispatcher:
                 else:
                     parent.close()
                 if process is not None and process.returncode is None:
-                    try:
+                    with suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
                     await process.wait()
 
     async def serve(self, bound, reader, writer) -> str:

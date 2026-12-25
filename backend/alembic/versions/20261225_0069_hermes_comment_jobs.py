@@ -11,6 +11,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        # SQLite's legacy driver does not start a transaction for DDL alone.
+        bind.exec_driver_sql("UPDATE projects SET revision = revision WHERE 0")
     op.add_column(
         "comment_messages", sa.Column("version", sa.Integer(), nullable=False, server_default="1")
     )
@@ -47,7 +51,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Keep comment/proposal data; only internal automation state is retired.
     op.execute(
-        "UPDATE comment_pins SET status = 'not_in_progress' WHERE hermes_job_id IS NOT NULL AND status = 'in_progress'"
+        "UPDATE comment_pins SET status = 'not_in_progress' "
+        "WHERE hermes_job_id IS NOT NULL AND status = 'in_progress'"
     )
     op.drop_table("hermes_comment_jobs")
     op.drop_column("comment_pins", "hermes_job_id")

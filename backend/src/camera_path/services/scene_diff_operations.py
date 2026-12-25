@@ -202,7 +202,9 @@ class SceneDiffExecutor:
                 and "light" in changes
                 and target.light["type"] != changes["light"]["type"]
             ):
-                raise ReferenceConflictError("Light settings must match the existing scene light type")
+                raise ReferenceConflictError(
+                    "Light settings must match the existing scene light type"
+                )
             replacement = None
             if asset := changes.pop("asset", None):
                 if target.library_asset_id is None:

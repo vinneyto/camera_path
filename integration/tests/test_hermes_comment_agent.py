@@ -188,10 +188,12 @@ def test_actual_pinned_hermes_comment_worker(editor, provision):
     fixture_bytes = gaussian_ply((0, 0, 0), (1, 1, 1))
     asset = upload(editor, fixture_bytes)
 
+    def rename(p, obj, name):
+        return p.mutate("PATCH", f"/scene-objects/{obj['id']}", json={"name": name}).json()
+
     def primitive(p, name):
-        return p.mutate(
-            "POST", "/scene-objects", 201, json={"name": name, "primitive": {"type": "cube"}}
-        ).json()
+        obj = p.mutate("POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}).json()
+        return rename(p, obj, name)
 
     parent = primitive(project, "Rack")
     crate = project.mutate(
@@ -201,9 +203,9 @@ def test_actual_pinned_hermes_comment_worker(editor, provision):
         json={
             "library_asset_id": asset["id"],
             "parent_id": parent["id"],
-            "name": "Crate",
         },
     ).json()
+    crate = rename(project, crate, "Crate")
     spare = primitive(project, "Spare")
     lamp = primitive(project, "Lamp")
     primitive(project, "Lamp")
@@ -353,8 +355,7 @@ def test_actual_pinned_hermes_comment_worker(editor, provision):
                         "/scene-objects",
                         201,
                         json={
-                            "name": "Transient",
-                            "primitive": {"type": "cube"},
+                            "primitive": '{"type":"cube"}',
                         },
                     ).json()
                     project.mutate("DELETE", f"/scene-objects/{other['id']}", 204)

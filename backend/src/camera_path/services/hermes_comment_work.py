@@ -33,6 +33,7 @@ from camera_path.services.comment_scene_diffs import (
     CommentSceneDiff,
     CommentSceneDiffs,
     ReplaceCommentSceneDiff,
+    present,
 )
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
@@ -46,7 +47,7 @@ from camera_path.services.scene_diff_operations import (
 
 ACTIVE = ("starting", "running", "published")
 NOTES = {
-    "unsupported": "No proposal was saved: this request is outside the graph-only comment agent's scope.",
+    "unsupported": "No proposal was saved: this request is outside the graph-only agent's scope.",
     "ambiguous": "The comment agent could not confirm a proposal. No changes were applied.",
     "failed": "The comment agent stopped without saving a proposal. No changes were applied.",
     "stale": "No proposal was saved: the scene, thread or proposal changed during processing.",
@@ -295,7 +296,7 @@ class HermesCommentWork:
                 ),
             ):
                 raise ToolRejected(
-                    "Only existing model/light transforms, visibility and typed deletion are allowed"
+                    "Only model/light transforms, visibility and typed deletion are allowed"
                 )
             row = placements.get(op.object_id)
             is_model = isinstance(op, (SceneDiffUpdateModel, SceneDiffDeleteModel))
@@ -373,8 +374,6 @@ class HermesCommentWork:
                 if owner is not None and expected is not None and pin.status == Status.IN_PROGRESS:
                     # Independent DB transaction, exact draft, while holding the same
                     # writer lock that manual replacement and Apply take.
-                    from camera_path.services.comment_scene_diffs import present
-
                     draft, _ = await self.proposals._read(session, bound.project_id, bound.pin_id)
                     if present(draft) == expected:
                         result = "saved"

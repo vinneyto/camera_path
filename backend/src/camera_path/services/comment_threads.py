@@ -52,6 +52,7 @@ from camera_path.services.comment_pins import (
     CommentSceneObjectId,
     CommentText,
     append_reply,
+    comment_time,
     initial_message,
     initial_text_projection,
     insert_pin,
