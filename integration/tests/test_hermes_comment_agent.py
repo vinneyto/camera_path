@@ -17,6 +17,7 @@ import pytest
 import test_approved_local_agent
 from test_approved_local_agent import as_key
 from test_comment_threads import CREATE, note, pin_thread
+from websockets.sync.client import connect
 
 provision = test_approved_local_agent.provision
 NAMES = {"read_scene"}
@@ -24,6 +25,7 @@ PROVIDER_KEY = "hermes-comment-loopback-only"
 GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
 WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
+TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
 
 
 def intake(editor):
@@ -57,6 +59,7 @@ class LoopbackModel(ThreadingHTTPServer):
         self.started = Event()
         self.release_start = Event()
         self.gates = {}
+        self.answers = {}
         self.seen = []
         self.errors = []
         self.graph = None
@@ -190,8 +193,8 @@ class ModelHandler(BaseHTTPRequestHandler):
                 current,
             ]
             return "Hi from the second thread.", None, None
-        if current == "Edited trigger":
-            return "This stale response must not be saved.", None, None
+        if current in self.server.answers:
+            return self.server.answers[current], None, None
         raise AssertionError(f"Unexpected provider turn: {transcript!r}")
 
 
@@ -390,11 +393,87 @@ def test_pinned_comment_conversation(editor, provision):
         assert editor.request("GET", "/api/v1/library").json() == original_library
 
 
+@pytest.mark.parametrize("length", [2000, 2001, 12000])
+def test_pinned_worker_saves_long_answers(editor, length):
+    project = editor.project("Long replies")
+    editor.env["CAMERA_PATH_COMMENT_EVENT_BROWSER_ORIGINS"] = editor.url
+    body = note("Long answer", position=[0, 0, 0])
+    # Non-BMP text costs 12 JSON bytes per character in the worker's ASCII frame.
+    answer = "🚀" * length
+    if length == 12000:
+        assert len(json.dumps({"done": answer}).encode()) > 128 * 1024
+    with enabled_fixture_model(editor) as model:
+        model.answers[body["text"]] = answer
+        socket_url = editor.url.replace("http:", "ws:", 1) + project.path + "/comment-events"
+        with connect(
+            socket_url,
+            origin=editor.url,
+            additional_headers={"Cookie": f"camera-path-session={editor.token}"},
+            open_timeout=5,
+            proxy=None,
+        ) as events:
+            tag = project.get().headers["etag"]
+            submit = project.path + CREATE
+            ready, release = Event(), Event()
+            model.gates = {body["text"]: (ready, release)}
+            try:
+                original = editor.request(
+                    "POST", submit, 201, headers={"If-Match": tag}, json=body
+                ).json()
+                pin_id, message = original["pin"]["id"], original["message"]
+                path = pin_thread(pin_id)
+                assert ready.wait(WORKER_START_TIMEOUT), model.errors
+                assert intake(editor) == ([], [(project.id, pin_id, message["id"])])
+                scope = {"project_id": project.id, "comment_id": pin_id}
+                assert [json.loads(events.recv(timeout=5)) for _ in range(2)] == [
+                    {**scope, "entity": "comment", "action": "created"},
+                    {
+                        **scope,
+                        "entity": "message",
+                        "action": "created",
+                        "message_id": message["id"],
+                    },
+                ]
+                assert project.get(path).json()["messages"] == [message]
+            finally:
+                release.set()
+
+            wait_for(lambda state: state == ([], []), lambda: intake(editor))
+            saved = project.get(path).json()
+            assert len(saved["messages"]) == 2, "reply lost after the successful provider turn"
+            reply = saved["messages"][-1]
+            expected = (
+                answer
+                if length == 2000
+                else answer[: 2000 - len(TRUNCATION_NOTICE)] + TRUNCATION_NOTICE
+            )
+            assert reply["text"] == expected
+            assert (
+                reply["author_kind"] == "local_agent" and reply["author_id"] == message["author_id"]
+            )
+            assert not reply["is_solution"] and saved["pin"]["status"] == "not_in_progress"
+            assert json.loads(events.recv(timeout=5)) == {
+                **scope,
+                "entity": "message",
+                "action": "created",
+                "message_id": reply["id"],
+            }
+            assert (
+                editor.request("POST", submit, 201, headers={"If-Match": tag}, json=body).json()
+                == original
+            )
+            assert project.get(path).json() == saved and intake(editor) == ([], [])
+            with pytest.raises(TimeoutError):
+                events.recv(timeout=0.1)
+            assert len(model.seen) == 1 and not model.errors
+
+
 def test_pinned_worker_drops_an_edited_trigger(editor):
     project = editor.project("Edit fence")
     with enabled_fixture_model(editor) as model:
         ready, release = Event(), Event()
         model.gates = {"Edited trigger": (ready, release)}
+        model.answers["Edited trigger"] = "s" * 2001
         try:
             item = project.mutate(
                 "POST", CREATE, 201, json=note("Edited trigger", position=[0, 0, 0])

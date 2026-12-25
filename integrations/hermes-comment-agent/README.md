@@ -4,6 +4,8 @@ This component is off by default. When enabled, a newly committed editor message
 
 Hermes can answer or ask for clarification as an attributed `local_agent` reply in the same thread, without changing its workflow status. Each turn uses a fresh pinned worker and recent saved thread history, so a later message can continue the exchange. The only model-callable tool in this slice is a read of the bound project's saved scene graph. Automated proposal publication is not enabled. The released manual scene proposal and explicit editor Apply paths are unchanged, as is ordinary project chat.
 
+Replies longer than the 2,000-character comment limit are saved with a truncation notice, provided the triggering turn is still current.
+
 ## Opt-in backend image
 
 From a clean Camera Path checkout, build and test the optional Linux AMD64 application image:

@@ -220,12 +220,20 @@ async def intake(sessions):
     return pending, owners
 
 
-@pytest.mark.parametrize("fail_commit", [False, True])
+@pytest.mark.parametrize("length, fail_commit", [(2000, False), (2001, False), (2001, True)])
 async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_events(
-    fixture, monkeypatch, fail_commit
+    fixture, monkeypatch, length, fail_commit
 ):
-    client, base, change, work, _ = fixture
-    item = (await change("POST", "/comment-pins/thread", note())).json()
+    client, base, _, work, _ = fixture
+    answer = "é" * length
+    notice = "\n\n[Reply truncated to fit this comment.]"
+    expected_text = answer if length == 2000 else answer[: 2000 - len(notice)] + notice
+    body = note()
+    submit = base + "/comment-pins/thread"
+    headers = {"If-Match": (await client.get(base)).headers["etag"]}
+    response = await client.post(submit, headers=headers, json=body)
+    assert response.status_code == 201
+    item = response.json()
     bound = await work.claim_next()
     assert bound.message_id == item["message"]["id"]
     path = base + f"/comment-pins/{bound.pin_id}/thread"
@@ -247,7 +255,7 @@ async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_
 
     monkeypatch.setattr(aiosqlite.Connection, "commit", hold_final_commit)
     with work.events.subscribe(bound.project_id) as subscriber:
-        finalize = asyncio.create_task(work.finish(bound, "Which cube?"))
+        finalize = asyncio.create_task(work.finish(bound, answer))
         try:
             await asyncio.wait_for(entered.wait(), 2)
             assert (await intake(work.sessions)) == ([], [bound.message_id])
@@ -273,14 +281,25 @@ async def test_cancelled_finalization_joins_commit_and_publishes_only_committed_
         else:
             assert len(thread["messages"]) == 2
             reply = thread["messages"][-1]
-            assert reply["text"] == "Which cube?" and not reply["is_solution"]
+            assert reply["text"] == expected_text and not reply["is_solution"]
             assert reply["author_kind"] == "local_agent" and reply["author_id"] == bound.author_id
             event = await asyncio.wait_for(subscriber.receive(), 1)
-            assert (event.entity, event.comment_id, event.message_id) == (
+            assert (
+                event.entity,
+                event.action,
+                event.project_id,
+                event.comment_id,
+                event.message_id,
+            ) == (
                 "message",
+                "created",
+                bound.project_id,
                 bound.pin_id,
                 reply["id"],
             )
+            assert await work.finish(bound, answer) is None  # Exact finalization replay.
+            replay = await client.post(submit, headers=headers, json=body)
+            assert replay.status_code == 201 and replay.json() == item
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(subscriber.receive(), 0.05)
         assert joined, "cancelled finalization did not join the final DB commit"
@@ -645,7 +664,14 @@ async def test_same_millisecond_owner_revisions_cannot_revive_claimed_or_pending
     assert first.json()["message"]["edited_at"] == second.json()["message"]["edited_at"] == 123
     with pytest.raises(TurnStale, match="message was changed or removed"):
         await work.read_scene(bound)
-    assert await work.finish(bound, "This was computed before the edit") is None
+    async with work.sessions() as session:
+        owner = await session.get(Pin, pin)
+        assert owner.hermes_turn_message_id == bound.message_id
+    with work.events.subscribe(bound.project_id) as subscriber:
+        assert await work.finish(bound, "s" * 2001) is None
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(subscriber.receive(), 0.05)
+    assert await intake(work.sessions) == ([], [])
     item2 = (
         await change("POST", thread, {"text": "Pending", "client_message_id": str(uuid4())})
     ).json()

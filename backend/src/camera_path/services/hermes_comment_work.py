@@ -25,7 +25,7 @@ from camera_path.persistence.records import (
     SceneObjectRecord as Placement,
 )
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
-from camera_path.services.comment_pins import CommentText, append_reply
+from camera_path.services.comment_pins import MAX_COMMENT_LENGTH, CommentText, append_reply
 from camera_path.services.io import finish_on_cancel
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
@@ -37,6 +37,7 @@ from camera_path.services.scene_diff_operations import (
 )
 
 REPLY_TEXT = TypeAdapter(CommentText)
+TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
 HISTORY_LIMIT = 12
 
 
@@ -298,9 +299,16 @@ class HermesCommentWork:
 
     async def finish(self, bound: BoundTurn, reply: str | None) -> str | None:
         # Final text is untrusted worker output, not proof of any tool action.
-        try:
-            reply = REPLY_TEXT.validate_python(reply) if isinstance(reply, str) else None
-        except ValidationError:
+        if isinstance(reply, str):
+            reply = reply.strip()
+            if len(reply) > MAX_COMMENT_LENGTH:
+                prefix = reply[: MAX_COMMENT_LENGTH - len(TRUNCATION_NOTICE)].rstrip()
+                reply = prefix + TRUNCATION_NOTICE
+            try:
+                reply = REPLY_TEXT.validate_python(reply)
+            except ValidationError:
+                reply = None
+        else:
             reply = None
         events = []
         async with self._commit(events) as session:

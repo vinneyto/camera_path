@@ -9,6 +9,8 @@ from pathlib import Path
 
 MAX_REQUEST = 128 * 1024
 MAX_RESPONSE = 192 * 1024
+# JSON's ASCII escapes can take 12 bytes per character; leave room for the envelope.
+MAX_FINAL_PREFIX = MAX_REQUEST // 16
 ALLOWED = {"read_scene"}
 
 
@@ -132,6 +134,10 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
         value = result.get("final_response")
         if isinstance(value, str):
             reply = value.strip()
+            if len(reply) > MAX_FINAL_PREFIX:
+                # Keep the cut visible even if the retained text ends in whitespace.
+                # The backend applies the smaller comment limit and its user-facing notice.
+                reply = reply[:MAX_FINAL_PREFIX] + "…"
     ipc.write((json.dumps({"done": reply}) + "\n").encode())
     ipc.flush()
 
