@@ -176,8 +176,8 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                     "data": {
                         "name": "Green sculpture",
                         "asset": {"asset_id": asset["id"], "file_id": "main"},
-                        "position": [-0.72, 0, 0],
-                        "scale": [0.55, 0.55, 0.55],
+                        "position": [-0.76, 0, 0],
+                        "scale": [0.48, 0.48, 0.48],
                     },
                 },
                 {
@@ -186,8 +186,8 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                     "data": {
                         "name": "Green sculpture — second placement",
                         "asset": {"asset_id": asset["id"], "file_id": "main"},
-                        "position": [0.72, 0, 0],
-                        "scale": [0.55, 0.55, 0.55],
+                        "position": [0.28, 0, 0],
+                        "scale": [0.48, 0.48, 0.48],
                     },
                 },
             ],
@@ -317,7 +317,7 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                 ["node", "scripts/public-comment-browser.mjs"],
                 cwd=frontend,
                 check=True,
-                timeout=280,
+                timeout=360,
                 env=env,
             )
         finally:

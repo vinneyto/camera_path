@@ -444,7 +444,9 @@ it.each([200, 503])(
 it("keeps a held panorama retry shared until changed discovery retires it", async () => {
   const held = Promise.withResolvers<Response>();
   const fetch = vi
-    .fn((_url: string, _init: RequestInit) => held.promise)
+    .fn<(url: string, init: RequestInit) => Promise<Response>>(
+      () => held.promise,
+    )
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   vi.stubGlobal("fetch", fetch);
   const h = setup(true, true);
