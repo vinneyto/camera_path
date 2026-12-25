@@ -1,4 +1,5 @@
 import { UserSettingsProvider } from "@host/providers/user-settings-provider";
+import { Checkbox } from "@camera-path/ui-kit";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 // @vitest-environment happy-dom
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
@@ -84,12 +85,27 @@ it("issues a scoped API key, copies it, and revokes it from the editor profile",
   const client = mount();
   fireEvent.click(await screen.findByRole("button", { name: "API keys" }));
   await screen.findByText("No API keys yet.");
+  render(<Checkbox aria-label="Reference checkbox" />);
+  const permission = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: "Allow deletions and project resets",
+  });
+  expect(permission.className).toBe(
+    screen.getByRole("checkbox", { name: "Reference checkbox" }).className,
+  );
+  expect(permission.checked).toBe(false);
+  fireEvent.click(permission);
+  expect(new FormData(permission.form!).get("allow_destructive")).toBe("on");
   fireEvent.change(screen.getByLabelText("Key name"), {
     target: { value: key.name },
   });
   fireEvent.change(screen.getByLabelText("Key role"), {
     target: { value: key.role },
   });
+  expect(
+    screen.queryByRole("checkbox", {
+      name: "Allow deletions and project resets",
+    }),
+  ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Create API key" }));
   expect(await screen.findByDisplayValue(secret)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Copy key" }));
