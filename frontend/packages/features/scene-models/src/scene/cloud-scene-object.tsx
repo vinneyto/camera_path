@@ -28,6 +28,9 @@ export interface CloudSceneObjectProps extends Omit<
   effectiveVisible: boolean;
   hoverable?: boolean;
   selectable?: boolean;
+  selectionId?: string;
+  focusOutside?: boolean;
+  suppressLoadingRing?: boolean;
   boundsSource?: object;
   retry?: object;
   commentPlacementOccluder?: Pick<
@@ -46,6 +49,8 @@ export function CloudSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  selectionId,
+  suppressLoadingRing,
   boundsSource,
   retry,
   commentPlacementOccluder,
@@ -99,6 +104,7 @@ export function CloudSceneObject({
       <SceneObjectInteractor
         {...commentPlacementOccluder}
         model={cloud}
+        selectionId={selectionId}
         worldMatrix={worldMatrix}
         parentMatrix={parentMatrix}
         parentRotation={parentRotation}
@@ -146,7 +152,7 @@ export function CloudSceneObject({
           />
         )}
       </SceneObjectInteractor>
-      {loading && effectiveVisible && (
+      {!suppressLoadingRing && loading && !error && effectiveVisible && (
         <CloudLoadingRing
           position={new Vector3().setFromMatrixPosition(worldMatrix).toArray()}
           progress={load?.identity === identity ? load.progress : null}

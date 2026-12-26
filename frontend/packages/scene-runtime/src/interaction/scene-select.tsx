@@ -24,11 +24,13 @@ export function SceneSelect({
   enabled,
   onSelect,
   onActivate,
+  onOpenSelection,
   connect,
 }: {
   enabled: boolean;
   onSelect: (id: string | null) => void;
   onActivate?: (id: string) => void;
+  onOpenSelection?: (id: string) => void;
   connect?: (port: CanvasSelectionPort) => () => void;
 }) {
   const mobile = useMobileScene();
@@ -37,6 +39,7 @@ export function SceneSelect({
   const editor = useOptionalEditorStoreApi();
   const notify = useEffectEvent(onSelect);
   const activate = useEffectEvent((id: string) => onActivate?.(id));
+  const openSelection = useEffectEvent((id: string) => onOpenSelection?.(id));
   useLayoutEffect(() => {
     if (!enabled) return;
     const raycaster = new Raycaster();
@@ -52,7 +55,7 @@ export function SceneSelect({
       if (!object) return null;
       return {
         kind: object.layers.isEnabled(CLICKABLE) ? "clickable" : "selectable",
-        id: object.userData.sceneObjectID,
+        id: object.userData.sceneSelectionId ?? object.userData.sceneObjectID,
       };
     }
     function apply(hit: CanvasSelectionHit | null) {
@@ -109,11 +112,14 @@ export function SceneSelect({
     const pointers = new Set<number>();
     let start: PointerEvent | null = null;
     let epoch: number | undefined;
+    let lastTap: CanvasSelectionHit | null = null;
     function cancel() {
       start = null;
       pointers.clear();
+      lastTap = null;
     }
     function down(event: PointerEvent) {
+      lastTap = null;
       const state = editor?.getState();
       if (state?.sceneReview) return cancel();
       epoch = state?.sceneWriteEpoch;
@@ -158,10 +164,26 @@ export function SceneSelect({
         event.clientY > rect.bottom
       )
         return;
-      apply(pick(rect, event));
+      lastTap = pick(rect, event);
+      apply(lastTap);
+    }
+    function doubleClick(event: MouseEvent) {
+      const state = editor?.getState();
+      if (
+        state?.sceneReview ||
+        state?.sceneWriteEpoch !== epoch ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey
+      )
+        return;
+      const hit = lastTap;
+      lastTap = null;
+      if (hit?.kind === "selectable") openSelection(hit.id);
     }
     const target = canvas.ownerDocument.defaultView!;
     canvas.addEventListener("pointerdown", down, true);
+    canvas.addEventListener("dblclick", doubleClick);
     target.addEventListener("pointermove", move, true);
     target.addEventListener("pointerup", up, true);
     target.addEventListener("pointercancel", cancel, true);
@@ -170,6 +192,7 @@ export function SceneSelect({
       stopReview?.();
       disconnect?.();
       canvas.removeEventListener("pointerdown", down, true);
+      canvas.removeEventListener("dblclick", doubleClick);
       target.removeEventListener("pointermove", move, true);
       target.removeEventListener("pointerup", up, true);
       target.removeEventListener("pointercancel", cancel, true);

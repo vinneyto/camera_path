@@ -100,6 +100,8 @@ export interface EditorState {
   sceneInteraction: {
     hoveredObjectId: string | null;
     selectedTarget: SceneSelectionTarget | null;
+    additionalObjectIds: readonly string[];
+    groupPath: readonly string[];
     widget: SceneWidgetMode;
   };
 }
@@ -124,6 +126,8 @@ export function createEditorStore(): EditorStoreApi {
     sceneInteraction: {
       hoveredObjectId: null,
       selectedTarget: null,
+      additionalObjectIds: [],
+      groupPath: [],
       widget: "position",
     },
   }));

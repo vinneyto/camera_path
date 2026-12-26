@@ -7,6 +7,7 @@ import type { Group } from "three";
 
 type SceneObjectProps = Omit<ThreeElements["group"], "children" | "ref"> & {
   sceneObjectID: string;
+  selectionId?: string;
   hoverable?: boolean;
   selectable?: boolean;
   clickable?: boolean;
@@ -15,6 +16,7 @@ type SceneObjectProps = Omit<ThreeElements["group"], "children" | "ref"> & {
 
 export function SceneObject({
   sceneObjectID,
+  selectionId = sceneObjectID,
   hoverable = true,
   selectable = true,
   clickable = false,
@@ -47,11 +49,21 @@ export function SceneObject({
     <group
       {...props}
       ref={group}
-      userData={{ ...props.userData, sceneObjectID }}
+      userData={{
+        ...props.userData,
+        sceneObjectID,
+        ...(selectionId !== sceneObjectID && { sceneSelectionId: selectionId }),
+      }}
     >
       {children({
-        hovered: hoverable && hoveredObjectId === sceneObjectID,
-        selected: selectable && selectedObjectId === sceneObjectID,
+        hovered:
+          hoverable &&
+          selectionId === sceneObjectID &&
+          hoveredObjectId === sceneObjectID,
+        selected:
+          selectable &&
+          selectionId === sceneObjectID &&
+          selectedObjectId === sceneObjectID,
       })}
     </group>
   );

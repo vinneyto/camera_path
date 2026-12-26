@@ -6,6 +6,11 @@ export function hasTransformChange(
   before: SceneObjectTransform,
   after: SceneObjectTransform,
 ) {
+  if (before.local_matrix && after.local_matrix)
+    return before.local_matrix.some(
+      (value, i) =>
+        Math.abs(value - after.local_matrix![i]) > TRANSFORM_EPSILON,
+    );
   return (
     new Vector3(...before.position).distanceTo(new Vector3(...after.position)) >
       TRANSFORM_EPSILON ||

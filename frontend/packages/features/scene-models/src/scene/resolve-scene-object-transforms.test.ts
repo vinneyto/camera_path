@@ -35,3 +35,46 @@ it("composes an unsorted hierarchy without losing nonuniform scale or shear", ()
   expect(hidden.get("child")!.visible).toBe(false);
   expect(child.position).toEqual([1, 2, 0]);
 });
+
+it("uses the authored column-major basis for nested models and points", () => {
+  const legacy = {
+    position: [10, 20, 30],
+    quaternion: [0, 0, Math.SQRT1_2, Math.SQRT1_2],
+    scale: [2, 3, 4],
+    visible: true,
+  };
+  const outer = {
+    ...legacy,
+    id: "outer",
+    group: true,
+    parent_id: null,
+  } as SceneObject;
+  const inner = {
+    ...legacy,
+    id: "inner",
+    group: true,
+    parent_id: "outer",
+    position: [1, 2, 3],
+    local_matrix: [1, 0, 0, 0, 2, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1],
+  } as SceneObject;
+  const point = {
+    ...legacy,
+    id: "point",
+    parent_id: "inner",
+    position: [1, 1, 0],
+  } as SceneObject;
+  const result = resolveSceneObjectTransforms([point, inner, outer]);
+  const origin = new Vector3().setFromMatrixPosition(
+    result.get("point")!.matrix,
+  );
+  expect(origin.distanceTo(new Vector3(1, 28, 42))).toBeLessThan(1e-10);
+  const alongY = new Vector3(0, 1, 0).applyMatrix4(result.get("inner")!.matrix);
+  expect(alongY.distanceTo(new Vector3(1, 26, 42))).toBeLessThan(1e-10);
+  expect(
+    resolveSceneObjectTransforms([
+      point,
+      inner,
+      { ...outer, visible: false },
+    ]).get("point")!.visible,
+  ).toBe(false);
+});

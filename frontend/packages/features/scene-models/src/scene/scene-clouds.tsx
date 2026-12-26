@@ -1,6 +1,8 @@
 "use client";
-import { useMemo } from "react";
-import { Matrix4, Quaternion } from "three";
+import { useMemo, useState } from "react";
+import { GroupFocusFog } from "@camera-path/render-pipeline";
+import { Matrix4, Quaternion, Vector3 } from "three";
+import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
 import type { SceneObjectTransformInteraction } from "@camera-path/types/scene-object-transform";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { createPlacementPreviewCloud } from "@camera-path/feature-scene-models/scene/create-placement-preview-cloud";
@@ -13,6 +15,8 @@ import type { ThreeEvent } from "@react-three/fiber";
 import { PrimitiveSceneObject } from "./primitive-scene-object";
 import { GlbSceneObject } from "./glb-scene-object";
 import { sceneModelSourceKey } from "./scene-model-source-key";
+import { SceneGroupSelection } from "./scene-group-selection";
+import { CloudLoadingRing } from "./cloud-loading-ring";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
@@ -22,6 +26,8 @@ interface SceneCloudsProps {
   boundsSource?: object;
   meshBoundsBeforeFrame?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
+  scope?: ReturnType<typeof createSceneGroupScope>;
+  selectedGroupId?: string | null;
   transformEditable?: boolean;
   clouds: SceneObject[];
   preview: PlacementPreview | null;
@@ -64,6 +70,8 @@ export function SceneClouds({
   boundsSource,
   meshBoundsBeforeFrame,
   transformInteraction,
+  scope,
+  selectedGroupId,
   transformEditable = false,
   preview,
   placed,
@@ -107,6 +115,30 @@ export function SceneClouds({
     () => preparedClouds && resolveSceneObjectTransforms(preparedClouds),
     [preparedClouds],
   );
+  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  function setLoadSettled(key: string, value: boolean) {
+    setSettled((previous) => {
+      if (previous.has(key) === value) return previous;
+      const current = new Set(previous);
+      if (value) current.add(key);
+      else current.delete(key);
+      return current;
+    });
+  }
+  const roots = createSceneGroupScope(displayClouds, []);
+  const groups = new Map(
+    displayClouds
+      .filter((object) => object.group)
+      .map((object) => [object.id, object]),
+  );
+  const selection = selectedGroupId ? groups.get(selectedGroupId) : undefined;
+  const canShowSelection =
+    selection &&
+    !readOnly &&
+    !interactionDisabled &&
+    (!scope || scope.selectionId(selection.id) === selection.id) &&
+    (canonicalGeometry?.(selection.id) ?? true) &&
+    transforms.get(selection.id)!.visible;
   function owner(cloud: SceneObject, resourceKey: string | undefined) {
     return JSON.stringify([
       resourceKey ?? [cloud.project_id, cloud.id],
@@ -124,7 +156,7 @@ export function SceneClouds({
     new Set(entries.map(({ cloud, resourceKey }) => owner(cloud, resourceKey)));
   const preparedByKey = new Map<string, SceneObject>();
   for (const cloud of preparing?.clouds ?? []) {
-    if (!preparedTransforms?.get(cloud.id)?.visible) continue;
+    if (cloud.group || !preparedTransforms?.get(cloud.id)?.visible) continue;
     const resourceKey = preparing?.resourceKeyForCloud(cloud.id);
     const key = owner(cloud, resourceKey);
     preparedByKey.set(key, cloud);
@@ -156,17 +188,29 @@ export function SceneClouds({
   }
   // Shared resources keep their owner. Different incoming resources load
   // hidden, then their exact keyed owners become visible at takeover.
-  return entries
-    .filter(({ cloud }) => !readOnly || transforms.get(cloud.id)!.visible)
+  const pendingGroups = new Set<string>();
+  const surfaces = entries
+    .filter(
+      ({ cloud, hidden }) =>
+        !cloud.group &&
+        (!readOnly || hidden || transforms.get(cloud.id)!.visible),
+    )
     .map(({ cloud, resourceKey, preview, hidden }) => {
       const key = owner(cloud, resourceKey);
       const incoming = !preview ? preparedByKey.get(key) : undefined;
       const forIncoming = incoming ? preparing : undefined;
       const space = hidden ? preparedTransforms! : transforms;
       const shown = !hidden && space.get(cloud.id)!.visible;
+      const selectionId = scope ? scope.selectionId(cloud.id) : cloud.id;
+      const outside = Boolean(scope?.activeGroupId && !selectionId && !preview);
+      const root = preview || hidden ? null : roots.selectionId(cloud.id);
+      const loadGroup =
+        !cloud.primitive && root && groups.has(root) ? root : null;
+      if (loadGroup && shown && !settled.has(key)) pendingGroups.add(loadGroup);
       const live =
         !preview &&
         !hidden &&
+        !outside &&
         !interactionDisabled &&
         (canonicalGeometry?.(cloud.id) ?? true);
       // Register displayed noncanonical geometry in the same R3F hit order
@@ -175,6 +219,7 @@ export function SceneClouds({
       const occludes =
         !live &&
         !preview &&
+        !outside &&
         !interactionDisabled &&
         interactive &&
         shown &&
@@ -203,6 +248,9 @@ export function SceneClouds({
           }
           transformInteraction={live ? transformInteraction : undefined}
           transformEditable={live && transformEditable}
+          selectionId={live ? (selectionId ?? undefined) : undefined}
+          focusOutside={outside && shown}
+          suppressLoadingRing={!!loadGroup}
           effectiveVisible={shown}
           hoverable={live && !readOnly}
           selectable={live && !readOnly}
@@ -231,6 +279,7 @@ export function SceneClouds({
             preview
               ? undefined
               : (surface) => {
+                  setLoadSettled(key, true);
                   if (!hidden) onReady(cloud.id, surface);
                   forIncoming?.onReady(cloud.id, surface);
                 }
@@ -239,6 +288,7 @@ export function SceneClouds({
             preview
               ? undefined
               : () => {
+                  setLoadSettled(key, false);
                   if (!hidden) onLoading(cloud.id);
                   forIncoming?.onLoading(cloud.id);
                 }
@@ -247,6 +297,7 @@ export function SceneClouds({
             preview
               ? undefined
               : (error) => {
+                  setLoadSettled(key, true);
                   if (!hidden && (!boundsSource || shown))
                     onError(cloud.id, error);
                   forIncoming?.onError(cloud.id, error);
@@ -256,4 +307,38 @@ export function SceneClouds({
         />
       );
     });
+  return (
+    <>
+      {scope?.activeGroupId && !interactionDisabled && <GroupFocusFog />}
+      {surfaces}
+      {canShowSelection && (
+        <SceneGroupSelection
+          key={selection.id}
+          model={selection}
+          worldMatrix={transforms.get(selection.id)!.matrix}
+          parentMatrix={
+            selection.parent_id
+              ? transforms.get(selection.parent_id)!.matrix
+              : ROOT_MATRIX
+          }
+          parentRotation={
+            selection.parent_id
+              ? transforms.get(selection.parent_id)!.rotation
+              : ROOT_ROTATION
+          }
+          editable={transformEditable}
+          interaction={transformInteraction}
+        />
+      )}
+      {[...pendingGroups].map((id) => (
+        <CloudLoadingRing
+          key={id}
+          position={new Vector3()
+            .setFromMatrixPosition(transforms.get(id)!.matrix)
+            .toArray()}
+          progress={null}
+        />
+      ))}
+    </>
+  );
 }

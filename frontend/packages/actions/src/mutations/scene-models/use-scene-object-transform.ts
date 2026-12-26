@@ -107,11 +107,13 @@ export function useSceneObjectTransform() {
       return await mutation.mutateAsync({
         type: "update",
         cloudId: id,
-        changes: {
-          position: transform.position,
-          quaternion: transform.quaternion,
-          ...(review ? { scale: transform.scale } : {}),
-        },
+        changes: transform.local_matrix
+          ? { local_matrix: transform.local_matrix }
+          : {
+              position: transform.position,
+              quaternion: transform.quaternion,
+              ...(review ? { scale: transform.scale } : {}),
+            },
         review,
       });
     } catch (reason) {

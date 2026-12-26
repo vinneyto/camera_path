@@ -2,7 +2,7 @@ import type { SceneObject } from "./api";
 
 export type SceneObjectTransform = Pick<
   SceneObject,
-  "position" | "quaternion" | "scale"
+  "position" | "quaternion" | "scale" | "local_matrix"
 >;
 export interface SceneObjectTransformDraft {
   id: string;

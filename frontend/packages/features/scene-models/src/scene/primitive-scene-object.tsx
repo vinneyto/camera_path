@@ -18,6 +18,8 @@ export function PrimitiveSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  selectionId,
+  focusOutside,
   boundsSource,
   meshBoundsBeforeFrame,
   commentPlacementOccluder,
@@ -43,6 +45,7 @@ export function PrimitiveSceneObject({
     <SceneObjectInteractor
       {...commentPlacementOccluder}
       model={cloud}
+      selectionId={selectionId}
       worldMatrix={worldMatrix}
       parentMatrix={parentMatrix}
       parentRotation={parentRotation}
@@ -59,6 +62,7 @@ export function PrimitiveSceneObject({
           sceneObjectId={cloud.id}
           hovered={hovered}
           selected={selected}
+          focusOutside={focusOutside}
           onReady={({ bounds }) => setBounds(bounds)}
           onError={onError}
           raycastable={raycastable}

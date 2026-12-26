@@ -49,7 +49,9 @@ export function SceneHover({
         hovered = next;
         hovered?.addEventListener("removed", clear);
       }
-      notify(next?.userData.sceneObjectID ?? null);
+      notify(
+        next?.userData.sceneSelectionId ?? next?.userData.sceneObjectID ?? null,
+      );
     }
     // Capture keeps per-object stopPropagation/capture out of hover resolution.
     canvas.addEventListener("pointermove", move, true);

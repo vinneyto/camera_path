@@ -21,7 +21,6 @@ import { projectKeys } from "@camera-path/api/project/project-keys";
 import { DesktopCommentOverlay } from "@camera-path/feature-anchors/desktop/desktop-comment-overlay";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
-import { SceneLights } from "@camera-path/feature-scene-models/scene/scene-lights";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -291,7 +290,6 @@ createRoot(document.getElementById("fixture")!).render(
                     scene: [
                       SceneSkybox,
                       SceneModels,
-                      SceneLights,
                       CameraViewScene,
                       RendererProbe,
                     ],

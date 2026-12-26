@@ -3,6 +3,7 @@ import { useUserSettings } from "@camera-path/store";
 import {
   MeshSelectionOutline,
   registerMeshOutlineDepth,
+  useGroupFocusLayer,
 } from "@camera-path/render-pipeline";
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
@@ -40,6 +41,7 @@ type GlbSurfaceProps = Pick<
     fileKey: string;
     url: string | null | undefined;
     selected: boolean;
+    focusOutside?: boolean;
     retry?: object;
   };
 
@@ -49,6 +51,7 @@ export function GlbSurface({
   url,
   retry,
   selected,
+  focusOutside,
   onReady,
   onLoading,
   onProgress,
@@ -85,6 +88,7 @@ export function GlbSurface({
     (source: string, signal: AbortSignal) => readPublicAsset?.(source, signal),
   );
   const hasUrl = Boolean(url);
+  useGroupFocusLayer(outlineTarget?.root, focusOutside);
 
   useEffect(() => {
     const parent = group.current;

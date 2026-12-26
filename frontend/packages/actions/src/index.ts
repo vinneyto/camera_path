@@ -42,6 +42,7 @@ export { useDeleteAimTimeline as useDeleteAimTimelineMutation } from "./mutation
 export { useDeleteOrientationTimeline as useDeleteOrientationTimelineMutation } from "./mutations/camera-orientation/use-delete-orientation-timeline";
 export { useSceneObjectTransform } from "./mutations/scene-models/use-scene-object-transform";
 export { useSceneObjectLifecycle } from "./mutations/scene-models/use-scene-object-lifecycle";
+export { useSceneGroupMutation } from "./mutations/scene-models/use-scene-group-mutation";
 export { useGenerationPlacementUpdates } from "./mutations/chat-agent/use-generation-placement-updates";
 export { useChatJobResults } from "./mutations/chat-agent/use-chat-job-results";
 

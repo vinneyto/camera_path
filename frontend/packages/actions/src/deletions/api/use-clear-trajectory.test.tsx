@@ -105,6 +105,8 @@ describe("useClearTrajectory", () => {
     actions.setCameraMode("trajectory");
     await act(() => result.current.mutateAsync());
     expect(store.getState().sceneInteraction).toEqual({
+      additionalObjectIds: [],
+      groupPath: [],
       hoveredObjectId: null,
       selectedTarget: null,
       widget: "position",

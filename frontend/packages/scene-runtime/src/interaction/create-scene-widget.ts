@@ -97,6 +97,7 @@ export function createSceneWidget({
           position: [...options.transform.position],
           quaternion: [...options.transform.quaternion],
           scale: [...options.transform.scale],
+          local_matrix: options.transform.local_matrix?.slice(),
         },
         parentMatrix: options.parentMatrix.clone(),
         parentRotation: options.parentRotation.clone(),

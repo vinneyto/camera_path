@@ -112,6 +112,8 @@ it("deletes the selected trajectory once through the real API and resets playbac
   });
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
   expect(store.getState().sceneInteraction).toEqual({
+    additionalObjectIds: [],
+    groupPath: [],
     hoveredObjectId: null,
     selectedTarget: null,
     widget: "position",

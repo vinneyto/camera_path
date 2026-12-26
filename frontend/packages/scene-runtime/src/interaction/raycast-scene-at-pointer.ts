@@ -6,6 +6,7 @@ import {
   type Scene,
 } from "three";
 import { NDC_MIN, NDC_MAX, NDC_SPAN } from "./constants";
+import { GROUP_FOCUS_OUTSIDE_LAYER } from "@camera-path/render-pipeline";
 
 export function raycastSceneAtPointer(
   raycaster: Raycaster,
@@ -36,6 +37,9 @@ export function raycastSceneAtPointer(
   raycaster.far = camera.far;
   // Raycaster does not skip invisible ancestors. Traverse once, without recursion.
   const objects: Object3D[] = [];
-  scene.traverseVisible((object) => objects.push(object));
+  scene.traverseVisible((object) => {
+    if (!object.layers.isEnabled(GROUP_FOCUS_OUTSIDE_LAYER))
+      objects.push(object);
+  });
   return raycaster.intersectObjects(objects, false);
 }

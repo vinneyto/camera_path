@@ -69,7 +69,15 @@ export function SceneObjectInspector({
         }),
         ...(settings.type === "point" &&
           vector.some((value, axis) => value !== object.position[axis]) && {
-            position: vector,
+            ...(object.local_matrix
+              ? {
+                  local_matrix: [
+                    ...object.local_matrix.slice(0, 12),
+                    ...vector,
+                    1,
+                  ],
+                }
+              : { position: vector }),
           }),
       };
       if (Object.keys(changes).length)
@@ -83,6 +91,7 @@ export function SceneObjectInspector({
       Number(values.get("scale-Z")),
     ];
     if (
+      !object.local_matrix &&
       scale.some(
         (coordinate) => !Number.isFinite(coordinate) || coordinate <= 0,
       )
@@ -94,9 +103,10 @@ export function SceneObjectInspector({
     const changes = {
       ...common,
       ...(parent_id !== object.parent_id && { parent_id }),
-      ...(scale.some(
-        (coordinate, axis) => coordinate !== object.scale[axis],
-      ) && { scale }),
+      ...(!object.local_matrix &&
+        scale.some((coordinate, axis) => coordinate !== object.scale[axis]) && {
+          scale,
+        }),
     };
     if (Object.keys(changes).length)
       mutation.mutate({ type: "update", cloudId: object.id, changes });
@@ -134,26 +144,32 @@ export function SceneObjectInspector({
               ))}
             </select>
           </div>
-          <fieldset className="space-y-1">
-            <legend>Scale</legend>
-            <div className="flex gap-1.5">
-              {AXES.map((axis, index) => (
-                <label key={axis} className="min-w-0 flex-1">
-                  <span className="text-muted-foreground">{axis}</span>
-                  <Input
-                    aria-label={`Scale ${axis}`}
-                    name={`scale-${axis}`}
-                    className="h-8 px-1.5"
-                    type="number"
-                    step="any"
-                    min="0"
-                    defaultValue={object.scale[index]}
-                    required
-                  />
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          {object.local_matrix ? (
+            <p className="text-muted-foreground">
+              Affine transform — use the viewport gizmo to move or rotate.
+            </p>
+          ) : (
+            <fieldset className="space-y-1">
+              <legend>Scale</legend>
+              <div className="flex gap-1.5">
+                {AXES.map((axis, index) => (
+                  <label key={axis} className="min-w-0 flex-1">
+                    <span className="text-muted-foreground">{axis}</span>
+                    <Input
+                      aria-label={`Scale ${axis}`}
+                      name={`scale-${axis}`}
+                      className="h-8 px-1.5"
+                      type="number"
+                      step="any"
+                      min="0"
+                      defaultValue={object.scale[index]}
+                      required
+                    />
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
         </>
       )}
       <label className="flex items-center gap-2">
