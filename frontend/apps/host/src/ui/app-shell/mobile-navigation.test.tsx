@@ -21,15 +21,13 @@ afterEach(() => {
 });
 
 function mount() {
-  const listeners = new Set<() => void>();
-  const desktop = {
-    matches: false,
-    addEventListener: (_name: string, listener: () => void) =>
-      listeners.add(listener),
-    removeEventListener: (_name: string, listener: () => void) =>
-      listeners.delete(listener),
-  };
+  const desktop = Object.assign(new EventTarget(), { matches: false });
   vi.stubGlobal("matchMedia", () => desktop);
+  const resize = (matches: boolean) =>
+    act(() => {
+      desktop.matches = matches;
+      desktop.dispatchEvent(Object.assign(new Event("change"), { matches }));
+    });
   render(
     <SlotProvider
       features={[{ profile: { account: [() => <p>Current account</p>] } }]}
@@ -37,7 +35,7 @@ function mount() {
       <MobileNavigation />
     </SlotProvider>,
   );
-  return { desktop, listeners };
+  return { resize };
 }
 
 it("opens the dropdown, highlights the current section and closes after navigation", async () => {
@@ -68,7 +66,10 @@ it("opens the shared profile from the dropdown and returns to navigation after c
   expect(
     await screen.findByRole("dialog", { name: "Profile & settings" }),
   ).toBeTruthy();
-  expect(screen.getByText("Current account")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+  expect(screen.getByRole("region", { name: "Profile" }).textContent).toBe(
+    "Current account",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
   expect(screen.getByRole("dialog", { name: "Navigation" })).toBeTruthy();
 });
@@ -84,12 +85,29 @@ it("offers only the jobs list in mobile navigation and closes on selection", asy
 });
 
 it("closes the mobile dropdown when switching to a desktop width", async () => {
-  const { desktop, listeners } = mount();
+  const { resize } = mount();
   fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
   await screen.findByRole("dialog", { name: "Navigation" });
-  act(() => {
-    desktop.matches = true;
-    for (const listener of listeners) listener();
-  });
+  resize(true);
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps settings open when its mobile navigation trigger moves offscreen", async () => {
+  const { resize } = mount();
+  fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Profile & settings" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+  for (const matches of [true, false]) {
+    resize(matches);
+    expect(
+      screen.getByRole("dialog", { name: "Profile & settings" }),
+    ).toBeTruthy();
+    expect(
+      matches
+        ? screen.getByRole("tab", { name: "Profile", selected: true })
+        : screen.getByRole("button", { name: "Back to settings sections" }),
+    ).toBeTruthy();
+  }
 });

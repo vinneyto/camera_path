@@ -1,19 +1,39 @@
 "use client";
 import { Button, Modal, Tooltip } from "@camera-path/ui-kit";
 import { UserRound } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ProfileSettingsSections } from "./profile-settings-sections";
 
-export function ProfileMenu({ showLabel = false }: { showLabel?: boolean }) {
+export function ProfileMenu({
+  showLabel = false,
+  triggerRef,
+  fallbackFocusRef,
+  onOpenChange,
+}: {
+  showLabel?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  fallbackFocusRef?: RefObject<HTMLButtonElement | null>;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const returnFocus = useRef<HTMLButtonElement>(null);
   const modal = (
     <Modal
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        const fallback = fallbackFocusRef?.current;
+        // The original trigger may be on the other side of a shell breakpoint.
+        returnFocus.current =
+          !next && fallback?.getClientRects().length ? fallback : null;
+        setOpen(next);
+        onOpenChange?.(next);
+      }}
+      returnFocusRef={returnFocus}
       title="Profile & settings"
       contentClassName="flex max-w-2xl flex-col overflow-hidden rounded-2xl p-4 sm:p-6"
       trigger={
         <Button
+          ref={triggerRef}
           aria-label="Profile & settings"
           size={showLabel ? "default" : "icon"}
           variant="ghost"
