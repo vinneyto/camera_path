@@ -1,5 +1,6 @@
 """Pure hierarchy planning over a project's ordered, already-resolved scene records."""
 
+import math
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -9,6 +10,8 @@ import numpy as np
 from camera_path.services.scene_transforms import affine_array, pack_affine, trs_matrix
 
 _POSE_ERROR = "Cannot preserve world transform in the new hierarchy"
+_BASIS_ROUNDOFF = 32 * np.finfo(np.float64).eps
+_MAX_GROUP_PIVOTS = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,19 +84,30 @@ def _move(
 
 
 def _same_world(before: np.ndarray, after: np.ndarray) -> bool:
-    eps = np.finfo(np.float64).eps
     old_origin, new_origin = before[:3, 3], after[:3, 3]
-    # Allow sub-picometre noise and a few binary64 roundoff units at the origins
-    # being compared. Neither the parent translation nor a different axis can
-    # justify losing a metre from a component that is near zero.
-    origin_tol = 1e-12 + (8 * eps) * np.minimum(abs(old_origin), abs(new_origin))
-    if not np.all(abs(old_origin - new_origin) <= origin_tol):
-        return False
     old_linear, new_linear = before[:3, :3], after[:3, :3]
+    row_size = abs(old_linear).max(axis=1)
+    if not np.array_equal(old_origin, new_origin):
+        delta = new_origin - old_origin
+        # Permit a few coordinate ULPs, or basis-sized roundoff near zero.
+        # No ancestor translation, other axis or fixed world-unit floor enters.
+        coordinate_ulps = np.array(
+            [math.ulp(x) for x in np.minimum(abs(old_origin), abs(new_origin))]
+        )
+        if not np.all(abs(delta) <= np.maximum(8 * coordinate_ulps, _BASIS_ROUNDOFF * row_size)):
+            return False
+        # Even a coordinate ULP can span a tiny placement. Bound the error
+        # in the saved placement's own units, including thin axes under shear.
+        try:
+            local_delta = np.linalg.solve(old_linear, delta)
+        except np.linalg.LinAlgError:
+            return False
+        if not np.all(abs(local_delta) <= _BASIS_ROUNDOFF):
+            return False
     # Near-zero coefficients from rotation/shear can have rounding noise, but
     # the scale of a large axis must not hide an error across a small axis.
-    linear_size = np.minimum(abs(old_linear).max(axis=0), abs(old_linear).max(axis=1)[:, None])
-    return bool(np.all(abs(old_linear - new_linear) <= (32 * eps) * linear_size))
+    linear_size = np.minimum(abs(old_linear).max(axis=0), row_size[:, None])
+    return bool(np.all(abs(old_linear - new_linear) <= _BASIS_ROUNDOFF * linear_size))
 
 
 def _compose(parent: np.ndarray | None, local: np.ndarray) -> np.ndarray:
@@ -128,20 +142,24 @@ class _Reparenting:
             self.worlds[node.id] = world
         return world
 
-    def _preserves_subtree(
+    def _match_subtree(
         self, node: SceneGroupNode, before: np.ndarray, after: np.ndarray
-    ) -> bool:
+    ) -> bool | None:
+        """None on pose loss; otherwise report whether all origins match exactly."""
+        exact = True
         pending = [(node, before, after)]
         while pending:
             current, old_world, new_world = pending.pop()
             if not np.isfinite(old_world).all() or not np.isfinite(new_world).all():
-                return False
-            if not np.array_equal(old_world, new_world) and not _same_world(old_world, new_world):
-                return False
+                return None
+            if not np.array_equal(old_world, new_world):
+                if not _same_world(old_world, new_world):
+                    return None
+                exact = exact and np.array_equal(old_world[:3, 3], new_world[:3, 3])
             for child in self.children[current.id]:
                 local = self.local(child)
                 pending.append((child, old_world @ local, new_world @ local))
-        return True
+        return exact
 
     def try_move(
         self,
@@ -151,11 +169,13 @@ class _Reparenting:
         *,
         keep_trs: bool,
         visible: bool,
-    ) -> PlacementMove | None:
+    ) -> tuple[PlacementMove, bool] | None:
         before = self.world(node.id)
         assert before is not None
 
-        def preserving_move(local: np.ndarray, *, keep_trs: bool) -> PlacementMove | None:
+        def preserving_move(
+            local: np.ndarray, *, keep_trs: bool
+        ) -> tuple[PlacementMove, bool] | None:
             try:
                 candidate = _move(node, local, keep_trs=keep_trs, visible=visible)
             except ValueError:
@@ -167,11 +187,13 @@ class _Reparenting:
                 else np.asarray(candidate.local_matrix).reshape((4, 4), order="F")
             )
             after = _compose(parent_world, saved)
-            return candidate if self._preserves_subtree(node, before, after) else None
+            exact = self._match_subtree(node, before, after)
+            return None if exact is None else (candidate, exact)
 
         with np.errstate(over="ignore", invalid="ignore"):
-            if candidate := preserving_move(matrix, keep_trs=keep_trs):
-                return candidate
+            accepted = preserving_move(matrix, keep_trs=keep_trs)
+            if accepted and accepted[1]:
+                return accepted
             # Refit against the already-evaluated saved world pose, not against
             # a regrouped local product that may already have lost information.
             fitted = before.copy()
@@ -180,14 +202,17 @@ class _Reparenting:
                 try:
                     fitted[:3, :] = np.linalg.solve(parent_world[:3, :3], fitted[:3, :])
                 except np.linalg.LinAlgError:
-                    return None
+                    return accepted
             if keep_trs and (candidate := preserving_move(fitted, keep_trs=True)):
-                return candidate
-            return preserving_move(fitted, keep_trs=False)
+                if candidate[1]:
+                    return candidate
+                accepted = accepted or candidate
+            candidate = preserving_move(fitted, keep_trs=False)
+            return candidate if candidate and candidate[1] else accepted or candidate
 
 
 def plan_group(nodes: Sequence[SceneGroupNode], object_ids: Sequence[str]) -> GroupPlan:
-    """Use the closest common containing ancestor and the first moved origin as the pivot."""
+    """Use the closest common containing ancestor and prefer the first moved origin."""
     selected = set(object_ids)
     if len(selected) != len(object_ids) or len(selected) < 2:
         raise ValueError("Select at least two distinct scene objects")
@@ -213,24 +238,29 @@ def plan_group(nodes: Sequence[SceneGroupNode], object_ids: Sequence[str]) -> Gr
                     # The destination is the world frame; reuse the saved evaluation.
                     frame = reparenting.world(node.id)
                     assert frame is not None
+                    old_parent = reparenting.world(node.parent_id)
                 else:
                     # The relative product is only a candidate: an intermediate
                     # can overflow here without overflowing in the saved chain.
                     with np.errstate(over="ignore", invalid="ignore"):
-                        frame = None
+                        old_parent = None
                         for ancestor in reversed(cut):
-                            frame = _compose(frame, reparenting.local(by_id[ancestor]))
-                        frame = _compose(frame, reparenting.local(node))
-                frames.append((node, frame, cut))
-        first_origin = frames[0][1][:3, 3]
-        # A nonzero pivot can change rounding even below unselected descendants.
-        # If it fails, retry using the containing frame's origin before refusing.
-        zero_origin = np.zeros(3)
-        pivots = (
-            (first_origin, zero_origin)
-            if np.isfinite(first_origin).all() and first_origin.any()
-            else (zero_origin,)
-        )
+                            old_parent = _compose(old_parent, reparenting.local(by_id[ancestor]))
+                        frame = _compose(old_parent, reparenting.local(node))
+                visible = node.visible and all(by_id[item].visible for item in cut)
+                frames.append((node, frame, old_parent, not cut, visible))
+
+        pivots: list[tuple[float, float, float]] = []
+
+        def offer_pivot(origin: np.ndarray) -> None:
+            if len(pivots) < _MAX_GROUP_PIVOTS and np.isfinite(origin).all():
+                point = tuple(origin.tolist())
+                if point not in pivots:
+                    pivots.append(point)
+
+        offer_pivot(frames[0][1][:3, 3])
+        offer_pivot(np.zeros(3))
+        rounded_plan = None
         for pivot in pivots:
             group_local = trs_matrix(pivot, (0, 0, 0, 1), (1, 1, 1))
             with np.errstate(over="ignore", invalid="ignore"):
@@ -238,22 +268,31 @@ def plan_group(nodes: Sequence[SceneGroupNode], object_ids: Sequence[str]) -> Gr
             if not np.isfinite(group_world).all():
                 continue
             members = []
-            for node, frame, cut in frames:
+            exact = True
+            for node, frame, old_parent, keep_trs, visible in frames:
                 shifted = frame.copy()
                 with np.errstate(over="ignore", invalid="ignore"):
                     shifted[:3, 3] -= pivot
-                move = reparenting.try_move(
-                    node,
-                    shifted,
-                    group_world,
-                    keep_trs=not cut,
-                    visible=node.visible and all(by_id[item].visible for item in cut),
+                result = reparenting.try_move(
+                    node, shifted, group_world, keep_trs=keep_trs, visible=visible
                 )
-                if move is None:
+                if result is None:
+                    # Preserve the blocking member's old evaluation frame when
+                    # possible. Queue only this relevant origin, in saved order,
+                    # with a fixed total budget independent of scene size/depth.
+                    if old_parent is not None:
+                        offer_pivot(old_parent[:3, 3])
                     break
+                move, exact_origins = result
                 members.append(move)
+                exact = exact and exact_origins
             else:
-                return GroupPlan(parent, tuple(pivot.tolist()), tuple(members))
+                plan = GroupPlan(parent, pivot, tuple(members))
+                if exact:
+                    return plan
+                rounded_plan = rounded_plan or plan
+        if rounded_plan is not None:
+            return rounded_plan
     except FloatingPointError as error:
         raise ValueError("Cannot preserve a nonfinite world transform") from error
     raise ValueError(_POSE_ERROR)
@@ -280,16 +319,16 @@ def plan_ungroup(nodes: Sequence[SceneGroupNode], group_id: str) -> UngroupPlan:
                     raise ValueError("Scene groups cannot contain non-spatial objects")
                 with np.errstate(over="ignore", invalid="ignore"):
                     local = group_local @ reparenting.local(node)
-                move = reparenting.try_move(
+                result = reparenting.try_move(
                     node,
                     local,
                     destination,
                     keep_trs=only_translation,
                     visible=group.visible and node.visible,
                 )
-                if move is None:
+                if result is None:
                     raise ValueError(_POSE_ERROR)
-                members.append(move)
+                members.append(result[0])
     except FloatingPointError as error:
         raise ValueError("Cannot preserve a nonfinite world transform") from error
     return UngroupPlan(group.parent_id, tuple(members))

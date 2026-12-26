@@ -251,8 +251,8 @@ async def test_group_helpers_share_caller_transaction_and_see_earlier_placements
     ]
 
 
-@pytest.mark.parametrize("peer_offset", [-1e16, 0], ids=["refit-possible", "refit-impossible"])
-async def test_group_replay_guards_world_pose_in_caller_transaction(scene, peer_offset):  # noqa: F811
+@pytest.mark.parametrize("ungroup", [False, True], ids=["group", "refuse-promotion"])
+async def test_group_replay_guards_world_pose_in_caller_transaction(scene, ungroup):  # noqa: F811
     app, client, _, url = scene
     repo = app.state.scene_object_service.repository
     cube = {"primitive": '{"type":"cube"}'}
@@ -263,7 +263,7 @@ async def test_group_replay_guards_world_pose_in_caller_transaction(scene, peer_
         ).json()["id"]
 
     root = await place(1e16)
-    peer = await place(peer_offset, root)
+    peer = await place(0, root)
     branch = await place(-1e16, root)
     moved = await place(1, branch)
     before = await client.get(url)
@@ -279,9 +279,14 @@ async def test_group_replay_guards_world_pose_in_caller_transaction(scene, peer_
             await repo.group(
                 session, project_id, [moved, peer], group_id=group_id, refresh_bounds=False
             )
+            if ungroup:
+                # The earlier group can preserve x=1 with its pivot. Promoting
+                # directly into the root's frame cannot reproduce that origin.
+                assert (await session.get(SceneObjectRecord, group_id)).position_x == -1e16
+                await repo.ungroup(session, project_id, group_id, refresh_bounds=False)
             await advance_project_revision(session, project_id, expected)
 
-    if peer_offset == 0:
+    if ungroup:
         with pytest.raises(ValueError, match="world (transform|pose)"):
             await replay()
         after = await client.get(url)
@@ -295,6 +300,38 @@ async def test_group_replay_guards_world_pose_in_caller_transaction(scene, peer_
         rows = {row["id"]: row for row in after.json()}
         assert rows[moved]["parent_id"] == group_id
         assert rows[peer]["name"] == "Earlier operation"
+
+
+def test_group_pivot_fallback_at_depth_with_many_selected_ids():
+    def node(id_, parent, x=0):
+        return SceneGroupNode(
+            id_, parent, (x, 0, 0), (0, 0, 0, 1), (1, 1, 1), None, True, False, True, True
+        )
+
+    # There is no API list maximum. Exercise 1,024 selected IDs and a chain
+    # deeper than Python's default recursion limit, putting the blocker last.
+    depth, count = 1100, 1024
+    ancestors = [node("0", None, 1e16)] + [node(str(i), str(i - 1)) for i in range(1, depth)]
+    root = ancestors[-1].id
+    peers = [node(f"peer-{i}", root) for i in range(count - 1)]
+    nodes = [*ancestors, *peers, node("branch", root, -1e16), node("member", "branch", 1)]
+    ids = ["member", *(peer.id for peer in reversed(peers))]
+    selection = scene_objects.SceneObjectGroupCreate(object_ids=ids)
+    plan = plan_group(nodes, selection.object_ids)
+    assert plan.parent_id == root and plan.position == (-1e16, 0, 0)
+    assert [move.object_id for move in plan.members] == ids[::-1]
+    assert all(move.position == (1e16, 0, 0) for move in plan.members[:-1])
+    assert plan.members[-1].position == (1, 0, 0)
+
+
+def test_group_prefers_exact_origins_over_admissible_roundoff():
+    nodes = [
+        SceneGroupNode(id_, None, (x, 0, 0), (0, 0, 0, 1), (1, 1, 1), None, True, False, True, True)
+        for id_, x in (("first", 0.1), ("second", 0.009))
+    ]
+    plan = plan_group(nodes, ["second", "first"])
+    assert plan.position == (0, 0, 0)
+    assert tuple(move.position for move in plan.members) == tuple(node.position for node in nodes)
 
 
 def test_group_can_refit_when_only_the_relative_intermediate_overflows():
