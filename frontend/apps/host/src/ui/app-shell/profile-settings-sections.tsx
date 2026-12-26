@@ -25,6 +25,7 @@ export function ProfileSettingsSections() {
   const list = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  const portaledFocus = useRef<HTMLElement | null>(null);
   const mobileDetail = !wide && drilledIn;
   const tabId = (index: number) => `${id}-tab-${index}`;
   const panelId = (index: number) => `${id}-panel-${index}`;
@@ -42,6 +43,9 @@ export function ProfileSettingsSections() {
           : drilledIn
             ? Boolean(inList)
             : !inList;
+      } else if (!matches && focused && focused === portaledFocus.current) {
+        // Keep the portal's opener visible for its own close autofocus.
+        setDrilledIn(true);
       }
       setWide(matches);
     }
@@ -64,6 +68,10 @@ export function ProfileSettingsSections() {
   return (
     <div
       ref={root}
+      onFocusCapture={({ currentTarget, target }) => {
+        // React focus events from child portals still pass through this section shell.
+        portaledFocus.current = currentTarget.contains(target) ? null : target;
+      }}
       className={`grid min-h-0 sm:grid-cols-[9rem_minmax(0,1fr)] sm:grid-rows-1 ${mobileDetail ? "grid-rows-[auto_minmax(0,1fr)]" : "grid-rows-1"}`}
     >
       <div

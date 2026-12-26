@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { SlotProvider } from "@camera-path/slots";
+import { Modal } from "@camera-path/ui-kit";
 import {
   act,
   cleanup,
@@ -9,10 +10,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProfileMenu } from "./profile-menu";
 
-function openSettings(wide: boolean) {
+function openSettings(
+  wide: boolean,
+  Account = () => <input aria-label="Key draft" />,
+) {
   const media = new EventTarget();
   const query = Object.assign(media, {
     matches: wide,
@@ -28,7 +33,7 @@ function openSettings(wide: boolean) {
     <SlotProvider
       features={[
         {
-          profile: { account: [() => <input aria-label="Key draft" />] },
+          profile: { account: [Account] },
           settings: {
             appearance: [() => <input aria-label="Accent" type="color" />],
             graphics: [() => <input aria-label="Renderer" type="checkbox" />],
@@ -182,4 +187,36 @@ it("moves focus between mobile and desktop navigation without losing the open de
     menu.getByRole("button", { name: "Profile" }),
   );
   expect(menu.queryByRole("textbox")).toBeNull();
+});
+
+it("keeps the active panel's portaled dialog focused on resize and its opener visible on dismissal", async () => {
+  const { dialog, resize } = openSettings(true, function Account() {
+    const [open, setOpen] = useState(false);
+    return (
+      <Modal
+        open={open}
+        onOpenChange={setOpen}
+        title="Editor sign in"
+        trigger={<button type="button">Sign in</button>}
+      >
+        <input aria-label="Email" />
+      </Modal>
+    );
+  });
+  const signIn = within(dialog).getByRole("button", { name: "Sign in" });
+  signIn.focus();
+  fireEvent.click(signIn);
+  const nested = screen.getByRole("dialog", { name: "Editor sign in" });
+  expect(dialog.contains(nested)).toBe(false);
+  const email = within(nested).getByRole("textbox", { name: "Email" });
+  email.focus();
+  resize(false);
+  expect(document.activeElement).toBe(email);
+
+  fireEvent.keyDown(email, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "Editor sign in" })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Sign in" })).toBe(
+    signIn,
+  );
+  await waitFor(() => expect(document.activeElement).toBe(signIn));
 });
