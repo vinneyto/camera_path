@@ -136,6 +136,30 @@ saved placement ID, and independent HTTP and SQLite readback. Set
 `CP_PLACEMENT_CAPTURE` to a private output directory to capture PNGs instead
 of submitting; that run rejects all browser writes.
 
+## Structural Before/After over real HTTP (#431)
+
+```bash
+CP_TEST_STRUCTURAL_PREVIEW=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml \
+  integration/tests/test_comment_structural_preview_browser.py
+```
+
+The three desktop cases (`guest`, `before`, `after`) use fresh migrated SQLite
+databases and local Library storage. They mount the production host viewport
+and comment controls without building Next.js. The saved source is a two-branch
+synthetic GLB in a real saved group. The selected draft ungroups it and then
+decomposes it; an independent draft must remain visible on both sides. The
+browser checks the actual mounted model/ray owners and the retained marker,
+guest scoped file bytes and lack of Apply, and trusted desktop placement on
+saved versus proposal-only geometry. It applies the selected draft from each
+side in separate editor cases. The HTTP harness independently verifies the
+canonical scene, exact receipt, part bytes, and untouched neighbor.
+
+Use the existing `CP_EDITOR_CHROMIUM_PATH` override if needed. Spark/WebGL is
+the default; `CP_REVIEW_RENDERER=webgpu` selects WebGPU in a separate run. Set
+`CP_STRUCTURAL_CAPTURE_DIR` to an existing private directory for read-only
+Before/After screenshots (no editor Apply in that mode). Capture and Apply
+results from this mounted fixture are not full Next-route or device acceptance.
+
 ## Reviewed revision boundary
 
 - Pair discovery with the exact canonical scene array and quoted project ETag

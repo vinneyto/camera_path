@@ -94,6 +94,7 @@ function FrameProbe() {
       readPlacementDraft: () =>
         store.getState().desktopCommentDraft ??
         store.getState().mobilePointSelection,
+      readPlacementTool: () => store.getState().tool.activeTool,
       setFixtureTool: setActiveTool,
       placementSample: (point: Vec3) => {
         const ndc = new Vector3(...point).project(camera);

@@ -43,6 +43,7 @@ export async function verifyStructuralReview({
   const scoped = `${projectPath}/public-comment-scene-diffs`;
   const auth = { Authorization: `Bearer ${token}` };
   const reads = new Map();
+  const guestPrivateReads = [];
   const writes = [];
   const errors = [];
   let allowApply = false;
@@ -71,6 +72,14 @@ export async function verifyStructuralReview({
       )
         return route.abort("blockedbyclient");
     } else if (draining) return route.abort();
+    if (
+      guest &&
+      method === "GET" &&
+      ((path.startsWith("/api/v1/library/") && path !== sourcePath) ||
+        path === `${projectPath}/comment-scene-diffs` ||
+        path.endsWith("/scene-diff"))
+    )
+      guestPrivateReads.push(path);
     const response = await route.fetch({
       url: `${backend}${path}${url.search}`,
       headers: {
@@ -121,13 +130,22 @@ export async function verifyStructuralReview({
   const canvas = page.locator("canvas");
   const sample = (point) =>
     page.evaluate((point) => window.placementSample?.(point), point);
-  async function expectParts(active, label) {
+  async function expectParts(active, label, committedRevision) {
     try {
       await page.waitForFunction(
-        ({ parts, source, independent, active, renderer }) => {
+        ({
+          parts,
+          source,
+          independent,
+          active,
+          renderer,
+          committedRevision,
+        }) => {
           const frame = window.reviewFrames?.at(-1);
           return (
             frame?.backend === renderer &&
+            (!committedRevision ||
+              (frame.revision === committedRevision && !frame.held)) &&
             frame.visibleModels.some(
               ({ id, meshCount }) => id === independent && meshCount > 0,
             ) &&
@@ -140,14 +158,14 @@ export async function verifyStructuralReview({
               ({ id, meshCount }) => id === source && meshCount > 0,
             ) === !active &&
             parts.every(
-              (part) =>
-                frame.visibleModels.some(
-                  ({ id, meshCount }) => part.id === id && meshCount === 1,
-                ) === active,
+              ({ id }) =>
+                frame.visibleModels.filter(
+                  (model) => model.id === id && model.meshCount > 0,
+                ).length === (active ? 1 : 0),
             )
           );
         },
-        { parts, source, independent, active, renderer },
+        { parts, source, independent, active, renderer, committedRevision },
       );
     } catch (error) {
       const observed = await page.evaluate(
@@ -170,7 +188,7 @@ export async function verifyStructuralReview({
         { cause: error },
       );
     }
-    await marker.waitFor();
+    if (!committedRevision) await marker.waitFor();
   }
   async function unchangedBeforeApply() {
     assert.deepEqual(
@@ -200,6 +218,9 @@ export async function verifyStructuralReview({
       `${origin}/scripts/scene-review-fixture/http.html?${query}`,
       { waitUntil: "commit" },
     );
+    await page.waitForFunction(() => window.readReviewFrame, null, {
+      timeout: 45000,
+    });
     await marker.click({ timeout: 45000 });
     await before.and(page.locator("button:enabled")).waitFor();
     if (!guest) {
@@ -220,6 +241,8 @@ export async function verifyStructuralReview({
       true,
       "default After must render the two derived children (not the original GLB)",
     );
+    for (const { path, sha256 } of parts)
+      assert.deepEqual(reads.get(path), { status: 200, digest: sha256 });
     if (guest) assert.equal(await apply.count(), 0);
     if (capture)
       await page.screenshot({
@@ -251,17 +274,6 @@ export async function verifyStructuralReview({
       assert.equal(await apply.count(), 0);
       assert.equal(await page.locator("textarea:visible").count(), 0);
       assert.equal(reads.get(scoped)?.status, 200);
-      for (const { path, sha256 } of parts)
-        assert.deepEqual(reads.get(path), { status: 200, digest: sha256 });
-      assert.ok(
-        [...reads.keys()].every(
-          (path) =>
-            !path.startsWith("/api/v1/library/") &&
-            path !== `${projectPath}/comment-scene-diffs` &&
-            !path.endsWith("/scene-diff"),
-        ),
-        "guest attempted an editor metadata or proposal read",
-      );
     } else if (lane === "after") {
       await after.click();
       await expectParts(
@@ -277,7 +289,9 @@ export async function verifyStructuralReview({
       // Let the actual desktop tool arm before clicking; the mesh must remain
       // drawn under the proposed (not canonical) placement ID while armed.
       await page.waitForFunction(
-        (point) => window.placementSample?.(point)?.onCanvas,
+        (point) =>
+          window.readPlacementTool?.() === "comment" &&
+          window.placementSample?.(point)?.onCanvas,
         parts[1].point,
       );
       assert.equal((await sample(parts[1].point)).ids[0], parts[1].id);
@@ -323,14 +337,31 @@ export async function verifyStructuralReview({
         apply.click(),
       ]);
       assert.equal(response.status(), 200);
+      const reviewed = Number(etag.slice(1, -1));
       assert.deepEqual(await response.json(), {
         revision,
-        applied_scene_revision: Number(etag.slice(1, -1)) + 1,
+        reviewed_scene_revision: reviewed,
+        applied_scene_revision: reviewed + 1,
       });
-      assert.deepEqual(writes, [
-        { method: "POST", path: applyPath, etag, body: { revision } },
-      ]);
-    } else assert.deepEqual(writes, []);
+      await expectParts(
+        true,
+        "applied parts must draw after the saved scene takes over",
+        reviewed + 1,
+      );
+    }
+    draining = true;
+    await Promise.all([...pending]);
+    assert.deepEqual(
+      writes,
+      !guest && !capture
+        ? [{ method: "POST", path: applyPath, etag, body: { revision } }]
+        : [],
+    );
+    assert.deepEqual(
+      guestPrivateReads,
+      [],
+      "guest attempted an editor metadata or proposal read",
+    );
     assert.deepEqual(errors, []);
     console.log(
       JSON.stringify({

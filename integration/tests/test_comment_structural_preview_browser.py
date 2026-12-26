@@ -105,11 +105,13 @@ def test_structural_proposal_browser(editor, case):
     files = {item["file_id"]: item["download_url"] for item in public["preview_assets"]}
     assert files.keys() == parts.keys()
     exact = {}
+    editor_urls = {}
     for file in metadata["files"]:
         raw = editor.request("GET", files[file["id"]], auth=False).content
         assert raw == editor.request("GET", file["download_url"]).content
         assert sha256(raw).hexdigest() == file["sha256"]
         exact[file["id"]] = raw
+        editor_urls[file["id"]] = file["download_url"]
     for scoped in files.values():
         editor.request(
             "GET", scoped.replace(f"/{revision}/files/", f"/{revision + 1}/files/"), 404, auth=False
@@ -125,7 +127,6 @@ def test_structural_proposal_browser(editor, case):
         "backend": editor.url,
         "case": case,
         "capture": capture,
-        "pin": pin,
         "title": title,
         "source": source["id"],
         "sourcePath": urlsplit(source["download_url"]).path,
@@ -137,7 +138,7 @@ def test_structural_proposal_browser(editor, case):
                 {
                     "id": row["id"],
                     "point": [row["local_matrix"][12], 0.65, row["local_matrix"][14]],
-                    "path": urlsplit(files[file_id]).path,
+                    "path": urlsplit((files if case == "guest" else editor_urls)[file_id]).path,
                     "sha256": sha256(exact[file_id]).hexdigest(),
                 }
                 for file_id, row in parts.items()
@@ -181,12 +182,16 @@ def test_structural_proposal_browser(editor, case):
     assert [without_download(row) for row in after.json()] == sorted(
         expected.values(), key=lambda row: row["sort_order"]
     )
-    applied = project.get(draft_path).json()
-    assert applied == {
-        **draft.json(),
+    receipt = {
+        "revision": revision,
+        "reviewed_scene_revision": int(etag.strip('"')),
+        "applied_scene_revision": expected_revision,
+    }
+    assert project.get(draft_path).json() == {
         "state": "applied",
-        "projection": None,
-        "receipt": {"revision": revision, "applied_scene_revision": expected_revision},
+        "revision": revision,
+        "operations": [],
+        "receipt": receipt,
     }
     assert project.get(pin_thread(pin)).json()["pin"]["scene_object_id"] == source["id"]
     assert [row["pin_id"] for row in project.get(PRIVATE).json()["proposals"]] == [other]
