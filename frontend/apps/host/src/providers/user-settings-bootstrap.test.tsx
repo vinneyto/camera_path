@@ -588,6 +588,16 @@ it.each([
       act(() => client.setQueryData(editorSessionQueryKey, b));
     }
     await screen.findByText(b.username);
+    if (transition === "sign-out" || transition === "expire") {
+      // Replacing public cache data after a credential boundary cannot by
+      // itself confirm a new personal settings scope.
+      expect(color.value).toBe("#c57642");
+      expect(getEditorSettings).not.toHaveBeenCalled();
+      attempt.mockResolvedValueOnce(ok(b));
+      await act(async () =>
+        client.refetchQueries({ queryKey: editorSessionQueryKey }),
+      );
+    }
     await waitFor(() => expect(color.value).toBe("#654321"));
     expect(updateEditorSettings).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
