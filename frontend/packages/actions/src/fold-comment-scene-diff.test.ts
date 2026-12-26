@@ -164,13 +164,13 @@ describe("server-resolved structural proposals", () => {
     operations: [{ op: "update_model", object_id, changes: { name: "edit" } }],
   });
 
-  it("takes exact matrix, order, and assets; Before keeps the independent draft", () => {
+  it("retains a linked decomposition source; Before keeps the independent draft", () => {
     const result = composeCommentSceneDiffs(
       "project",
       canonical,
       [structure, edit(independent.id)],
       assets,
-      options,
+      { ...options, pinLinks: new Set([parent]) },
     );
     const expected = [
       group,
@@ -363,6 +363,74 @@ describe("server-resolved structural proposals", () => {
 });
 
 describe("ordered comment scene diff", () => {
+  it("can edit non-TRS fields on a matrix-backed model, including its group parent", () => {
+    const matrix = [1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1];
+    const model = { ...original, group: false, local_matrix: matrix };
+    const group = {
+      ...original,
+      id: newModel,
+      sort_order: 1,
+      group: true,
+      library_asset_id: null,
+      library_asset_file_id: null,
+      format: null,
+      download_url: null,
+    };
+    const saved = [model, group];
+    expect(
+      foldCommentSceneDiff(
+        "project",
+        saved,
+        [
+          {
+            op: "update_model",
+            object_id: parent,
+            changes: {
+              name: "renamed",
+              visible: false,
+              asset: touched,
+              parent_id: group.id,
+            },
+          },
+        ],
+        assets,
+      ),
+    ).toEqual([
+      {
+        ...model,
+        name: "renamed",
+        visible: false,
+        parent_id: group.id,
+        library_asset_file_id: "exact",
+        format: "ply",
+        download_url: "/exact",
+      },
+      group,
+    ]);
+    expect(
+      foldCommentSceneDiff(
+        "project",
+        saved,
+        [{ op: "delete_model", object_id: parent }],
+        assets,
+      ),
+    ).toEqual([{ ...group, sort_order: 0 }]);
+    expect(
+      foldCommentSceneDiff(
+        "project",
+        [{ ...model, local_matrix: null }],
+        [
+          {
+            op: "update_model",
+            object_id: parent,
+            changes: { position: [4, 5, 6] },
+          },
+        ],
+        assets,
+      )[0]?.position,
+    ).toEqual([4, 5, 6]);
+  });
+
   it("keeps the mounted source URL for the same file, not for a replacement", () => {
     const same = { asset_id: "model", file_id: "primary" };
     const canonical = { ...original, download_url: "/old-signature" };

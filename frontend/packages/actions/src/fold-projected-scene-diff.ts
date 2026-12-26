@@ -4,6 +4,7 @@ import type { ScenePreviewAsset } from "./scene-preview-types";
 export function foldProjectedSceneDiff(
   projectId: string,
   canonical: readonly SceneObject[],
+  operations: readonly CommentSceneDiff["operations"][number][],
   assets: ReadonlyMap<string, ScenePreviewAsset>,
   pinLinks: ReadonlySet<string>,
   {
@@ -26,6 +27,19 @@ export function foldProjectedSceneDiff(
     sceneEtag !== `"${projection.scene_revision}"`
   )
     throw new Error("This proposal needs its exact saved scene revision.");
+
+  // The final delta can hide a removal when a later operation reuses its ID.
+  // Check authored removals against the current protected links as well.
+  for (const op of operations) {
+    if (
+      pinLinks.has(op.object_id) &&
+      (op.op === "delete_model" ||
+        op.op === "delete_light" ||
+        op.op === "ungroup_objects" ||
+        (op.op === "set_skybox" && op.asset === null))
+    )
+      throw new Error("The scene object is linked to a comment.");
+  }
 
   const fileKey = (asset: string, file: string, format: string) =>
     JSON.stringify([asset, file, format]);
