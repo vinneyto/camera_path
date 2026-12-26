@@ -1,5 +1,6 @@
 "use client";
 import { RenderPipelineCanvas } from "@camera-path/render-pipeline";
+import { ACESFilmicToneMapping } from "three";
 import { DEFAULT_EDITOR_CAMERA_PROPS } from "../default-editor-camera";
 import { SceneContents } from "./scene-contents";
 import { SceneViewportFrame } from "./scene-viewport-frame";
@@ -17,7 +18,7 @@ export function SceneWebGpuViewport(props: SceneViewportProps) {
         <RenderPipelineCanvas
           camera={DEFAULT_EDITOR_CAMERA_PROPS}
           dpr={[1, 2]}
-          flat
+          sceneToneMapping={ACESFilmicToneMapping}
           shadows
           style={{
             backgroundColor: `rgb(${context.background
