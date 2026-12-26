@@ -1,5 +1,7 @@
 """Saved scene grouping through Uvicorn, SQLite, and the public API contract."""
 
+import math
+
 import pytest
 from test_api_keys import issue
 from test_library import gaussian_ply, upload
@@ -192,9 +194,12 @@ def test_group_nested_mixed_models_survives_restart_and_promotes_direct_children
 def test_exact_scene_matrix_validity_and_direct_parent_patches_keep_local(editor):
     p = editor.project()
     a = p.mutate("POST", OBJECTS, 201, json=BOX).json()
-    b = p.mutate("POST", OBJECTS, 201, json={**BOX, "local_matrix": EXACT}).json()
+    exact = EXACT.copy()
+    exact[2] = -0.0
+    b = p.mutate("POST", OBJECTS, 201, json={**BOX, "local_matrix": exact}).json()
     path = f"{OBJECTS}/{b['id']}"
-    assert b["local_matrix"] == EXACT and not b["group"]
+    assert b["local_matrix"] == exact and not b["group"]
+    assert math.copysign(1, b["local_matrix"][2]) == -1
     before = p.get(OBJECTS)
     singular = EXACT.copy()
     singular[8:12] = EXACT[:4]
@@ -212,6 +217,10 @@ def test_exact_scene_matrix_validity_and_direct_parent_patches_keep_local(editor
         before.json(),
     )
     nested = p.mutate("PATCH", path, json={"parent_id": a["id"], "name": "Affine member"}).json()
-    assert nested["parent_id"] == a["id"] and nested["local_matrix"] == EXACT
+    assert nested["parent_id"] == a["id"] and nested["local_matrix"] == exact
     detached = p.mutate("PATCH", path, json={"parent_id": None}).json()
-    assert detached["parent_id"] is None and detached["local_matrix"] == pytest.approx(EXACT)
+    assert detached["parent_id"] is None and detached["local_matrix"] == pytest.approx(exact)
+    assert math.copysign(1, detached["local_matrix"][2]) == -1
+    p.mutate("PATCH", path, json={"local_matrix": EXACT})
+    reloaded = next(row for row in p.get(OBJECTS).json() if row["id"] == b["id"])
+    assert math.copysign(1, reloaded["local_matrix"][2]) == 1

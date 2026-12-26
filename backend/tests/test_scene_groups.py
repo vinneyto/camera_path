@@ -86,6 +86,17 @@ async def test_group_and_ungroup_fully_preserve_world_matrices_and_references(sc
     for axis, values in old_bbox.items():
         assert grouped_bbox[axis] == pytest.approx(values)
 
+    nested = await mutate(client, url + "/group", data={"object_ids": [right, left]})
+    inner = nested.json()
+    assert inner["parent_id"] == group["id"] and inner["group"]
+    rows = {row["id"]: row for row in (await client.get(url)).json()}
+    assert rows[left]["parent_id"] == rows[right]["parent_id"] == inner["id"]
+    assert rows[leaf] == by_id[leaf]
+    nested_world = world_matrices(rows.values())
+    for object_id, matrix in before.items():
+        np.testing.assert_allclose(nested_world[object_id], matrix, atol=1e-12)
+    await mutate(client, f"{url}/{inner['id']}/ungroup", expected=204)
+
     await app.state.project_repository.close()
     assert (await client.get(url)).json() == grouped_response.json()
     await mutate(client, f"{url}/{group['id']}", "DELETE", expected=409)
