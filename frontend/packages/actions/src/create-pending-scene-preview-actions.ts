@@ -8,8 +8,9 @@ import type {
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type {
-  LibraryAsset,
   PendingCommentSceneDiffs,
+  PublicPendingScenePreviews,
+  PublicScenePreviewAsset,
   SceneObject,
 } from "@camera-path/types/api";
 import {
@@ -19,10 +20,15 @@ import {
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { samePendingSceneBase } from "./same-pending-scene-base";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
+import { PublicPreviewFiles } from "./public-preview-files";
 import type {
   ReviewedScenePair,
   SceneApplyAccess,
 } from "./create-comment-scene-apply";
+import type {
+  ScenePreviewAccess,
+  ScenePreviewAsset,
+} from "./scene-preview-types";
 
 export function createPendingScenePreviewActions(
   store: EditorStoreApi,
@@ -40,11 +46,12 @@ export function createPendingScenePreviewActions(
   let snapshot:
     | {
         base: SceneReviewBase;
-        discovery: PendingCommentSceneDiffs;
-        assets: ReadonlyMap<string, LibraryAsset>;
-        access: SceneApplyAccess;
+        discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews;
+        assets: ReadonlyMap<string, ScenePreviewAsset>;
+        access: ScenePreviewAccess;
         combined: CommentSceneComposition;
         failedAssets: readonly SceneObject[];
+        blockedPublic: readonly PublicScenePreviewAsset[];
       }
     | undefined;
   let drawn: ScenePresentation | undefined;
@@ -61,8 +68,17 @@ export function createPendingScenePreviewActions(
     string,
     { etag: string; revision: number; reason: string }
   >();
+  let publicOwner:
+    { access: ScenePreviewAccess; files: PublicPreviewFiles } | undefined;
+  const publicPresentations = new WeakMap<
+    ScenePresentation,
+    Map<string, PublicScenePreviewAsset>
+  >();
 
   function clearPendingScenePreview({ resetPresence = false } = {}) {
+    // Retire acquired bytes and cancel transport before renderer teardown.
+    // A PNG may already have an owner even if the fold never published.
+    publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
     const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
@@ -197,7 +213,7 @@ export function createPendingScenePreviewActions(
     if (
       !snapshot ||
       !base ||
-      editor(snapshot.access.projectId) !== snapshot.access ||
+      !snapshot.access.isCurrent() ||
       !samePendingSceneBase(snapshot.base, base)
     )
       return undefined;
@@ -214,7 +230,7 @@ export function createPendingScenePreviewActions(
   }
 
   function fileFor(
-    assets: ReadonlyMap<string, LibraryAsset>,
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
     object: SceneObject,
   ) {
     const asset =
@@ -271,17 +287,25 @@ export function createPendingScenePreviewActions(
       notice.pinId &&
       (notice.pair.etag !== base.etag ||
         status.get(notice.pinId)?.revision !== notice.pair.revision);
+    const presentation: ScenePresentation = {
+      objects: counterfactual?.before ?? combined.after,
+      recreatedIds:
+        counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+      draftPlacements:
+        counterfactual?.beforePlacements ?? combined.afterPlacements,
+    };
+    if ("preview_assets" in discovery)
+      publicPresentations.set(
+        presentation,
+        new Map(
+          discovery.preview_assets.map((file) => [file.download_url, file]),
+        ),
+      );
     store.setState({
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
-        presentation: {
-          objects: counterfactual?.before ?? combined.after,
-          recreatedIds:
-            counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
-          draftPlacements:
-            counterfactual?.beforePlacements ?? combined.afterPlacements,
-        },
+        presentation,
         status,
         before: effectiveBefore,
         rendered: false,
@@ -305,6 +329,7 @@ export function createPendingScenePreviewActions(
     // Either side reviews the same compatible proposal against the saved base.
     if (
       !draft ||
+      editor(draft.access.projectId) !== draft.access ||
       !!handoff ||
       !proposal ||
       preview?.presentation !== presentation ||
@@ -337,14 +362,14 @@ export function createPendingScenePreviewActions(
 
   function providePendingScenePreview(
     base: SceneReviewBase,
-    discovery: PendingCommentSceneDiffs,
-    assets: ReadonlyMap<string, LibraryAsset>,
-    access: SceneApplyAccess,
-    failedAssets: readonly SceneObject[] = [],
+    discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews,
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
+    access: ScenePreviewAccess,
+    failedAssets?: readonly SceneObject[],
   ) {
     const canonical = readBase();
     if (
-      editor(access.projectId) !== access ||
+      !access.isCurrent() ||
       !samePendingSceneBase(base, canonical) ||
       !/^"\d+"$/.test(base.etag) ||
       Number(base.etag.slice(1, -1)) !== discovery.scene_revision
@@ -359,18 +384,27 @@ export function createPendingScenePreviewActions(
       rejected.delete(pin_id);
       return true;
     });
+    const blockedPublic =
+      "preview_assets" in discovery
+        ? publicOwner?.access === access
+          ? publicOwner.files.blocked(discovery.preview_assets)
+          : discovery.preview_assets
+        : [];
     const usable = new Map(assets);
-    for (const failed of failedAssets) {
-      const asset =
-        failed.library_asset_id && usable.get(failed.library_asset_id);
+    function removeFile(
+      assetId: string | null | undefined,
+      fileId: string | null | undefined,
+    ) {
+      const asset = assetId && usable.get(assetId);
       if (asset)
         usable.set(asset.id, {
           ...asset,
-          files: asset.files.filter(
-            ({ id }) => id !== failed.library_asset_file_id,
-          ),
+          files: asset.files.filter(({ id }) => id !== fileId),
         });
     }
+    for (const file of blockedPublic) removeFile(file.asset_id, file.file_id);
+    for (const failed of failedAssets ?? [])
+      removeFile(failed.library_asset_id, failed.library_asset_file_id);
     const combined = composeCommentSceneDiffs(
       access.projectId,
       base.objects,
@@ -394,7 +428,8 @@ export function createPendingScenePreviewActions(
       assets,
       access,
       combined: { ...combined, status },
-      failedAssets,
+      failedAssets: failedAssets ?? [],
+      blockedPublic,
     };
     publish(before);
     return true;
@@ -402,11 +437,26 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    confirmPublicSceneAssets(
+      files: readonly PublicScenePreviewAsset[],
+      access: ScenePreviewAccess,
+    ) {
+      if (!access.isCurrent()) return;
+      if (publicOwner?.access !== access) {
+        publicOwner?.files.suspend();
+        publicOwner = { access, files: new PublicPreviewFiles(access) };
+      }
+      return publicOwner.files.confirm(files);
+    },
     recordPendingSceneProposalPins(
       { proposals }: PendingCommentSceneDiffs,
-      access: SceneApplyAccess,
+      access: ScenePreviewAccess,
     ) {
-      if (editor(access.projectId) !== access) return;
+      if (
+        !access.isCurrent() ||
+        ("subject" in access && editor(access.projectId) !== access)
+      )
+        return;
       const current = store.getState().pendingSceneProposalPins;
       const next = new Set(proposals.map(({ pin_id }) => pin_id));
       if (
@@ -474,11 +524,26 @@ export function createPendingScenePreviewActions(
       return recoverAssets(active, false);
     },
     renewPendingSceneAssets(
-      assets: ReadonlyMap<string, LibraryAsset>,
-      access: SceneApplyAccess,
+      assets: ReadonlyMap<string, ScenePreviewAsset>,
+      access: ScenePreviewAccess,
     ) {
       const draft = current();
       if (!draft || draft.access !== access) return false;
+      if ("preview_assets" in draft.discovery) {
+        const blocked = publicOwner?.files.blocked(
+          draft.discovery.preview_assets,
+        );
+        if (
+          blocked?.length !== draft.blockedPublic.length ||
+          blocked?.some((file, i) => file !== draft.blockedPublic[i])
+        )
+          return providePendingScenePreview(
+            draft.base,
+            draft.discovery,
+            assets,
+            access,
+          );
+      }
       const stillFailed = draft.failedAssets.filter((failed) => {
         const renewed = fileFor(assets, failed)?.download_url;
         return !renewed || renewed === failed.download_url;
@@ -621,6 +686,34 @@ export function createPendingScenePreviewActions(
           pendingScenePreview: { ...preview, rendered: false },
         });
     },
+    publicSceneAssetAuthorization(
+      presentation: ScenePresentation,
+      url: string,
+    ) {
+      const file = publicPresentations.get(presentation)?.get(url);
+      if (file) return publicOwner?.files.authorization(file);
+    },
+    readPendingSceneAsset(
+      presentation: ScenePresentation,
+      url: string,
+      signal: AbortSignal,
+    ) {
+      const file = publicPresentations.get(presentation)?.get(url);
+      if (!file) return;
+      if (
+        !publicOwner ||
+        current()?.access !== publicOwner.access ||
+        store.getState().pendingScenePreview?.presentation !== presentation
+      )
+        return {
+          promise: Promise.reject<Blob>(
+            new Error("Public preview is no longer current."),
+          ),
+          signal,
+          ready() {},
+        };
+      return publicOwner.files.acquire(file, signal);
+    },
     failPendingSceneAsset(
       presentation: ScenePresentation,
       object: SceneObject,
@@ -634,7 +727,24 @@ export function createPendingScenePreviewActions(
           draft.base.objects.some((saved) => isSavedFile(saved, object)))
       )
         return;
-      if (!fileFor(draft.assets, object)) return;
+      const file = fileFor(draft.assets, object);
+      if (!file) return;
+      if ("preview_assets" in draft.discovery) {
+        if (!object.download_url || file.download_url !== object.download_url)
+          return;
+        const publicFile = publicPresentations
+          .get(presentation)
+          ?.get(object.download_url);
+        if (!publicFile || publicOwner?.access !== draft.access) return;
+        publicOwner.files.fail(publicFile);
+        providePendingScenePreview(
+          draft.base,
+          draft.discovery,
+          draft.assets,
+          draft.access,
+        );
+        return;
+      }
       providePendingScenePreview(
         draft.base,
         draft.discovery,

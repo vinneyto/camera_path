@@ -9,6 +9,7 @@ import type {
   CommentProposalVersionReceipt,
   SceneObject,
 } from "@camera-path/types/api";
+import type { ScenePreviewAccess } from "./scene-preview-types";
 
 export type ReviewedScenePair = Readonly<{
   projectId: string;
@@ -18,13 +19,8 @@ export type ReviewedScenePair = Readonly<{
   objects: readonly SceneObject[];
 }>;
 
-export type SceneApplyAccess = Readonly<{
-  projectId: string;
-  subject: string;
-  sessionId?: string;
-  signal: AbortSignal;
-  isCurrent: () => boolean;
-}>;
+export type SceneApplyAccess = ScenePreviewAccess &
+  Readonly<{ subject: string; sessionId?: string }>;
 
 export type ReviewedProposalVersion = ReviewedScenePair &
   Readonly<{ versionId: string; reviewToken: string }>;

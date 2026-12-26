@@ -27,6 +27,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         signal: AbortSignal;
         readBase: () => SceneReviewBase | null;
         isCurrent: (pinId: string) => boolean;
+        readOnly: boolean;
         refreshAssets?: (
           signal: AbortSignal,
           ownsCandidate: () => boolean,
@@ -193,6 +194,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       readBase: () => SceneReviewBase | null,
       isCurrent: (pinId: string) => boolean = () => true,
       refreshAssets?: NonNullable<typeof scope>["refreshAssets"],
+      readOnly = false,
     ) {
       scope?.disconnect();
       const lifetime = new AbortController();
@@ -208,6 +210,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         signal: lifetime.signal,
         readBase,
         isCurrent,
+        readOnly,
         refreshAssets,
         disconnect() {
           if (scope !== lease) return;
@@ -251,6 +254,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       const state = store.getState();
       if (
         scope?.projectId !== projectId ||
+        scope.readOnly ||
         state.sceneReview ||
         state.sceneApplyHandoff ||
         apply.isBlocked() ||

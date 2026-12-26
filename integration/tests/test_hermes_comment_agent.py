@@ -173,6 +173,25 @@ asyncio.run(main())
         {"asset_id": asset["id"], "file_id": placement["library_asset_file_id"]},
     ]
     exact = path + "/" + version["version_id"]
+    public = project.path + f"/comment-pins/{first['pin']['id']}/public-thread"
+    shown = editor.request("GET", public, auth=False).json()
+    assert shown == editor.request("GET", public).json()
+    assert shown["messages"][0]["text"] == first["message"]["text"]
+    assert all(
+        {"author_id", "annotation", "scene_view", "tool_activity"}.isdisjoint(message)
+        for message in shown["messages"]
+    )
+    discovery = editor.request("GET", project.path + "/public-comment-scene-diffs", auth=False)
+    assert discovery.json()["proposals"] == []
+    for suffix in (path, exact):
+        editor.request("GET", project.path + suffix, 401, auth=False)
+    editor.request(
+        "POST",
+        project.path + exact + "/apply",
+        401,
+        auth=False,
+        json={"review_token": version["review_token"]},
+    )
     assert project.get(exact).json()["version"] == version
     assert project.get("/scene-objects").json() == [placement]
     assert project.get("/scene-objects").headers["etag"] == original_revision

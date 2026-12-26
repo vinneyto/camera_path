@@ -109,7 +109,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       // Compare with the live cache so reconnects and local edits can share the
       // same stream without making an extra request for a revision already loaded.
       // Replies from other editors advance the project revision. Refresh only
-      // open editor threads; closed threads refetch when reopened.
+      // open threads; closed threads refetch when reopened.
       requestedRevision = revision;
       rememberAnnouncedProjectRevision(projectId, revision);
       retryRevision = false;

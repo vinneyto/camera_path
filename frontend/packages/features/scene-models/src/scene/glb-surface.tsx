@@ -7,6 +7,7 @@ import {
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
 import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
+import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import type { ThreeElements, ThreeEvent } from "@react-three/fiber";
 import {
   useEffect,
@@ -60,6 +61,11 @@ export function GlbSurface({
   onPointerCancel,
 }: GlbSurfaceProps) {
   const { accentColor } = useUserSettings();
+  const services = useOptionalSceneServices();
+  const readPublicAsset = services?.readPublicAsset;
+  const authorization = url
+    ? services?.publicAssetAuthorization?.(url)
+    : undefined;
   const group = useRef<Group>(null);
   const [outlineTarget, setOutlineTarget] = useState<{
     fileKey: string;
@@ -75,6 +81,9 @@ export function GlbSurface({
   );
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const downloadUrl = useEffectEvent(() => url);
+  const acquirePublicFile = useEffectEvent(
+    (source: string, signal: AbortSignal) => readPublicAsset?.(source, signal),
+  );
   const hasUrl = Boolean(url);
 
   useEffect(() => {
@@ -86,6 +95,8 @@ export function GlbSurface({
     }
     if (!parent || !hasUrl) return;
     const controller = new AbortController();
+    const publicFile = acquirePublicFile(source, controller.signal);
+    const signal = publicFile?.signal ?? controller.signal;
     let resource: GLTF | undefined;
     let unregisterOutlineDepth: (() => void) | undefined;
     reportLoading();
@@ -109,17 +120,22 @@ export function GlbSurface({
       );
     }
 
-    async function load(target: Group, initialUrl: string) {
-      let bytes: ArrayBuffer;
+    async function downloadWithRenewal(initialUrl: string) {
       try {
-        bytes = await download(initialUrl);
+        return await download(initialUrl);
       } catch (error) {
         const latestUrl = downloadUrl();
         if (controller.signal.aborted || !latestUrl || latestUrl === initialUrl)
           throw error;
-        bytes = await download(latestUrl);
+        return download(latestUrl);
       }
-      if (controller.signal.aborted) return;
+    }
+
+    async function load(target: Group, initialUrl: string) {
+      const bytes = publicFile
+        ? await (await publicFile.promise).arrayBuffer()
+        : await downloadWithRenewal(initialUrl);
+      if (signal.aborted) return;
       const manager = new LoadingManager();
       let textureFailed = false;
       manager.onError = () => {
@@ -131,7 +147,7 @@ export function GlbSurface({
         throw new Error("GLB files must embed all buffers and textures");
       });
       const loaded = await new GLTFLoader(manager).parseAsync(bytes, "");
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         disposeGlb(loaded);
         return;
       }
@@ -157,6 +173,7 @@ export function GlbSurface({
       target.add(resource.scene);
       unregisterOutlineDepth = registerMeshOutlineDepth(resource.scene);
       setOutlineTarget({ fileKey, root: resource.scene });
+      publicFile?.ready();
       reportReady({
         bounds: {
           center: sphere.center.toArray(),
@@ -169,7 +186,7 @@ export function GlbSurface({
 
     void load(parent, source).catch((error: unknown) => {
       releaseResource();
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         reportError(
           error instanceof Error
             ? error
@@ -183,7 +200,7 @@ export function GlbSurface({
       releaseResource();
     };
     // A renewed signed URL points to the same immutable file.
-  }, [fileKey, hasUrl, retry]);
+  }, [fileKey, hasUrl, retry, authorization]);
 
   useLayoutEffect(() => {
     // The shared placement raycaster visits registered surfaces, not arbitrary

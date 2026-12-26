@@ -47,13 +47,15 @@ export function SceneReviewControls({
   const { playing } = usePlaybackState();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
-  const intent = review?.intent;
+  const editorReview = canEdit ? review : null;
+  const intent = editorReview?.intent;
   const target = mobile ? point : desktop;
   const selection = target?.kind === "comment" ? target : null;
   const hasProposal = useHasPendingSceneProposal(selection?.id);
   const pointComparison = mobile ? pointFrame?.comparison : undefined;
+  const pendingStatus = selection && preview?.status.get(selection.id);
   const canShow =
-    canEdit && (!!review || (hasProposal && (!mobile || !!pointComparison)));
+    !!editorReview || (hasProposal && (!mobile || !!pointComparison));
   const sheetTop = mobile ? pointFrame?.bottom : undefined;
   const controlsRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -93,12 +95,12 @@ export function SceneReviewControls({
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
   }, [intent, endSceneReview]);
-  if (!canEdit) return null;
-  const busy = notice?.kind === "pending" || notice?.kind === "uncertain";
+  const busy =
+    canEdit && (notice?.kind === "pending" || notice?.kind === "uncertain");
   // Rejections are rendered only on the originating pin. Recovery must still
   // be reachable after a successful but ambiguously acknowledged Apply hides it.
   const showNotice =
-    notice && (busy || notice.kind === "applied" || !notice.pinId);
+    canEdit && notice && (busy || notice.kind === "applied" || !notice.pinId);
   return (
     <>
       {canShow && (
@@ -107,9 +109,9 @@ export function SceneReviewControls({
           className="absolute bottom-[calc(max(var(--project-timeline-inset,0px),var(--scene-point-sheet-inset,0px))+var(--spacing)*3)] left-1/2 flex -translate-x-1/2 items-center gap-1 group-has-[[data-scene-annotation]]/viewport:invisible"
           style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
         >
-          {review ? (
+          {editorReview ? (
             <>
-              {!review.snapshot && (
+              {!editorReview.snapshot && (
                 <span
                   role="status"
                   className="rounded-lg bg-background/80 px-2 py-1 text-xs"
@@ -118,16 +120,18 @@ export function SceneReviewControls({
                 </span>
               )}
               <SceneComparison
-                before={!review.after}
-                disabled={!review.snapshot}
-                onChange={(side) => setSceneReviewSide(review.intent, side)}
+                before={!editorReview.after}
+                disabled={!editorReview.snapshot}
+                onChange={(side) =>
+                  setSceneReviewSide(editorReview.intent, side)
+                }
               />
-              {!review.intent.versionId && (
+              {!editorReview.intent.versionId && (
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onClick={() => endSceneReview(review.intent)}
+                  onClick={() => endSceneReview(editorReview.intent)}
                 >
                   Close review
                 </Button>
@@ -143,7 +147,7 @@ export function SceneReviewControls({
                   playing ||
                   cameraMode !== "orbit" ||
                   activeTool !== null ||
-                  preview?.status.get(selection.id)?.state !== "included"
+                  pendingStatus?.state !== "included"
                 }
                 onChange={(side) => setPendingScenePreviewSide(selection, side)}
               />
@@ -151,76 +155,80 @@ export function SceneReviewControls({
           )}
         </div>
       )}
-      {(showNotice || handoff?.assetRecovery || recovery.length > 0) && (
-        <div
-          className="absolute top-3 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border bg-background/90 p-2 text-xs shadow-sm"
-          style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
-        >
-          {showNotice && (
-            <span role={notice.kind === "uncertain" ? "alert" : "status"}>
-              {notice.text}
-            </span>
-          )}
-          {handoff?.assetRecovery === "refreshing" && (
-            <span role="status">Refreshing saved scene assets…</span>
-          )}
-          {handoff?.assetRecovery === "retry" && (
-            <>
-              <span role="alert">
-                Saved scene assets could not load. The preview is still visible.
+      {canEdit &&
+        (showNotice || handoff?.assetRecovery || recovery.length > 0) && (
+          <div
+            className="absolute top-3 left-1/2 flex w-max max-w-[90%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-lg border bg-background/90 p-2 text-xs shadow-sm"
+            style={{ zIndex: FLOATING_PANEL_Z_INDEX + 1 }}
+          >
+            {showNotice && (
+              <span role={notice.kind === "uncertain" ? "alert" : "status"}>
+                {notice.text}
               </span>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void retrySceneApplyAssets(handoff)}
-              >
-                Retry assets
-              </Button>
-            </>
-          )}
-          {showNotice &&
-            (notice.kind === "uncertain" ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void retrySceneReviewRefresh(projectId)}
-              >
-                Retry refresh
-              </Button>
-            ) : (
-              notice.kind !== "pending" && (
+            )}
+            {handoff?.assetRecovery === "refreshing" && (
+              <span role="status">Refreshing saved scene assets…</span>
+            )}
+            {handoff?.assetRecovery === "retry" && (
+              <>
+                <span role="alert">
+                  Saved scene assets could not load. The preview is still
+                  visible.
+                </span>
                 <Button
                   type="button"
                   size="sm"
-                  variant="ghost"
-                  onClick={dismissSceneReviewNotice}
+                  onClick={() => void retrySceneApplyAssets(handoff)}
                 >
-                  Dismiss
+                  Retry assets
                 </Button>
-              )
-            ))}
-          {recovery.map((target) => (
-            <div
-              className="flex w-full items-center gap-2"
-              key={JSON.stringify([target.pinId, target.versionId])}
-            >
-              <span role={target.acknowledged ? "status" : "alert"}>
-                {target.acknowledged
-                  ? "Proposal applied. Could not refresh the saved scene."
-                  : "Apply could not be verified. Refresh its status without applying again."}
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                disabled={target.refreshing}
-                onClick={() => void retrySceneReviewRefresh(projectId, target)}
+              </>
+            )}
+            {showNotice &&
+              (notice.kind === "uncertain" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void retrySceneReviewRefresh(projectId)}
+                >
+                  Retry refresh
+                </Button>
+              ) : (
+                notice.kind !== "pending" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={dismissSceneReviewNotice}
+                  >
+                    Dismiss
+                  </Button>
+                )
+              ))}
+            {recovery.map((target) => (
+              <div
+                className="flex w-full items-center gap-2"
+                key={JSON.stringify([target.pinId, target.versionId])}
               >
-                Retry refresh
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
+                <span role={target.acknowledged ? "status" : "alert"}>
+                  {target.acknowledged
+                    ? "Proposal applied. Could not refresh the saved scene."
+                    : "Apply could not be verified. Refresh its status without applying again."}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={target.refreshing}
+                  onClick={() =>
+                    void retrySceneReviewRefresh(projectId, target)
+                  }
+                >
+                  Retry refresh
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
     </>
   );
 }

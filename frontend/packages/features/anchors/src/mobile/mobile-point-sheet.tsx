@@ -26,6 +26,7 @@ import { MessageComposer } from "@camera-path/ui-kit/message-composer";
 import { Ellipsis, Trash2, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { CommentHistory } from "../comments/comment-history";
 import { CommentThreadTimeline } from "../comments/comment-thread-timeline";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
@@ -80,24 +81,34 @@ export function MobilePointSheet({
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const missing =
-    history.error instanceof ApiError && history.error.status === 404;
-  const thread =
-    canEdit && !missing && history.data?.status === 200
+    history.error instanceof ApiError &&
+    history.error.status === 404 &&
+    !history.legacyPublicFallback;
+  const editorThread =
+    canEdit &&
+    history.publicProjectId === undefined &&
+    !missing &&
+    history.data?.status === 200
       ? history.data.data
       : undefined;
+  const publicThread =
+    history.publicProjectId !== undefined &&
+    !history.isError &&
+    history.data?.status === 200
+      ? history.data.data
+      : undefined;
+  const thread = editorThread ?? publicThread;
   const publicPin =
     pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === pinId)
       : undefined;
-  const pin = missing ? undefined : (thread?.pin ?? publicPin);
+  const pin =
+    missing || (!canEdit && history.isError && !history.legacyPublicFallback)
+      ? undefined
+      : (thread?.pin ?? publicPin);
   const hasProposal = useHasPendingSceneProposal(pinId);
   const canCompare =
-    canEdit &&
-    canReview &&
-    !!pin &&
-    hasProposal &&
-    !drawing &&
-    editDraft === null;
+    canReview && !!pin && hasProposal && !drawing && editDraft === null;
   const comparisonDisabled =
     busy ||
     annotation.capturing ||
@@ -289,15 +300,21 @@ export function MobilePointSheet({
               hidden={drawing || editDraft !== null}
               className="flex min-h-0 max-h-[min(40dvh,17rem)] flex-col overflow-y-auto overscroll-contain"
             >
-              {thread &&
+              {editorThread &&
               selection.kind === "comment" &&
-              thread.messages.length ? (
+              editorThread.messages.length ? (
                 <CommentThreadTimeline
-                  thread={thread}
+                  thread={editorThread}
                   selection={selection}
                   layout="mobile"
                   disabled={comparisonDisabled || drawing || editDraft !== null}
                   editFirstNote={editFirstNote}
+                />
+              ) : publicThread?.messages.length ? (
+                <CommentHistory
+                  thread={publicThread}
+                  publicProjectId={history.publicProjectId}
+                  compact
                 />
               ) : pin ? (
                 <div className="p-3">
@@ -310,7 +327,9 @@ export function MobilePointSheet({
                   )}
                 </div>
               ) : null}
-              {canEdit && !thread ? (
+              {!thread &&
+              !history.legacyPublicFallback &&
+              (history.isError || history.isPending) ? (
                 <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                   <p role="status">
                     {missing
@@ -340,14 +359,15 @@ export function MobilePointSheet({
               )}
             </div>
           )}
-          {canEdit &&
-            canReview &&
+          {canReview &&
             selection.kind === "comment" &&
+            pin &&
             !drawing &&
             editDraft === null && (
               <CommentSceneReviewButton
                 selection={selection}
-                disabled={comparisonDisabled || !!review}
+                canApply={canEdit}
+                disabled={comparisonDisabled || (canEdit && !!review)}
               />
             )}
           {canEdit && (

@@ -1,11 +1,9 @@
-import type {
-  LibraryAsset,
-  PendingCommentSceneDiffs,
-} from "@camera-path/types/api";
+import type { PendingCommentSceneDiffs } from "@camera-path/types/api";
+import type { ScenePreviewAsset } from "./scene-preview-types";
 
 export function pendingSceneAssetIdentity(
   discovery: PendingCommentSceneDiffs,
-  assets: ReadonlyMap<string, LibraryAsset>,
+  assets: ReadonlyMap<string, ScenePreviewAsset>,
 ) {
   return JSON.stringify(
     discovery.proposals.flatMap(({ operations }) =>

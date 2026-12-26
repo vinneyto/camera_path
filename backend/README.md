@@ -148,6 +148,12 @@ or retrying with another actor's ID conflicts; retrying after message/pin deleti
 returns `404` and cannot restore history.
 Pin deletion and project reset remove messages; project deletion also removes submission receipts.
 
+For a signed-out view of a publicly readable project, `GET /{pin_id}/public-thread`
+returns saved messages in posting order without editor identities or replay metadata. The
+returned screenshot and original-file paths are scoped to that project's exact active pin
+and message. They stop working when the live association or project access is lost. No
+anonymous access is added to the private Library originals, editors' thread routes, or writes.
+
 Both creation routes accept an optional `scene_object_id`. It identifies the placed instance in
 this project, not its Library asset. An unknown or out-of-project ID conflicts. Omission and `null`
 are equivalent, including for retries created before 0048. Ordinary instance deletion clears the
@@ -174,6 +180,12 @@ a write; refetch the current canonical scene instead of treating the receipt ETa
 Apply cannot be undone through this API and no longer retains the draft operations. It hides
 only the ordinary scene-list marker; the exact authorized thread, workflow, and attachments
 remain available. Neither messages nor workflow updates run Apply.
+
+`GET /api/v1/projects/{project_id}/public-comment-scene-diffs` exposes read-only
+discovery for a publicly readable project. It includes active drafts and only the
+ready, typed files they reference. Follow the returned same-origin preview URLs;
+each request checks the current project, pin, proposal revision and file. No
+detached storage URL is issued, and the preview GETs never edit the saved scene.
 
 #### Private desktop annotation (version 1)
 

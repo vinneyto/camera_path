@@ -352,6 +352,7 @@ function setup({
   capturedMarkerX = undefined as number | undefined,
   alwaysReframe = false,
   captureMetadata = false,
+  publicReads = false,
 } = {}) {
   let poseX = 2;
   let revision = 4;
@@ -436,6 +437,24 @@ function setup({
         }
         if (input === root) return json({ id: projectId, revision });
         if (input === `${root}/scene-objects`) return json([]);
+        const publicPinId = input.match(
+          /\/comment-pins\/([^/]+)\/public-thread$/,
+        )?.[1];
+        if (publicPinId) {
+          expect(options.credentials).toBe("omit");
+          if (!publicReads) return json({ detail: "Not Found" }, 404);
+          const current = threads.get(publicPinId);
+          if (!current) return json({ detail: "Comment pin not found" }, 404);
+          return json({
+            pin: current.pin,
+            messages: current.messages.map(({ id, text, is_solution }) => ({
+              id,
+              text,
+              is_solution,
+              attachments: [],
+            })),
+          });
+        }
         const pinId = input.match(/\/comment-pins\/([^/]+)\/thread$/)?.[1];
         if (pinId && threads.has(pinId)) {
           const held = heldThreadSnapshots.get(pinId);
@@ -3311,16 +3330,34 @@ it.each(["network", "stale"] as const)(
   },
 );
 
-it("never fetches a transcript when opening a pin as a viewer", async () => {
+it("fetches only the public transcript when opening a pin as a viewer", async () => {
   identity.canEdit = false;
-  const test = setup();
+  const test = setup({ publicReads: true });
   test.sceneControl.focus();
   test.open(pinA.id);
-  await screen.findByText("Note A");
-  expect(test.reads).toEqual([pinsUrl]);
+  await screen.findByText("Editor reply A");
+  expect([...test.reads].sort()).toEqual([
+    pinsUrl,
+    `${pinsUrl}/${pinA.id}/public-thread`,
+  ]);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "Screenshot" })).toBeNull();
   expect(document.activeElement).toBe(test.sceneControl);
+});
+
+it("retains the first-note fallback against a backend without public thread reads", async () => {
+  identity.canEdit = false;
+  const test = setup();
+  test.open(pinA.id);
+  await waitFor(() =>
+    expect(test.reads).toContain(`${pinsUrl}/${pinA.id}/public-thread`),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("Loading comment thread…")).toBeNull(),
+  );
+  expect(screen.getByText("Note A")).toBeTruthy();
+  expect(screen.queryByText("Editor reply A")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 it.each(["draft", "thread"] as const)(

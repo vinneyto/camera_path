@@ -7,6 +7,7 @@ import type {
 import type { Vec3 } from "@camera-path/types/project";
 import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
+import type { ReadPublicSceneAsset } from "../surface/model/scene-surface-types";
 import type { ScenePanorama } from "./read-scene-panorama";
 export interface SceneServices {
   backend: GaussianRenderingBackend;
@@ -22,6 +23,8 @@ export interface SceneServices {
     assetRetry?: object;
   };
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
+  publicAssetAuthorization?: (url: string) => AbortSignal | undefined;
+  readPublicAsset?: ReadPublicSceneAsset;
   meshBoundsBeforeFrame?: boolean;
   reportPresentationBounds?: (
     presentation: ScenePresentation,
@@ -71,7 +74,10 @@ export function SceneServicesProvider({
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useSceneServices() {
-  const value = useContext(Context);
+  const value = useOptionalSceneServices();
   if (!value) throw Error("SceneServicesProvider is required");
   return value;
+}
+export function useOptionalSceneServices() {
+  return useContext(Context);
 }

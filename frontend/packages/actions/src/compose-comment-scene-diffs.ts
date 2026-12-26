@@ -1,9 +1,6 @@
-import type {
-  CommentSceneProposal,
-  LibraryAsset,
-  SceneObject,
-} from "@camera-path/types/api";
+import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import type { ScenePreviewAsset } from "./scene-preview-types";
 import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store";
 
 export type CommentSceneComposition = {
@@ -30,7 +27,7 @@ export function composeCommentSceneDiffs(
   projectId: string,
   canonical: readonly SceneObject[],
   proposals: readonly CommentSceneProposal[],
-  assets: ReadonlyMap<string, LibraryAsset>,
+  assets: ReadonlyMap<string, ScenePreviewAsset>,
   {
     beforePinId,
     pinLinks,

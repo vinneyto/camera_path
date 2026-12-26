@@ -21,6 +21,7 @@ vi.mock("@camera-path/scene-runtime/viewport/viewport-provider", () => ({
 }));
 vi.mock("@camera-path/scene-runtime/viewport/scene-services-provider", () => ({
   useSceneServices: () => runtime.services,
+  useOptionalSceneServices: () => runtime.services,
 }));
 
 afterEach(() => {
@@ -112,4 +113,61 @@ it("reports a failed unchanged saved skybox once to each staged successor and re
   view.unmount();
   act(() => failures[1]());
   expect(failReview).toHaveBeenCalledTimes(failureCount + 1);
+});
+
+it("only feeds the acquired blob URL to the texture loader and ignores a retired load", async () => {
+  runtime.scene = new Scene();
+  const first = Promise.withResolvers<Blob>();
+  const png = new Blob(["validated"], { type: "image/png" });
+  const readPublicAsset = vi
+    .fn((_url: string, signal: AbortSignal) => ({
+      signal,
+      promise: Promise.resolve(png),
+      ready() {},
+    }))
+    .mockImplementationOnce((_url, signal) => ({
+      signal,
+      promise: first.promise,
+      ready() {},
+    }));
+  const blobUrl = vi
+    .spyOn(URL, "createObjectURL")
+    .mockReturnValue("blob:validated");
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  const image = new Image();
+  Object.defineProperties(image, {
+    naturalWidth: { value: 1024 },
+    naturalHeight: { value: 512 },
+  });
+  const texture = new Texture(image);
+  const load = vi
+    .spyOn(TextureLoader.prototype, "load")
+    .mockReturnValue(texture);
+  const object = { id: "skybox", download_url: "/scoped.png" };
+  const failReview = vi.fn();
+  runtime.services = {
+    panorama: { owner: "preview-panorama", object },
+    reviewAfter: { objects: [object] },
+    readPublicAsset,
+    failReview,
+  };
+  render(<SceneSkybox />).unmount();
+  expect(readPublicAsset.mock.calls[0][1].aborted).toBe(true);
+  await act(async () => first.resolve(png));
+  expect(load).not.toHaveBeenCalled();
+  const view = render(<SceneSkybox />);
+  await act(async () => {});
+  expect(blobUrl).toHaveBeenCalledExactlyOnceWith(png);
+  expect(load).toHaveBeenCalledExactlyOnceWith(
+    "blob:validated",
+    expect.any(Function),
+    undefined,
+    expect.any(Function),
+  );
+  act(() => load.mock.calls[0][1]?.(texture));
+  expect(runtime.scene.background).toBe(texture);
+  expect(failReview).not.toHaveBeenCalled();
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:validated");
+  view.unmount();
+  expect(runtime.scene.background).toBeNull();
 });

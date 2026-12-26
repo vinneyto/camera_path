@@ -21,10 +21,13 @@ providers, the full feature/slot map and review entrypoints.
 
 ## Pending scene changes from comments
 
-Editors see **After** by default: compatible pending proposals are composed in
-pin-ID order. This changes rendering, not the saved scene. Each proposal is
-included or skipped as a whole; a skipped proposal shows **Conflict** in its
-thread and a red dot on its pin. Guests never fetch pending proposals.
+Editors and signed-out viewers of public projects see **After** by default:
+compatible pending proposals are composed in pin-ID order. This changes rendering,
+not the saved scene. Each proposal is included or skipped as a whole; a skipped
+proposal shows **Conflict** in its thread. Editors also see a red dot on its pin.
+Signed-out viewers get the saved conversation, annotated screenshots, raster
+previews and file downloads, but not the composer or **Apply changes**. Against
+an older API, the signed-out view falls back to the public first note and saved scene.
 
 Open a saved pin to compare just that pin's change. **Before** omits its
 contribution from the compatible set. If another accepted operation depends on
@@ -53,7 +56,9 @@ changes.
 ### Conversation proposal versions
 
 When a comment agent actually uses a scene tool, its activity and outcome appear
-in the thread. A successful publication links to a numbered proposal card.
+in the thread. In the editor, a successful publication links to a numbered
+proposal card. Public threads don't expose version history or review tokens;
+public Before/After uses only the project's scoped pending-draft previews.
 Opening the thread selects its latest version and previews it if compatible,
 without saving it. Selecting a card keeps that version selected as new versions
 arrive or the comment stream reconnects. **Follow latest** restores the default.

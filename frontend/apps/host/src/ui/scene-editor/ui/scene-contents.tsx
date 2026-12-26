@@ -56,7 +56,7 @@ export function SceneContents({
   const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
   const sceneObjects = useSceneModels();
-  const review = useSceneReview();
+  const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
   const { activeTool } = useEditorTool();
@@ -65,19 +65,21 @@ export function SceneContents({
     frameCapture.readPixelRequest,
     () => undefined,
   );
-  const { canEdit, userId } = useAuth();
+  const { canEdit, userId, loading } = useAuth();
+  const review = canEdit ? ownedReview : null;
   const handoff = canEdit ? ownedHandoff : null;
   const {
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
     setSceneReviewNotice,
+    publicSceneAssetAuthorization,
+    readPendingSceneAsset,
     failPendingSceneAsset,
     failSceneApplyAsset,
     readPendingSceneRenderObjects,
     completeSceneApplyHandoff,
   } = useEditorActions();
   const canShowPending =
-    canEdit &&
     !review &&
     (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
@@ -172,7 +174,7 @@ export function SceneContents({
   );
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
-  useSceneReviewLifetime(canEdit, userId, depthSupported);
+  useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
   useLayoutEffect(() => {
     if (pixelRequest && pending)
       invalidateSceneReviewFrame(pending.presentation);
@@ -274,6 +276,15 @@ export function SceneContents({
               }
             : undefined,
           renderedSurfaceBounds: after ? presentedBounds : bounds,
+          publicAssetAuthorization:
+            normalPreview && after === normalPreview
+              ? (url) => publicSceneAssetAuthorization(normalPreview, url)
+              : undefined,
+          readPublicAsset:
+            normalPreview && after === normalPreview
+              ? (url, signal) =>
+                  readPendingSceneAsset(normalPreview, url, signal)
+              : undefined,
           // Include canonical Before; keep Apply and capture on their normal receipts.
           meshBoundsBeforeFrame:
             canShowPending && !handoff && (!!normalPreview || !!pending.before),

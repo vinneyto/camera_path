@@ -13,6 +13,7 @@
     "@camera-path/slots": "*",
     "@camera-path/render-pipeline": "*",
     "@camera-path/store": "*",
-    "@camera-path/actions": "*"
+    "@camera-path/actions": "*",
+    "@camera-path/ui-kit": "*"
   }
 }

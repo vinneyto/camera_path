@@ -2,6 +2,7 @@
 import type {
   CommentThread,
   CommentThreadMessage,
+  PublicCommentThread,
 } from "@camera-path/types/api";
 import {
   cleanup,
@@ -116,6 +117,34 @@ it("distinguishes actual tool outcomes from agent dialogue and links only the co
   ).toEqual(["started", "failed", "succeeded"]);
   expect(screen.getByText("v1:published")).toBeTruthy();
   expect(screen.queryByText("Waiting for an agent.")).toBeNull();
+  const publicThread: PublicCommentThread = {
+    pin: thread.pin,
+    messages: thread.messages.map(
+      ({ id, text, is_solution, created_at, edited_at, author_kind }) => ({
+        id,
+        text,
+        is_solution,
+        created_at,
+        edited_at,
+        author_kind: author_kind ?? null,
+        attachments: [],
+        file_attachments: [],
+        linked_project: null,
+      }),
+    ),
+  };
+  const renderPublicProposal = vi.fn();
+  rerender(
+    <CommentHistory
+      thread={publicThread}
+      publicProjectId="project"
+      renderProposal={renderPublicProposal}
+    />,
+  );
+  expect(screen.getByText("Published proposal")).toBeTruthy();
+  expect(document.querySelector("[data-tool-state]")).toBeNull();
+  expect(screen.queryByText("v1:published")).toBeNull();
+  expect(renderPublicProposal).not.toHaveBeenCalled();
 });
 
 it("keeps originals beside the screenshot, with only authorized raster thumbnails", () => {
@@ -179,6 +208,11 @@ it("keeps originals beside the screenshot, with only authorized raster thumbnail
     screen.queryByRole("link", { name: "Download foreign.png" }),
   ).toBeNull();
   fireEvent.click(preview);
+  const dialog = screen.getByRole("dialog", { name: "asset.png preview" });
+  expect(
+    within(dialog).getByRole("img", { hidden: true }).getAttribute("src"),
+  ).toBe(image);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Close image" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.queryByRole("region", { name: "Comment caption" })).toBeNull();
   fireEvent.error(preview);

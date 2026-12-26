@@ -72,6 +72,24 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each(["Use WebGPU renderer (off: WebGL)", "Show grid"])(
+  "gives %s the same checkbox treatment as desktop comment reframing",
+  (name) => {
+    render(
+      <UserSettingsProvider>
+        <RendererSettings />
+        <DesktopCommentReframeSettings />
+        <GridSettings />
+      </UserSettingsProvider>,
+    );
+    const reference = screen.getByRole("checkbox", {
+      name: "Always reframe when opening a comment on desktop",
+    });
+    const checkbox = screen.getByRole("checkbox", { name });
+    expect(checkbox.className).toBe(reference.className);
+  },
+);
+
 function ReadSettings() {
   const settings = useUserSettings();
   return (

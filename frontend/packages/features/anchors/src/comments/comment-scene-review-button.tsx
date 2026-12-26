@@ -18,9 +18,11 @@ type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
 export function CommentSceneReviewButton({
   selection,
   disabled,
+  canApply,
 }: {
   selection: Selection;
   disabled: boolean;
+  canApply: boolean;
 }) {
   const actions = useEditorActions();
   const preview = usePendingScenePreview();
@@ -46,6 +48,7 @@ export function CommentSceneReviewButton({
   const included = status?.state === "included";
   const conflict = status && status.state !== "included" ? status.reason : null;
   const rejection =
+    canApply &&
     notice?.kind === "rejected" &&
     !notice.versionId &&
     notice.pinId === selection.id &&
@@ -55,12 +58,14 @@ export function CommentSceneReviewButton({
       ? notice
       : null;
   const outcome =
+    canApply &&
     notice?.kind === "not-applied" &&
     !notice.versionId &&
     notice.pinId === selection.id
       ? notice
       : null;
   const ready =
+    canApply &&
     included &&
     (!preview?.before || preview.before === selection) &&
     !blocked &&
@@ -75,7 +80,8 @@ export function CommentSceneReviewButton({
       setChecking(false);
     });
   }
-  if (!status && !rejection && !outcome) return null;
+  if ((!canApply && !conflict) || (!status && !rejection && !outcome))
+    return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
       {conflict && !rejection?.conflict && (
@@ -105,7 +111,7 @@ export function CommentSceneReviewButton({
           </Button>
         </div>
       )}
-      {status && (
+      {canApply && status && (
         <Button
           type="button"
           size="sm"
