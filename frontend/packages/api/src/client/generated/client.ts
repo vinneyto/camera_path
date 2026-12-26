@@ -131,6 +131,7 @@ import type {
   ReplaceCommentSceneDiff,
   SceneObject,
   SceneObjectCreate,
+  SceneObjectGroupCreate,
   SceneObjectUpdate,
   ScenePoint,
   ScenePointCreate,
@@ -14694,7 +14695,7 @@ export type replaceCommentSceneDiffResponse404 = {
 }
 
 export type replaceCommentSceneDiffResponse409 = {
-  data: ErrorResponse
+  data: void
   status: 409
 }
 
@@ -14708,10 +14709,15 @@ export type replaceCommentSceneDiffResponse422 = {
   status: 422
 }
 
+export type replaceCommentSceneDiffResponse503 = {
+  data: void
+  status: 503
+}
+
 export type replaceCommentSceneDiffResponseSuccess = (replaceCommentSceneDiffResponse200) & {
   headers: Headers;
 };
-export type replaceCommentSceneDiffResponseError = (replaceCommentSceneDiffResponse401 | replaceCommentSceneDiffResponse404 | replaceCommentSceneDiffResponse409 | replaceCommentSceneDiffResponse413 | replaceCommentSceneDiffResponse422) & {
+export type replaceCommentSceneDiffResponseError = (replaceCommentSceneDiffResponse401 | replaceCommentSceneDiffResponse404 | replaceCommentSceneDiffResponse409 | replaceCommentSceneDiffResponse413 | replaceCommentSceneDiffResponse422 | replaceCommentSceneDiffResponse503) & {
   headers: Headers;
 };
 
@@ -14727,7 +14733,7 @@ export const getReplaceCommentSceneDiffUrl = (projectId: string,
 }
 
 /**
- * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Commands are type-checked here; their scene and Library references are checked at Apply. An applied draft cannot be replaced.
+ * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.
  * @summary Replace a comment thread's scene diff
  */
 export const replaceCommentSceneDiff = async (projectId: string,
@@ -15124,7 +15130,7 @@ export const getListPendingCommentSceneDiffsUrl = (projectId: string,) => {
 }
 
 /**
- * Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.
+ * Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.
  * @summary List pending comment scene proposals as an editor
  */
 export const listPendingCommentSceneDiffs = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPendingCommentSceneDiffsResponse> => {
@@ -17786,6 +17792,135 @@ export const useCreateSceneObject = <TError = void | ErrorResponse,
       return useMutation(getCreateSceneObjectMutationOptions(options), queryClient);
     }
 
+export type groupSceneObjectsResponse201 = {
+  data: SceneObject
+  status: 201
+}
+
+export type groupSceneObjectsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type groupSceneObjectsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type groupSceneObjectsResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type groupSceneObjectsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type groupSceneObjectsResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type groupSceneObjectsResponseSuccess = (groupSceneObjectsResponse201) & {
+  headers: Headers;
+};
+export type groupSceneObjectsResponseError = (groupSceneObjectsResponse401 | groupSceneObjectsResponse404 | groupSceneObjectsResponse409 | groupSceneObjectsResponse422 | groupSceneObjectsResponse428) & {
+  headers: Headers;
+};
+
+export type groupSceneObjectsResponse = (groupSceneObjectsResponseSuccess | groupSceneObjectsResponseError)
+
+export const getGroupSceneObjectsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-objects/group`
+}
+
+/**
+ * Create a transform-only container for two or more saved spatial objects. Move only top-level selections, preserving world affine transforms and effective visibility. Use the nearest common containing ancestor or root. Refetch the list for moved members.
+ * @summary Group saved scene objects
+ */
+export const groupSceneObjects = async (projectId: string,
+    sceneObjectGroupCreate: SceneObjectGroupCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<groupSceneObjectsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<groupSceneObjectsResponse>(getGroupSceneObjectsUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(sceneObjectGroupCreate)
+  }
+);}
+
+
+
+
+
+export const getGroupSceneObjectsMutationKey = () => ['groupSceneObjects'] as const;
+
+export const getGroupSceneObjectsMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof groupSceneObjects>>, TError,GroupSceneObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof groupSceneObjects>>, TError,GroupSceneObjectsMutationVariables, TContext> => {
+
+const mutationKey = getGroupSceneObjectsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof groupSceneObjects>>, GroupSceneObjectsMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  groupSceneObjects(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type GroupSceneObjectsMutationResult = NonNullable<Awaited<ReturnType<typeof groupSceneObjects>>>
+    export type GroupSceneObjectsMutationBody = SceneObjectGroupCreate
+    export type GroupSceneObjectsMutationError = void | ErrorResponse
+    export type GroupSceneObjectsMutationVariables = {projectId: string;data: SceneObjectGroupCreate}
+
+    /**
+ * @summary Group saved scene objects
+ */
+export const useGroupSceneObjects = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof groupSceneObjects>>, TError,GroupSceneObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof groupSceneObjects>>,
+        TError,
+        GroupSceneObjectsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getGroupSceneObjectsMutationOptions(options), queryClient);
+    }
+
 export type deleteSceneObjectResponse204 = {
   data: void
   status: 204
@@ -17956,7 +18091,7 @@ export const getUpdateSceneObjectUrl = (projectId: string,
 }
 
 /**
- * Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox.
+ * Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox. Changing parent alone retains the local transform. Matrix-backed objects require local_matrix instead of legacy TRS edits.
  * @summary Update a scene object
  */
 export const updateSceneObject = async (projectId: string,
@@ -18036,6 +18171,127 @@ export const useUpdateSceneObject = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getUpdateSceneObjectMutationOptions(options), queryClient);
+    }
+
+export type ungroupSceneObjectsResponse204 = {
+  data: void
+  status: 204
+}
+
+export type ungroupSceneObjectsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type ungroupSceneObjectsResponse403 = {
+  data: void
+  status: 403
+}
+
+export type ungroupSceneObjectsResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type ungroupSceneObjectsResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type ungroupSceneObjectsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type ungroupSceneObjectsResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type ungroupSceneObjectsResponseSuccess = (ungroupSceneObjectsResponse204) & {
+  headers: Headers;
+};
+export type ungroupSceneObjectsResponseError = (ungroupSceneObjectsResponse401 | ungroupSceneObjectsResponse403 | ungroupSceneObjectsResponse404 | ungroupSceneObjectsResponse409 | ungroupSceneObjectsResponse422 | ungroupSceneObjectsResponse428) & {
+  headers: Headers;
+};
+
+export type ungroupSceneObjectsResponse = (ungroupSceneObjectsResponseSuccess | ungroupSceneObjectsResponseError)
+
+export const getUngroupSceneObjectsUrl = (projectId: string,
+    objectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/scene-objects/${objectId}/ungroup`
+}
+
+/**
+ * Remove only the group and promote its direct children to its parent or root. Preserve world affine transforms, effective visibility and subtrees. Refetch the scene list.
+ * @summary Ungroup a scene container
+ */
+export const ungroupSceneObjects = async (projectId: string,
+    objectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<ungroupSceneObjectsResponse> => {
+
+  return orvalFetch<ungroupSceneObjectsResponse>(getUngroupSceneObjectsUrl(projectId,objectId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getUngroupSceneObjectsMutationKey = () => ['ungroupSceneObjects'] as const;
+
+export const getUngroupSceneObjectsMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ungroupSceneObjects>>, TError,UngroupSceneObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof ungroupSceneObjects>>, TError,UngroupSceneObjectsMutationVariables, TContext> => {
+
+const mutationKey = getUngroupSceneObjectsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof ungroupSceneObjects>>, UngroupSceneObjectsMutationVariables> = (props) => {
+          const {projectId,objectId} = props ?? {};
+
+          return  ungroupSceneObjects(projectId,objectId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UngroupSceneObjectsMutationResult = NonNullable<Awaited<ReturnType<typeof ungroupSceneObjects>>>
+
+    export type UngroupSceneObjectsMutationError = void | ErrorResponse
+    export type UngroupSceneObjectsMutationVariables = {projectId: string;objectId: string}
+
+    /**
+ * @summary Ungroup a scene container
+ */
+export const useUngroupSceneObjects = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ungroupSceneObjects>>, TError,UngroupSceneObjectsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof ungroupSceneObjects>>,
+        TError,
+        UngroupSceneObjectsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUngroupSceneObjectsMutationOptions(options), queryClient);
     }
 
 export type listScenePointsResponse200 = {

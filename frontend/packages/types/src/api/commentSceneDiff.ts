@@ -9,14 +9,20 @@ import type { CommentSceneDiffReceipt } from './commentSceneDiffReceipt';
 import type { CommentSceneDiffState } from './commentSceneDiffState';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
+import type { SceneDiffDecomposeGlb } from './sceneDiffDecomposeGlb';
 import type { SceneDiffDeleteLight } from './sceneDiffDeleteLight';
 import type { SceneDiffDeleteModel } from './sceneDiffDeleteModel';
+import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
+import type { SceneDiffProjection } from './sceneDiffProjection';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
+import type { SceneDiffUngroupObjects } from './sceneDiffUngroupObjects';
 import type { SceneDiffUpdateLight } from './sceneDiffUpdateLight';
 import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 
 export interface CommentSceneDiff {
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb)[];
+  /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
+  projection?: SceneDiffProjection | null;
   receipt: CommentSceneDiffReceipt | null;
   /**
      * @minimum 0
