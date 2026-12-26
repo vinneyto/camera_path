@@ -110,10 +110,11 @@ class Cursor:
 
 @dataclass
 class PlacementInspection:
-    incarnation: str | None
     # Hash only returned values, never a dense model snapshot. Structure hashes
     # are backend-only and tied to the detailed fields actually returned.
-    fields: dict[str, str] = field(default_factory=dict)
+    # Keep the incarnation per field: rereading a replacement's base row must
+    # not discard or renew separately projected evidence from the old lifetime.
+    fields: dict[str, tuple[str | None, str]]
     update_scopes: dict[str, str] = field(default_factory=dict)
     deletion_scope: str | None = None
 
@@ -149,7 +150,7 @@ class SceneInspection:
             self.cursors[page.result["next_cursor"]] = page.cursor
         for object_id, new in page.placements.items():
             old = self.placements.get(object_id)
-            if old is None or old.incarnation != new.incarnation:
+            if old is None:
                 self.placements[object_id] = new
             else:
                 old.fields.update(new.fields)
@@ -175,17 +176,23 @@ class SceneInspection:
         return targets
 
     def require_current(self, graph: PlacementGraph, operations, *, deletion_types: tuple) -> None:
+        # Publication loads only the targets and their ancestor/subtree closure
+        # under the writer lock. Check any evidence already projected from that
+        # closure, even if a later target query saw newer dependency state.
+        for object_id in self.placements.keys() & graph.placements.keys():
+            row = graph.placements[object_id]
+            incarnation = graph.incarnations[object_id]
+            for name, (seen_incarnation, value) in self.placements[object_id].fields.items():
+                if seen_incarnation != incarnation:
+                    raise TurnStale("A queried placement is no longer the same saved placement")
+                if fingerprint(_project_field(row, name)) != value:
+                    raise TurnStale("A queried placement field changed after it was inspected")
+
         for operation in operations:
             object_id = operation.object_id
             old = self.placements[object_id]
-            row = graph.placements.get(object_id)
-            if row is None or old.incarnation != graph.incarnations[object_id]:
+            if object_id not in graph.placements:
                 raise TurnStale("A queried placement is no longer the same saved placement")
-            if any(
-                fingerprint(_project_field(row, name)) != value
-                for name, value in old.fields.items()
-            ):
-                raise TurnStale("A queried placement field changed after it was inspected")
             if isinstance(operation, deletion_types):
                 current = graph.placement_dependencies({object_id})
                 if current is None or current[0] != old.deletion_scope:
@@ -242,14 +249,19 @@ async def select_page(
         criteria.append(
             func.instr(func.cp_hermes_casefold(Placement.name), args.name.casefold()) > 0
         )
-    if args.ids is not None:
-        ids = set(args.ids)
+    requested_ids = set(args.ids or ())
+    if args.parent_id is not None:
+        requested_ids.add(args.parent_id)
+    if requested_ids:
         scoped_ids = set(
-            await session.scalars(select(Placement.id).where(scope, Placement.id.in_(ids)))
+            await session.scalars(
+                select(Placement.id).where(scope, Placement.id.in_(requested_ids))
+            )
         )
-        if ids != scoped_ids:
+        if requested_ids != scoped_ids:
             raise ToolRejected("One or more requested IDs are not in the authorized scene")
-        criteria.append(Placement.id.in_(ids))
+    if args.ids is not None:
+        criteria.append(Placement.id.in_(args.ids))
     fields = sorted(set(args.fields))
     columns = [column for name in fields for column in FIELD_COLUMNS[name]]
     rows = (
@@ -298,8 +310,11 @@ async def select_page(
     for obj, row in zip(objects, rows, strict=False):
         object_id = obj["id"]
         seen = PlacementInspection(
-            row.incarnation,
-            {name: fingerprint(value) for name, value in obj.items() if name != "id"},
+            {
+                name: (row.incarnation, fingerprint(value))
+                for name, value in obj.items()
+                if name != "id"
+            },
         )
         if scopes is not None:
             if (

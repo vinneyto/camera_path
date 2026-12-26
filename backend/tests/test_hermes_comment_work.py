@@ -254,6 +254,41 @@ async def test_selector_rejects_bad_inputs_and_stale_or_cross_turn_cursor(fixtur
             )
 
 
+@pytest.mark.parametrize("parent_scope", ["foreign", "missing"])
+async def test_selector_requires_a_saved_parent_in_the_bound_scene(fixture, parent_scope):
+    client, _, change, work, bound, _, _, root = await proposal_turn(fixture)
+    child = await change(
+        "POST", "/scene-objects", {"parent_id": root, "primitive": '{"type":"cube"}'}
+    )
+    assert child.status_code == 201
+    child_id = child.json()["id"]
+    evidence, roots = await inspect(work, bound, {"parent_id": None})
+    assert [row["id"] for row in roots["objects"]] == [root]
+    _, unrestricted = await inspect(work, bound, {}, evidence)
+    assert {row["id"] for row in unrestricted["objects"]} == {root, child_id}
+    _, children = await inspect(work, bound, {"parent_id": root}, evidence)
+    assert [row["id"] for row in children["objects"]] == [child_id]
+    _, empty = await inspect(work, bound, {"parent_id": child_id}, evidence)
+    assert empty == {"objects": [], "has_more": False, "next_cursor": None}
+
+    parent_id = str(uuid4())
+    if parent_scope == "foreign":
+        foreign = await client.post("/api/v1/projects", json={"name": "Foreign"})
+        assert foreign.status_code == 201
+        foreign_url = f"/api/v1/projects/{foreign.json()['id']}"
+        parent = await client.post(
+            foreign_url + "/scene-objects",
+            json={"primitive": '{"type":"cube"}'},
+            headers={"If-Match": (await client.get(foreign_url)).headers["etag"]},
+        )
+        assert parent.status_code == 201
+        parent_id = parent.json()["id"]
+    with pytest.raises(
+        ToolRejected, match="^One or more requested IDs are not in the authorized scene$"
+    ):
+        await inspect(work, bound, {"parent_id": parent_id}, evidence)
+
+
 async def test_selector_byte_budget_returns_more_without_authorizing_lookahead(fixture):
     _, _, change, work, bound, _, _, _ = await proposal_turn(fixture)
     ids = set()
@@ -362,6 +397,71 @@ async def test_base_only_read_cannot_refresh_a_stale_transform(fixture):
     await inspect(work, bound, {"ids": [target], "fields": ["position"]}, evidence)
     attempt = await work.begin_tool(bound, "create_proposal")
     assert (await work.publish(bound, attempt, evidence, args))["version_id"] == attempt
+
+
+@pytest.mark.parametrize(
+    "relation", ["ancestor", "descendant", "sibling", "unread-ancestor", "replaced-ancestor"]
+)
+async def test_later_target_query_cannot_refresh_an_earlier_dependency_read(fixture, relation):
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
+    args["operations"][0]["changes"] = {"position": [5, 0, 0]}
+
+    async def place(parent_id=None):
+        created = await change(
+            "POST", "/scene-objects", {"parent_id": parent_id, "primitive": '{"type":"cube"}'}
+        )
+        assert created.status_code == 201
+        return created.json()["id"]
+
+    parent = await place()
+    assert (
+        await change("PATCH", f"/scene-objects/{target}", {"parent_id": parent})
+    ).status_code == 200
+    dependency = parent
+    if relation == "descendant":
+        dependency = await place(target)
+    elif relation == "sibling":
+        dependency = await place(parent)
+    detail = {"ids": [dependency], "fields": ["position"]}
+    evidence = work.scene_inspection(bound)
+    if relation != "unread-ancestor":
+        _, before = await inspect(work, bound, detail, evidence)
+        assert before["objects"][0]["position"] == [0, 0, 0]
+    if relation == "replaced-ancestor":
+        # Isolate a saved lifetime change with identical ID, fields and links.
+        async with work.sessions.begin() as session:
+            row = await session.get(SceneObjectRecord, dependency)
+            row.incarnation = uuid4().hex
+    else:
+        edited = await change("PATCH", f"/scene-objects/{dependency}", {"position": [3, 0, 0]})
+        assert edited.status_code == 200 and edited.json()["position"] == [3, 0, 0]
+    _, child = await inspect(work, bound, {"ids": [target], "fields": ["position"]}, evidence)
+    assert child["objects"][0]["parent_id"] == parent
+    assert child["objects"][0]["position"] == [0, 0, 0]
+    scene_path = base + "/scene-objects"
+    versions_path = base + path + "/scene-proposals"
+    baseline = await client.get(scene_path)
+
+    if relation not in {"sibling", "unread-ancestor"}:
+        for reread in (None, {"ids": [dependency]}, {"ids": [dependency], "fields": ["visible"]}):
+            if reread is not None:
+                await inspect(work, bound, reread, evidence)
+            attempt = await work.begin_tool(bound, "create_proposal")
+            with pytest.raises(TurnStale, match="queried placement"):
+                await work.publish(bound, attempt, evidence, args)
+            await work.finish_tool(bound, attempt, success=False)
+            assert (await client.get(versions_path)).json()["versions"] == []
+        _, refreshed = await inspect(work, bound, detail, evidence)
+        assert refreshed["objects"][0]["position"] == (
+            [0, 0, 0] if relation == "replaced-ancestor" else [3, 0, 0]
+        )
+
+    attempt = await work.begin_tool(bound, "create_proposal")
+    assert (await work.publish(bound, attempt, evidence, args))["version_id"] == attempt
+    version = (await client.get(versions_path + f"/{attempt}")).json()["version"]
+    assert version["state"] == "pending" and version["operations"] == args["operations"]
+    after = await client.get(scene_path)
+    assert (after.content, after.headers["etag"]) == (baseline.content, baseline.headers["etag"])
 
 
 @pytest.mark.parametrize("relation", ["ancestor", "new-descendant"])
