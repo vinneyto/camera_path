@@ -9,11 +9,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { createEditorSettingsAuth } from "./create-editor-settings-auth";
 import { editorSessionQueryKey as SESSION_KEY } from "./editor-session-query-key";
 
 interface AuthContextValue {
@@ -25,6 +25,10 @@ interface AuthContextValue {
   error: Error | null;
   pending: boolean;
   challenge: ChallengeResponse | null;
+  editorSettingsAuth: Pick<
+    ReturnType<typeof createEditorSettingsAuth>,
+    "read" | "subscribe"
+  >;
   login: (username: string, password: string) => Promise<boolean>;
   verify: (code: string) => Promise<void>;
   resend: () => Promise<void>;
@@ -37,12 +41,18 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const [editorSettingsAuth] = useState(() =>
+    createEditorSettingsAuth(queryClient),
+  );
   const [challenge, setChallenge] = useState<ChallengeResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const session = useQuery({
     queryKey: SESSION_KEY,
+    // Evaluate the fence when TanStack schedules a read, not at React render.
+    enabled: editorSettingsAuth.canReadSession,
     queryFn: async ({ signal }) => {
+      editorSettingsAuth.startAttempt(signal);
       try {
         const response = await getEditorSession({ signal });
         return response.data;
@@ -52,8 +62,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     },
     retry: false,
+    // Let an offline check fail locally instead of leaving startup edits queued
+    // behind a paused fetch. Reconnection can still confirm a session later.
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchOnWindowFocus: true,
-    refetchInterval: 60_000,
+    refetchInterval: () =>
+      editorSettingsAuth.canReadSession() ? 60_000 : false,
   });
 
   const editor = session.isError ? null : (session.data?.username ?? null);
@@ -78,20 +93,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [editor, userId, queryClient]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const unsubscribe = editorSettingsAuth.observe();
     const expire = () => {
-      void queryClient.cancelQueries({ queryKey: SESSION_KEY });
-      queryClient.setQueryData(SESSION_KEY, null);
+      const transition = editorSettingsAuth.beginTransition();
+      transition.confirmGuest();
+      transition.finish();
     };
     window.addEventListener("camera-path-auth-expired", expire);
-    return () => window.removeEventListener("camera-path-auth-expired", expire);
-  }, [queryClient]);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("camera-path-auth-expired", expire);
+    };
+  }, [editorSettingsAuth, queryClient]);
 
   async function login(username: string, password: string) {
+    const transition = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
+      await transition.cancelled;
       const response = await orvalFetch<{
         data: ChallengeResponse | { expires_in: number };
       }>("/api/v1/auth/login", {
@@ -100,37 +121,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       if ("challenge_id" in response.data) {
         setChallenge(response.data);
-        queryClient.setQueryData(SESSION_KEY, null);
+        transition.confirmGuest();
         return false;
       }
       setChallenge(null);
-      await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
+      await transition.refresh();
       return true;
     } catch (error) {
       setError(error instanceof Error ? error : new Error("Sign in failed"));
       throw error;
     } finally {
+      transition.finish();
       setPending(false);
     }
   }
 
   async function verify(code: string) {
     if (!challenge || pending) return;
+    const transition = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
     try {
+      await transition.cancelled;
       await orvalFetch("/api/v1/auth/verify", {
         method: "POST",
         body: JSON.stringify({ challenge_id: challenge.challenge_id, code }),
       });
       setChallenge(null);
-      await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
+      await transition.refresh();
     } catch (error) {
       setError(
         error instanceof Error ? error : new Error("Verification failed"),
       );
       throw error;
     } finally {
+      transition.finish();
       setPending(false);
     }
   }
@@ -162,32 +187,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function changePassword(data: ChangePasswordRequest) {
+    const transition = editorSettingsAuth.beginTransition();
     setPending(true);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
-      await orvalFetch("/api/v1/auth/change-password", {
-        method: "POST",
-        body: JSON.stringify(data),
-      });
+      try {
+        await transition.cancelled;
+        await orvalFetch("/api/v1/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      } finally {
+        setPending(false);
+      }
+      await transition.refresh();
     } finally {
-      setPending(false);
+      transition.finish();
     }
-    await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
   }
 
   async function logout() {
+    const transition = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
+      await transition.cancelled;
       await orvalFetch("/api/v1/auth/logout", { method: "POST" });
-      queryClient.setQueryData(SESSION_KEY, null);
+      transition.confirmGuest();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401)
-        queryClient.setQueryData(SESSION_KEY, null);
+        transition.confirmGuest();
       else
         setError(error instanceof Error ? error : new Error("Sign out failed"));
     } finally {
+      transition.finish();
       setPending(false);
     }
   }
@@ -203,6 +235,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         error: error ?? session.error,
         pending,
         challenge,
+        editorSettingsAuth,
         login,
         verify,
         resend,

@@ -4095,6 +4095,93 @@
           }
         }
       },
+      "EditorSettings": {
+        "properties": {
+          "accent_color": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accent Color"
+          },
+          "gaussian_dpr": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1x",
+                  "system"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gaussian Dpr"
+          },
+          "show_grid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show Grid"
+          },
+          "webgpu_tile_renderer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webgpu Tile Renderer"
+          }
+        },
+        "title": "EditorSettings",
+        "type": "object"
+      },
+      "EditorSettingsUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "accent_color": {
+            "default": "#c57642",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Accent Color",
+            "type": "string"
+          },
+          "gaussian_dpr": {
+            "default": "1x",
+            "enum": [
+              "1x",
+              "system"
+            ],
+            "title": "Gaussian Dpr",
+            "type": "string"
+          },
+          "show_grid": {
+            "default": true,
+            "title": "Show Grid",
+            "type": "boolean"
+          },
+          "webgpu_tile_renderer": {
+            "default": false,
+            "title": "Webgpu Tile Renderer",
+            "type": "boolean"
+          }
+        },
+        "title": "EditorSettingsUpdate",
+        "type": "object"
+      },
       "ErrorResponse": {
         "properties": {
           "code": {
@@ -11534,6 +11621,126 @@
           "Library"
         ],
         "x-camera-path-auth": "self-issued-local-client"
+      }
+    },
+    "/api/v1/profile/editor-settings": {
+      "get": {
+        "description": "Read only saved preferences belonging to the authenticated editor's account.",
+        "operationId": "getEditorSettings",
+        "parameters": [
+          {
+            "description": "Session ID from the initiating editor session; not an auth credential.",
+            "in": "header",
+            "name": "X-Camera-Path-Settings-Session",
+            "required": true,
+            "schema": {
+              "description": "Session ID from the initiating editor session; not an auth credential.",
+              "title": "X-Camera-Path-Settings-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "409": {
+            "description": "The initiating editor session is no longer current."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read personal editor preferences",
+        "tags": [
+          "Profile"
+        ]
+      },
+      "patch": {
+        "description": "Update only the supplied preferences on the authenticated editor's account.",
+        "operationId": "updateEditorSettings",
+        "parameters": [
+          {
+            "description": "Session ID from the initiating editor session; not an auth credential.",
+            "in": "header",
+            "name": "X-Camera-Path-Settings-Session",
+            "required": true,
+            "schema": {
+              "description": "Session ID from the initiating editor session; not an auth credential.",
+              "title": "X-Camera-Path-Settings-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "409": {
+            "description": "The initiating editor session is no longer current."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid profile settings."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save personal editor preferences",
+        "tags": [
+          "Profile"
+        ]
       }
     },
     "/api/v1/profile/settings": {

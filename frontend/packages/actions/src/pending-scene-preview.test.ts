@@ -25,6 +25,42 @@ const proposal = (
   ],
 });
 
+it("keeps proposal presence across preview loss only within the same editor authority", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  const session = (user_id: string) =>
+    client.setQueryData(editorSessionQueryKey, { user_id, username: user_id });
+  session("editor");
+  const disconnect = actions.connectSceneReviewAuthority("p", client);
+  try {
+    const presence = () => [...store.getState().pendingSceneProposalPins];
+    const discovery = {
+      scene_revision: 7,
+      proposals: [proposal("a")],
+      protected_object_ids: [],
+    };
+    const first = actions.getSceneReviewEditor("p")!;
+    actions.recordPendingSceneProposalPins(discovery, first);
+    actions.clearPendingScenePreview();
+    expect(presence()).toEqual(["a"]);
+    session("other");
+    expect(presence()).toEqual([]);
+    actions.recordPendingSceneProposalPins(discovery, first);
+    expect(presence()).toEqual([]);
+    actions.recordPendingSceneProposalPins(
+      discovery,
+      actions.getSceneReviewEditor("p")!,
+    );
+    expect(presence()).toEqual(["a"]);
+    disconnect();
+    expect(presence()).toEqual([]);
+  } finally {
+    disconnect();
+    client.clear();
+  }
+});
+
 it.each([
   "takeover",
   "editor switch",

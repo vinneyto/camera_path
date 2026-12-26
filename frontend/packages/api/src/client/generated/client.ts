@@ -89,6 +89,8 @@ import type {
   DistanceMeasurement,
   DistanceMeasurementCreate,
   DistanceMeasurementUpdate,
+  EditorSettings,
+  EditorSettingsUpdate,
   ErrorResponse,
   FailureRequest,
   GetCommentAnnotationImageParams,
@@ -6392,6 +6394,255 @@ export function useGetCommentFileOriginal<TData = Awaited<ReturnType<typeof getC
 
 
 
+
+export type getEditorSettingsResponse200 = {
+  data: EditorSettings
+  status: 200
+}
+
+export type getEditorSettingsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getEditorSettingsResponse409 = {
+  data: void
+  status: 409
+}
+
+export type getEditorSettingsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getEditorSettingsResponseSuccess = (getEditorSettingsResponse200) & {
+  headers: Headers;
+};
+export type getEditorSettingsResponseError = (getEditorSettingsResponse401 | getEditorSettingsResponse409 | getEditorSettingsResponse422) & {
+  headers: Headers;
+};
+
+export type getEditorSettingsResponse = (getEditorSettingsResponseSuccess | getEditorSettingsResponseError)
+
+export const getGetEditorSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/profile/editor-settings`
+}
+
+/**
+ * Read only saved preferences belonging to the authenticated editor's account.
+ * @summary Read personal editor preferences
+ */
+export const getEditorSettings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getEditorSettingsResponse> => {
+
+  return orvalFetch<getEditorSettingsResponse>(getGetEditorSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetEditorSettingsQueryKey = () => {
+    return [
+    `/api/v1/profile/editor-settings`
+    ] as const;
+    }
+
+
+export const getGetEditorSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getEditorSettings>>, TError = void | HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetEditorSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getEditorSettings>>> = ({ signal }) => getEditorSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetEditorSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getEditorSettings>>>
+export type GetEditorSettingsQueryError = void | HTTPValidationError
+
+
+export function useGetEditorSettings<TData = Awaited<ReturnType<typeof getEditorSettings>>, TError = void | HTTPValidationError>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEditorSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getEditorSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEditorSettings<TData = Awaited<ReturnType<typeof getEditorSettings>>, TError = void | HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getEditorSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getEditorSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetEditorSettings<TData = Awaited<ReturnType<typeof getEditorSettings>>, TError = void | HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read personal editor preferences
+ */
+
+export function useGetEditorSettings<TData = Awaited<ReturnType<typeof getEditorSettings>>, TError = void | HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getEditorSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetEditorSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type updateEditorSettingsResponse200 = {
+  data: EditorSettings
+  status: 200
+}
+
+export type updateEditorSettingsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateEditorSettingsResponse409 = {
+  data: void
+  status: 409
+}
+
+export type updateEditorSettingsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateEditorSettingsResponseSuccess = (updateEditorSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateEditorSettingsResponseError = (updateEditorSettingsResponse401 | updateEditorSettingsResponse409 | updateEditorSettingsResponse422) & {
+  headers: Headers;
+};
+
+export type updateEditorSettingsResponse = (updateEditorSettingsResponseSuccess | updateEditorSettingsResponseError)
+
+export const getUpdateEditorSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/profile/editor-settings`
+}
+
+/**
+ * Update only the supplied preferences on the authenticated editor's account.
+ * @summary Save personal editor preferences
+ */
+export const updateEditorSettings = async (editorSettingsUpdate: EditorSettingsUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateEditorSettingsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateEditorSettingsResponse>(getUpdateEditorSettingsUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(editorSettingsUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateEditorSettingsMutationKey = () => ['updateEditorSettings'] as const;
+
+export const getUpdateEditorSettingsMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEditorSettings>>, TError,UpdateEditorSettingsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateEditorSettings>>, TError,UpdateEditorSettingsMutationVariables, TContext> => {
+
+const mutationKey = getUpdateEditorSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateEditorSettings>>, UpdateEditorSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateEditorSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateEditorSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updateEditorSettings>>>
+    export type UpdateEditorSettingsMutationBody = EditorSettingsUpdate
+    export type UpdateEditorSettingsMutationError = void | ErrorResponse
+    export type UpdateEditorSettingsMutationVariables = {data: EditorSettingsUpdate}
+
+    /**
+ * @summary Save personal editor preferences
+ */
+export const useUpdateEditorSettings = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEditorSettings>>, TError,UpdateEditorSettingsMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateEditorSettings>>,
+        TError,
+        UpdateEditorSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateEditorSettingsMutationOptions(options), queryClient);
+    }
 
 export type getUserSettingsResponse200 = {
   data: UserSettings

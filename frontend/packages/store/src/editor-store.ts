@@ -91,6 +91,8 @@ export type SceneProposalApplyRecovery = Readonly<{
 export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
+  /** Last successful discovery in the current editor session, not preview readiness. */
+  pendingSceneProposalPins: ReadonlySet<string>;
   pendingScenePreview: PendingScenePreview | null;
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
@@ -118,6 +120,7 @@ export function createEditorStore(): EditorStoreApi {
   return createStore<EditorState>(() => ({
     sceneReviewAvailable: false,
     sceneReview: null,
+    pendingSceneProposalPins: new Set<string>(),
     pendingScenePreview: null,
     sceneApplyHandoff: null,
     sceneReviewNotice: null,

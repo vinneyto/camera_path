@@ -22,6 +22,7 @@ export interface SceneServices {
     assetRetry?: object;
   };
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
+  meshBoundsBeforeFrame?: boolean;
   reportPresentationBounds?: (
     presentation: ScenePresentation,
     id: string,

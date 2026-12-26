@@ -406,9 +406,16 @@ Anonymous reads never create or update profile rows. `PATCH` requires an editor 
 only supplied fields; it publishes the confirmed values as the guest fallback. No project ETag
 is required. `CAMERA_PATH_DEV_USER_ID` (default `dev-user`) retains the existing M2 profile key;
 it does not identify the authenticated editor or scope projects/chat/library to an owner.
-Viewer preferences are always saved in browser localStorage and take priority over backend values.
-Guests can edit them locally; editor changes also publish the supplied fields to this backend profile.
-Login, logout and session expiry preserve local preferences.
+The host no longer uses this shared profile for personal preferences. Existing legacy clients can
+still read and publish the shared viewer profile without accessing any personal settings.
+
+The host starts with browser-local preferences. Signed-in editors reconcile against
+`GET /api/v1/profile/editor-settings` and save only changed fields with `PATCH` on the same path.
+Both are editor-session-only and require `X-Camera-Path-Settings-Session` from `/auth/session` to
+reject requests if the browser switched credentials. The backend derives the account from the
+authenticated principal. Unsaved fields are omitted, including for a new profile; the shared viewer
+profile is not copied. The synced fields are renderer, grid, Gaussian DPR, and six-digit hex accent.
+Guest changes, theme, chat visibility, and desktop comment reframing remain browser-local.
 
 ### Editor authentication
 

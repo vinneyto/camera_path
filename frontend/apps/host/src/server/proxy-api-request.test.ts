@@ -1,4 +1,8 @@
 import { POST } from "@/app/api/v1/[...path]/route";
+import {
+  EDITOR_SETTINGS_PATH,
+  EDITOR_SETTINGS_SESSION_HEADER,
+} from "@camera-path/api/identity/editor-settings-session";
 import { proxyApiRequest } from "@host/server/proxy-api-request";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -161,6 +165,32 @@ it("does not clear a replacement cookie when the backend revokes the matched ses
   expect(response.headers.get("Set-Cookie")).toBeNull();
   expect(fetchMock).toHaveBeenCalledTimes(2);
 });
+
+it.each(["GET", "PATCH"])(
+  "binds personal settings %s to the initiating session without clearing a replacement cookie",
+  async (method) => {
+    fetchMock.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+    const request = new NextRequest(`${origin}${EDITOR_SETTINGS_PATH}`, {
+      method,
+      headers: {
+        origin,
+        cookie: "camera-path-session=actual-cookie",
+        Authorization: "Bearer ignored",
+        [EDITOR_SETTINGS_SESSION_HEADER]: sessionId,
+      },
+      ...(method === "PATCH" ? { body: '{"show_grid":false}' } : {}),
+    });
+    const response = await proxyApiRequest(request);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [[url, options]] = fetchMock.mock.calls;
+    expect(String(url)).toBe(`${backend}${EDITOR_SETTINGS_PATH}`);
+    const headers = new Headers(options?.headers);
+    expect(headers.get("Authorization")).toBe("Bearer actual-cookie");
+    expect(headers.get(EDITOR_SETTINGS_SESSION_HEADER)).toBe(sessionId);
+  },
+);
 
 it("forwards an ordinary comment without a session preflight or binding", async () => {
   fetchMock.mockResolvedValueOnce(Response.json({}, { status: 201 }));
@@ -356,7 +386,7 @@ it("streams local binary uploads and forwards download ranges", async () => {
   );
 });
 
-it("clears the cookie only after logout succeeds, or the backend rejects the JWT", async () => {
+it("keeps logout and ordinary unauthorized cookie cleanup, but makes session reads non-mutating", async () => {
   const logout = new NextRequest(`${origin}/api/v1/auth/logout`, {
     method: "POST",
     headers: { origin, cookie: "camera-path-session=token" },
@@ -377,9 +407,17 @@ it("clears the cookie only after logout succeeds, or the backend rejects the JWT
   fetchMock.mockResolvedValue(
     Response.json({ detail: "Authentication required" }, { status: 401 }),
   );
+  const session = await proxyApiRequest(
+    new NextRequest(`${origin}/api/v1/auth/session`, {
+      headers: { cookie: "camera-path-session=token" },
+    }),
+  );
+  expect(session.status).toBe(401);
+  expect(session.headers.get("set-cookie")).toBeNull();
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 401 }));
   expect(
     (
-      await proxyApiRequest(new NextRequest(`${origin}/api/v1/auth/session`))
+      await proxyApiRequest(new NextRequest(`${origin}/api/v1/library`))
     ).headers.get("set-cookie"),
   ).toContain("Max-Age=0");
 });

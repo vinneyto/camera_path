@@ -62,12 +62,18 @@ export function createPendingScenePreviewActions(
     { etag: string; revision: number; reason: string }
   >();
 
-  function clearPendingScenePreview() {
+  function clearPendingScenePreview({ resetPresence = false } = {}) {
     snapshot = undefined;
     drawn = undefined;
-    const { pendingScenePreview, sceneApplyHandoff } = store.getState();
-    if (pendingScenePreview || sceneApplyHandoff?.successor)
+    const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
+      store.getState();
+    if (
+      pendingScenePreview ||
+      sceneApplyHandoff?.successor ||
+      (resetPresence && pendingSceneProposalPins.size)
+    )
       store.setState({
+        ...(resetPresence && { pendingSceneProposalPins: new Set<string>() }),
         pendingScenePreview: null,
         sceneApplyHandoff: sceneApplyHandoff
           ? withSuccessor(sceneApplyHandoff, undefined)
@@ -396,6 +402,19 @@ export function createPendingScenePreviewActions(
 
   return {
     clearPendingScenePreview,
+    recordPendingSceneProposalPins(
+      { proposals }: PendingCommentSceneDiffs,
+      access: SceneApplyAccess,
+    ) {
+      if (editor(access.projectId) !== access) return;
+      const current = store.getState().pendingSceneProposalPins;
+      const next = new Set(proposals.map(({ pin_id }) => pin_id));
+      if (
+        next.size !== current.size ||
+        [...next].some((id) => !current.has(id))
+      )
+        store.setState({ pendingSceneProposalPins: next });
+    },
     clearSceneApplyHandoff,
     holdAppliedPresentation(
       pair: ReviewedScenePair,

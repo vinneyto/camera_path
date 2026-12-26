@@ -23,6 +23,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("lets the session query decide whether a 401 is still authoritative", async () => {
+  const dispatchEvent = vi.fn();
+  vi.stubGlobal("window", { dispatchEvent });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({}, { status: 401 })),
+  );
+  await expect(orvalFetch("/api/v1/auth/session", {})).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(dispatchEvent).not.toHaveBeenCalled();
+  await expect(orvalFetch("/api/v1/library", {})).rejects.toMatchObject({
+    status: 401,
+  });
+  expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "camera-path-auth-expired" }),
+  );
+});
+
 describe("resource revision transport", () => {
   it("sends If-Match on mutations and remembers the returned project ETag", async () => {
     rememberProjectRevision(projectId, 3);

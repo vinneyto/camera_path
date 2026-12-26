@@ -55,7 +55,8 @@ jobs:
 
   api:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Allow the unit suite, HTTP coverage gate, and report upload to finish.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

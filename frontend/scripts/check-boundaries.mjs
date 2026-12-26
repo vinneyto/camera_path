@@ -64,6 +64,7 @@ export function inspectSource(
         "useSceneReviewNotice",
         "useSceneProposalApplyRecovery",
         "useSceneApplyHandoff",
+        "useHasPendingSceneProposal",
         "usePendingScenePreview",
         "useChatComposerState",
         "useProjectId",

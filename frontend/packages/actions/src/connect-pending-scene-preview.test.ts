@@ -124,6 +124,7 @@ function setup() {
     metadata,
     discovery,
     assets,
+    proposalPins: () => [...store.getState().pendingSceneProposalPins],
     eligible: () => preview()?.status.get("pin")?.revision,
     preview,
     selection,
@@ -150,6 +151,43 @@ function setup() {
   };
 }
 
+it("keeps known proposal pins through failed discovery but replaces them on a newer empty response", async () => {
+  const h = setup();
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    expect(h.proposalPins()).toEqual(["pin"]);
+    const sample = await h.discovery.getMockImplementation()!("project");
+    if (sample.status !== 200) throw new Error("Expected fixture discovery");
+    const held = Promise.withResolvers<typeof sample>();
+    h.discovery.mockReturnValueOnce(held.promise);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(3));
+    h.discovery.mockRejectedValueOnce(new Error("Temporarily unavailable"));
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.preview()).toBeNull());
+    expect(h.proposalPins()).toEqual(["pin"]);
+
+    h.discovery.mockResolvedValueOnce({
+      ...sample,
+      data: { ...sample.data, proposals: [] },
+    });
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.proposalPins()).toEqual([]));
+    held.resolve({
+      ...sample,
+      data: {
+        ...sample.data,
+        proposals: sample.data.proposals.map((p) => ({ ...p, pin_id: "old" })),
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.proposalPins()).toEqual([]);
+    expect(h.preview()?.status.size).toBe(0);
+  } finally {
+    h.stop();
+  }
+});
+
 it("retires an old presentation before awaiting newly discovered assets and cannot publish an aborted read", async () => {
   const h = setup();
   try {
@@ -160,6 +198,7 @@ it("retires an old presentation before awaiting newly discovered assets and cann
     await h.invalidate();
     await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(2));
     expect(h.eligible()).toBeUndefined();
+    expect(h.proposalPins()).toEqual(["pin"]);
     expect(h.clear).toHaveBeenCalledOnce();
     h.replace(3);
     await h.invalidate();
