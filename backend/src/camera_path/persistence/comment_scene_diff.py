@@ -24,6 +24,8 @@ class CommentSceneDiffRecord(Base):
         ForeignKey("comment_pins.id", ondelete="CASCADE"), primary_key=True
     )
     revision: Mapped[int] = mapped_column(Integer)
-    operations: Mapped[list[dict]] = mapped_column(JSON)
+    # Legacy drafts are operation lists; structural drafts additionally retain the
+    # resolved After delta and its dependency fence in this same JSON column.
+    operations: Mapped[list[dict] | dict] = mapped_column(JSON)
     reviewed_scene_revision: Mapped[int | None] = mapped_column(Integer)
     applied_scene_revision: Mapped[int | None] = mapped_column(Integer)
