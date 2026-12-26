@@ -1,10 +1,12 @@
 "use client";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useState } from "react";
 import { SceneObjectInteractor } from "@camera-path/scene-runtime/interaction/scene-object-interactor";
 import type { SceneSurfaceBounds } from "@camera-path/scene-runtime/surface";
-import type { CloudSceneObjectProps } from "./cloud-scene-object";
 import { PrimitiveSurface } from "./primitive-surface";
-import { transformSceneObjectBounds } from "./transform-scene-object-bounds";
+import {
+  useReportMeshBounds,
+  type MeshSceneObjectProps,
+} from "./use-report-mesh-bounds";
 
 export function PrimitiveSceneObject({
   cloud,
@@ -17,6 +19,7 @@ export function PrimitiveSceneObject({
   hoverable = true,
   selectable = true,
   boundsSource,
+  meshBoundsBeforeFrame,
   commentPlacementOccluder,
   onReady,
   onError,
@@ -26,15 +29,16 @@ export function PrimitiveSceneObject({
   onSurfacePointerUp,
   onPointerOut,
   onPointerCancel,
-}: CloudSceneObjectProps) {
+}: MeshSceneObjectProps) {
   const [bounds, setBounds] = useState<SceneSurfaceBounds | null>(null);
-  const notifyBounds = useEffectEvent(() => {
-    if (bounds)
-      onReady?.({ bounds: transformSceneObjectBounds(bounds, worldMatrix) });
+  useReportMeshBounds(bounds, {
+    id: cloud.id,
+    worldMatrix,
+    effectiveVisible,
+    boundsSource,
+    meshBoundsBeforeFrame,
+    onReady,
   });
-  useEffect(() => {
-    notifyBounds();
-  }, [bounds, worldMatrix, effectiveVisible, boundsSource]);
   return (
     <SceneObjectInteractor
       {...commentPlacementOccluder}
