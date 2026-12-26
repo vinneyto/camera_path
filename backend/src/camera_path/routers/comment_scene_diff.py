@@ -108,8 +108,9 @@ def reviewed_scene_revision(
     summary="List pending comment scene proposals as an editor",
     description="Read only active, unapplied drafts in ascending pin ID order, without reading "
     "thread history. The scene revision was observed with the list; use the canonical scene "
-    "response's strong ETag for Apply. Proposal replacement does not change the scene revision, "
-    "so this response has no ETag and is not cacheable.",
+    "response's strong ETag for Apply. Structural drafts include their server-resolved After "
+    "delta or null if its dependencies changed. Proposal replacement does not change the scene "
+    "revision, so this response has no ETag and is not cacheable.",
     responses=ERROR_RESPONSES,
     response_model_exclude_unset=True,
 )
@@ -235,9 +236,14 @@ async def get_scene_diff(project_id: str, pin_id: str, service: Service) -> Comm
     operation_id="replaceCommentSceneDiff",
     summary="Replace a comment thread's scene diff",
     description="Replace the whole ordered draft using its current proposal revision in the body "
-    "(0 to create). No project If-Match or canonical write. Commands are type-checked here; their "
-    "scene and Library references are checked at Apply. An applied draft cannot be replaced.",
-    responses={**ERROR_RESPONSES, 413: {"description": "The request exceeds 64 KiB."}},
+    "(0 to create). No project If-Match or canonical write. Structural drafts resolve the "
+    "ordered commands and exact Library references before publishing the After delta. "
+    "Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
+    responses={
+        **ERROR_RESPONSES,
+        409: {"description": "Proposal revision changed or a structural dependency conflicts."},
+        413: {"description": "The request exceeds 64 KiB."},
+    },
     response_model_exclude_unset=True,
 )
 @comment_client_authenticated

@@ -206,8 +206,24 @@ ID and preserves the pin and its thread; moving the instance does not move the w
 with revision `0`; `PUT {revision, operations}` replaces the ordered draft using its current
 proposal revision, not the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
 it does not mutate the canonical scene or workflow. The operation variants are `create_model`,
-`update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, and `set_skybox`.
+`update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, `set_skybox`,
+`group_objects`, and `ungroup_objects`.
 See the generated OpenAPI components for their typed fields and exact file references.
+
+`group_objects` takes a fresh UUIDv4 as `object_id` and two or more distinct placement IDs
+as `object_ids`; `ungroup_objects` takes the group placement ID. Both use the same hierarchy
+implementation as the direct scene API. All commands see the results of earlier commands in
+the same draft. A proposal may not ungroup a container linked to an active or archived comment.
+
+A structural draft resolves its ordered commands in a rolled-back savepoint before publication.
+The authorized draft and public discovery return `projection` with `scene_revision`, exact
+`upserts`, `removed_object_ids`, and `required_files`. Keep the saved scene for Before; for After,
+replace these rows over that same revision (not over another proposal) and use only exact file
+references, not locally computed transforms. Projection rows contain no file download URLs.
+Structural dependency conflicts prevent publishing, or produce `projection: null` if dependencies
+change later; replace the draft for a fresh review. Ordinary drafts omit `projection` and keep
+their existing Apply-time validation. Comments that do not alter the graph or its dependencies
+do not invalidate the projection, but the reviewed project revision for Apply must still match.
 
 Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
 strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,

@@ -140,6 +140,29 @@ class SceneDiffSetSkybox(SceneDiffObject):
     visible: StrictBool = True
 
 
+def distinct_members(ids: list[str]) -> list[str]:
+    if len(set(ids)) != len(ids):
+        raise ValueError("Select distinct scene object IDs")
+    return ids
+
+
+class SceneDiffGroupObjects(SceneDiffObject):
+    op: Literal["group_objects"]
+    object_id: NewPlacementId = Field(description="Fresh placement ID for the new group.")
+    object_ids: Annotated[
+        list[SceneId], Field(min_length=2, max_length=256), AfterValidator(distinct_members)
+    ]
+    name: Name = "Group"
+
+
+class SceneDiffUngroupObjects(SceneDiffObject):
+    op: Literal["ungroup_objects"]
+    object_id: SceneId = Field(description="Group to remove after promoting its direct children.")
+
+
+STRUCTURAL_COMMANDS = (SceneDiffGroupObjects, SceneDiffUngroupObjects)
+
+
 SceneDiffOperation = Annotated[
     SceneDiffCreateModel
     | SceneDiffUpdateModel
@@ -147,7 +170,9 @@ SceneDiffOperation = Annotated[
     | SceneDiffCreateLight
     | SceneDiffUpdateLight
     | SceneDiffDeleteLight
-    | SceneDiffSetSkybox,
+    | SceneDiffSetSkybox
+    | SceneDiffGroupObjects
+    | SceneDiffUngroupObjects,
     Field(discriminator="op"),
 ]
 
@@ -159,9 +184,7 @@ async def require_scene_diff_model(session: AsyncSession, asset: SceneDiffAsset)
         raise ReferenceConflictError(error.args[0]) from error
 
 
-async def remove_unreferenced_placement(
-    session: AsyncSession, repository: SceneObjectRepository, project_id: str, object_id: str
-) -> None:
+async def require_unreferenced(session: AsyncSession, object_id: str) -> None:
     # The canonical detach path uses ON DELETE SET NULL. A proposal must not silently
     # sever active, applied or suspended pin links (including pre-0063 archives).
     for link in (CommentPinRecord, ArchivedCommentThreadRecord):
@@ -169,6 +192,12 @@ async def remove_unreferenced_placement(
             select(link.scene_object_id).where(link.scene_object_id == object_id).limit(1)
         ):
             raise ReferenceConflictError("Scene object is referenced by a comment thread")
+
+
+async def remove_unreferenced_placement(
+    session: AsyncSession, repository: SceneObjectRepository, project_id: str, object_id: str
+) -> None:
+    await require_unreferenced(session, object_id)
     await repository.remove(session, project_id, object_id, refresh_bounds=False)
 
 
@@ -178,6 +207,19 @@ class SceneDiffExecutor:
 
     async def execute(self, session: AsyncSession, project_id: str, op: SceneDiffOperation) -> bool:
         """Apply one command under the caller's lock, returning whether model bounds are dirty."""
+        if isinstance(op, SceneDiffGroupObjects):
+            try:
+                await self.repository.group(
+                    session,
+                    project_id,
+                    op.object_ids,
+                    group_id=op.object_id,
+                    name=op.name.strip(),
+                    refresh_bounds=False,
+                )
+            except ValueError as error:
+                raise ReferenceConflictError(str(error)) from error
+            return True
         target = await session.get(SceneObjectRecord, op.object_id, populate_existing=True)
         if isinstance(op, (SceneDiffCreateModel, SceneDiffCreateLight)):
             if target is not None:
@@ -186,6 +228,15 @@ class SceneDiffExecutor:
             return isinstance(op, SceneDiffCreateModel)
         if target is None or target.project_id != project_id or target.is_skybox:
             raise ReferenceConflictError("Model or light not found in this project")
+        if isinstance(op, SceneDiffUngroupObjects):
+            await require_unreferenced(session, target.id)
+            try:
+                await self.repository.ungroup(session, project_id, target.id, refresh_bounds=False)
+            except ValueError as error:
+                raise ReferenceConflictError(str(error)) from error
+            return True
+        if target.is_group:
+            raise ReferenceConflictError("Model and light operations cannot target a scene group")
         is_model = isinstance(op, (SceneDiffUpdateModel, SceneDiffDeleteModel))
         if (target.light is None) != is_model:
             raise ReferenceConflictError("Operation does not match the scene object kind")
@@ -198,7 +249,9 @@ class SceneDiffExecutor:
                 and "light" in changes
                 and target.light["type"] != changes["light"]["type"]
             ):
-                raise ReferenceConflictError("Light settings must match the existing scene light type")
+                raise ReferenceConflictError(
+                    "Light settings must match the existing scene light type"
+                )
             replacement = None
             if asset := changes.pop("asset", None):
                 if target.library_asset_id is None:
