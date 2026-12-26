@@ -6,7 +6,7 @@ import {
   useListApiKeys,
   type createApiKeyResponse201,
 } from "@camera-path/api/client/generated/client";
-import { Button, Input } from "@camera-path/ui-kit";
+import { Button, Checkbox, Input } from "@camera-path/ui-kit";
 import { useState, type FormEvent } from "react";
 
 export function ApiKeysPanel() {
@@ -105,7 +105,7 @@ export function ApiKeysPanel() {
         </div>
         {role === "agent" && (
           <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" name="allow_destructive" />
+            <Checkbox name="allow_destructive" />
             Allow deletions and project resets
           </label>
         )}

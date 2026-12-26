@@ -188,10 +188,20 @@ it("keeps the active renderer until a pending-auth edit can be saved to the conf
     .mockImplementation(() => {});
   const { renderer } = mount();
   fireEvent.click(renderer);
+  expect(renderer.checked).toBe(true);
+  expect(
+    screen.getByText("Checking session before switching renderer…", {
+      selector: '[role="status"]',
+    }),
+  ).toBeTruthy();
   expect(reload).not.toHaveBeenCalled();
   expect(updateEditorSettings).not.toHaveBeenCalled();
   await act(async () => session.resolve(ok(a)));
   expect(renderer.checked).toBe(false);
+  expect(renderer.disabled).toBe(true);
+  expect(
+    screen.getByText("Saving…", { selector: '[role="status"]' }),
+  ).toBeTruthy();
   expect(updateEditorSettings).toHaveBeenCalledExactlyOnceWith(
     { webgpu_tile_renderer: true },
     { headers: { [EDITOR_SETTINGS_SESSION_HEADER]: a.session_id } },

@@ -11808,7 +11808,7 @@
           "usages": [
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 59,
+              "line": 57,
               "column": 30,
               "expression": "actions.retry"
             }
@@ -11832,7 +11832,7 @@
             },
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 27,
+              "line": 26,
               "column": 18,
               "expression": "actions.save"
             }
@@ -11910,7 +11910,7 @@
             {
               "name": "GridSettings",
               "file": "packages/features/scene-grid/src/ui/grid-settings.tsx",
-              "line": 5,
+              "line": 6,
               "column": 1
             }
           ]
@@ -11939,7 +11939,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/ui/grid-settings.tsx",
-              "line": 7,
+              "line": 8,
               "column": 16,
               "expression": "useUserSettingsActions().save"
             },
@@ -11963,7 +11963,7 @@
           "usages": [
             {
               "file": "packages/features/scene-grid/src/ui/grid-settings.tsx",
-              "line": 7,
+              "line": 8,
               "column": 16,
               "expression": "useUserSettingsActions"
             }
@@ -12028,7 +12028,7 @@
             },
             {
               "file": "packages/features/scene-grid/src/ui/grid-settings.tsx",
-              "line": 6,
+              "line": 7,
               "column": 20,
               "expression": "useUserSettings()"
             }
