@@ -4,7 +4,7 @@ import { GridSettings } from "./ui/grid-settings";
 
 export const slots = {
   settings: {
-    content: [GridSettings],
+    editor: [GridSettings],
   },
   project: {
     scene: [SceneGrid],

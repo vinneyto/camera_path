@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { Button } from "@camera-path/ui-kit/button";
+import { cn } from "@camera-path/ui-kit/lib/cn";
 import { CONTEXT_MENU_Z_INDEX } from "@camera-path/ui-kit/z-order";
 
 const ModalCloseContext = createContext<(() => void) | undefined>(undefined);
@@ -21,6 +22,7 @@ interface ModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  contentClassName?: string;
   trigger?: ReactNode;
   returnFocusRef?: RefObject<HTMLElement | null>;
   zIndex?: number;
@@ -31,6 +33,7 @@ export function Modal({
   open,
   onOpenChange,
   title,
+  contentClassName,
   trigger,
   returnFocusRef,
   zIndex = CONTEXT_MENU_Z_INDEX + 2,
@@ -46,7 +49,10 @@ export function Modal({
         />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border bg-popover p-5 text-popover-foreground shadow-xl"
+          className={cn(
+            "fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border bg-popover p-5 text-popover-foreground shadow-xl",
+            contentClassName,
+          )}
           style={{ zIndex }}
           onCloseAutoFocus={(event) => {
             if (returnFocusRef?.current) {
@@ -55,7 +61,7 @@ export function Modal({
             }
           }}
         >
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
             <Dialog.Title className="text-sm font-semibold">
               {title}
             </Dialog.Title>

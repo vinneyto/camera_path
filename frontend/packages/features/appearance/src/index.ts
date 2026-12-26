@@ -3,7 +3,7 @@ import { AccentColorSettings } from "./ui/accent-color-settings";
 import { ThemeToggle } from "./ui/theme-toggle";
 
 export const slots = {
-  settings: { content: [AccentColorSettings] },
+  settings: { appearance: [AccentColorSettings] },
   navigation: {
     controls: [ThemeToggle],
   },

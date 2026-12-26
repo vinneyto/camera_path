@@ -9060,7 +9060,7 @@
       ],
       "slots": {
         "settings": {
-          "content": [
+          "appearance": [
             {
               "name": "AccentColorSettings",
               "file": "packages/features/appearance/src/ui/accent-color-settings.tsx",
@@ -9469,7 +9469,7 @@
       ],
       "slots": {
         "settings": {
-          "content": [
+          "editor": [
             {
               "name": "DesktopCommentReframeSettings",
               "file": "packages/features/camera-view/src/ui/desktop-comment-reframe-settings.tsx",
@@ -11785,7 +11785,7 @@
       ],
       "slots": {
         "settings": {
-          "content": [
+          "graphics": [
             {
               "name": "RendererSettings",
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
@@ -11906,7 +11906,7 @@
       ],
       "slots": {
         "settings": {
-          "content": [
+          "editor": [
             {
               "name": "GridSettings",
               "file": "packages/features/scene-grid/src/ui/grid-settings.tsx",
@@ -13339,6 +13339,7 @@
         "apps/host/src/ui/app-shell/navigation-link.tsx",
         "apps/host/src/ui/app-shell/navigation-links.tsx",
         "apps/host/src/ui/app-shell/profile-menu.tsx",
+        "apps/host/src/ui/app-shell/profile-settings-sections.tsx",
         "apps/host/src/ui/cli-authorization/cli-authorization.tsx",
         "apps/host/src/ui/commands/workspace-commands.tsx",
         "apps/host/src/ui/feature-page-route.tsx",

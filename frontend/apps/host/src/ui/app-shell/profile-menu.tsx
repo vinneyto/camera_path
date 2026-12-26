@@ -1,8 +1,8 @@
 "use client";
-import { Slot } from "@camera-path/slots";
 import { Button, Modal, Tooltip } from "@camera-path/ui-kit";
 import { UserRound } from "lucide-react";
 import { useState } from "react";
+import { ProfileSettingsSections } from "./profile-settings-sections";
 
 export function ProfileMenu({ showLabel = false }: { showLabel?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -11,6 +11,7 @@ export function ProfileMenu({ showLabel = false }: { showLabel?: boolean }) {
       open={open}
       onOpenChange={setOpen}
       title="Profile & settings"
+      contentClassName="flex max-w-2xl flex-col overflow-hidden rounded-2xl p-4 sm:p-6"
       trigger={
         <Button
           aria-label="Profile & settings"
@@ -25,12 +26,7 @@ export function ProfileMenu({ showLabel = false }: { showLabel?: boolean }) {
         </Button>
       }
     >
-      <div className="space-y-5">
-        <Slot name="profile.account" />
-        <div className="space-y-3 border-t pt-4">
-          <Slot name="settings.content" />
-        </div>
-      </div>
+      <ProfileSettingsSections />
     </Modal>
   );
   return showLabel ? (

@@ -3,6 +3,6 @@ import { RendererSettings } from "./ui/renderer-settings";
 
 export const slots = {
   settings: {
-    content: [RendererSettings],
+    graphics: [RendererSettings],
   },
 } as const satisfies FeatureSlots;

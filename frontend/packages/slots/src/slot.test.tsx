@@ -23,12 +23,12 @@ it("renders an unknown feature in catalog/local order, ignores empty slots and a
     C = () => <span>C</span>;
   const features: readonly FeatureSlots[] = [
     {},
-    { settings: { content: [A, B] }, project: { sidebar: [C] } },
-    { settings: { content: [C] } },
+    { settings: { editor: [A, B] }, project: { sidebar: [C] } },
+    { settings: { editor: [C], graphics: [A] } },
   ];
   const { container } = render(
     <SlotProvider features={features}>
-      <Slot name="settings.content" />
+      <Slot name="settings.editor" />
       <Slot name="dashboard.content" />
     </SlotProvider>,
   );
