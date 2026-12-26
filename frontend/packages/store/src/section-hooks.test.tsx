@@ -41,7 +41,13 @@ it.each([
   {
     section: "sceneInteraction" as const,
     hook: useSceneInteraction,
-    next: { hoveredObjectId: "a", selectedTarget: null, widget: "position" },
+    next: {
+      hoveredObjectId: "a",
+      selectedTarget: { kind: "object", id: "a" },
+      additionalObjectIds: ["b"],
+      groupPath: ["parent-group"],
+      widget: "position",
+    },
   },
 ])(
   "subscribes only to $section and never exposes the root store",
@@ -61,7 +67,13 @@ it.each([
     );
     expect(result.current).toEqual(
       section === "sceneInteraction"
-        ? { hoveredObjectId: null, selectedObjectId: null, widget: "position" }
+        ? {
+            hoveredObjectId: null,
+            selectedObjectId: null,
+            additionalObjectIds: [],
+            groupPath: [],
+            widget: "position",
+          }
         : store.getState()[section],
     );
     const before = reads.mock.calls.length;
@@ -74,7 +86,13 @@ it.each([
     act(() => store.setState({ [section]: next }));
     expect(result.current).toEqual(
       section === "sceneInteraction"
-        ? { hoveredObjectId: "a", selectedObjectId: null, widget: "position" }
+        ? {
+            hoveredObjectId: "a",
+            selectedObjectId: "a",
+            additionalObjectIds: ["b"],
+            groupPath: ["parent-group"],
+            widget: "position",
+          }
         : next,
     );
     expect(reads.mock.calls.length).toBeGreaterThan(before);
