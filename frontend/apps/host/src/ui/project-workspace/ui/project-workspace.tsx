@@ -27,7 +27,7 @@ export function ProjectWorkspace({
   commentEventsOrigin,
 }: ProjectWorkspaceProps) {
   useClearSceneSelectionOnEscape();
-  const { webGpuTileRenderer, loading: settingsLoading } = useUserSettings();
+  const { webGpuTileRenderer, ready: settingsReady } = useUserSettings();
   const projectQuery = useProjectQuery(projectId);
   const trajectoryQuery = useCompiledTrajectoryQuery(projectId);
   const project = projectQuery.data;
@@ -38,7 +38,7 @@ export function ProjectWorkspace({
   );
   const queryError = projectQuery.error ?? trajectoryQuery.error;
   const pending =
-    projectQuery.isPending || trajectoryQuery.isPending || settingsLoading;
+    projectQuery.isPending || trajectoryQuery.isPending || !settingsReady;
   const { elementRef, height } = useElementHeight(!pending && !!project);
   const bottomOverlayHeight = height ? height + 12 : 0;
 

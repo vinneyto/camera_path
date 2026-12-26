@@ -414,6 +414,8 @@ async def test_every_write_route_authenticates_before_validation(auth_app):
                 "/auth/authentik/start",
             }:
                 continue
+            if route.path == "/profile/editor-settings":
+                dependency = require_editor  # Personal settings never accept an agent key.
             for method in route.methods & {"POST", "PUT", "PATCH", "DELETE"}:
                 assert any(dep.call is dependency for dep in route.dependant.dependencies), (
                     route.path

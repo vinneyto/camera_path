@@ -1,4 +1,6 @@
-/** Choose black or white by maximum contrast with the validated sRGB accent. */
+/** Choose black or white by maximum contrast with the validated sRGB accent.
+ * Keep self-contained: the root layout also embeds this in its first-paint script.
+ */
 export function getAppAccentContrastColor(
   accent: string,
 ): "#000000" | "#ffffff" {

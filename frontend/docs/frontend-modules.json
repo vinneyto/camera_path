@@ -73,7 +73,8 @@
         "packages/actions/src/user-settings/create-user-settings-actions.ts",
         "packages/actions/src/user-settings/editor-settings-key.ts",
         "packages/actions/src/user-settings/read-editor-settings.ts",
-        "packages/actions/src/user-settings/user-settings-actions-provider.tsx"
+        "packages/actions/src/user-settings/user-settings-actions-provider.tsx",
+        "packages/actions/src/user-settings/validate-editor-settings.ts"
       ],
       "slots": {},
       "actions": [
@@ -371,19 +372,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 47,
+            "line": 53,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 80,
-              "column": 9,
+              "line": 126,
+              "column": 7,
               "expression": "apply"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 106,
+              "line": 148,
+              "column": 5,
+              "expression": "apply"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 220,
+              "column": 7,
+              "expression": "apply"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 222,
               "column": 9,
               "expression": "apply"
             }
@@ -578,6 +591,36 @@
               "line": 164,
               "column": 35,
               "expression": "beginReviewed"
+            }
+          ]
+        },
+        {
+          "name": "cache",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 65,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 93,
+              "column": 5,
+              "expression": "cache"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 125,
+              "column": 7,
+              "expression": "cache"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 147,
+              "column": 5,
+              "expression": "cache"
             }
           ]
         },
@@ -1968,30 +2011,6 @@
           ]
         },
         {
-          "name": "failure",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 54,
-            "column": 3
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 85,
-              "column": 19,
-              "expression": "failure"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 118,
-              "column": 21,
-              "expression": "failure"
-            }
-          ]
-        },
-        {
           "name": "fields",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -2627,20 +2646,20 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 59,
+            "line": 106,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 134,
-              "column": 5,
+              "line": 216,
+              "column": 18,
               "expression": "load"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 135,
-              "column": 12,
+              "line": 310,
+              "column": 23,
               "expression": "load"
             }
           ]
@@ -2744,6 +2763,36 @@
               "line": 198,
               "column": 29,
               "expression": "newObject"
+            }
+          ]
+        },
+        {
+          "name": "newScope",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 37,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 33,
+              "column": 15,
+              "expression": "newScope"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 283,
+              "column": 30,
+              "expression": "newScope"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 317,
+              "column": 15,
+              "expression": "newScope"
             }
           ]
         },
@@ -2999,73 +3048,97 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 28,
+            "line": 48,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 34,
+              "line": 56,
               "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 48,
-              "column": 5,
-              "expression": "patch"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 63,
-              "column": 5,
-              "expression": "patch"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 82,
+              "line": 98,
               "column": 7,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 86,
-              "column": 7,
-              "expression": "patch"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 126,
+              "line": 111,
               "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 140,
+              "line": 133,
+              "column": 51,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 149,
+              "column": 5,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 154,
               "column": 9,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 157,
-              "column": 9,
+              "line": 179,
+              "column": 5,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 165,
+              "line": 198,
+              "column": 11,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 212,
+              "column": 5,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 230,
               "column": 7,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 177,
+              "line": 241,
               "column": 9,
               "expression": "patch"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 186,
+              "line": 249,
+              "column": 7,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 261,
+              "column": 9,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 270,
+              "column": 7,
+              "expression": "patch"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 284,
               "column": 7,
               "expression": "patch"
             }
@@ -3086,6 +3159,30 @@
               "line": 107,
               "column": 27,
               "expression": "pendingSceneAssetIdentity"
+            }
+          ]
+        },
+        {
+          "name": "persist",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 167,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 164,
+              "column": 14,
+              "expression": "persist"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 312,
+              "column": 14,
+              "expression": "persist"
             }
           ]
         },
@@ -3134,24 +3231,6 @@
               "line": 206,
               "column": 22,
               "expression": "placements"
-            }
-          ]
-        },
-        {
-          "name": "preferences",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 39,
-            "column": 3
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 93,
-              "column": 22,
-              "expression": "preferences"
             }
           ]
         },
@@ -3395,8 +3474,20 @@
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 78,
-              "column": 26,
+              "line": 70,
+              "column": 14,
+              "expression": "readEditorSettings"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 95,
+              "column": 9,
+              "expression": "readEditorSettings"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 220,
+              "column": 13,
               "expression": "readEditorSettings"
             }
           ]
@@ -3716,6 +3807,42 @@
               "line": 93,
               "column": 7,
               "expression": "release"
+            }
+          ]
+        },
+        {
+          "name": "reloadRenderer",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 88,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 129,
+              "column": 7,
+              "expression": "reloadRenderer"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 162,
+              "column": 7,
+              "expression": "reloadRenderer"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 213,
+              "column": 5,
+              "expression": "reloadRenderer"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 306,
+              "column": 9,
+              "expression": "reloadRenderer"
             }
           ]
         },
@@ -4073,14 +4200,26 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 90,
+            "line": 136,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 136,
+              "line": 217,
               "column": 5,
+              "expression": "save"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 233,
+              "column": 12,
+              "expression": "save"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 236,
+              "column": 12,
               "expression": "save"
             }
           ]
@@ -4274,30 +4413,6 @@
               "line": 287,
               "column": 54,
               "expression": "send"
-            }
-          ]
-        },
-        {
-          "name": "setAccentColor",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 124,
-            "column": 3
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 150,
-              "column": 5,
-              "expression": "setAccentColor"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 152,
-              "column": 7,
-              "expression": "setAccentColor"
             }
           ]
         },
@@ -4548,48 +4663,6 @@
           ]
         },
         {
-          "name": "status",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 33,
-            "column": 3
-          },
-          "usages": [
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 64,
-              "column": 5,
-              "expression": "status"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 88,
-              "column": 34,
-              "expression": "status"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 102,
-              "column": 5,
-              "expression": "status"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 121,
-              "column": 7,
-              "expression": "status"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 202,
-              "column": 7,
-              "expression": "status"
-            }
-          ]
-        },
-        {
           "name": "stillReviewed",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -4658,6 +4731,30 @@
               "line": 176,
               "column": 43,
               "expression": "target"
+            }
+          ]
+        },
+        {
+          "name": "transmit",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+            "line": 180,
+            "column": 11
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 206,
+              "column": 46,
+              "expression": "transmit"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 206,
+              "column": 58,
+              "expression": "transmit"
             }
           ]
         },
@@ -4868,6 +4965,42 @@
               "line": 60,
               "column": 14,
               "expression": "options.mutationFn"
+            }
+          ]
+        },
+        {
+          "name": "validateEditorSettings",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/user-settings/validate-editor-settings.ts",
+            "line": 5,
+            "column": 1
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 117,
+              "column": 21,
+              "expression": "validateEditorSettings"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 138,
+              "column": 19,
+              "expression": "validateEditorSettings"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 223,
+              "column": 11,
+              "expression": "validateEditorSettings"
+            },
+            {
+              "file": "packages/actions/src/user-settings/read-editor-settings.ts",
+              "line": 8,
+              "column": 7,
+              "expression": "validateEditorSettings"
             }
           ]
         },
@@ -5209,7 +5342,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -6483,47 +6616,32 @@
             "column": 1
           },
           "statePaths": [
-            "userSettings",
             "userSettings.desktopChatVisible",
-            "userSettings.gaussianDpr",
             "userSettings.ready",
-            "userSettings.showGrid",
             "userSettings.webGpuTileRenderer"
           ],
           "usages": [
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 40,
-              "column": 19,
-              "expression": "store.getState().userSettings"
+              "line": 94,
+              "column": 22,
+              "expression": "store.getState().userSettings.webGpuTileRenderer"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 42,
-              "column": 29,
-              "expression": "state.webGpuTileRenderer"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 43,
-              "column": 18,
-              "expression": "state.showGrid"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 44,
-              "column": 21,
-              "expression": "state.gaussianDpr"
-            },
-            {
-              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 91,
+              "line": 137,
               "column": 10,
               "expression": "store.getState().userSettings.ready"
             },
             {
               "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-              "line": 164,
+              "line": 219,
+              "column": 11,
+              "expression": "store.getState().userSettings.ready"
+            },
+            {
+              "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
+              "line": 248,
               "column": 10,
               "expression": "store.getState().userSettings.desktopChatVisible"
             }
@@ -6541,7 +6659,9 @@
         "packages/api/src/config.ts",
         "packages/api/src/constants.ts",
         "packages/api/src/identity/auth-provider.tsx",
+        "packages/api/src/identity/create-editor-settings-auth.ts",
         "packages/api/src/identity/editor-session-query-key.ts",
+        "packages/api/src/identity/editor-settings-session.ts",
         "packages/api/src/identity/read-editor-session.ts",
         "packages/api/src/identity/reviewed-comment-session.ts",
         "packages/api/src/identity/start-authentik-sign-in.ts",
@@ -6599,7 +6719,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -6635,7 +6755,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 8698,
+            "line": 8949,
             "column": 1
           },
           "usages": [
@@ -6659,7 +6779,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12923,
+            "line": 13174,
             "column": 1
           },
           "usages": [
@@ -6677,7 +6797,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 18228,
+            "line": 18479,
             "column": 1
           },
           "usages": [
@@ -6701,7 +6821,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 9067,
+            "line": 9318,
             "column": 1
           },
           "usages": [
@@ -6725,7 +6845,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 4381,
+            "line": 4383,
             "column": 1
           },
           "usages": [
@@ -6743,7 +6863,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5969,
+            "line": 5971,
             "column": 1
           },
           "usages": [
@@ -6761,7 +6881,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10183,
+            "line": 10434,
             "column": 1
           },
           "usages": [
@@ -6785,7 +6905,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 10552,
+            "line": 10803,
             "column": 1
           },
           "usages": [
@@ -6809,7 +6929,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7050,
+            "line": 7301,
             "column": 1
           },
           "usages": [
@@ -6827,7 +6947,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15836,
+            "line": 16087,
             "column": 1
           },
           "usages": [
@@ -6851,7 +6971,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 18097,
+            "line": 18348,
             "column": 1
           },
           "usages": [
@@ -6875,7 +6995,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7300,
+            "line": 7551,
             "column": 1
           },
           "usages": [
@@ -6899,7 +7019,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7943,
+            "line": 8194,
             "column": 1
           },
           "usages": [
@@ -6917,7 +7037,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 11646,
+            "line": 11897,
             "column": 1
           },
           "usages": [
@@ -6941,7 +7061,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 12139,
+            "line": 12390,
             "column": 1
           },
           "usages": [
@@ -6959,7 +7079,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 14829,
+            "line": 15080,
             "column": 1
           },
           "usages": [
@@ -6977,7 +7097,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 3994,
+            "line": 3996,
             "column": 1
           },
           "usages": [
@@ -6995,7 +7115,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 5513,
+            "line": 5515,
             "column": 1
           },
           "usages": [
@@ -7013,7 +7133,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 15596,
+            "line": 15847,
             "column": 1
           },
           "usages": [
@@ -7031,7 +7151,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 6687,
+            "line": 6938,
             "column": 1
           },
           "usages": [
@@ -7055,7 +7175,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 16586,
+            "line": 16837,
             "column": 1
           },
           "usages": [
@@ -7073,7 +7193,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 17088,
+            "line": 17339,
             "column": 1
           },
           "usages": [
@@ -8215,7 +8335,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -8891,7 +9011,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 151,
+            "line": 235,
             "column": 5
           },
           "usages": [
@@ -8904,12 +9024,12 @@
           ]
         },
         {
-          "name": "setAccentColor",
+          "name": "createUserSettingsActions.setAccentColor",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 150,
+            "line": 232,
             "column": 5
           },
           "usages": [
@@ -9059,7 +9179,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -9193,7 +9313,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -9332,7 +9452,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 185,
+            "line": 269,
             "column": 5
           },
           "usages": [
@@ -9614,7 +9734,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 162,
+            "line": 246,
             "column": 5
           },
           "usages": [
@@ -9760,7 +9880,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -10055,7 +10175,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -10276,7 +10396,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -10330,7 +10450,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 1641,
+            "line": 1643,
             "column": 1
           },
           "usages": [
@@ -10348,7 +10468,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 254,
+            "line": 256,
             "column": 1
           },
           "usages": [
@@ -10443,7 +10563,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -10689,7 +10809,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -10847,7 +10967,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -11472,7 +11592,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -11502,7 +11622,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/client/generated/client.ts",
-            "line": 7050,
+            "line": 7301,
             "column": 1
           },
           "usages": [
@@ -11593,7 +11713,7 @@
             {
               "name": "RendererSettings",
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 6,
+              "line": 7,
               "column": 1
             }
           ]
@@ -11606,13 +11726,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 135,
+            "line": 216,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 35,
+              "line": 59,
               "column": 30,
               "expression": "actions.retry"
             }
@@ -11624,7 +11744,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 136,
+            "line": 217,
             "column": 5
           },
           "usages": [
@@ -11636,7 +11756,7 @@
             },
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 17,
+              "line": 27,
               "column": 18,
               "expression": "actions.save"
             }
@@ -11660,7 +11780,7 @@
             },
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 8,
+              "line": 9,
               "column": 19,
               "expression": "useUserSettingsActions"
             }
@@ -11687,7 +11807,7 @@
             },
             {
               "file": "packages/features/renderer-preferences/src/ui/renderer-settings.tsx",
-              "line": 7,
+              "line": 8,
               "column": 20,
               "expression": "useUserSettings()"
             }
@@ -11737,7 +11857,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 136,
+            "line": 217,
             "column": 5
           },
           "usages": [
@@ -12442,7 +12562,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -12824,7 +12944,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -12980,7 +13100,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -13114,6 +13234,7 @@
         "apps/host/src/composition/collect-feature-pages.ts",
         "apps/host/src/composition/feature-pages.ts",
         "apps/host/src/composition/feature-slots.ts",
+        "apps/host/src/providers/accent-boot-script.ts",
         "apps/host/src/providers/application-ui.tsx",
         "apps/host/src/providers/get-app-accent-contrast-color.ts",
         "apps/host/src/providers/project-providers.tsx",
@@ -13687,25 +13808,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 204,
+            "line": 315,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
               "line": 48,
-              "column": 12,
+              "column": 7,
               "expression": "actions.cancel"
             }
           ]
         },
         {
-          "name": "createUserSettingsActions.restoreAccentColor",
+          "name": "createUserSettingsActions.restore",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 137,
+            "line": 218,
             "column": 5
           },
           "usages": [
@@ -13713,7 +13834,7 @@
               "file": "apps/host/src/providers/user-settings-provider.tsx",
               "line": 22,
               "column": 5,
-              "expression": "actions.restoreAccentColor"
+              "expression": "actions.restore"
             }
           ]
         },
@@ -13723,7 +13844,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 175,
+            "line": 259,
             "column": 5
           },
           "usages": [
@@ -13741,7 +13862,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 154,
+            "line": 238,
             "column": 5
           },
           "usages": [
@@ -13754,20 +13875,26 @@
           ]
         },
         {
-          "name": "createUserSettingsActions.setCanEdit",
+          "name": "createUserSettingsActions.setAuth",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 196,
+            "line": 280,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
               "line": 44,
-              "column": 5,
-              "expression": "actions.setCanEdit"
+              "column": 54,
+              "expression": "actions.setAuth"
+            },
+            {
+              "file": "apps/host/src/providers/user-settings-provider.tsx",
+              "line": 45,
+              "column": 10,
+              "expression": "actions.setAuth"
             }
           ]
         },
@@ -13777,7 +13904,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 19,
+            "line": 31,
             "column": 1
           },
           "usages": [
@@ -13840,24 +13967,6 @@
               "line": 117,
               "column": 11,
               "expression": "actions.getSceneReviewEditor"
-            }
-          ]
-        },
-        {
-          "name": "load",
-          "kind": "action",
-          "package": "@camera-path/actions",
-          "definition": {
-            "file": "packages/actions/src/user-settings/create-user-settings-actions.ts",
-            "line": 134,
-            "column": 5
-          },
-          "usages": [
-            {
-              "file": "apps/host/src/providers/user-settings-provider.tsx",
-              "line": 47,
-              "column": 10,
-              "expression": "actions.load"
             }
           ]
         },
@@ -14007,7 +14116,7 @@
           "package": "@camera-path/api",
           "definition": {
             "file": "packages/api/src/identity/auth-provider.tsx",
-            "line": 217,
+            "line": 250,
             "column": 1
           },
           "usages": [
@@ -14020,7 +14129,7 @@
             {
               "file": "apps/host/src/providers/user-settings-provider.tsx",
               "line": 18,
-              "column": 23,
+              "column": 34,
               "expression": "useAuth()"
             },
             {
@@ -14615,7 +14724,7 @@
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-workspace.tsx",
               "line": 30,
-              "column": 60,
+              "column": 56,
               "expression": "useUserSettings()"
             },
             {
