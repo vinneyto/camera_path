@@ -6,6 +6,7 @@ import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
+  useHasPendingSceneProposal,
   useSceneReviewActive,
   useSceneReviewAvailable,
 } from "@camera-path/store";
@@ -89,8 +90,14 @@ export function MobilePointSheet({
       ? pins.data.data.find((item) => item.id === pinId)
       : undefined;
   const pin = missing ? undefined : (thread?.pin ?? publicPin);
+  const hasProposal = useHasPendingSceneProposal(pinId);
   const canCompare =
-    canEdit && canReview && !!pin && !drawing && editDraft === null;
+    canEdit &&
+    canReview &&
+    !!pin &&
+    hasProposal &&
+    !drawing &&
+    editDraft === null;
   const comparisonDisabled =
     busy ||
     annotation.capturing ||
