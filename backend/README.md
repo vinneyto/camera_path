@@ -207,13 +207,23 @@ with revision `0`; `PUT {revision, operations}` replaces the ordered draft using
 proposal revision, not the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
 it does not mutate the canonical scene or workflow. The operation variants are `create_model`,
 `update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, `set_skybox`,
-`group_objects`, and `ungroup_objects`.
+`group_objects`, `ungroup_objects`, and `decompose_glb`.
 See the generated OpenAPI components for their typed fields and exact file references.
 
 `group_objects` takes a fresh UUIDv4 as `object_id` and two or more distinct placement IDs
 as `object_ids`; `ungroup_objects` takes the group placement ID. Both use the same hierarchy
 implementation as the direct scene API. All commands see the results of earlier commands in
 the same draft. A proposal may not ungroup a container linked to an active or archived comment.
+
+`decompose_glb` takes an exact GLB placement ID; optional zero-based `scene_index` and
+`wrapper_node_index` select the source scene or an explicit wrapper. A draft may decompose
+one source within the 128 MiB source and 256 MiB output budget. The command keeps the source
+placement ID as a transform-only group, preserving its original children and marker links.
+Each new part uses its exact output file and the converter's root-relative matrix once.
+Publishing commits one complete managed Library item with the part files and immutable
+provenance, together with the draft. It does not write the scene, change source bytes, or
+regenerate files at Apply. Ready derived items have the same Library read policy as other
+ready GLBs. Pending preview URLs still require the exact public project, active draft and file.
 
 A structural draft resolves its ordered commands in a rolled-back savepoint before publication.
 The authorized draft and public discovery return `projection` with `scene_revision`, exact

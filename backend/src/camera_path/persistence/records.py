@@ -160,6 +160,7 @@ class LibraryAssetRecord(Base):
     job: Mapped[JobRecord | None] = relationship(back_populates="assets", lazy="raise")
     thumbnail_key: Mapped[str | None] = mapped_column(Text)
     bbox: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    glb_decomposition: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
     files: Mapped[list[LibraryAssetFileRecord]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="LibraryAssetFileRecord.position"

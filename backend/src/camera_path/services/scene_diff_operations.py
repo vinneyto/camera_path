@@ -160,7 +160,19 @@ class SceneDiffUngroupObjects(SceneDiffObject):
     object_id: SceneId = Field(description="Group to remove after promoting its direct children.")
 
 
-STRUCTURAL_COMMANDS = (SceneDiffGroupObjects, SceneDiffUngroupObjects)
+GlbIndex = Annotated[int, Field(strict=True, ge=0, le=2_147_483_647)]
+
+
+class SceneDiffDecomposeGlb(SceneDiffObject):
+    op: Literal["decompose_glb"]
+    object_id: SceneId = Field(
+        description="Exact GLB placement to retain as a transform-only group."
+    )
+    scene_index: GlbIndex | None = None
+    wrapper_node_index: GlbIndex | None = None
+
+
+STRUCTURAL_COMMANDS = (SceneDiffGroupObjects, SceneDiffUngroupObjects, SceneDiffDecomposeGlb)
 
 
 SceneDiffOperation = Annotated[
@@ -172,7 +184,8 @@ SceneDiffOperation = Annotated[
     | SceneDiffDeleteLight
     | SceneDiffSetSkybox
     | SceneDiffGroupObjects
-    | SceneDiffUngroupObjects,
+    | SceneDiffUngroupObjects
+    | SceneDiffDecomposeGlb,
     Field(discriminator="op"),
 ]
 

@@ -238,11 +238,13 @@ async def get_scene_diff(project_id: str, pin_id: str, service: Service) -> Comm
     description="Replace the whole ordered draft using its current proposal revision in the body "
     "(0 to create). No project If-Match or canonical write. Structural drafts resolve the "
     "ordered commands and exact Library references before publishing the After delta. "
+    "GLB decomposition atomically publishes one managed Library item with the draft. "
     "Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
     responses={
         **ERROR_RESPONSES,
         409: {"description": "Proposal revision changed or a structural dependency conflicts."},
         413: {"description": "The request exceeds 64 KiB."},
+        503: {"description": "GLB or panorama storage is unavailable; no proposal is replaced."},
     },
     response_model_exclude_unset=True,
 )

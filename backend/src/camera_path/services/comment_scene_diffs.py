@@ -1,5 +1,6 @@
 """One editable proposal per active pin, with a terminal, exactly-once apply receipt."""
 
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal, overload
 
 from fastapi import HTTPException
@@ -37,11 +38,18 @@ from camera_path.services.revisions import (
     lock_project_revision,
     require_project_revision,
 )
+from camera_path.services.scene_diff_glb import (
+    ProposalGlbLibrary,
+    ResolvedDecomposition,
+    apply_decomposition,
+    source_file,
+)
 from camera_path.services.scene_diff_operations import (
     STRUCTURAL_COMMANDS,
     NewPlacementId,
     SceneDiffCreateLight,
     SceneDiffCreateModel,
+    SceneDiffDecomposeGlb,
     SceneDiffDeleteLight,
     SceneDiffDeleteModel,
     SceneDiffExecutor,
@@ -80,11 +88,16 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
     def fresh_creation_ids_and_one_skybox(self):
         seen = set()
         skybox_seen = False
+        decompose_seen = False
         for command in self.operations:
             if isinstance(command, SceneDiffSetSkybox):
                 if skybox_seen:
                     raise ValueError("A proposal may set the skybox once")
                 skybox_seen = True
+            if isinstance(command, SceneDiffDecomposeGlb):
+                if decompose_seen:
+                    raise ValueError("A proposal may decompose one GLB within its byte budget")
+                decompose_seen = True
             if (
                 isinstance(
                     command, (SceneDiffCreateModel, SceneDiffCreateLight, SceneDiffGroupObjects)
@@ -158,6 +171,13 @@ def stored_projection(row: Draft) -> StoredSceneProjection | None:
     data = row.operations
     if isinstance(data, dict):
         return StoredSceneProjection.model_validate(data["projection"])
+    return None
+
+
+def stored_decomposition(row: Draft) -> ResolvedDecomposition | None:
+    data = row.operations
+    if isinstance(data, dict) and (resolution := data.get("decomposition")) is not None:
+        return ResolvedDecomposition.model_validate(resolution)
     return None
 
 
@@ -242,6 +262,7 @@ class CommentSceneDiffs:
         self.scene = scene
         self.sessions = scene.repository.sessions
         self.executor = SceneDiffExecutor(scene.repository)
+        self.glbs = ProposalGlbLibrary(self.sessions, self.scene.storage)
 
     async def get(self, project_id: str, pin_id: str) -> CommentSceneDiff:
         async with self.sessions() as session:
@@ -459,32 +480,86 @@ class CommentSceneDiffs:
                 row, _ = await self._read(session, project_id, pin_id)
                 self._check_replace_revision(row, data.revision)
             validated = await self._prepare_skybox(skybox)
-        async with self.sessions.begin() as session:
+        async with (
+            self._prepare_decomposition(
+                project_id, pin_id, data.revision, operations, validated
+            ) as prepared,
+            self.sessions.begin() as session,
+        ):
             # The no-op revision lock serializes with Apply, pin deletion and conversion.
             # Structural commands execute in a savepoint that is always rolled back.
             current = await self._lock(session, project_id, pin_id)
             row = await session.get(Draft, pin_id)
             revision = self._check_replace_revision(row, data.revision)
             fields = {}
+            payload = raw
             if operations is not None:
                 before = await snapshot(session, project_id)
-                files = await self._projected_files(session, operations)
+                resolved = None
+                if prepared is not None:
+                    basis, publication = prepared
+                    if before.basis != basis:
+                        raise ReferenceConflictError("The scene changed during GLB preparation")
+                    await self.glbs.insert(session, publication)
+                    resolved = publication.resolved
+                files = await self._projected_files(session, operations, resolved)
                 dry_run = await session.begin_nested()
                 try:
-                    await self._execute(session, project_id, operations, validated, structural=True)
+                    await self._execute(
+                        session,
+                        project_id,
+                        operations,
+                        validated,
+                        structural=True,
+                        resolved=resolved,
+                    )
                     after = await snapshot(session, project_id)
                     changes = before.compare(after, files)
                 finally:
                     await dry_run.rollback()
                 stored = StoredSceneProjection(basis=before.basis, changes=changes)
-                raw = {"commands": raw, "projection": stored.model_dump(mode="json")}
+                payload = {"commands": raw, "projection": stored.model_dump(mode="json")}
+                if resolved is not None:
+                    payload["decomposition"] = resolved.model_dump(mode="json")
                 fields["projection"] = SceneDiffProjection(scene_revision=current, **dict(changes))
             if row is None:
                 row = Draft(pin_id=pin_id)
                 session.add(row)
             row.revision = revision + 1
-            row.operations = raw
+            row.operations = payload
             return present(row, **fields)
+
+    @asynccontextmanager
+    async def _prepare_decomposition(self, project_id, pin_id, revision, operations, validated):
+        selected = next(
+            (
+                (i, op)
+                for i, op in enumerate(operations or ())
+                if isinstance(op, SceneDiffDecomposeGlb)
+            ),
+            None,
+        )
+        if selected is None:
+            yield None
+            return
+        index, op = selected
+        async with self.sessions.begin() as session:
+            await self._lock(session, project_id, pin_id)
+            self._check_replace_revision(await session.get(Draft, pin_id), revision)
+            basis = (await snapshot(session, project_id)).basis
+            dry_run = await session.begin_nested()
+            try:
+                await self._execute(
+                    session, project_id, operations[:index], validated, structural=True
+                )
+                target, source = await source_file(session, project_id, op.object_id)
+                name = target.name
+            finally:
+                await dry_run.rollback()
+        async with self.glbs.prepare(
+            source, op, name=name, project_id=project_id, pin_id=pin_id
+        ) as prepared:
+            yield basis, prepared
 
     @staticmethod
     def _check_replace_revision(row: Draft | None, expected: int) -> int:
@@ -495,9 +570,13 @@ class CommentSceneDiffs:
 
     @staticmethod
     async def _projected_files(
-        session: AsyncSession, operations: list[SceneDiffOperation]
+        session: AsyncSession,
+        operations: list[SceneDiffOperation],
+        resolved: ResolvedDecomposition | None = None,
     ) -> list[ProjectedFile]:
         refs = dict(preview_references(operations))
+        if resolved is not None:
+            refs.update((pair, False) for pair in resolved.file_pairs())
         ready = await ready_preview_files(session, refs)
         result = []
         for pair, panorama in refs.items():
@@ -526,12 +605,21 @@ class CommentSceneDiffs:
             # must still recognize that receipt before reporting a dependency failure.
             return error
 
-    async def _execute(self, session, project_id, operations, validated, *, structural=False):
+    async def _execute(
+        self, session, project_id, operations, validated, *, structural=False, resolved=None
+    ):
         bounds_dirty = False
         for index, op in enumerate(operations, 1):
             try:
                 if isinstance(op, SceneDiffSetSkybox):
                     await self._set_skybox(session, project_id, op, validated)
+                elif isinstance(op, SceneDiffDecomposeGlb):
+                    if resolved is None:
+                        raise ReferenceConflictError("The GLB decomposition is not prepared")
+                    await apply_decomposition(
+                        session, self.scene.repository, project_id, op, resolved
+                    )
+                    bounds_dirty = True
                 elif await self.executor.execute(session, project_id, op):
                     bounds_dirty = True
             except (KeyError, ReferenceConflictError) as error:
@@ -564,15 +652,21 @@ class CommentSceneDiffs:
             require_project_revision(expected, current)
             operations = commands(row)
             stored = stored_projection(row)
+            resolved = stored_decomposition(row)
             if stored is not None:
                 before = await snapshot(session, project_id)
-                files = await self._projected_files(session, operations)
+                files = await self._projected_files(session, operations, resolved)
                 if before.basis != stored.basis or files != stored.changes.required_files:
                     raise ReferenceConflictError(
                         "The structural proposal no longer matches the scene"
                     )
             bounds_dirty = await self._execute(
-                session, project_id, operations, validated, structural=stored is not None
+                session,
+                project_id,
+                operations,
+                validated,
+                structural=stored is not None,
+                resolved=resolved,
             )
             if stored is not None:
                 after = await snapshot(session, project_id)
