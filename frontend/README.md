@@ -53,6 +53,32 @@ repeats only that read and load without applying the proposal again. The header
 trash button deletes the thread and its pending proposal, not any saved scene
 changes.
 
+### Conversation proposal versions
+
+When a comment agent actually uses a scene tool, its activity and outcome appear
+in the thread. In the editor, a successful publication links to a numbered
+proposal card. Public threads don't expose version history or review tokens;
+public Before/After uses only the project's scoped pending-draft previews.
+Opening the thread selects its latest version and previews it if compatible,
+without saving it. Selecting a card keeps that version selected as new versions
+arrive or the comment stream reconnects. **Follow latest** restores the default.
+**Close preview** returns to the ordinary editor and lets you send a follow-up.
+In both comparison sides, compatible drafts from other threads stay visible.
+Before omits the selected thread; After substitutes just the selected version.
+A neighboring draft that would hide or overwrite the selected change is omitted
+from both sides, including edits that interfere with inherited transform or
+visibility on child models. The editable draft on that thread is not modified.
+
+**Apply vN** is separate from preview and from the editable manual draft. It
+requires the selected After preview to render and applies only that version.
+A conflict leaves the saved scene alone. A confirmed Apply refreshes the current
+saved scene even if the original pin has since been deleted. If the response was
+lost and the exact receipt is unavailable, the result stays unknown. **Retry
+refresh** only reads; it never resends Apply. That version stays fenced in the
+mounted editor without blocking unrelated versions or manual drafts. Versions already published remain reviewable
+after the integration is turned off; ordinary threads do not fetch version
+history when no proposal has been published.
+
 ## Comment annotations
 
 The **Screenshot** camera button in the comment composer freezes the next rendered

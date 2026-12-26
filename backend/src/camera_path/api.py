@@ -20,6 +20,7 @@ from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
+from camera_path.hermes_comment_worker_setup import HermesCommentWorkerSetup
 from camera_path.persistence.records import EditorSettingsRecord, UserSettingsRecord
 from camera_path.repositories import (
     ProjectNotFoundError,
@@ -76,9 +77,12 @@ from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.comment_pins import CommentPins
+from camera_path.services.comment_proposal_versions import CommentProposalVersions
 from camera_path.services.comment_scene_diffs import CommentSceneDiffs
 from camera_path.services.comment_threads import CommentThreads
 from camera_path.services.distance_measurements import DistanceMeasurementService
+from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
+from camera_path.services.hermes_comment_work import HermesCommentWork
 from camera_path.services.image_jobs import ImageJobs
 from camera_path.services.inference import InferenceService
 from camera_path.services.inference_artifacts import InferenceArtifacts
@@ -211,8 +215,22 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         job_service, default_rotation_deg=configured.generation_default_rotation_deg
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
+    comment_scene_diffs = CommentSceneDiffs(scene_object_service)
+    hermes_comments = (
+        HermesCommentDispatcher(
+            HermesCommentWork(project_repository.session_factory, comment_event_hub),
+            database_url=configured.database_url,
+            timeout_seconds=configured.hermes_comment_timeout_seconds,
+            worker=HermesCommentWorkerSetup(configured),
+        )
+        if configured.hermes_comment_enabled
+        else None
+    )
     comment_threads = CommentThreads(
-        project_repository, CommentAnnotations(library_service.import_journal), comment_event_hub
+        project_repository,
+        CommentAnnotations(library_service.import_journal),
+        comment_event_hub,
+        on_hermes_input_committed=hermes_comments.notify if hermes_comments is not None else None,
     )
     pass_job_service = PassJobService(job_service, inference)
     command_executor = CommandExecutor(
@@ -245,6 +263,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             if initialize is not None:
                 await initialize()
             await inference.activate()
+            if hermes_comments is not None:
+                await cleanup.enter_async_context(hermes_comments.activate())
             tasks = [
                 asyncio.create_task(inference.run(inference_artifacts)),
                 asyncio.create_task(image_jobs.run()),
@@ -341,7 +361,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.area_measurement_service = AreaMeasurementService(
         AreaMeasurementRepository(project_repository.session_factory)
     )
-    application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
+    application.state.comment_scene_diffs = comment_scene_diffs
+    application.state.comment_proposal_versions = CommentProposalVersions(scene_object_service)
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor
@@ -385,8 +406,13 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         expose_headers=["ETag"],
     )
 
-    @application.get("/health", include_in_schema=False)
-    async def health() -> dict[str, str]:
+    @application.get("/health", include_in_schema=False, response_model=None)
+    async def health() -> dict[str, str] | JSONResponse:
+        if hermes_comments is not None and hermes_comments.health != "ok":
+            return JSONResponse(
+                status_code=503,
+                content={"status": "degraded", "hermes_comment_dispatcher": hermes_comments.health},
+            )
         return {"status": "ok"}
 
     @application.get(JOB_SKILL_PATH, include_in_schema=False)

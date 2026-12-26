@@ -1,5 +1,6 @@
 import { API_URL } from "@camera-path/api/config";
 import { EDITOR_SETTINGS_PATH } from "@camera-path/api/identity/editor-settings-session";
+import { isCommentProposalVersionRead } from "@camera-path/api/identity/is-comment-proposal-version-read";
 import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
@@ -107,6 +108,7 @@ async function fetchResource<T>(
     if (
       response.status === 401 &&
       typeof window !== "undefined" &&
+      !isCommentProposalVersionRead(method, url) &&
       ![
         EDITOR_SETTINGS_PATH,
         // The session query itself accepts or discards this result. A late

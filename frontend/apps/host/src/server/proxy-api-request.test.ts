@@ -33,6 +33,19 @@ function reviewedRequest(
   });
 }
 
+it("rejects exact proposal Apply when the browser cookie was replaced before dispatch", async () => {
+  const path = `${threadPath}/scene-proposals/old-version/apply`;
+  fetchMock.mockResolvedValueOnce(Response.json({ session_id: replacementId }));
+  const response = await POST(
+    reviewedRequest({ [bindingHeader]: sessionId }, path, ""),
+  );
+  expect(response.status).toBe(409);
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+    `${backend}/api/v1/auth/session`,
+  ]);
+});
+
 beforeEach(() => {
   vi.stubEnv("CAMERA_PATH_BACKEND_URL", backend);
   vi.stubEnv("NODE_ENV", "production");
@@ -407,6 +420,23 @@ it("keeps logout and ordinary unauthorized cookie cleanup, but makes session rea
       await proxyApiRequest(new NextRequest(`${origin}/api/v1/library`))
     ).headers.get("set-cookie"),
   ).toContain("Max-Age=0");
+});
+
+it.each([
+  ["HEAD", "/scene-proposals/old-version"],
+  ["GET", "/scene-proposals/old-version/apply"],
+  ["GET", "/scene-diff"],
+])("keeps ordinary cookie cleanup for %s %s", async (method, suffix) => {
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+  const response = await proxyApiRequest(
+    new NextRequest(`${origin}${threadPath}${suffix}`, {
+      method,
+      headers: { cookie: "camera-path-session=token" },
+    }),
+  );
+  expect(response.status).toBe(401);
+  expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect(fetchMock).toHaveBeenCalledOnce();
 });
 
 it("accepts loopback browser Origin even when NextURL normalizes 127.0.0.1 to localhost", async () => {

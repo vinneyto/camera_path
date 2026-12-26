@@ -159,9 +159,7 @@ async def require_scene_diff_model(session: AsyncSession, asset: SceneDiffAsset)
         raise ReferenceConflictError(error.args[0]) from error
 
 
-async def remove_unreferenced_placement(
-    session: AsyncSession, repository: SceneObjectRepository, project_id: str, object_id: str
-) -> None:
+async def require_unreferenced_placement(session: AsyncSession, object_id: str) -> None:
     # The canonical detach path uses ON DELETE SET NULL. A proposal must not silently
     # sever active, applied or suspended pin links (including pre-0063 archives).
     for link in (CommentPinRecord, ArchivedCommentThreadRecord):
@@ -169,6 +167,12 @@ async def remove_unreferenced_placement(
             select(link.scene_object_id).where(link.scene_object_id == object_id).limit(1)
         ):
             raise ReferenceConflictError("Scene object is referenced by a comment thread")
+
+
+async def remove_unreferenced_placement(
+    session: AsyncSession, repository: SceneObjectRepository, project_id: str, object_id: str
+) -> None:
+    await require_unreferenced_placement(session, object_id)
     await repository.remove(session, project_id, object_id, refresh_bounds=False)
 
 
@@ -198,7 +202,9 @@ class SceneDiffExecutor:
                 and "light" in changes
                 and target.light["type"] != changes["light"]["type"]
             ):
-                raise ReferenceConflictError("Light settings must match the existing scene light type")
+                raise ReferenceConflictError(
+                    "Light settings must match the existing scene light type"
+                )
             replacement = None
             if asset := changes.pop("asset", None):
                 if target.library_asset_id is None:

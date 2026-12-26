@@ -224,6 +224,8 @@ class CommentPins:
             if text_changed:
                 message.text = data["text"]
                 message.edited_at = comment_time()
+                message.version += 1
+                message.hermes_pending = False
             pin_changed = text_changed or before != (row.scene_object_id, row.position.as_tuple())
         events = []
         if pin_changed:

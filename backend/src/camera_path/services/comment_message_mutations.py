@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from camera_path.persistence.comment_annotations import CommentAnnotationRecord as Attachment
 from camera_path.persistence.comment_annotations import CommentMessageAttachmentRecord
 from camera_path.persistence.comment_files import CommentFileOriginalRecord
+from camera_path.persistence.comment_proposals import CommentToolActivityRecord
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import CommentPinRecord as Pin
@@ -49,6 +50,8 @@ class CommentMessageMutations:
         if target is None:
             raise KeyError(message_id)
         message, attachment = target
+        if await session.get(CommentToolActivityRecord, message.id) is not None:
+            raise ReferenceConflictError("Tool activity is managed by the server")
         return pin, message, attachment
 
     async def _submission(
@@ -81,6 +84,8 @@ class CommentMessageMutations:
             if message.text != text:
                 message.text = text
                 message.edited_at = comment_time()
+                message.version += 1
+                message.hermes_pending = False
                 if message.id == pin.id:
                     events.append(CommentEvent.comment("updated", project_id, pin.id))
                 events.append(CommentEvent.message("updated", project_id, pin.id, message.id))
@@ -155,6 +160,8 @@ class CommentMessageMutations:
                 owner = await self.annotations.publish(
                     session, staged, project_id, pin.id, message.id
                 )
+                message.version += 1
+                message.hermes_pending = False
                 result = await self._submission(session, pin, message, owner)
                 event = CommentEvent.message("updated", project_id, pin.id, message.id)
             self.events.publish_committed(event)
@@ -174,6 +181,8 @@ class CommentMessageMutations:
             if attachment is None:
                 raise KeyError(message_id)
             await self._revoke(session, attachment)
+            message.version += 1
+            message.hermes_pending = False
             event = CommentEvent.message("updated", project_id, pin.id, message.id)
         self.events.publish_committed(event)
         return revision

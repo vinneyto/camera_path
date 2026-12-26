@@ -1,6 +1,8 @@
 import { createEditorStore } from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
-import { describe, expect, it } from "vitest";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
 
 function fixture() {
@@ -26,6 +28,90 @@ function fixture() {
 }
 
 describe("viewport scene review", () => {
+  it("does not publish late version readback into a replacement viewport without explicit refresh", async () => {
+    const { actions, selection, store, base, viewport } = fixture();
+    const client = new QueryClient();
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: "editor",
+      username: "local",
+    });
+    actions.connectSceneReviewAuthority("p", client);
+    const access = actions.getSceneReviewEditor("p")!;
+    const intent = actions.beginSceneReview("p", "mobile", selection, "older")!;
+    actions.provideSceneReview(intent, base, [], 1, "older-review-token");
+    const after = store.getState().sceneReview!.after!;
+    actions.recordSceneReviewFrame(after, true);
+    const receipt = { version_id: "older", applied_scene_revision: 8 };
+    const ack = Promise.withResolvers<typeof receipt>();
+    const send = vi.fn(() => ack.promise);
+    const read = vi.fn(async () => "applied" as const);
+    const applying = actions.dispatchCommentProposalApply(
+      after,
+      send,
+      read,
+      access,
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    viewport.disconnect();
+    const replacement = actions.connectSceneReview("p", () => base);
+    ack.resolve(receipt);
+    expect(await applying).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    const recovery = [{ versionId: "older", acknowledged: true }];
+    expect(store.getState().sceneProposalApplyRecovery).toMatchObject(recovery);
+    replacement.disconnect();
+    await actions.retrySceneReviewRefresh("p", {
+      pinId: selection.id,
+      versionId: "older",
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(store.getState().sceneProposalApplyRecovery).toMatchObject(recovery);
+    actions.connectSceneReview("p", () => base);
+    expect(read).not.toHaveBeenCalled();
+    await actions.retrySceneReviewRefresh("different-project", {
+      pinId: selection.id,
+      versionId: "older",
+    });
+    expect(read).not.toHaveBeenCalled();
+    await actions.retrySceneReviewRefresh("p", {
+      pinId: selection.id,
+      versionId: "older",
+    });
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ pinId: selection.id, versionId: "older" }),
+      receipt,
+      expect.objectContaining({ projectId: "p", subject: "editor" }),
+    );
+    expect(store.getState().sceneProposalApplyRecovery).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it("retains the exact version and review token on only its painted presentation", () => {
+    const { actions, selection, store, base, viewport } = fixture();
+    const intent = actions.beginSceneReview("p", "mobile", selection, "older")!;
+    expect(
+      actions.provideSceneReview(intent, base, [], 1, "older-review-token"),
+    ).toBe(true);
+    const after = store.getState().sceneReview!.after!;
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    actions.recordSceneReviewFrame(after, true);
+    expect(actions.getReviewedScenePair(after)).toBeNull();
+    expect(actions.getReviewedProposalVersion(after)).toMatchObject({
+      versionId: "older",
+      reviewToken: "older-review-token",
+      pinId: "pin-a",
+    });
+    actions.selectMobilePoint({ kind: "comment", id: "second" });
+    actions.selectMobilePoint(selection);
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    const newer = actions.beginSceneReview("p", "mobile", selection, "newer")!;
+    expect(
+      actions.provideSceneReview(newer, base, [], 2, "newer-review-token"),
+    ).toBe(true);
+    actions.recordSceneReviewFrame(store.getState().sceneReview!.after!, true);
+    expect(actions.getReviewedProposalVersion(after)).toBeNull();
+    viewport.disconnect();
+    expect(newer.signal.aborted).toBe(true);
+  });
   it("fences before the caller starts I/O, and same-turn cancel retires queued work", () => {
     const { store, actions, begin, selection } = fixture();
     actions.changeChatMessage("keep typing");

@@ -22,6 +22,13 @@ from camera_path.routers.contract import (
     set_revision_etag,
 )
 from camera_path.routers.dependencies import PreconditionRequiredError, parse_if_match, project_etag
+from camera_path.services.comment_proposal_versions import (
+    ApplyCommentProposalVersion,
+    CommentProposalVersionRead,
+    CommentProposalVersionReceipt,
+    CommentProposalVersions,
+    CommentProposalVersionsRead,
+)
 from camera_path.services.comment_scene_diffs import (
     ApplyCommentSceneDiff,
     CommentSceneDiff,
@@ -37,6 +44,7 @@ from camera_path.services.public_scene_preview import PUBLIC_PREVIEW_FILE_PATH, 
 MAX_DIFF_REQUEST_BYTES = 64 * 1024
 MAX_APPLY_REQUEST_BYTES = 1024
 PIN_SCENE_DIFF = "/comment-pins/{pin_id}/thread/scene-diff"
+PIN_PROPOSAL_VERSIONS = "/comment-pins/{pin_id}/thread/scene-proposals"
 
 
 class SceneDiffRoute(AuthenticatedRoute):
@@ -86,6 +94,13 @@ def get_service(request: Request) -> CommentSceneDiffs:
 
 
 Service = Annotated[CommentSceneDiffs, Depends(get_service)]
+
+
+def get_version_service(request: Request) -> CommentProposalVersions:
+    return request.app.state.comment_proposal_versions
+
+
+Versions = Annotated[CommentProposalVersions, Depends(get_version_service)]
 
 
 def reviewed_scene_revision(
@@ -286,5 +301,80 @@ async def apply_scene_diff(
         receipt = await service.apply(project_id, pin_id, expected, data.revision)
     except KeyError as error:
         raise HTTPException(404, "Comment pin not found") from error
+    set_revision_etag(response, receipt.applied_scene_revision)
+    return receipt
+
+
+@router.get(
+    PIN_PROPOSAL_VERSIONS,
+    operation_id="listCommentProposalVersions",
+    summary="List a comment thread's immutable scene proposal versions as an editor",
+    description="List all conversational versions oldest first, including applied and conflicting "
+    "versions. Review tokens are only returned for compatible pending versions. This list is "
+    "independent of the legacy manual draft and does not change it.",
+    responses=ERROR_RESPONSES,
+)
+@authenticated
+async def list_proposal_versions(
+    project_id: str, pin_id: str, service: Versions
+) -> CommentProposalVersionsRead:
+    try:
+        return await service.list(project_id, pin_id)
+    except KeyError as error:
+        raise HTTPException(404, "Comment pin not found") from error
+
+
+@router.get(
+    PIN_PROPOSAL_VERSIONS + "/{version_id}",
+    operation_id="getCommentProposalVersion",
+    summary="Read an exact scene proposal version as an editor",
+    description="Return the immutable operations, identity, and current review eligibility for "
+    "one version in this exact thread. A missing or foreign version never falls back to latest.",
+    responses=ERROR_RESPONSES,
+)
+@authenticated
+async def get_proposal_version(
+    project_id: str, pin_id: str, version_id: str, service: Versions
+) -> CommentProposalVersionRead:
+    try:
+        return await service.get(project_id, pin_id, version_id)
+    except KeyError as error:
+        raise HTTPException(404, "Comment proposal version not found") from error
+
+
+@router.post(
+    PIN_PROPOSAL_VERSIONS + "/{version_id}/apply",
+    operation_id="applyCommentProposalVersion",
+    summary="Apply an exact reviewed scene proposal version as an editor",
+    description="Explicit editor-session-only Apply. Supply the review token for the exact "
+    "version in the path. Relevant canonical scene changes conflict; comment-only writes do not. "
+    "An identical retry returns the saved receipt without reapplying. No project If-Match is used.",
+    responses={
+        **ERROR_RESPONSES,
+        413: {"description": "The request exceeds 1 KiB."},
+        200: {
+            "headers": {
+                "ETag": {
+                    "description": "Canonical project revision at Apply, "
+                    "including on an identical retry.",
+                    "schema": {"type": "string", "examples": ['"4"']},
+                }
+            }
+        },
+    },
+)
+@authenticated
+async def apply_proposal_version(
+    project_id: str,
+    pin_id: str,
+    version_id: str,
+    data: ApplyCommentProposalVersion,
+    service: Versions,
+    response: Response,
+) -> CommentProposalVersionReceipt:
+    try:
+        receipt = await service.apply(project_id, pin_id, version_id, data.review_token)
+    except KeyError as error:
+        raise HTTPException(404, "Comment proposal version not found") from error
     set_revision_etag(response, receipt.applied_scene_revision)
     return receipt

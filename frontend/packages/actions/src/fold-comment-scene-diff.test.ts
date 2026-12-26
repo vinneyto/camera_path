@@ -51,6 +51,48 @@ const png: LibraryAsset = {
   primary_file_id: "png",
   files: [{ id: "png", format: "png", size_bytes: 1, download_url: "/png" }],
 };
+it("keeps independent drafts on both exact-review sides without masking the selected version", () => {
+  const a = { ...original, position: [0, 0, 0] as SceneObject["position"] };
+  const b = { ...a, id: newModel, sort_order: 1 };
+  const draft = (
+    pin_id: string,
+    operations: CommentSceneDiff["operations"],
+  ) => ({
+    state: "draft" as const,
+    pin_id,
+    operations,
+    receipt: null,
+    revision: 1,
+  });
+  const move = (
+    object_id: string,
+    x: number,
+  ): CommentSceneDiff["operations"][number] => ({
+    op: "update_model",
+    object_id,
+    changes: { position: [x, 0, 0] },
+  });
+  const result = composeCommentSceneDiffs(
+    "project",
+    [a, b],
+    [
+      draft("0-delete", [{ op: "delete_model", object_id: a.id }]),
+      draft("1-overwrite", [move(a.id, 9)]),
+      draft("2-mask-before", [move(a.id, 3)]),
+      draft("3-hide", [
+        { op: "update_model", object_id: a.id, changes: { visible: false } },
+      ]),
+      draft("neighbor", [move(b.id, 5)]),
+      draft("selected", [move(a.id, 8)]),
+    ],
+    new Map(),
+    { exact: { ...draft("selected", [move(a.id, 3)]), versionId: "v1" } },
+  );
+  expect(result.before.map(({ position }) => position[0])).toEqual([0, 5]);
+  expect(result.after.map(({ position }) => position[0])).toEqual([3, 5]);
+  expect(result.after[0]?.visible).toBe(true);
+  expect([a.position[0], b.position[0]]).toEqual([0, 0]);
+});
 const ops: CommentSceneDiff["operations"] = [
   {
     op: "create_model",

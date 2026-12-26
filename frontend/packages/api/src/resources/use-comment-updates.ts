@@ -64,9 +64,15 @@ export function useCommentUpdates(
         // A message may affect the public pin projection or status. Do not
         // append even on create: a writer echo can race the REST receipt.
         void refresh(pins);
+        const threadKey = projectKeys.commentThread(
+          projectId,
+          event.comment_id,
+        );
         void refresh({
-          queryKey: projectKeys.commentThread(projectId, event.comment_id),
-          exact: true,
+          predicate: ({ meta, queryKey }) =>
+            queryKey[0] === threadKey[0] ||
+            (meta?.commentThreadProjectId === projectId &&
+              meta?.commentProposalPinId === event.comment_id),
         });
       },
     });

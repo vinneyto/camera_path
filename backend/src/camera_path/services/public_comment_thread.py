@@ -48,6 +48,10 @@ def present_public_thread(project_id: str, thread: CommentThread) -> PublicComme
 
     messages = []
     for message in thread.messages:
+        # Tool rows are editor-only; a successful proposal activity's message
+        # ID is also the immutable version ID. Keep ordinary replies intact.
+        if message.tool_activity is not None:
+            continue
         image = url(PUBLIC_ANNOTATION_PATH, message_id=message.id)
         files = []
         for file in message.file_attachments:

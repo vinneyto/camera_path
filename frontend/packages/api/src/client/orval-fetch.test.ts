@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyCommentProposalVersion,
   applyCommentSceneDiff,
   createAnchor,
+  getCommentProposalVersion,
   getProjectCover,
+  listCommentProposalVersions,
   replaceCommentSceneDiff,
   setCommentThreadWorkflow,
 } from "@camera-path/api/client/generated/client";
@@ -39,6 +42,57 @@ it("lets the session query decide whether a 401 is still authoritative", async (
   expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ type: "camera-path-auth-expired" }),
   );
+});
+
+it("reports late version-read 401s locally without expiring the replacement editor", async () => {
+  const dispatchEvent = vi.fn();
+  vi.stubGlobal("window", { dispatchEvent });
+  const held = [
+    Promise.withResolvers<Response>(),
+    Promise.withResolvers<Response>(),
+  ];
+  const expired = () =>
+    Response.json({ detail: "Authentication required" }, { status: 401 });
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => expired());
+  for (const { promise } of held) fetcher.mockReturnValueOnce(promise);
+  fetcher.mockResolvedValueOnce(Response.json({ session_id: "replacement" }));
+  vi.stubGlobal("fetch", fetcher);
+
+  const old = Promise.allSettled([
+    listCommentProposalVersions(projectId, "pin"),
+    getCommentProposalVersion(projectId, "pin", "version"),
+  ]);
+  await expect(orvalFetch("/api/v1/auth/session", {})).resolves.toMatchObject({
+    data: { session_id: "replacement" },
+  });
+  for (const { resolve } of held) resolve(expired());
+  expect(await old).toEqual(
+    [0, 1].map(() => ({
+      status: "rejected",
+      reason: expect.objectContaining({
+        status: 401,
+        message: "Authentication required",
+      }),
+    })),
+  );
+  expect(dispatchEvent).not.toHaveBeenCalled();
+
+  // Neither an exact-version write nor a neighboring GET claims this policy.
+  const versions = `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-proposals`;
+  await expect(
+    orvalFetch(`${versions}/version`, { method: "HEAD" }),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    orvalFetch(`${versions}/version/apply`, { method: "GET" }),
+  ).rejects.toMatchObject({ status: 401 });
+  await expect(
+    applyCommentProposalVersion(projectId, "pin", "version", {
+      review_token: "token",
+    }),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(dispatchEvent).toHaveBeenCalledTimes(3);
 });
 
 describe("resource revision transport", () => {
@@ -115,6 +169,36 @@ describe("resource revision transport", () => {
 
 describe("generated scene diff writes", () => {
   const diff = `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-diff`;
+
+  it.each([undefined, 12])(
+    "applies the selected immutable version using its token, not cached project revision (%s)",
+    async (cachedRevision) => {
+      if (cachedRevision !== undefined)
+        rememberProjectRevision(projectId, cachedRevision);
+      const request = { review_token: "a".repeat(64) };
+      const fetcher = vi.fn(async (_url: string, _options: RequestInit) =>
+        Response.json(
+          { version_id: "old", applied_scene_revision: 13 },
+          { headers: { ETag: '"13"' } },
+        ),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      await expect(
+        applyCommentProposalVersion(projectId, "pin", "old", request),
+      ).resolves.toMatchObject({ status: 200, data: { version_id: "old" } });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        `/api/v1/projects/${projectId}/comment-pins/pin/thread/scene-proposals/old/apply`,
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify(request),
+        }),
+      );
+      expect(
+        new Headers(fetcher.mock.calls[0][1].headers).has("If-Match"),
+      ).toBe(false);
+      expect(getProjectRevision(projectId)).toBe(13);
+    },
+  );
 
   it("sends the exact reviewed If-Match on Apply despite a newer cached revision", async () => {
     rememberProjectRevision(projectId, 12);

@@ -50,6 +50,7 @@ export function CommentSceneReviewButton({
   const rejection =
     canApply &&
     notice?.kind === "rejected" &&
+    !notice.versionId &&
     notice.pinId === selection.id &&
     (!preview ||
       (notice.pair.etag === preview.etag &&
@@ -57,7 +58,10 @@ export function CommentSceneReviewButton({
       ? notice
       : null;
   const outcome =
-    canApply && notice?.kind === "not-applied" && notice.pinId === selection.id
+    canApply &&
+    notice?.kind === "not-applied" &&
+    !notice.versionId &&
+    notice.pinId === selection.id
       ? notice
       : null;
   const ready =

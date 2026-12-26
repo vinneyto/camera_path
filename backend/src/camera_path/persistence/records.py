@@ -306,6 +306,9 @@ class SceneObjectRecord(Base):
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Unlike a manual proposal's caller-supplied ID, this never survives recreation.
+    # Nullable for code-only rollback: unstamped placements cannot authorize a proposal.
+    incarnation: Mapped[str | None] = mapped_column(Text, default=lambda: str(uuid4()))
     name: Mapped[str] = mapped_column(Text, nullable=False)
     project_id: Mapped[str] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
@@ -372,6 +375,8 @@ class CommentPinRecord(ProjectChildRecord, Base):
     __tablename__ = "comment_pins"
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Consumed input that owns this thread's current Hermes turn, if any.
+    hermes_turn_message_id: Mapped[str | None] = mapped_column(Text)
     suspended_by_anchor_id: Mapped[str | None] = mapped_column(
         ForeignKey("archived_comment_threads.anchor_id", ondelete="CASCADE")
     )

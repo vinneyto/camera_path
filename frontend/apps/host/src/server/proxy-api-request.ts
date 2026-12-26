@@ -3,6 +3,7 @@ import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
 } from "@camera-path/api/identity/editor-settings-session";
+import { isCommentProposalVersionRead } from "@camera-path/api/identity/is-comment-proposal-version-read";
 import {
   REVIEWED_COMMENT_SESSION_HEADER,
   REVIEWED_COMMENT_SESSION_UNVERIFIED,
@@ -20,6 +21,10 @@ export async function proxyApiRequest(
     process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
   const editorSettings = path === EDITOR_SETTINGS_PATH;
+  const proposalVersionRead = isCommentProposalVersionRead(
+    request.method,
+    path,
+  );
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
   let sameOrigin = false;
@@ -62,6 +67,11 @@ export async function proxyApiRequest(
       canonicalPath,
     );
   const reviewedComment = canonicalPath !== path && commentThreadPath;
+  const exactProposalApply =
+    request.method === "POST" &&
+    /^\/api\/v1\/projects\/[^/]+\/comment-pins\/[^/]+\/thread\/scene-proposals\/[^/]+\/apply$/.test(
+      path,
+    );
   // An edited recovery uses ordinary Send, but still binds the forwarded
   // credential to the editor session that opened the private draft.
   const expectedCommentSession = request.headers.get(
@@ -69,6 +79,7 @@ export async function proxyApiRequest(
   );
   const sessionBoundComment =
     reviewedComment ||
+    exactProposalApply ||
     (request.method === "POST" &&
       commentThreadPath &&
       expectedCommentSession !== null);
@@ -76,8 +87,9 @@ export async function proxyApiRequest(
     NextResponse.json(
       {
         code: REVIEWED_COMMENT_SESSION_UNVERIFIED,
-        detail:
-          "Could not verify the editor session for this reviewed comment.",
+        detail: exactProposalApply
+          ? "Could not verify the editor session for this proposal."
+          : "Could not verify the editor session for this reviewed comment.",
       },
       { status: 409, headers: { "Cache-Control": "no-store" } },
     );
@@ -89,14 +101,37 @@ export async function proxyApiRequest(
       });
     }
     if (
-      !(await verifyReviewedCommentSession(
+      (await verifyReviewedCommentSession(
         backend,
         token,
         expectedCommentSession,
         request.signal,
-      ))
+        "write",
+      )) !== "verified"
     )
       return sessionUnverified();
+  }
+  // Require the initiating session for both list and exact reads. A stale
+  // query key or preview must not read under a replacement cookie.
+  if (proposalVersionRead) {
+    const result = await verifyReviewedCommentSession(
+      backend,
+      token,
+      expectedCommentSession,
+      request.signal,
+      "read",
+    );
+    if (result !== "verified") {
+      return NextResponse.json(
+        {
+          detail:
+            result === 401
+              ? "Could not verify the editor session for this proposal."
+              : "Editor session verification is unavailable.",
+        },
+        { status: result, headers: { "Cache-Control": "no-store" } },
+      );
+    }
   }
   const target = new URL(
     (reviewedComment ? canonicalPath : path) + request.nextUrl.search,
@@ -235,10 +270,11 @@ export async function proxyApiRequest(
     });
   }
   if (
-    // A settings or session read may belong to a prior cookie. Let the client
-    // accept or discard the result without clearing a replacement cookie.
+    // These reads may belong to a prior cookie. Return the failure without
+    // clearing a replacement cookie installed while the request was in flight.
     (upstream.status === 401 &&
       !editorSettings &&
+      !proposalVersionRead &&
       path !== "/api/v1/auth/session") ||
     (path === "/api/v1/auth/logout" && upstream.ok)
   ) {

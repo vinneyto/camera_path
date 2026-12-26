@@ -20,6 +20,7 @@ export type SceneReviewIntent = Readonly<{
   layout: "desktop" | "mobile";
   selection: SavedReviewSelection;
   signal: AbortSignal;
+  versionId?: string;
 }>;
 export type SceneReviewBase = Readonly<{
   objects: SceneObject[];
@@ -58,8 +59,10 @@ export type SceneReview = Readonly<{
   intent: SceneReviewIntent;
   snapshot: Readonly<{
     base: SceneReviewBase;
-    objects: readonly SceneObject[];
+    before?: ScenePresentation;
+    presentation: ScenePresentation;
     revision?: number;
+    reviewToken?: string;
   }> | null;
   after: SceneReviewAfter | null;
   /** This presentation reached the renderer after required assets were ready. */
@@ -69,6 +72,7 @@ export type SceneReviewNotice = Readonly<
   {
     text: string;
     pinId?: string;
+    versionId?: string;
   } & (
     | { kind: "pending" | "uncertain" | "applied" | "not-applied" | "review" }
     | {
@@ -78,6 +82,12 @@ export type SceneReviewNotice = Readonly<
       }
   )
 >;
+export type SceneProposalApplyRecovery = Readonly<{
+  pinId: string;
+  versionId: string;
+  acknowledged: boolean;
+  refreshing: boolean;
+}>;
 export interface EditorState {
   sceneReviewAvailable: boolean;
   sceneReview: SceneReview | null;
@@ -86,6 +96,7 @@ export interface EditorState {
   pendingScenePreview: PendingScenePreview | null;
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
+  sceneProposalApplyRecovery: readonly SceneProposalApplyRecovery[];
   sceneWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
@@ -113,6 +124,7 @@ export function createEditorStore(): EditorStoreApi {
     pendingScenePreview: null,
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
+    sceneProposalApplyRecovery: [],
     sceneWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },

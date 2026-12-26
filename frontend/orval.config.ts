@@ -16,6 +16,13 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          applyCommentProposalVersion: {
+            // The exact version's review token replaces cached project If-Match.
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
           applyCommentSceneDiff: {
             mutator: {
               path: "packages/api/src/client/orval-fetch.ts",

@@ -1,4 +1,5 @@
 import "../../src/app/globals.css";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
@@ -10,9 +11,11 @@ import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { useCommentUpdates } from "@camera-path/api/resources/use-comment-updates";
 import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -36,6 +39,7 @@ import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-heig
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
+const secondary = params.get("secondary");
 const traceHandoff = params.has("handoff");
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
@@ -45,6 +49,12 @@ const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
 Object.assign(window, {
+  readFixtureCanonical: () => {
+    const scene = client.getQueryData<listSceneObjectsResponse>(
+      getListSceneObjectsQueryKey(projectId),
+    );
+    return scene && { etag: scene.headers.get("ETag"), objects: scene.data };
+  },
   readReviewSession: () => client.getQueryData(editorSessionQueryKey),
   refreshReviewSession: () =>
     client.invalidateQueries({ queryKey: editorSessionQueryKey, exact: true }),
@@ -130,6 +140,7 @@ function FrameProbe() {
     });
     const read = () => {
       let x: number | undefined;
+      let secondaryX: number | undefined;
       let meshReady = false;
       const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
@@ -138,6 +149,8 @@ function FrameProbe() {
           ids.add(object.userData.sceneObjectID);
         if (object.userData.sceneObjectID === model)
           x = object.matrixWorld.elements[12];
+        if (secondary && object.userData.sceneObjectID === secondary)
+          secondaryX = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
         if (object.userData.sceneObjectID === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
@@ -148,6 +161,7 @@ function FrameProbe() {
       });
       const visibleModels: {
         id: string;
+        x: number;
         owner: string;
         meshCount: number;
         gaussianOwner?: string;
@@ -165,6 +179,7 @@ function FrameProbe() {
           });
           visibleModels.push({
             id,
+            x: object.matrixWorld.elements[12],
             owner: object.uuid,
             meshCount,
             gaussianOwner,
@@ -173,6 +188,7 @@ function FrameProbe() {
       return {
         project: activeProject,
         x,
+        secondaryX,
         ids: [...ids],
         visibleModels,
         backend: backend
@@ -200,6 +216,8 @@ function FrameProbe() {
             !button.disabled && button.textContent?.trim() === "Apply changes",
         ),
         acknowledgedAfter,
+        version: store.getState().sceneReview?.intent.versionId,
+        exactFrameReady: store.getState().sceneReview?.rendered,
         revision: getProjectRevision(activeProject),
       };
     };
@@ -208,6 +226,11 @@ function FrameProbe() {
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
+    if (params.has("conversation"))
+      Object.assign(window, {
+        setFixtureReviewAvailable: (available: boolean) =>
+          flushSync(() => store.setState({ sceneReviewAvailable: available })),
+      });
     const stop = traceHandoff
       ? afterRender(() => {
           if (!drawing.current) return;
@@ -236,6 +259,11 @@ function FrameProbe() {
 
 const settings = createUserSettingsStore();
 function ReviewScene() {
+  const projectId = useProjectId();
+  useCommentUpdates(
+    projectId,
+    params.has("conversation") ? location.origin : null,
+  );
   const { elementRef, height } = useElementHeight(true);
   const bottomOverlayHeight = height ? height + 12 : 0;
   return (

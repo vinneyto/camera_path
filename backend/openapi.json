@@ -483,6 +483,22 @@
         "title": "ApiKeySummary",
         "type": "object"
       },
+      "ApplyCommentProposalVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "review_token": {
+            "description": "Review token from this exact pending version.",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Review Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "review_token"
+        ],
+        "title": "ApplyCommentProposalVersion",
+        "type": "object"
+      },
       "ApplyCommentSceneDiff": {
         "additionalProperties": false,
         "properties": {
@@ -2088,6 +2104,197 @@
         "title": "CommentProjectLink",
         "type": "object"
       },
+      "CommentProposalVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_files": {
+            "items": {
+              "$ref": "#/components/schemas/SceneDiffAsset"
+            },
+            "title": "Asset Files",
+            "type": "array"
+          },
+          "base_scene_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Base Scene Revision",
+            "type": "integer"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "number": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Number",
+            "type": "integer"
+          },
+          "operations": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "create_light": "#/components/schemas/SceneDiffCreateLight",
+                  "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "delete_light": "#/components/schemas/SceneDiffDeleteLight",
+                  "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "update_light": "#/components/schemas/SceneDiffUpdateLight",
+                  "update_model": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                "propertyName": "op"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteModel"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUpdateLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDeleteLight"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                }
+              ]
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentProposalVersionReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_token": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Token"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "conflict",
+              "applied"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "message_id",
+          "number",
+          "base_scene_revision",
+          "summary",
+          "operations",
+          "asset_files",
+          "state",
+          "review_token",
+          "receipt"
+        ],
+        "title": "CommentProposalVersion",
+        "type": "object"
+      },
+      "CommentProposalVersionRead": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "version": {
+            "$ref": "#/components/schemas/CommentProposalVersion"
+          }
+        },
+        "required": [
+          "scene_revision",
+          "version"
+        ],
+        "title": "CommentProposalVersionRead",
+        "type": "object"
+      },
+      "CommentProposalVersionReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "applied_scene_revision": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Applied Scene Revision",
+            "type": "integer"
+          },
+          "version_id": {
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "applied_scene_revision"
+        ],
+        "title": "CommentProposalVersionReceipt",
+        "type": "object"
+      },
+      "CommentProposalVersionsRead": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_revision": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/CommentProposalVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scene_revision",
+          "versions"
+        ],
+        "title": "CommentProposalVersionsRead",
+        "type": "object"
+      },
       "CommentSceneDiff": {
         "additionalProperties": false,
         "properties": {
@@ -2567,7 +2774,7 @@
                 "type": "null"
               }
             ],
-            "description": "Present for messages submitted with a local issuer key; otherwise omitted.",
+            "description": "Present for attributed agent messages; otherwise omitted.",
             "title": "Author Kind"
           },
           "created_at": {
@@ -2633,6 +2840,17 @@
           "text": {
             "title": "Text",
             "type": "string"
+          },
+          "tool_activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentToolActivity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Server-authored tool activity. A proposal link appears only on committed publication."
           }
         },
         "required": [
@@ -2759,6 +2977,57 @@
           "message"
         ],
         "title": "CommentThreadSubmission",
+        "type": "object"
+      },
+      "CommentToolActivity": {
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "proposal_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal Version Id"
+          },
+          "state": {
+            "enum": [
+              "started",
+              "succeeded",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tool": {
+            "enum": [
+              "read_scene",
+              "create_proposal"
+            ],
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "state",
+          "finished_at",
+          "proposal_version_id"
+        ],
+        "title": "CommentToolActivity",
         "type": "object"
       },
       "CommentWorkflowComplete": {
@@ -16620,7 +16889,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread": {
       "get": {
-        "description": "Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. A project reference is returned only while the target is readable.",
+        "description": "Read the pin (including workflow status) and its private messages in posting order. Timestamps are Unix milliseconds; the original time of a migrated comment is unknown. Server-managed tool entries include sanitized activity and any exact published version link. A project reference is returned only while the target is readable.",
         "operationId": "getCommentThread",
         "parameters": [
           {
@@ -17703,6 +17972,288 @@
           }
         ],
         "summary": "Apply the reviewed comment scene diff as an editor",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-proposals": {
+      "get": {
+        "description": "List all conversational versions oldest first, including applied and conflicting versions. Review tokens are only returned for compatible pending versions. This list is independent of the legacy manual draft and does not change it.",
+        "operationId": "listCommentProposalVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentProposalVersionsRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List a comment thread's immutable scene proposal versions as an editor",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-proposals/{version_id}": {
+      "get": {
+        "description": "Return the immutable operations, identity, and current review eligibility for one version in this exact thread. A missing or foreign version never falls back to latest.",
+        "operationId": "getCommentProposalVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentProposalVersionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read an exact scene proposal version as an editor",
+        "tags": [
+          "Comment pins"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/comment-pins/{pin_id}/thread/scene-proposals/{version_id}/apply": {
+      "post": {
+        "description": "Explicit editor-session-only Apply. Supply the review token for the exact version in the path. Relevant canonical scene changes conflict; comment-only writes do not. An identical retry returns the saved receipt without reapplying. No project If-Match is used.",
+        "operationId": "applyCommentProposalVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCommentProposalVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentProposalVersionReceipt"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Canonical project revision at Apply, including on an identical retry.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "413": {
+            "description": "The request exceeds 1 KiB."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Apply an exact reviewed scene proposal version as an editor",
         "tags": [
           "Comment pins"
         ]

@@ -1,9 +1,18 @@
 from __future__ import annotations
 
+from math import hypot, isclose
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    ValidationInfo,
+    model_validator,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import is_comment_annotation
@@ -27,10 +36,24 @@ Vec3 = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
 SceneAssetFormat = Literal["ply", "sog", "glb", "png"]
 Positive = Annotated[FiniteFloat, Field(gt=0)]
 Scale3 = tuple[Positive, Positive, Positive]
-Quaternion = Annotated[
-    tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat],
-    AfterValidator(normalize_quaternion),
-]
+QuaternionComponents = tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat]
+
+
+def require_normalized_quaternion(value: QuaternionComponents) -> QuaternionComponents:
+    # Check that a stored value is still a unit rotation without perturbing its
+    # components. Floating-point normalization is not bitwise idempotent.
+    if not isclose(hypot(*value), 1.0, rel_tol=0.0, abs_tol=1e-15):
+        raise ValueError("Stored quaternion must be normalized")
+    return value
+
+
+def _validate_quaternion(value: QuaternionComponents, info: ValidationInfo) -> QuaternionComponents:
+    if info.context and info.context.get("stored_proposal_operations"):
+        return require_normalized_quaternion(value)
+    return normalize_quaternion(value)
+
+
+Quaternion = Annotated[QuaternionComponents, AfterValidator(_validate_quaternion)]
 
 
 async def require_scene_model_file(session: AsyncSession, asset_id: str, file_id: str | None):

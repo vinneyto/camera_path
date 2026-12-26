@@ -5,6 +5,7 @@ import type {
   CommentThread,
   PublicCommentThread,
 } from "@camera-path/types/api";
+import { Check, CircleAlert, LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CommentImageLightbox } from "./comment-image-lightbox";
@@ -15,11 +16,13 @@ export function CommentHistory({
   editFirstNote,
   compact,
   publicProjectId,
+  renderProposal,
 }: {
   thread: CommentThread | PublicCommentThread;
   editFirstNote?: (text: string) => ReactNode;
   compact?: boolean;
   publicProjectId?: string;
+  renderProposal?: (versionId: string, messageId: string) => ReactNode;
 }) {
   const { userId } = useAuth();
   // A replay can confirm the current status before history contains a new reply.
@@ -29,7 +32,13 @@ export function CommentHistory({
       ? null
       : thread.pin.status === "in_progress"
         ? "An agent is working on this."
-        : lastMessage.is_solution
+        : lastMessage.is_solution ||
+            lastMessage.author_kind === "local_agent" ||
+            (publicProjectId === undefined &&
+              thread.messages.some(
+                (message) =>
+                  "tool_activity" in message && message.tool_activity,
+              ))
           ? null
           : "Waiting for an agent.";
 
@@ -58,10 +67,49 @@ export function CommentHistory({
             publicProjectId === undefined
               ? undefined
               : `/api/v1/projects/${encodeURIComponent(publicProjectId)}/comment-pins/${encodeURIComponent(thread.pin.id)}/public-thread/messages/${encodeURIComponent(id)}`;
+          const activity =
+            mediaPath === undefined && "tool_activity" in message
+              ? message.tool_activity
+              : null;
+          if (activity) {
+            return (
+              <li key={id} className="min-w-0 space-y-2">
+                <p
+                  data-tool-state={activity.state}
+                  className="flex items-center gap-2 px-1 text-xs text-muted-foreground"
+                >
+                  {activity.state === "started" ? (
+                    <LoaderCircle
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 motion-safe:animate-spin"
+                    />
+                  ) : activity.state === "failed" ? (
+                    <CircleAlert
+                      aria-hidden="true"
+                      className="size-3.5 shrink-0 text-destructive"
+                    />
+                  ) : (
+                    <Check aria-hidden="true" className="size-3.5 shrink-0" />
+                  )}
+                  <span>{text}</span>
+                </p>
+                {activity.tool === "create_proposal" &&
+                  activity.state === "succeeded" &&
+                  activity.proposal_version_id &&
+                  renderProposal?.(activity.proposal_version_id, id)}
+              </li>
+            );
+          }
+          const mine =
+            mediaPath === undefined &&
+            author_kind !== "local_agent" &&
+            "author_id" in message &&
+            userId != null &&
+            message.author_id === userId;
           return (
             <li
               key={id}
-              className={`min-w-0 rounded-lg px-3 py-2 ${author_kind !== "local_agent" && userId != null && author_id === userId ? "ml-3 bg-ring/10" : "mr-3 bg-muted/50"}`}
+              className={`min-w-0 rounded-lg px-3 py-2 ${mine ? "ml-3 bg-ring/10" : "mr-3 bg-muted/50"}`}
             >
               {author_kind === "local_agent" && (
                 <p className="text-xs font-medium text-muted-foreground">
@@ -73,7 +121,9 @@ export function CommentHistory({
                   Solution
                 </p>
               )}
-              {id === thread.pin.id && editFirstNote ? (
+              {mediaPath === undefined &&
+              id === thread.pin.id &&
+              editFirstNote ? (
                 editFirstNote(text)
               ) : (
                 <p className="whitespace-pre-wrap wrap-anywhere text-sm">

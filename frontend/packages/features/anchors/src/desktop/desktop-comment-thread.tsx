@@ -24,6 +24,7 @@ import {
   type FormEvent,
 } from "react";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentThreadTimeline } from "../comments/comment-thread-timeline";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
@@ -89,10 +90,20 @@ export function DesktopCommentThread({
     history.error instanceof ApiError &&
     history.error.status === 404 &&
     !history.legacyPublicFallback;
-  const thread =
-    !missing && (canEdit || !history.isError) && history.data?.status === 200
+  const editorThread =
+    canEdit &&
+    history.publicProjectId === undefined &&
+    !missing &&
+    history.data?.status === 200
       ? history.data.data
       : undefined;
+  const publicThread =
+    history.publicProjectId !== undefined &&
+    !history.isError &&
+    history.data?.status === 200
+      ? history.data.data
+      : undefined;
+  const thread = editorThread ?? publicThread;
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
   const reviewingThisPin = submission.isReviewTarget(selection);
@@ -289,9 +300,16 @@ export function DesktopCommentThread({
             {deleteError}
           </p>
         )}
-        {thread ? (
+        {editorThread && selection.kind === "comment" ? (
+          <CommentThreadTimeline
+            thread={editorThread}
+            selection={selection}
+            layout="desktop"
+            disabled={disabled || annotating || Boolean(attempt?.pending)}
+          />
+        ) : publicThread ? (
           <CommentHistory
-            thread={thread}
+            thread={publicThread}
             publicProjectId={history.publicProjectId}
           />
         ) : !canEdit &&
@@ -331,7 +349,12 @@ export function DesktopCommentThread({
           <CommentSceneReviewButton
             selection={selection}
             canApply={canEdit}
-            disabled={disabled || annotating || Boolean(attempt?.pending)}
+            disabled={
+              disabled ||
+              annotating ||
+              (canEdit && !!review) ||
+              Boolean(attempt?.pending)
+            }
           />
         )}
         {canEdit && (

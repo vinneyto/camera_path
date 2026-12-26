@@ -16,6 +16,7 @@ export type CommentSceneComposition = {
 type Operation = CommentSceneProposal["operations"][number];
 type Identities = Map<string, symbol>;
 type Target = { object?: symbol; parent?: symbol };
+const localTransforms = ["position", "quaternion", "scale"] as const;
 
 /**
  * Compose a fresh discovery snapshot from the saved scene. Each draft must be
@@ -30,11 +31,25 @@ export function composeCommentSceneDiffs(
   {
     beforePinId,
     pinLinks,
-  }: { beforePinId?: string; pinLinks?: ReadonlySet<string> } = {},
+    exact,
+  }: {
+    beforePinId?: string;
+    pinLinks?: ReadonlySet<string>;
+    exact?: CommentSceneProposal & { versionId: string };
+  } = {},
 ): CommentSceneComposition {
   const pending = proposals
-    .filter(({ state, receipt }) => state === "draft" && receipt === null)
+    .filter(
+      ({ pin_id, state, receipt }) =>
+        pin_id !== exact?.pin_id && state === "draft" && receipt === null,
+    )
     .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
+  if (exact) {
+    // History substitutes the selected thread, giving its exact operations
+    // priority over the ordinary pin-ID order. Before omits that substitution.
+    pending.unshift(exact);
+    beforePinId = exact.pin_id;
+  }
   const status = new Map<string, CommentSceneProposalStatus>();
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
   const origins = new Map<symbol, string>();
@@ -113,13 +128,145 @@ export function composeCommentSceneDiffs(
       );
   }
 
+  const ancestors = new Set<string>();
+  const inheritedEffects = new Map<string, "visibility" | "transform">();
+  if (exact) {
+    const parents = new Map(
+      canonical.map(({ id, parent_id }) => [id, parent_id]),
+    );
+    for (const op of exact.operations) {
+      if (
+        op.op === "create_model" ||
+        op.op === "delete_model" ||
+        (op.op === "update_model" &&
+          (op.changes.parent_id !== undefined ||
+            localTransforms.some((field) => op.changes[field] !== undefined)))
+      ) {
+        inheritedEffects.set(op.object_id, "transform");
+      } else if (
+        op.op === "update_model" &&
+        op.changes.visible !== undefined &&
+        !inheritedEffects.has(op.object_id)
+      ) {
+        inheritedEffects.set(op.object_id, "visibility");
+      }
+      const parent =
+        op.op === "create_model"
+          ? op.data.parent_id
+          : op.op === "update_model"
+            ? op.changes.parent_id
+            : undefined;
+      for (const root of [parents.get(op.object_id), parent]) {
+        for (let id = root; id && !ancestors.has(id); id = parents.get(id))
+          ancestors.add(id);
+      }
+    }
+  }
+
+  function masksExact(op: Operation) {
+    if (
+      ancestors.has(op.object_id) &&
+      (op.op === "delete_model" ||
+        (op.op === "update_model" &&
+          Object.keys(op.changes).some((field) =>
+            [
+              "parent_id",
+              "position",
+              "quaternion",
+              "scale",
+              "visible",
+            ].includes(field),
+          )))
+    )
+      return true;
+    return exact?.operations.some((selected) => {
+      if (op.op === "set_skybox" && selected.op === "set_skybox") return true;
+      if (op.object_id !== selected.object_id) return false;
+      if (op.op !== "update_model" || selected.op !== "update_model")
+        return true;
+      // Even the same value would hide the comparison by also changing
+      // Before. Disjoint fields (e.g. a name and a translation) may coexist.
+      return (
+        Object.keys(op.changes).some((field) =>
+          Object.hasOwn(selected.changes, field),
+        ) ||
+        op.changes.visible === false ||
+        op.changes.parent_id !== undefined
+      );
+    });
+  }
+
+  function changesExactDescendants(
+    operations: readonly Operation[],
+    combined: readonly SceneObject[],
+    combinedIds: Identities,
+  ) {
+    if (!inheritedEffects.size) return false;
+    const previous = new Map(after.map((object) => [object.id, object]));
+    const next = new Map(combined.map((object) => [object.id, object]));
+
+    function inheritsSelectedEffect(
+      scene: ReadonlyMap<string, SceneObject>,
+      id: string,
+      transformOnly: boolean,
+    ) {
+      for (let parent = scene.get(id)?.parent_id; parent;) {
+        const effect = inheritedEffects.get(parent);
+        if (effect === "transform" || (!transformOnly && effect)) return true;
+        parent = scene.get(parent)?.parent_id;
+      }
+      return false;
+    }
+
+    // Compare the entire neighboring draft before admitting it. Following
+    // both graphs catches objects leaving or entering the affected subtree,
+    // including new or removed placements. Unrelated fields remain composable.
+    return operations.some(({ object_id: id }) => {
+      const from = previous.get(id);
+      const to = next.get(id);
+      if (from === to) return false;
+      const transformOnly =
+        from &&
+        to &&
+        afterIds.get(id) === combinedIds.get(id) &&
+        from.parent_id === to.parent_id &&
+        from.visible === to.visible;
+      if (
+        transformOnly &&
+        !localTransforms.some((field) =>
+          from[field].some((value, i) => value !== to[field][i]),
+        )
+      )
+        return false;
+      return (
+        inheritsSelectedEffect(previous, id, !!transformOnly) ||
+        inheritsSelectedEffect(next, id, !!transformOnly)
+      );
+    });
+  }
+
   for (const proposal of pending) {
     const { pin_id, revision, operations } = proposal;
+    if (exact && proposal !== exact && operations.some(masksExact)) {
+      status.set(pin_id, {
+        state: "preview-conflict",
+        revision,
+        reason: "This draft would mask the selected version.",
+      });
+      continue;
+    }
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     operations.forEach((op, index) => {
       if (op.op === "create_model" || op.op === "set_skybox")
-        origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
+        origins.set(
+          births[index]!,
+          JSON.stringify([
+            pin_id,
+            proposal === exact ? exact.versionId : revision,
+            index,
+          ]),
+        );
     });
     const standaloneIds = new Map(originalIds);
     const standalone = tryFold(canonical, operations, (op, index, object) => {
@@ -147,6 +294,20 @@ export function composeCommentSceneDiffs(
         state: "preview-conflict",
         revision,
         reason: combined,
+      });
+      continue;
+    }
+    if (
+      exact &&
+      proposal !== exact &&
+      status.get(exact.pin_id)?.state === "included" &&
+      changesExactDescendants(operations, combined, combinedIds)
+    ) {
+      status.set(pin_id, {
+        state: "preview-conflict",
+        revision,
+        reason:
+          "This draft would change the selected version's effect on child models.",
       });
       continue;
     }

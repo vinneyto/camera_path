@@ -37,12 +37,13 @@ export function useCommentThread(pinId: string | undefined, canEdit: boolean) {
   });
   // Distinct route/query keys keep private editor metadata out of the public
   // cache and keep signed-out reads working against an older API (404).
-  return {
-    ...(canEdit ? editor : publicThread),
-    publicProjectId: canEdit ? undefined : projectId,
-    legacyPublicFallback:
-      !canEdit &&
-      publicThread.error?.status === 404 &&
-      publicThread.error.payload?.detail === "Not Found",
-  };
+  return canEdit
+    ? { ...editor, publicProjectId: undefined, legacyPublicFallback: false }
+    : {
+        ...publicThread,
+        publicProjectId: projectId,
+        legacyPublicFallback:
+          publicThread.error?.status === 404 &&
+          publicThread.error.payload?.detail === "Not Found",
+      };
 }

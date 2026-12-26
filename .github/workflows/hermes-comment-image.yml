@@ -1,0 +1,31 @@
+name: Hermes comment application image
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - "integrations/hermes-comment-agent/**"
+      - ".github/scripts/smoke-hermes-comment.*"
+      - ".github/workflows/hermes-comment-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-hermes-comment-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build opt-in image (amd64, no push)
+        run: |
+          docker buildx build --platform linux/amd64 --load --target hermes-comment \
+            --build-context hermes_comment=./integrations/hermes-comment-agent \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t camera-path-backend-hermes-comment:ci ./backend
+      - name: Smoke-test the image CMD with and without the agent
+        run: bash .github/scripts/smoke-hermes-comment.sh camera-path-backend-hermes-comment:ci

@@ -21,6 +21,9 @@ assembles the legacy aggregate while the frontend migrates to resource requests.
 Declarative ORM records live separately from the Pydantic domain/API models. Tests inject a
 repository backed by a temporary database through `create_app()`.
 
+The optional [Hermes comment agent](../integrations/hermes-comment-agent/README.md) runs separately
+from project chat and is disabled by default.
+
 ## Run
 
 ```bash

@@ -2,6 +2,7 @@
 import type {
   CommentThread,
   CommentThreadMessage,
+  PublicCommentThread,
 } from "@camera-path/types/api";
 import {
   cleanup,
@@ -22,6 +23,169 @@ vi.mock("@camera-path/api/identity/auth-provider", () => ({
 }));
 
 afterEach(cleanup);
+
+it("distinguishes actual tool outcomes from agent dialogue and links only the committed version", () => {
+  const note: CommentThreadMessage = {
+    id: "pin",
+    text: "Could we move the cube?",
+    created_at: null,
+    edited_at: null,
+    author_id: "editor",
+    is_solution: false,
+    attachments: [],
+  };
+  const thread: CommentThread = {
+    pin: {
+      id: "pin",
+      text: note.text,
+      status: "not_in_progress",
+      scene_object_id: null,
+      position: [0, 0, 0],
+    },
+    messages: [
+      note,
+      {
+        ...note,
+        id: "agent",
+        author_kind: "local_agent",
+        text: "Which cube?",
+      },
+      {
+        ...note,
+        id: "read",
+        author_kind: "local_agent",
+        text: "Inspecting scene",
+        tool_activity: {
+          tool: "read_scene",
+          state: "started",
+          finished_at: null,
+          proposal_version_id: null,
+        },
+      },
+      {
+        ...note,
+        id: "fail",
+        author_kind: "local_agent",
+        text: "Proposal was not published",
+        tool_activity: {
+          tool: "create_proposal",
+          state: "failed",
+          finished_at: 4,
+          proposal_version_id: null,
+        },
+      },
+      {
+        ...note,
+        id: "published",
+        author_kind: "local_agent",
+        text: "Published proposal",
+        tool_activity: {
+          tool: "create_proposal",
+          state: "succeeded",
+          finished_at: 5,
+          proposal_version_id: "v1",
+        },
+      },
+    ],
+  };
+  const plain = { ...thread, messages: thread.messages.slice(0, 2) };
+  const { rerender } = render(<CommentHistory thread={plain} />);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
+  rerender(
+    <CommentHistory
+      thread={thread}
+      renderProposal={(versionId, messageId) => (
+        <span>
+          {versionId}:{messageId}
+        </span>
+      )}
+    />,
+  );
+  expect(screen.getByText("Which cube?").closest("li")?.textContent).toBe(
+    "AgentWhich cube?",
+  );
+  const entries = screen.getAllByRole("listitem");
+  expect(
+    entries
+      .slice(2, 5)
+      .map((item) =>
+        item
+          .querySelector("[data-tool-state]")
+          ?.getAttribute("data-tool-state"),
+      ),
+  ).toEqual(["started", "failed", "succeeded"]);
+  expect(screen.getByText("v1:published")).toBeTruthy();
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
+  const publicThread: PublicCommentThread = {
+    pin: thread.pin,
+    messages: plain.messages.map(
+      ({ id, text, is_solution, created_at, edited_at, author_kind }) => ({
+        id,
+        text,
+        is_solution,
+        created_at,
+        edited_at,
+        author_kind: author_kind ?? null,
+        attachments: [],
+        file_attachments: [],
+        linked_project: null,
+      }),
+    ),
+  };
+  const renderPublicProposal = vi.fn();
+  rerender(
+    <CommentHistory
+      thread={publicThread}
+      publicProjectId="project"
+      renderProposal={renderPublicProposal}
+    />,
+  );
+  expect(screen.queryByText("Published proposal")).toBeNull();
+  expect(screen.getByText("Which cube?").closest("li")?.textContent).toBe(
+    "AgentWhich cube?",
+  );
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
+  expect(document.querySelector("[data-tool-state]")).toBeNull();
+  expect(screen.queryByText("v1:published")).toBeNull();
+  expect(renderPublicProposal).not.toHaveBeenCalled();
+});
+
+it("keeps public workflow status and treats unattributed legacy replies as ordinary notes", () => {
+  const thread: PublicCommentThread = {
+    pin: {
+      id: "pin",
+      text: "Note",
+      status: "not_in_progress",
+      scene_object_id: null,
+      position: [0, 0, 0],
+    },
+    messages: [
+      {
+        id: "pin",
+        text: "Note",
+        author_kind: null,
+        created_at: null,
+        edited_at: null,
+        is_solution: false,
+        attachments: [],
+        file_attachments: [],
+        linked_project: null,
+      },
+    ],
+  };
+  const { rerender } = render(
+    <CommentHistory thread={thread} publicProjectId="project" />,
+  );
+  expect(screen.getByText("Waiting for an agent.")).toBeTruthy();
+  Object.assign(thread.pin, { status: "in_progress" });
+  rerender(<CommentHistory thread={thread} publicProjectId="project" />);
+  expect(screen.getByText("An agent is working on this.")).toBeTruthy();
+  Object.assign(thread.pin, { status: "done" });
+  rerender(<CommentHistory thread={thread} publicProjectId="project" />);
+  expect(screen.queryByText("An agent is working on this.")).toBeNull();
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
+});
 
 it("keeps originals beside the screenshot, with only authorized raster thumbnails", () => {
   const image = "/api/v1/library/asset/files/main/original";

@@ -74,7 +74,7 @@ function fixture() {
   actions.connectSceneReviewAuthority(pair.projectId, client);
   const objects: SceneObject[] = [];
   const base = { etag: pair.etag, objects };
-  actions.connectSceneReview(pair.projectId, () => base);
+  const viewport = actions.connectSceneReview(pair.projectId, () => base);
   actions.selectMobilePoint(pin);
   const begin = () => actions.beginSceneReview(pair.projectId, "mobile", pin);
   actions.provideSceneReview(begin()!, base, objects, pair.revision);
@@ -96,6 +96,7 @@ function fixture() {
     begin,
     client,
     actions,
+    viewport,
     notice: () => store.getState().sceneReviewNotice?.kind,
     confirm: () => result.current.confirm(after),
     retry: (projectId = pair.projectId) =>
@@ -111,6 +112,34 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("scene Apply reconciliation proofs", () => {
+  it("retries legacy Apply by GET only after the viewport disconnects", async () => {
+    const old = canonical(7);
+    const current = canonical(8, false);
+    readCanonical.mockResolvedValueOnce(old).mockResolvedValueOnce(current);
+    getProposal
+      .mockResolvedValueOnce(ok(draft))
+      .mockResolvedValueOnce(ok(draft))
+      .mockResolvedValueOnce(ok(applied));
+    const { actions, confirm, notice, retry, viewport } = fixture();
+    await confirm();
+    expect(notice()).toBe("uncertain");
+    expect(readCanonical).toHaveBeenCalledOnce();
+    expect(old.publish).not.toHaveBeenCalled();
+
+    viewport.disconnect();
+    expect(actions.getSceneReviewEditor(pair.projectId)?.isCurrent()).toBe(
+      true,
+    );
+    await retry("other-project");
+    expect(readCanonical).toHaveBeenCalledOnce();
+    await retry();
+    expect(readCanonical).toHaveBeenCalledTimes(2);
+    expect(getProposal).toHaveBeenCalledTimes(3); // Preflight plus two GET-only checks.
+    expect(send).toHaveBeenCalledOnce();
+    expect(notice()).toBe("applied");
+    expect(current.publish).toHaveBeenCalledOnce();
+  });
+
   it("keeps the unchanged draft and scene pair fenced across GET-only refreshes", async () => {
     const scene = canonical(7);
     readCanonical.mockResolvedValue(scene);

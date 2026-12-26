@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     cli_web_url: str = "http://localhost:3000"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     comment_event_browser_origins: str = ""
+    hermes_comment_enabled: bool = False
+    hermes_comment_integration_dir: Path | None = None
+    hermes_comment_runtime_dir: Path | None = None
+    hermes_comment_python: Path | None = None
+    hermes_comment_timeout_seconds: int = Field(default=90, ge=5, le=300)
     library_directory: Path = Path.home() / ".camera-path" / "library"
     library_storage: Literal["local", "s3"] = Field(
         default="local", validation_alias="CAMERA_PATH_AWS_LIBRARY_STORAGE"

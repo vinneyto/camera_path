@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from contextlib import AsyncExitStack
+from collections.abc import Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -13,6 +14,10 @@ from camera_path.persistence.comment_annotations import CommentAnnotationRecord 
 from camera_path.persistence.comment_annotations import (
     CommentMessageAttachmentRecord as MessageLink,
 )
+from camera_path.persistence.comment_proposals import (
+    CommentProposalVersionRecord as ProposalVersion,
+)
+from camera_path.persistence.comment_proposals import CommentToolActivityRecord as ToolActivity
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.comment_threads import CommentProjectLinkRecord
 from camera_path.persistence.comment_threads import CommentSubmissionRecord as Receipt
@@ -63,7 +68,7 @@ from camera_path.services.comment_project_links import (
     require_linkable_project,
 )
 from camera_path.services.comment_scene_view import CommentSceneView
-from camera_path.services.io import blocking_io
+from camera_path.services.io import blocking_io, finish_on_cancel
 from camera_path.services.library_storage import LibraryStorageError
 from camera_path.services.revisions import advance_project_revision, require_project_revision
 
@@ -106,6 +111,13 @@ class CommentThreadCreate(CommentThreadMessageCreate):
     scene_object_id: CommentSceneObjectId = None
 
 
+class CommentToolActivity(BaseModel):
+    tool: Literal["read_scene", "create_proposal"]
+    state: Literal["started", "succeeded", "failed"]
+    finished_at: int | None
+    proposal_version_id: str | None
+
+
 class CommentThreadMessage(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -133,7 +145,13 @@ class CommentThreadMessage(BaseModel):
     author_kind: Literal["local_agent"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description="Present for messages submitted with a local issuer key; otherwise omitted.",
+        description="Present for attributed agent messages; otherwise omitted.",
+    )
+    tool_activity: CommentToolActivity | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Server-authored tool activity. A proposal link appears only "
+        "on committed publication.",
     )
 
 
@@ -170,6 +188,7 @@ def to_message(
     annotation: Attachment | None,
     files: list[CommentFileAttachment],
     linked_project: CommentProjectLink | None,
+    activity: CommentToolActivity | None = None,
 ) -> CommentThreadMessage:
     attachment = to_attachment(annotation) if annotation is not None else None
     return CommentThreadMessage(
@@ -185,6 +204,7 @@ def to_message(
         file_attachments=files,
         linked_project=linked_project,
         annotation=attachment,
+        tool_activity=activity,
     )
 
 
@@ -217,10 +237,12 @@ class CommentThreads:
         repository: ProjectRepository,
         annotations: CommentAnnotations,
         events: CommentEventHub | None = None,
+        on_hermes_input_committed: Callable[[], None] | None = None,
     ):
         self.sessions = repository.session_factory
         self.annotations = annotations
         self.events = events or CommentEventHub()
+        self.on_hermes_input_committed = on_hermes_input_committed
 
     @property
     def files(self) -> CommentFiles:
@@ -245,6 +267,8 @@ class CommentThreads:
                             initial_text_projection(),
                             links.c.project_id,
                             links.c.name,
+                            ToolActivity,
+                            ProposalVersion.version_id,
                             *descriptor_columns(original),
                         )
                         .outerjoin(
@@ -256,6 +280,12 @@ class CommentThreads:
                         .outerjoin(Message, Message.pin_id == Pin.id)
                     )
                     .outerjoin(links, links.c.message_id == Message.id)
+                    .outerjoin(ToolActivity, ToolActivity.message_id == Message.id)
+                    .outerjoin(
+                        ProposalVersion,
+                        (ProposalVersion.version_id == ToolActivity.message_id)
+                        & (ProposalVersion.pin_id == Pin.id),
+                    )
                     .outerjoin(
                         originals,
                         (original.project_id == Pin.project_id)
@@ -280,7 +310,18 @@ class CommentThreads:
         if pin is None:
             raise KeyError(pin_id)
         messages = {}
-        for _, _, message, screenshot, _, target_id, target_name, *original_metadata in rows:
+        for (
+            _,
+            _,
+            message,
+            screenshot,
+            _,
+            target_id,
+            target_name,
+            activity,
+            version_id,
+            *original_metadata,
+        ) in rows:
             if message is None:
                 continue
             if message.id not in messages:
@@ -289,7 +330,17 @@ class CommentThreads:
                     if target_id is not None
                     else None
                 )
-                messages[message.id] = to_message(message, screenshot, [], link)
+                tool = (
+                    None
+                    if activity is None
+                    else CommentToolActivity(
+                        tool=activity.tool,
+                        state=activity.state,
+                        finished_at=activity.finished_at,
+                        proposal_version_id=version_id,
+                    )
+                )
+                messages[message.id] = to_message(message, screenshot, [], link, tool)
             if original_metadata[0] is not None:
                 messages[message.id].file_attachments.append(file_descriptor(*original_metadata))
         return CommentThread(pin=to_pin(pin, text), messages=list(messages.values())), revision
@@ -413,6 +464,21 @@ class CommentThreads:
                 await scoped_pin(session, project_id, pin_id)
             return False
 
+    @asynccontextmanager
+    async def _submission_transaction(self, after_commit):
+        async with AsyncExitStack() as transaction:
+            session = await transaction.enter_async_context(self.sessions.begin())
+            yield session
+            await session.flush()  # Keep preparation cancellable until the actual commit.
+
+            async def commit_and_publish():
+                await transaction.aclose()
+                after_commit()
+
+            # SQLAlchemy already shields transaction exit, but without an owner
+            # the request can exit before the DB commits and lose its notifications.
+            await finish_on_cancel(commit_and_publish())
+
     async def _commit_submission(
         self,
         project_id: str,
@@ -427,7 +493,15 @@ class CommentThreads:
     ) -> tuple[CommentThreadSubmission, int]:
         client_id = str(data.client_message_id)
         events = []
-        async with self.sessions.begin() as session:
+        notify = self.on_hermes_input_committed if isinstance(actor, EditorPrincipal) else None
+        wake = False
+
+        def after_commit():
+            self.events.publish_committed(*events)
+            if wake and notify is not None:
+                notify()
+
+        async with self._submission_transaction(after_commit) as session:
             # Acquire the DB writer lock before reading receipts so concurrent retries
             # cannot both write. Only a new submission advances the revision.
             current = await session.scalar(
@@ -463,6 +537,8 @@ class CommentThreads:
                     raise KeyError(receipt.message_id)
                 files = await self.files.for_message(session, project_id, receipt.message_id)
                 link = await comment_project_link(session, receipt.message_id)
+                # This can wake already eligible work, never re-mark a receipt as input.
+                wake = saved[1].hermes_pending
                 return to_submission(*saved, files, link), current
 
             revision = await advance_project_revision(session, project_id, expected)
@@ -529,6 +605,7 @@ class CommentThreads:
                     expected_revision=expected,
                 )
             )
+            if notify is not None:
+                wake = message.hermes_pending = True
             events.append(CommentEvent.message("created", project_id, pin.id, message.id))
-        self.events.publish_committed(*events)
         return to_submission(pin, message, owner, text, files, link), revision

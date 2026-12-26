@@ -27,6 +27,7 @@ import { Ellipsis, Trash2, X } from "lucide-react";
 import { useRef, useState, type Ref } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CommentHistory } from "../comments/comment-history";
+import { CommentThreadTimeline } from "../comments/comment-thread-timeline";
 import { CommentSceneReviewButton } from "../comments/comment-scene-review-button";
 import { useCommentAnnotation } from "../comments/use-comment-annotation";
 import { useCommentDraftRevision } from "../comments/use-comment-draft-revision";
@@ -83,10 +84,20 @@ export function MobilePointSheet({
     history.error instanceof ApiError &&
     history.error.status === 404 &&
     !history.legacyPublicFallback;
-  const thread =
-    !missing && (canEdit || !history.isError) && history.data?.status === 200
+  const editorThread =
+    canEdit &&
+    history.publicProjectId === undefined &&
+    !missing &&
+    history.data?.status === 200
       ? history.data.data
       : undefined;
+  const publicThread =
+    history.publicProjectId !== undefined &&
+    !history.isError &&
+    history.data?.status === 200
+      ? history.data.data
+      : undefined;
+  const thread = editorThread ?? publicThread;
   const publicPin =
     pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === pinId)
@@ -289,11 +300,20 @@ export function MobilePointSheet({
               hidden={drawing || editDraft !== null}
               className="flex min-h-0 max-h-[min(40dvh,17rem)] flex-col overflow-y-auto overscroll-contain"
             >
-              {thread && thread.messages.length ? (
+              {editorThread &&
+              selection.kind === "comment" &&
+              editorThread.messages.length ? (
+                <CommentThreadTimeline
+                  thread={editorThread}
+                  selection={selection}
+                  layout="mobile"
+                  disabled={comparisonDisabled || drawing || editDraft !== null}
+                  editFirstNote={editFirstNote}
+                />
+              ) : publicThread?.messages.length ? (
                 <CommentHistory
-                  thread={thread}
+                  thread={publicThread}
                   publicProjectId={history.publicProjectId}
-                  editFirstNote={canEdit ? editFirstNote : undefined}
                   compact
                 />
               ) : pin ? (
@@ -347,7 +367,7 @@ export function MobilePointSheet({
               <CommentSceneReviewButton
                 selection={selection}
                 canApply={canEdit}
-                disabled={comparisonDisabled}
+                disabled={comparisonDisabled || (canEdit && !!review)}
               />
             )}
           {canEdit && (
