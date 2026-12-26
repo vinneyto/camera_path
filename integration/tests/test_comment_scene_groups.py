@@ -234,6 +234,7 @@ def test_structural_public_file_is_exact_and_retires_with_dependency_fence(edito
     data = glb_triangle()
     asset = upload(editor, data, "glb")
     orphan = upload(editor, data, "glb")
+    catalog = editor.request("GET", "/api/v1/library", auth=False).json()
     draft_path = new_diff(project)
     staged, group_id = str(uuid4()), str(uuid4())
     file = {"asset_id": asset["id"], "file_id": asset["primary_file_id"]}
@@ -251,7 +252,8 @@ def test_structural_public_file_is_exact_and_retires_with_dependency_fence(edito
     assert editor.request("GET", url, auth=False).content == data
     editor.request("GET", url.replace(project.id, other.id), 404, auth=False)
     editor.request("GET", url.replace(asset["id"], orphan["id"]), 404, auth=False)
-    editor.request("GET", "/api/v1/library/" + asset["id"], 401, auth=False)
+    editor.request("GET", project.path + draft_path, 401, auth=False)
+    assert editor.request("GET", "/api/v1/library", auth=False).json() == catalog
     project.mutate("PATCH", SCENE + "/" + peer["id"], json={"visible": False})
     before = project.get(SCENE)
     editor.request("GET", url, 404, auth=False)
