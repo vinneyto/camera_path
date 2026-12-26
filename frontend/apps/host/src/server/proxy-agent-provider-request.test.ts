@@ -74,6 +74,24 @@ it.each([
 );
 
 it.each([
+  ["GET", `${path}/`],
+  ["GET", path.replace("agent-provider", "agent%2Dprovider")],
+  ["PUT", path.replace("/admin/", "/admin%2F")],
+  ["POST", testPath.replace("/test", "/%74est")],
+  ["POST", `${testPath}/`],
+])(
+  "rejects noncanonical provider route %s %s without forwarding",
+  async (method, url) => {
+    fetchMock.mockResolvedValue(Response.json({}, { status: 418 }));
+    const response = await proxyApiRequest(request(method, url));
+    expect(response.status).toBe(404);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.has("Set-Cookie")).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
   [200, { ...session, session_id: otherSessionId }, 401],
   [401, { detail: candidate }, 401],
   [503, { detail: candidate }, 503],

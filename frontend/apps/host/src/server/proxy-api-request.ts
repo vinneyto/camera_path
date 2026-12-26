@@ -66,6 +66,23 @@ export async function proxyApiRequest(
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (path === AGENT_PROVIDER_PATH || path === AGENT_PROVIDER_TEST_PATH)
     return proxyAgentProviderRequest(request, backend, token);
+  // The backend decodes percent escapes before routing. Leave only the exact
+  // spellings above eligible for forwarding in this credential-only namespace.
+  let decodedPath = path;
+  try {
+    decodedPath = decodeURIComponent(path);
+  } catch {
+    /* A malformed escape cannot decode to either exact endpoint. */
+  }
+  if (
+    decodedPath === AGENT_PROVIDER_PATH ||
+    decodedPath.startsWith(`${AGENT_PROVIDER_PATH}/`)
+  ) {
+    return NextResponse.json(
+      { detail: "Not found." },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const canonicalPath = path.endsWith(REVIEWED_COMMENT_SUFFIX)
     ? path.slice(0, -REVIEWED_COMMENT_SUFFIX.length)
     : path;
