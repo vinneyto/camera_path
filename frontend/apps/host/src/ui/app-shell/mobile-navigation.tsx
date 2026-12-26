@@ -4,27 +4,39 @@ import { Slot } from "@camera-path/slots";
 import { Button } from "@camera-path/ui-kit";
 import Link from "next/link";
 import { Camera, Menu, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { InferenceWorkerIndicator } from "./inference-worker-indicator";
 import { NavigationLinks } from "./navigation-links";
 import { ProfileMenu } from "./profile-menu";
 
-export function MobileNavigation() {
+// Match Tailwind's md breakpoint, including the browser's default font size.
+const desktopQuery = "(min-width: 48rem)";
+
+export function MobileNavigation({
+  triggerRef,
+  desktopProfileTriggerRef,
+}: {
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  desktopProfileTriggerRef?: RefObject<HTMLButtonElement | null>;
+}) {
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 768px)");
+    const desktop = window.matchMedia(desktopQuery);
     const closeOnDesktop = () => {
-      if (desktop.matches) setOpen(false);
+      // The settings portal lives under this dropdown in React. Keep its draft mounted.
+      if (desktop.matches && !settingsOpen) setOpen(false);
     };
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
-  }, []);
+  }, [settingsOpen]);
 
   return (
     <header className="relative z-50 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:hidden">
       <Dialog.Root open={open} onOpenChange={setOpen} modal={false}>
         <Dialog.Trigger asChild>
           <Button
+            ref={triggerRef}
             aria-label={open ? "Close navigation" : "Open navigation"}
             size="icon"
             variant="ghost"
@@ -50,7 +62,15 @@ export function MobileNavigation() {
           <Dialog.Title className="sr-only">Navigation</Dialog.Title>
           <NavigationLinks variant="menu" onNavigate={() => setOpen(false)} />
           <div className="mt-2 flex items-center gap-1 border-t pt-2">
-            <ProfileMenu showLabel />
+            <ProfileMenu
+              showLabel
+              fallbackFocusRef={desktopProfileTriggerRef}
+              onOpenChange={(next) => {
+                setSettingsOpen(next);
+                if (!next && window.matchMedia(desktopQuery).matches)
+                  setOpen(false);
+              }}
+            />
             <Slot name="navigation.controls" />
           </div>
         </Dialog.Content>

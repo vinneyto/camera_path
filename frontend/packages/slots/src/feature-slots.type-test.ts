@@ -9,6 +9,9 @@ export const optional: FeatureSlots = {
   project: { scene: [Component] },
 };
 export const valid: SlotName = "project.scene";
+export const settings: SlotName = "settings.appearance";
+// @ts-expect-error Settings must be contributed to a specific section.
+export const legacySettings: SlotName = "settings.content";
 // @ts-expect-error Unknown slot paths must fail typecheck.
 export const invalid: SlotName = "project.unknown";
 export const misspelled: FeatureSlots = {
@@ -19,7 +22,7 @@ export const misspelled: FeatureSlots = {
 };
 export const props: FeatureSlots = {
   settings: {
-    content: [
+    editor: [
       // @ts-expect-error The host cannot supply feature-specific required props.
       RequiresProps,
     ],

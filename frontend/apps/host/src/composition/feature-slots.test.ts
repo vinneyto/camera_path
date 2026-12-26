@@ -46,13 +46,14 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "RemoveLidarCommand",
   ]);
   expect(
-    features.flatMap((f) => f.settings?.content ?? []).map((c) => c.name),
-  ).toEqual([
-    "RendererSettings",
-    "AccentColorSettings",
-    "DesktopCommentReframeSettings",
-    "GridSettings",
-  ]);
+    features.flatMap((f) => f.settings?.appearance ?? []).map((c) => c.name),
+  ).toEqual(["AccentColorSettings"]);
+  expect(
+    features.flatMap((f) => f.settings?.graphics ?? []).map((c) => c.name),
+  ).toEqual(["RendererSettings"]);
+  expect(
+    features.flatMap((f) => f.settings?.editor ?? []).map((c) => c.name),
+  ).toEqual(["DesktopCommentReframeSettings", "GridSettings"]);
   expect(
     features.flatMap((f) => f.profile?.account ?? []).map((c) => c.name),
   ).toEqual(["ProfileControl"]);

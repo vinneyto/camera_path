@@ -1,11 +1,13 @@
 "use client";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { AppSidebar } from "./app-sidebar";
 import { MobileNavigation } from "./mobile-navigation";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const desktopProfileTrigger = useRef<HTMLButtonElement>(null);
+  const mobileNavigationTrigger = useRef<HTMLButtonElement>(null);
   if (/^\/projects\/[^/]+\/agent-viewer\/?$/.test(pathname))
     return <>{children}</>;
   return (
@@ -16,8 +18,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <AppSidebar />
-      <MobileNavigation />
+      <AppSidebar
+        profileTriggerRef={desktopProfileTrigger}
+        mobileNavigationTriggerRef={mobileNavigationTrigger}
+      />
+      <MobileNavigation
+        triggerRef={mobileNavigationTrigger}
+        desktopProfileTriggerRef={desktopProfileTrigger}
+      />
       <div
         id="main-content"
         tabIndex={-1}

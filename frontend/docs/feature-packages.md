@@ -51,7 +51,7 @@ export const slots = {
 
 Хост импортирует объекты в `apps/host/src/composition/feature-slots.ts` и передаёт массив в
 `<SlotProvider features={featureSlots}>`. Его layout содержит только типизированные контейнеры:
-`<Slot name="project.scene" />`, `<Slot name="settings.content" />`,
+`<Slot name="project.scene" />`, `<Slot name="settings.graphics" />`,
 `<Slot name="dashboard.content" />` и аналогичные. Конкретные компоненты остаются приватными.
 Для новой фичи достаточно добавить её объект в каталог; править каждый контейнер не требуется.
 Опечатки в именах и компоненты с обязательными props отклоняются TypeScript.
@@ -67,7 +67,7 @@ mount/cleanup выполняет React. Данные и действия не п
 | Страница проектов            | `ProjectsContent`                                                                                                   |
 | Страница библиотеки / модели | `LibraryContent`, `LibraryDetails`                                                                                  |
 | Боковая панель / профиль     | `ThemeToggle`, `ProfileControl`                                                                                     |
-| Settings modal               | `RendererSettings`, `GridSettings`                                                                                  |
+| Profile & settings           | `ProfileControl`, `AccentColorSettings`, `RendererSettings`, `DesktopCommentReframeSettings`, `GridSettings`        |
 | Project root                 | `PlaybackLoop`                                                                                                      |
 | Project header status        | `AnchorStatus`, `TrajectoryStatus`                                                                                  |
 | Command palette              | `AddCloudCommand`, `RemoveCloudCommand`, `AddDepthOfFieldCommand`, `AddLidarCommand`                                |
@@ -83,8 +83,10 @@ mount/cleanup выполняет React. Данные и действия не п
 из верхней строки, а контент занимает всю ширину. Меню закрывается при переходе
 между страницами, по Escape, клику снаружи и при переключении на широкий экран.
 `navigation.controls` предоставляет переключатель темы, `profile.account` — вход/выход
-и текущий аккаунт. Host объединяет `profile.account` и `settings.content` в одном диалоге
-профиля. Контейнеры слотов остаются в host; фичи не монтируют другие фичи.
+и текущий аккаунт. В диалоге профиля host показывает один из разделов: Profile
+(`profile.account`), Appearance (`settings.appearance`), Graphics (`settings.graphics`)
+или Editor (`settings.editor`). Страница авторизации CLI отдельно использует `profile.account`.
+Контейнеры слотов остаются в host; фичи не монтируют другие фичи.
 Страницы используют высоту карточки (`h-full`), а canvas и оверлеи измеряют свою область,
 без ручного вычитания ширины навигации из размеров окна.
 

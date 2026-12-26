@@ -4,7 +4,7 @@ import { DesktopCommentReframeSettings } from "./ui/desktop-comment-reframe-sett
 import { CameraViewToolbar } from "./ui/toolbar";
 
 export const slots = {
-  settings: { content: [DesktopCommentReframeSettings] },
+  settings: { editor: [DesktopCommentReframeSettings] },
   project: {
     scene: [CameraViewScene],
     toolbar: [CameraViewToolbar],
