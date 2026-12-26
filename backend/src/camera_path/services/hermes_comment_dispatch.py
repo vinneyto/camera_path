@@ -11,7 +11,6 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
-from uuid import uuid4
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
@@ -22,8 +21,11 @@ from camera_path.services.hermes_comment_protocol import (
     response_bytes,
 )
 from camera_path.services.hermes_comment_work import (
-    BoundTurn,
+    QUERY_TOOL,
     HermesCommentWork,
+)
+from camera_path.services.hermes_scene_query import (
+    BoundTurn,
     ToolRejected,
     TurnStale,
 )
@@ -31,10 +33,6 @@ from camera_path.services.io import finish_on_cancel
 
 logger = logging.getLogger(__name__)
 MAX_REQUEST = 128 * 1024
-# Below the pinned Hermes minimum per-result budget (8,000 characters),
-# including JSON framing. The worker still verifies the actual provider payload.
-MAX_GRAPH_BYTES = 8_000
-GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 MAX_CALLS = 24
 RETRY_INITIAL_SECONDS = 0.05
 RETRY_MAX_SECONDS = 1.0
@@ -283,7 +281,7 @@ class HermesCommentDispatcher:
             raise ToolRejected("The thread context exceeds the private transport limit")
         writer.write(encoded)
         await writer.drain()
-        graph_receipt = snapshot = None
+        inspection = self.work.scene_inspection(bound)
         for _ in range(MAX_CALLS):
             line = await reader.readline()
             if not line or len(line) > MAX_REQUEST:
@@ -296,38 +294,20 @@ class HermesCommentDispatcher:
             if not isinstance(frame.get("args"), dict):
                 break
             activity_id = None
+            page = None
             try:
                 tool = frame.get("tool")
-                if tool == "read_scene" and set(frame) == {"tool", "args"} and not frame["args"]:
-                    graph_receipt = snapshot = None
+                if set(frame) != {"tool", "args"}:
+                    raise ToolRejected("Tool or arguments are not allowed in this turn")
+                if tool == QUERY_TOOL:
                     activity_id = await self.work.begin_tool(bound, tool)
-                    scene = await self.work.read_scene(bound)
-                    receipt = uuid4().hex
-                    encoded = response_bytes(
-                        {
-                            "ok": True,
-                            "result": scene.graph.model_graph(),
-                            "graph_receipt": receipt,
-                        }
-                    )
-                    if len(encoded) > MAX_GRAPH_BYTES:
-                        raise ToolRejected(GRAPH_LIMIT_ERROR)
+                    selected = await self.work.query_scene_objects(bound, inspection, frame["args"])
                     await self.work.finish_tool(bound, activity_id, success=True)
-                    graph_receipt, snapshot = receipt, scene
-                elif (
-                    tool == "create_proposal"
-                    and set(frame) == {"tool", "args", "graph_receipt"}
-                    and graph_receipt is not None
-                    and frame["graph_receipt"] == graph_receipt
-                ):
-                    graph_receipt = None  # The worker proved one provider call; never reuse it.
-                    activity_id = await self.work.begin_tool(bound, tool)
-                    result = await self.work.publish(bound, activity_id, snapshot, frame["args"])
-                    encoded = response_bytes({"ok": True, "result": result})
+                    page, encoded = selected, selected.encoded
                 elif tool == "create_proposal":
-                    raise ToolRejected(
-                        "Publication requires a fresh, complete scene read delivered to the model"
-                    )
+                    activity_id = await self.work.begin_tool(bound, tool)
+                    result = await self.work.publish(bound, activity_id, inspection, frame["args"])
+                    encoded = response_bytes({"ok": True, "result": result})
                 else:
                     raise ToolRejected("Tool or arguments are not allowed in this turn")
             except ToolRejected as error:
@@ -336,6 +316,8 @@ class HermesCommentDispatcher:
                 encoded = response_bytes({"ok": False, "error": str(error)})
             writer.write(encoded)
             await writer.drain()
+            if page is not None:
+                inspection.remember(page)
         # Close now so a worker awaiting its response does not use up the deadline.
         writer.close()
         return None

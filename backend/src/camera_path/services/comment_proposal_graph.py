@@ -1,15 +1,15 @@
-"""Read the complete authorized placement graph and compare proposal dependencies."""
+"""Load authorized placement dependencies and compare immutable proposal compatibility."""
 
 import hashlib
 import json
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import cached_property
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.records import LibraryAssetFileRecord as AssetFile
-from camera_path.persistence.records import LibraryAssetRecord as Asset
 from camera_path.persistence.records import SceneObjectRecord as Placement
 from camera_path.services.scene_diff_operations import (
     SceneDiffAsset,
@@ -32,28 +32,30 @@ class PlacementGraph:
     # Storage identity is for the compatibility fence only, never provider data.
     file_identities: dict[str, tuple[str, str | None]]
 
-    def model_graph(self) -> dict:
-        return {"placements": list(self.placements.values())}
-
-    def fingerprint(self) -> str:
-        return fingerprint([self.model_graph(), self.incarnations, self.file_identities])
-
-    def dependencies(self, operations) -> tuple[str, list[SceneDiffAsset]] | None:
-        # A local edit can change the world presentation of an entire subtree.
-        # Its inherited frame depends on its ancestors, not their other children.
-        # Sort indexes can shift on unrelated sibling deletion, so aren't identity.
+    @cached_property
+    def children(self) -> dict[str, list[str]]:
         children: dict[str, list[str]] = defaultdict(list)
         for object_id, row in self.placements.items():
             if row["parent_id"] is not None:
                 children[row["parent_id"]].append(object_id)
-        targets = {op.object_id for op in operations}
+        return children
+
+    def dependencies(self, operations) -> tuple[str, list[SceneDiffAsset]] | None:
+        return self.placement_dependencies({op.object_id for op in operations})
+
+    def placement_dependencies(
+        self, targets: set[str], *, omit_target_fields: frozenset[str] = frozenset()
+    ) -> tuple[str, list[SceneDiffAsset]] | None:
+        # A local edit can change the world presentation of an entire subtree.
+        # Its inherited frame depends on its ancestors, not their other children.
+        # Sort indexes can shift on unrelated sibling deletion, so aren't identity.
         subtree = set()
         stack = list(targets)
         while stack:
             object_id = stack.pop()
             if object_id not in subtree:
                 subtree.add(object_id)
-                stack.extend(children.get(object_id, ()))
+                stack.extend(self.children.get(object_id, ()))
         related = set(subtree)
         for target in targets:
             row = self.placements.get(target)
@@ -73,14 +75,14 @@ class PlacementGraph:
                 return None
             row = dict(self.placements[object_id])
             row.pop("sort_order")
+            if object_id in targets:
+                for field in omit_target_fields:
+                    row.pop(field)
             asset = row["asset"]
             if asset is not None:
                 if asset["format"] is None or asset["file_id"] is None:
                     return None
                 assets.add((asset["id"], asset["file_id"]))
-                row["asset"] = {
-                    key: value for key, value in asset.items() if key not in {"name", "tags"}
-                }
             dependency_rows.append(
                 [
                     self.incarnations[object_id],
@@ -94,31 +96,55 @@ class PlacementGraph:
         ]
 
 
-async def load_placement_graph(session: AsyncSession, project_id: str) -> PlacementGraph:
+def _placement_closure(project_id: str, targets: set[str]):
+    # Each CTE follows one direction from the targets: going up and then down
+    # could unnecessarily read every sibling of a selected leaf. UNION keeps
+    # even a malformed legacy cycle bounded to distinct project placements.
+    seed = select(Placement.id, Placement.parent_id).where(
+        Placement.project_id == project_id, Placement.id.in_(targets)
+    )
+    up = seed.cte("proposal_ancestors", recursive=True)
+    down = seed.cte("proposal_descendants", recursive=True)
+    ancestors = up.union(
+        select(Placement.id, Placement.parent_id)
+        .join(up, Placement.id == up.c.parent_id)
+        .where(Placement.project_id == project_id)
+    )
+    descendants = down.union(
+        select(Placement.id, Placement.parent_id)
+        .join(down, Placement.parent_id == down.c.id)
+        .where(Placement.project_id == project_id)
+    )
+    return select(ancestors.c.id).union(select(descendants.c.id))
+
+
+async def load_placement_graph(
+    session: AsyncSession, project_id: str, *, targets: set[str] | None = None
+) -> PlacementGraph:
+    scope = [Placement.project_id == project_id]
+    if targets is not None:
+        scope.append(Placement.id.in_(_placement_closure(project_id, targets)))
     rows = await session.execute(
         select(
             Placement,
-            Asset.name,
-            Asset.tags,
             AssetFile.format,
             AssetFile.size_bytes,
             AssetFile.bbox,
             AssetFile.object_key,
             AssetFile.sha256,
         )
-        .outerjoin(Asset, Asset.id == Placement.library_asset_id)
         .outerjoin(
             AssetFile,
             (AssetFile.asset_id == Placement.library_asset_id)
             & (AssetFile.id == Placement.library_asset_file_id),
         )
-        .where(Placement.project_id == project_id)
+        .where(*scope)
         .order_by(Placement.sort_order)
     )
     graph = {}
     incarnations = {}
     file_identities = {}
-    for row, name, tags, file_format, size, bbox, key, digest in rows:
+    for row, file_format, size, bbox, key, digest in rows:
         incarnations[row.id] = row.incarnation
         if key is not None:
             file_identities[row.id] = (key, digest)
@@ -139,8 +165,6 @@ async def load_placement_graph(session: AsyncSession, project_id: str) -> Placem
             else {
                 "id": row.library_asset_id,
                 "file_id": row.library_asset_file_id,
-                "name": name,
-                "tags": tags,
                 "format": file_format,
                 "size_bytes": size,
                 "bbox": bbox,

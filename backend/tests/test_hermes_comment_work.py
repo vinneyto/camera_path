@@ -26,7 +26,8 @@ from camera_path.services import comment_message_mutations
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
 from camera_path.services.hermes_comment_protocol import MAX_CONTEXT_BYTES, conversation_bytes
-from camera_path.services.hermes_comment_work import HermesCommentWork, ToolRejected, TurnStale
+from camera_path.services.hermes_comment_work import QUERY_TOOL, HermesCommentWork
+from camera_path.services.hermes_scene_query import MAX_QUERY_BYTES, ToolRejected, TurnStale
 from camera_path.services.scene_transforms import normalize_quaternion
 
 auth_app = test_auth.auth_app
@@ -100,6 +101,298 @@ async def proposal_turn(fixture):
     return client, base, change, work, bound, path, args, target_id
 
 
+async def inspect(work, bound, args, evidence=None):
+    if evidence is None:
+        evidence = work.scene_inspection(bound)
+    page = await work.query_scene_objects(bound, evidence, args)
+    evidence.remember(page)
+    return evidence, page.result
+
+
+async def inspect_target(work, bound, target):
+    evidence, _ = await inspect(
+        work,
+        bound,
+        {
+            "ids": [target],
+            "fields": ["kind", "position", "quaternion", "scale", "visible"],
+        },
+    )
+    return evidence
+
+
+async def test_selector_flat_rows_and_conjunctive_pagination(fixture):
+    _, _, change, work, bound, _, _, original = await proposal_turn(fixture)
+
+    async def place(name, parent=None):
+        result = await change(
+            "POST",
+            "/scene-objects",
+            {"parent_id": parent, "primitive": '{"type":"cube"}'},
+        )
+        assert result.status_code == 201
+        object_id = result.json()["id"]
+        renamed = await change("PATCH", f"/scene-objects/{object_id}", {"name": name})
+        assert renamed.status_code == 200
+        return object_id
+
+    root = await place("BÜHNE")
+    first = await place("Bühne_100%", root)
+    second = await place("Bühne_100%", root)
+    branch = await place("Different", root)
+    grandchild = await place("bühne_100%", branch)
+    evidence, roots = await inspect(work, bound, {"parent_id": None})
+    assert {obj["id"] for obj in roots["objects"]} == {original, root}
+    assert all(set(obj) == {"id", "name", "parent_id"} for obj in roots["objects"])
+    assert not roots["has_more"] and roots["next_cursor"] is None
+    _, all_rows = await inspect(work, bound, {}, evidence)
+    assert len(all_rows["objects"]) == 6
+    query = {
+        "parent_id": root,
+        "ids": [grandchild, first, second, branch],
+        "name": "ÜHNE_100%",
+        "fields": ["visible", "position"],
+        "limit": 1,
+    }
+    _, page = await inspect(work, bound, query, evidence)
+    cursor = page["next_cursor"]
+    assert page["has_more"] and isinstance(cursor, str)
+    assert page["objects"] == [
+        {
+            "id": min(first, second),
+            "name": "Bühne_100%",
+            "parent_id": root,
+            "visible": True,
+            "position": [0, 0, 0],
+        }
+    ]
+    _, next_page = await inspect(
+        work,
+        bound,
+        {
+            **query,
+            "name": "ühne_100%",
+            "ids": query["ids"][::-1],
+            "fields": query["fields"][::-1],
+            "cursor": cursor,
+        },
+        evidence,
+    )
+    assert [obj["id"] for obj in next_page["objects"]] == [max(first, second)]
+    assert not next_page["has_more"] and next_page["next_cursor"] is None
+    with pytest.raises(ToolRejected, match="cursor"):
+        await inspect(work, bound, {**query, "limit": 2, "cursor": cursor}, evidence)
+
+
+async def test_selector_rejects_bad_inputs_and_stale_or_cross_turn_cursor(fixture):
+    client, _, change, work, bound, _, _, target = await proposal_turn(fixture)
+    assert (
+        await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})
+    ).status_code == 201
+    evidence, page = await inspect(work, bound, {"limit": 1})
+    cursor = page["next_cursor"]
+    assert page["has_more"] and cursor
+    other_turn = await change("POST", "/comment-pins/thread", note())
+    neighbor = await work.claim_next()
+    assert neighbor.message_id == other_turn.json()["message"]["id"]
+    with pytest.raises(ToolRejected, match="belongs to another turn"):
+        await inspect(work, neighbor, {"limit": 1, "cursor": cursor}, evidence)
+    with pytest.raises(ToolRejected, match="cursor"):
+        await inspect(work, neighbor, {"limit": 1, "cursor": cursor})
+    with pytest.raises(ToolRejected, match="stale.*cursor"):
+        await inspect(work, bound, {"limit": 1, "cursor": cursor}, evidence)
+
+    for bad in (
+        {"project_id": bound.project_id},
+        {"parent_id": ""},
+        {"name": " "},
+        {"name": None},
+        {"ids": []},
+        {"ids": [""]},
+        {"ids": [target] * 51},
+        {"ids": None},
+        {"fields": None},
+        {"fields": ["primitive"]},
+        {"fields": ["download_url"]},
+        {"fields": ["children"]},
+        {"limit": 0},
+        {"limit": 51},
+        {"limit": True},
+        {"limit": "1"},
+        {"cursor": None},
+    ):
+        with pytest.raises(ToolRejected, match="Invalid scene query arguments"):
+            await inspect(work, bound, bad, evidence)
+
+    foreign = (await client.post("/api/v1/projects", json={"name": "Foreign"})).json()
+    foreign_url = f"/api/v1/projects/{foreign['id']}"
+    foreign_placement = await client.post(
+        foreign_url + "/scene-objects",
+        json={"primitive": '{"type":"cube"}'},
+        headers={"If-Match": (await client.get(foreign_url)).headers["etag"]},
+    )
+    assert foreign_placement.status_code == 201
+    for rejected_id in (str(uuid4()), foreign_placement.json()["id"]):
+        with pytest.raises(ToolRejected, match="not in the authorized scene"):
+            await inspect(work, bound, {"ids": [target, rejected_id], "limit": 1}, evidence)
+        invocation = await work.begin_tool(bound, "create_proposal")
+        with pytest.raises(ToolRejected, match="not returned"):
+            await work.publish(
+                bound,
+                invocation,
+                evidence,
+                {
+                    "summary": "Change",
+                    "operations": [
+                        {
+                            "op": "update_model",
+                            "object_id": rejected_id,
+                            "changes": {"visible": False},
+                        }
+                    ],
+                },
+            )
+
+
+async def test_selector_byte_budget_returns_more_without_authorizing_lookahead(fixture):
+    _, _, change, work, bound, _, _, _ = await proposal_turn(fixture)
+    ids = set()
+    for _ in range(5):
+        created = await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})
+        object_id = created.json()["id"]
+        assert (
+            await change("PATCH", f"/scene-objects/{object_id}", {"name": "🎥" * 200})
+        ).status_code == 200
+        ids.add(object_id)
+    evidence = work.scene_inspection(bound)
+    query = {"ids": sorted(ids), "limit": 50, "fields": ["visible"]}
+    page = await work.query_scene_objects(bound, evidence, query)
+    assert len(page.encoded) <= MAX_QUERY_BYTES
+    assert page.result["has_more"]
+    returned = {row["id"] for row in page.result["objects"]}
+    assert not evidence.placements  # A snapshot not sent to the peer is not evidence.
+    evidence.remember(page)
+    assert evidence.placements.keys() == returned < ids
+    _, last = await inspect(work, bound, {**query, "cursor": page.result["next_cursor"]}, evidence)
+    assert not last["has_more"] and last["next_cursor"] is None
+    assert {row["id"] for row in last["objects"]} == ids - returned
+    assert evidence.placements.keys() == ids
+
+
+async def test_dispatcher_combines_two_selective_reads_and_ignores_unrelated_edit(
+    fixture, tmp_path
+):
+    client, base, change, work, bound, path, _, first_id = await proposal_turn(fixture)
+
+    async def place():
+        created = await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})
+        assert created.status_code == 201
+        return created.json()["id"]
+
+    second_id, unrelated_id = await place(), await place()
+    operations = [
+        {"op": "update_model", "object_id": first_id, "changes": {"visible": False}},
+        {"op": "update_model", "object_id": second_id, "changes": {"position": [3, 0, 0]}},
+    ]
+    channels = [
+        {"tool": QUERY_TOOL, "args": {"ids": [first_id], "fields": ["visible"]}},
+        {"tool": QUERY_TOOL, "args": {"ids": [second_id], "fields": ["position"]}},
+        {"tool": QUERY_TOOL, "args": {"ids": [str(uuid4())], "fields": ["visible"]}},
+        {"tool": "create_proposal", "args": {"operations": operations, "summary": "Change two"}},
+        {"done": "Ready for review"},
+    ]
+    responses = []
+    before_publication = None
+    scene_path = base + "/scene-objects"
+
+    class Peer:
+        def write(self, payload):
+            responses.append(json.loads(payload))
+
+        async def drain(self):
+            nonlocal before_publication
+            if len(responses) == 3:
+                response = await change(
+                    "PATCH", f"/scene-objects/{unrelated_id}", {"position": [7, 0, 0]}
+                )
+                assert response.status_code == 200
+                before_publication = await client.get(scene_path)
+
+    reader = asyncio.StreamReader()
+    for frame in channels:
+        reader.feed_data((json.dumps(frame) + "\n").encode())
+    dispatcher = make_dispatcher(work, dispatcher_settings(tmp_path))
+    assert await dispatcher.serve(bound, reader, Peer()) == "Ready for review"
+    _, first, second, rejected, proposal = responses
+    for response, object_id, field in (
+        (first, first_id, "visible"),
+        (second, second_id, "position"),
+    ):
+        assert set(response) == {"ok", "result"} and response["ok"]
+        assert set(response["result"]) == {"objects", "has_more", "next_cursor"}
+        (row,) = response["result"]["objects"]
+        assert set(row) == {"id", "name", "parent_id", field} and row["id"] == object_id
+    assert not rejected["ok"] and proposal["ok"]
+    version_id = proposal["result"]["version_id"]
+    review = (await client.get(base + path + f"/scene-proposals/{version_id}")).json()["version"]
+    assert review["operations"] == operations and review["state"] == "pending"
+    afterward = await client.get(scene_path)
+    assert afterward.content == before_publication.content
+    assert afterward.headers["etag"] == before_publication.headers["etag"]
+
+
+async def test_base_only_read_cannot_refresh_a_stale_transform(fixture):
+    _, _, change, work, bound, _, args, target = await proposal_turn(fixture)
+    args["operations"][0]["changes"] = {"position": [5, 0, 0], "visible": False}
+    evidence, _ = await inspect(work, bound, {"ids": [target]})
+    attempt = await work.begin_tool(bound, "create_proposal")
+    with pytest.raises(ToolRejected, match="required placement fields"):
+        await work.publish(bound, attempt, evidence, args)
+    await work.finish_tool(bound, attempt, success=False)
+    await inspect(work, bound, {"ids": [target], "fields": ["position"]}, evidence)
+    assert (
+        await change("PATCH", f"/scene-objects/{target}", {"position": [1, 0, 0]})
+    ).status_code == 200
+    await inspect(work, bound, {"ids": [target], "fields": ["visible"]}, evidence)
+    await inspect(work, bound, {"ids": [target]}, evidence)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    with pytest.raises(TurnStale, match="queried placement field changed"):
+        await work.publish(bound, attempt, evidence, args)
+    await work.finish_tool(bound, attempt, success=False)
+    await inspect(work, bound, {"ids": [target], "fields": ["position"]}, evidence)
+    attempt = await work.begin_tool(bound, "create_proposal")
+    assert (await work.publish(bound, attempt, evidence, args))["version_id"] == attempt
+
+
+@pytest.mark.parametrize("relation", ["ancestor", "new-descendant"])
+async def test_scoped_inspection_keeps_related_placement_guards(fixture, relation):
+    _, _, change, work, bound, _, args, target = await proposal_turn(fixture)
+    if relation == "ancestor":
+        ancestor = await change("POST", "/scene-objects", {"primitive": '{"type":"cube"}'})
+        other_id = ancestor.json()["id"]
+        assert (
+            await change("PATCH", f"/scene-objects/{target}", {"parent_id": other_id})
+        ).status_code == 200
+    evidence, _ = await inspect(work, bound, {"ids": [target], "fields": ["visible"]})
+    if relation == "ancestor":
+        updated = await change("PATCH", f"/scene-objects/{other_id}", {"position": [3, 0, 0]})
+        assert updated.status_code == 200
+    else:
+        assert (
+            await change(
+                "POST",
+                "/scene-objects",
+                {
+                    "parent_id": target,
+                    "primitive": '{"type":"cube"}',
+                },
+            )
+        ).status_code == 201
+    attempt = await work.begin_tool(bound, "create_proposal")
+    with pytest.raises(TurnStale, match="dependency changed"):
+        await work.publish(bound, attempt, evidence, args)
+
+
 @pytest.mark.parametrize(
     ("short_notes", "more_proposals", "keep_original"),
     [(10, 0, True), (11, 0, False), (4, 4, False)],
@@ -108,12 +401,15 @@ async def proposal_turn(fixture):
 async def test_conversation_ipc_limits_keep_complete_groups(
     fixture, tmp_path, short_notes, more_proposals, keep_original
 ):
-    _, _, change, work, bound, path, args, _ = await proposal_turn(fixture)
+    _, _, change, work, bound, path, args, target = await proposal_turn(fixture)
 
     async def publish(turn):
-        graph = await work.read_scene(turn)
+        evidence = await inspect_target(work, turn, target)
         marker = await work.begin_tool(turn, "create_proposal")
-        return {**await work.publish(turn, marker, graph, args), "operations": args["operations"]}
+        return {
+            **await work.publish(turn, marker, evidence, args),
+            "operations": args["operations"],
+        }
 
     async def submit(message):
         result = await change("POST", path, {"text": message, "client_message_id": str(uuid4())})
@@ -217,7 +513,7 @@ with socket.socket(fileno=int(sys.argv[1])) as peer, peer.makefile('rwb') as str
 @pytest.mark.parametrize("drift", ["owner", "manual", "canonical"])
 async def test_proposal_rejects_stale_turn_or_basis(fixture, drift):
     client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
-    snapshot = await work.read_scene(bound)
+    snapshot = await inspect_target(work, bound, target)
     attempt = await work.begin_tool(bound, "create_proposal")
     if drift == "owner":
         message = path + f"/messages/{bound.message_id}"
@@ -228,10 +524,14 @@ async def test_proposal_rejects_stale_turn_or_basis(fixture, drift):
             base + path + "/scene-diff", json={"revision": 0, "operations": args["operations"]}
         )
         assert draft.status_code == 200 and draft.json()["revision"] == 1
+        await inspect(work, bound, {"ids": [target], "fields": ["visible"]}, snapshot)
     else:
         assert (
             await change("PATCH", f"/scene-objects/{target}", {"position": [1, 0, 0]})
         ).status_code == 200
+        await inspect(
+            work, bound, {"ids": [target]}, snapshot
+        )  # Discovery is not a detail refresh.
     original = (await client.get(base + "/scene-objects")).json()
     with pytest.raises(TurnStale):
         await work.publish(bound, attempt, snapshot, args)
@@ -248,7 +548,7 @@ async def test_proposal_rejects_stale_turn_or_basis(fixture, drift):
 
 async def test_proposal_lost_commit_ack_readback_and_competing_writes(fixture, monkeypatch):
     client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
-    snapshot = await work.read_scene(bound)
+    snapshot = await inspect_target(work, bound, target)
     attempt = await work.begin_tool(bound, "create_proposal")
     rival = await work.begin_tool(bound, "create_proposal")
     entered, release = asyncio.Event(), asyncio.Event()
@@ -312,7 +612,7 @@ async def test_proposal_lost_commit_ack_readback_and_competing_writes(fixture, m
 async def test_exact_apply_conflicts_when_same_placement_id_is_recreated(fixture):
     client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
     before = (await client.get(base + "/scene-objects")).json()
-    snapshot = await work.read_scene(bound)
+    snapshot = await inspect_target(work, bound, target)
     attempt = await work.begin_tool(bound, "create_proposal")
     await work.publish(bound, attempt, snapshot, args)
     await work.finish(bound, None)
@@ -351,7 +651,7 @@ async def test_proposal_quaternion_is_normalized_once_and_applied_exactly(
 ):
     client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
     before = (await client.get(base + "/scene-objects")).json()
-    snapshot = await work.read_scene(bound)
+    snapshot = await inspect_target(work, bound, target)
     attempt = await work.begin_tool(bound, "create_proposal")
     args["operations"][0]["changes"] = {"quaternion": quaternion}
     expected = json.dumps(normalize_quaternion(quaternion))
@@ -400,8 +700,8 @@ async def test_proposal_quaternion_is_normalized_once_and_applied_exactly(
 
 
 async def test_proposal_replay_distinguishes_signed_zero(fixture):
-    client, base, _, work, bound, path, args, _ = await proposal_turn(fixture)
-    snapshot = await work.read_scene(bound)
+    client, base, _, work, bound, path, args, target = await proposal_turn(fixture)
+    snapshot = await inspect_target(work, bound, target)
     attempt = await work.begin_tool(bound, "create_proposal")
     changes = {"quaternion": [-0.0, 1, 2, 7], "position": [0, -0.0, 0]}
     args["operations"][0]["changes"] = changes
@@ -818,7 +1118,7 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
     run = HermesCommentDispatcher.run
 
     async def cursor_with_fault(cursor, sql, *args, **kwargs):
-        if "FROM scene_objects LEFT OUTER JOIN" in sql:
+        if "FROM scene_objects" in sql and "scene_objects.incarnation" in sql:
             if failure == "corrupt":
                 error = sqlite3.DatabaseError("database disk image is malformed")
                 error.sqlite_errorcode = sqlite3.SQLITE_CORRUPT
@@ -867,8 +1167,8 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
                 response = json.loads(payload)
                 if "conversation" in response:
                     assert response["conversation"]["message"] == "Hide cube"
-                    send({"tool": "read_scene", "args": {}})
-                elif response.get("graph_receipt"):
+                    send({"tool": QUERY_TOOL, "args": {}})
+                elif response.get("ok"):
                     if failure == "unverified-tool" and len(workers) == 1:
                         send({"tool": "create_proposal", "args": {}})
                     else:
@@ -952,12 +1252,11 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
             else:
                 assert [reply["text"] for reply in replies[0]] == [
                     "Inspected scene",
+                    "Proposal was not published",
                     "I cannot publish changes.",
                 ]
                 assert driver_errors == []
-                assert rejections == [
-                    "Publication requires a fresh, complete scene read delivered to the model"
-                ]
+                assert rejections == ["Invalid proposal operations or summary"]
 
 
 async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling(
@@ -1034,7 +1333,7 @@ async def test_same_millisecond_owner_revisions_cannot_revive_claimed_or_pending
     second = await change("PATCH", path, {"text": original["text"]})
     assert first.json()["message"]["edited_at"] == second.json()["message"]["edited_at"] == 123
     with pytest.raises(TurnStale, match="message was changed or removed"):
-        await work.read_scene(bound)
+        await inspect(work, bound, {})
     async with work.sessions() as session:
         owner = await session.get(Pin, pin)
         assert owner.hermes_turn_message_id == bound.message_id
@@ -1073,7 +1372,7 @@ async def test_thread_owners_serialize_recover_and_do_not_cross_scope(fixture):
         replace(a, message_id=follow["message"]["id"]),
     ):
         with pytest.raises(TurnStale):
-            await work.read_scene(wrong)
+            await inspect(work, wrong, {})
         assert await work.finish(wrong, "Cannot publish across scope") is None
     # Simulate the singleton's next startup after both turn owners die. No reply
     # is invented or replayed; the not-yet-consumed follow-up remains eligible.
@@ -1120,19 +1419,19 @@ async def test_restoring_a_pin_does_not_restore_retired_turn_ownership(fixture):
 
 
 async def test_conversion_settles_only_its_started_tools_atomically(fixture, monkeypatch):
-    client, base, change, work, bound, path, args, _ = await proposal_turn(fixture)
-    snapshot = await work.read_scene(bound)
-    completed = await work.begin_tool(bound, "read_scene")
+    client, base, change, work, bound, path, args, target = await proposal_turn(fixture)
+    snapshot = await inspect_target(work, bound, target)
+    completed = await work.begin_tool(bound, QUERY_TOOL)
     await work.finish_tool(bound, completed, success=True)
     retired = await work.begin_tool(bound, "create_proposal")
-    interrupted_read = await work.begin_tool(bound, "read_scene")
+    interrupted_read = await work.begin_tool(bound, QUERY_TOOL)
     assert (
         await change("POST", path, {"text": "Pending", "client_message_id": str(uuid4())})
     ).status_code == 201
     other = await change("POST", "/comment-pins/thread", {**note(), "text": "Other pin"})
     assert other.status_code == 201
     sibling = await work.claim_next()
-    other_tool = await work.begin_tool(sibling, "read_scene")
+    other_tool = await work.begin_tool(sibling, QUERY_TOOL)
     scene = (await client.get(base + "/scene-objects")).json()
     payload = {
         "destination": "anchor",
@@ -1202,12 +1501,12 @@ async def test_conversion_settles_only_its_started_tools_atomically(fixture, mon
         with pytest.raises(ToolRejected):
             await work.publish(bound, retired, snapshot, args)
         with pytest.raises(TurnStale):
-            await work.begin_tool(bound, "read_scene")
+            await work.begin_tool(bound, QUERY_TOOL)
         assert await work.claim_next() is None
         unrelated = (await client.get(base + f"/comment-pins/{sibling.pin_id}/thread")).json()
         assert unrelated["messages"][-1]["id"] == other_tool
         assert unrelated["messages"][-1]["tool_activity"]["state"] == "started"
-        await work.read_scene(sibling)
+        await inspect(work, sibling, {})
         assert (await client.get(base + path + "/scene-proposals")).json()["versions"] == []
         assert (await client.get(base + "/scene-objects")).json() == scene
         with pytest.raises(TimeoutError):

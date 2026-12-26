@@ -4,7 +4,6 @@ import json
 import sqlite3
 from collections import defaultdict
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
-from dataclasses import dataclass
 from typing import Annotated
 
 from pydantic import StringConstraints, TypeAdapter, ValidationError
@@ -24,9 +23,6 @@ from camera_path.persistence.records import (
 from camera_path.persistence.records import (
     ProjectRecord,
 )
-from camera_path.persistence.records import (
-    SceneObjectRecord as Placement,
-)
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.services.comment_events import CommentEvent, CommentEventHub
 from camera_path.services.comment_pins import (
@@ -42,6 +38,15 @@ from camera_path.services.comment_proposal_graph import (
 )
 from camera_path.services.comment_scene_diffs import OperationList
 from camera_path.services.hermes_comment_protocol import MAX_CONTEXT_BYTES, conversation_bytes
+from camera_path.services.hermes_scene_query import (
+    BoundTurn,
+    ProposalFence,
+    SceneInspection,
+    ScenePage,
+    ToolRejected,
+    TurnStale,
+    select_page,
+)
 from camera_path.services.io import finish_on_cancel
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
 from camera_path.services.scene_diff_operations import (
@@ -57,35 +62,15 @@ REPLY_TEXT = TypeAdapter(CommentText)
 TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
 HISTORY_LIMIT = 12
 PROPOSAL_HISTORY_LIMIT = 4
+QUERY_TOOL = "query_scene_objects"
+# Keep the public/persisted activity label for historic records and clients.
+INSPECTION_ACTIVITY = "read_scene"
 ACTIVITY_TEXT = {
-    "read_scene": ("Inspecting scene", "Inspected scene", "Scene inspection failed"),
+    INSPECTION_ACTIVITY: ("Inspecting scene", "Inspected scene", "Scene inspection failed"),
     "create_proposal": ("Preparing proposal", "Published proposal", "Proposal was not published"),
 }
-
-
-class ToolRejected(Exception):
-    """Safe, content-free reason returned over the private protocol."""
-
-
-class TurnStale(ToolRejected):
-    pass
-
-
-@dataclass(frozen=True)
-class BoundTurn:
-    project_id: str
-    pin_id: str
-    message_id: str
-    message_version: int
-    author_id: str
-
-
-@dataclass(frozen=True)
-class SceneRead:
-    graph: PlacementGraph
-    revision: int
-    manual_fence: tuple[int, int | None] | None
-    version_number: int
+DELETE_OPERATIONS = (SceneDiffDeleteModel, SceneDiffDeleteLight)
+ALLOWED_OPERATIONS = (*DELETE_OPERATIONS, SceneDiffUpdateModel, SceneDiffUpdateLight)
 
 
 class ProposalArgs(SceneDiffObject):
@@ -319,8 +304,14 @@ class HermesCommentWork:
             return context
 
     @staticmethod
-    async def _proposal_fence(session: AsyncSession, pin_id: str) -> tuple:
-        manual = await session.get(ManualDraft, pin_id)
+    async def _proposal_fence(session: AsyncSession, pin_id: str) -> ProposalFence:
+        manual = (
+            await session.execute(
+                select(ManualDraft.revision, ManualDraft.applied_scene_revision).where(
+                    ManualDraft.pin_id == pin_id
+                )
+            )
+        ).one_or_none()
         latest = await session.scalar(
             select(func.max(ProposalVersion.number)).where(ProposalVersion.pin_id == pin_id)
         )
@@ -329,7 +320,14 @@ class HermesCommentWork:
             latest or 0,
         )
 
-    async def read_scene(self, bound: BoundTurn) -> SceneRead:
+    @staticmethod
+    def scene_inspection(bound: BoundTurn) -> SceneInspection:
+        return SceneInspection(bound)
+
+    async def query_scene_objects(
+        self, bound: BoundTurn, inspection: SceneInspection, args: dict
+    ) -> ScenePage:
+        inspection.require_bound(bound)
         async with self.sessions() as session:
             # SQLite does not automatically start a snapshot on SELECT.
             await session.execute(text("BEGIN"))
@@ -337,14 +335,17 @@ class HermesCommentWork:
             revision = await session.scalar(
                 select(ProjectRecord.revision).where(ProjectRecord.id == bound.project_id)
             )
-            graph = await load_placement_graph(session, bound.project_id)
-            manual, latest = await self._proposal_fence(session, bound.pin_id)
-        assert revision is not None
-        return SceneRead(graph, revision, manual, latest)
+            assert revision is not None
+            fence = inspection.fence
+            if fence is None:
+                fence = await self._proposal_fence(session, bound.pin_id)
+            return await select_page(session, inspection, revision, fence, args)
 
     async def begin_tool(self, bound: BoundTurn, tool: str) -> str:
-        if tool not in ACTIVITY_TEXT:
+        if tool not in {QUERY_TOOL, "create_proposal"}:
             raise ToolRejected("Tool is not allowed in this turn")
+        if tool == QUERY_TOOL:
+            tool = INSPECTION_ACTIVITY
         events = []
         async with self._commit(events) as session:
             # Serialize against scene/thread writes, but leave the project ETag
@@ -398,6 +399,8 @@ class HermesCommentWork:
         events = []
         async with self._commit(events) as session:
             revision = await lock_project_revision(session, bound.project_id)
+            if success:
+                await self.require_current_turn(session, bound)
             if revision is None:
                 return
             row = (
@@ -406,47 +409,45 @@ class HermesCommentWork:
                 )
             ).one_or_none()
             if row is None or row[0].state != "started":
+                if success:
+                    raise TurnStale("The bound scene inspection is no longer active")
                 return
             activity, message = row
-            if success:
-                await self.require_current_turn(session, bound)
-                if activity.tool != "read_scene":
-                    raise ToolRejected("Publication can only succeed with a committed version")
+            if success and activity.tool != INSPECTION_ACTIVITY:
+                raise ToolRejected("Publication can only succeed with a committed version")
             self._settle_activity(activity, message, success)
             events.append(
                 CommentEvent.message("updated", bound.project_id, bound.pin_id, message.id)
             )
 
     async def publish(
-        self, bound: BoundTurn, activity_id: str, snapshot: SceneRead, raw: dict
+        self, bound: BoundTurn, activity_id: str, inspection: SceneInspection, raw: dict
     ) -> dict:
+        inspection.require_bound(bound)
         try:
             data = ProposalArgs.model_validate(raw)
         except ValidationError as error:
             raise ToolRejected("Invalid proposal operations or summary") from error
-        dependencies = snapshot.graph.dependencies(data.operations)
-        if dependencies is None:
-            raise ToolRejected(
-                "A proposal target is not an identified placement in the inspected scene"
-            )
-        dependency_fingerprint, assets = dependencies
+        if inspection.fence is None:
+            raise ToolRejected("Query the target placements before proposing changes")
+        self._require_operation_types(data.operations)
+        targets = inspection.require_targets(data.operations, deletion_types=DELETE_OPERATIONS)
         expected = {
             "version_id": activity_id,
             "pin_id": bound.pin_id,
             "turn_message_id": bound.message_id,
-            "number": snapshot.version_number + 1,
-            "base_scene_revision": snapshot.revision,
+            "number": inspection.fence[1] + 1,
             "operations": data.model_dump(mode="json", include={"operations"})["operations"],
-            "asset_files": [item.model_dump(mode="json") for item in assets],
-            "dependency_fingerprint": dependency_fingerprint,
             "summary": proposal_summary(data.operations),
         }
         try:
-            await self._write_proposal(bound, snapshot, data, expected)
+            await self._write_proposal(bound, inspection, targets, data.operations, expected)
         except (DBAPIError, sqlite3.Error):
             # A commit failure can be reported after SQLite committed. Never replay
             # the write. Only exact, scoped readback may recover its tool outcome.
-            if not await self._publication_matches(bound, expected):
+            if "dependency_fingerprint" not in expected or not await self._publication_matches(
+                bound, expected
+            ):
                 raise
             self.events.publish_committed(
                 CommentEvent.message(
@@ -461,11 +462,11 @@ class HermesCommentWork:
                 raise ToolRejected("Could not confirm the exact published proposal")
         return {key: expected[key] for key in ("version_id", "number", "summary")}
 
-    async def _write_proposal(self, bound, snapshot, data, expected):
+    async def _write_proposal(self, bound, inspection, targets, operations, expected):
         activity_id = expected["version_id"]
         events = []
         async with self._commit(events) as session:
-            await lock_project_revision(session, bound.project_id)
+            revision = await lock_project_revision(session, bound.project_id)
             row = (
                 await session.execute(
                     self._activity_query(bound).where(ToolActivity.message_id == activity_id)
@@ -475,15 +476,21 @@ class HermesCommentWork:
                 raise ToolRejected("No authorized publication invocation")
             activity, message = row
             if activity.state == "succeeded":
-                # Idempotent exact replay uses only committed readback below.
+                # Check the canonical request against the already committed
+                # version, with its original server-derived compatibility data.
+                saved = await session.get(ProposalVersion, activity_id)
+                if saved is None:
+                    raise ToolRejected("Could not confirm the exact published proposal")
+                expected.update(
+                    base_scene_revision=saved.base_scene_revision,
+                    asset_files=saved.asset_files,
+                    dependency_fingerprint=saved.dependency_fingerprint,
+                )
                 return
             if activity.state != "started":
                 raise ToolRejected("Publication invocation already ended")
             await self.require_current_turn(session, bound)
-            if await self._proposal_fence(session, bound.pin_id) != (
-                snapshot.manual_fence,
-                snapshot.version_number,
-            ):
+            if await self._proposal_fence(session, bound.pin_id) != inspection.fence:
                 raise TurnStale("A proposal changed after the scene was inspected")
             if (
                 await session.scalar(
@@ -495,13 +502,21 @@ class HermesCommentWork:
                 is not None
             ):
                 raise ToolRejected("This turn already published a proposal")
-            graph = await load_placement_graph(session, bound.project_id)
-            if graph.fingerprint() != snapshot.graph.fingerprint():
-                raise TurnStale("The saved scene changed after it was inspected")
+            graph = await load_placement_graph(session, bound.project_id, targets=targets)
+            inspection.require_current(graph, operations, deletion_types=DELETE_OPERATIONS)
             try:
-                await self.validate_scene_operations(session, bound, data.operations)
+                await self.validate_scene_operations(session, bound, operations, graph=graph)
             except ReferenceConflictError as error:
                 raise ToolRejected("A placement is referenced by a comment thread") from error
+            dependencies = graph.dependencies(operations)
+            if dependencies is None:
+                raise ToolRejected("A proposal placement dependency is not available")
+            dependency_fingerprint, assets = dependencies
+            expected.update(
+                base_scene_revision=revision,
+                asset_files=[item.model_dump(mode="json") for item in assets],
+                dependency_fingerprint=dependency_fingerprint,
+            )
             session.add(ProposalVersion(**expected))
             self._settle_activity(activity, message, True)
             events.append(
@@ -529,45 +544,47 @@ class HermesCommentWork:
             actual = {key: getattr(row[2], key) for key in expected}
             return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
-    async def validate_scene_operations(self, session, bound: BoundTurn, operations):
+    @staticmethod
+    def _require_operation_types(operations):
+        if any(not isinstance(op, ALLOWED_OPERATIONS) for op in operations):
+            raise ToolRejected(
+                "Only model/light transforms, visibility and typed deletion are allowed"
+            )
+
+    async def validate_scene_operations(
+        self, session, bound: BoundTurn, operations, *, graph: PlacementGraph | None = None
+    ):
         # Use the same typed payload as a manual proposal, with a much narrower
         # allowlist. Validate live placement relationships without running writes.
         await self.require_current_turn(session, bound)
-        placements = {
-            row.id: row
-            for row in await session.scalars(
-                select(Placement).where(Placement.project_id == bound.project_id)
+        self._require_operation_types(operations)
+        if graph is None:
+            graph = await load_placement_graph(
+                session, bound.project_id, targets={op.object_id for op in operations}
             )
-        }
+        removed = set()
         for op in operations:
-            if not isinstance(
-                op,
-                (
-                    SceneDiffUpdateModel,
-                    SceneDiffUpdateLight,
-                    SceneDiffDeleteModel,
-                    SceneDiffDeleteLight,
-                ),
-            ):
-                raise ToolRejected(
-                    "Only model/light transforms, visibility and typed deletion are allowed"
-                )
-            row = placements.get(op.object_id)
+            object_id = op.object_id
+            row = graph.placements.get(object_id)
             is_model = isinstance(op, (SceneDiffUpdateModel, SceneDiffDeleteModel))
-            if row is None or row.is_skybox or (row.light is None) != is_model:
+            if (
+                row is None
+                or object_id in removed
+                or row["kind"] != ("model" if is_model else "light")
+            ):
                 raise ToolRejected(
                     "The target is not an existing placement of the required kind in this scene"
                 )
-            if isinstance(op, (SceneDiffDeleteModel, SceneDiffDeleteLight)):
-                if any(child.parent_id == row.id for child in placements.values()):
+            if isinstance(op, DELETE_OPERATIONS):
+                if any(child not in removed for child in graph.children.get(object_id, ())):
                     raise ToolRejected("A parent cannot be deleted while it has surviving children")
-                await require_unreferenced_placement(session, row.id)
-                del placements[row.id]
+                await require_unreferenced_placement(session, object_id)
+                removed.add(object_id)
             else:
                 allowed = (
                     {"position", "quaternion", "scale", "visible"} if is_model else {"visible"}
                 )
-                if not is_model and row.light["type"] == "point":
+                if not is_model and row["light"]["type"] == "point":
                     allowed.add("position")
                 if op.changes.keys() - allowed:
                     raise ToolRejected(
