@@ -101,31 +101,37 @@ export async function proxyApiRequest(
       });
     }
     if (
-      !(await verifyReviewedCommentSession(
+      (await verifyReviewedCommentSession(
         backend,
         token,
         expectedCommentSession,
         request.signal,
-      ))
+        "write",
+      )) !== "verified"
     )
       return sessionUnverified();
   }
-  // A stale query key or preview must not read under a replacement cookie.
-  // Bind browser-owned history reads to the same bearer the backend will check.
-  if (
-    proposalVersionRead &&
-    expectedCommentSession !== null &&
-    !(await verifyReviewedCommentSession(
+  // Require the initiating session for both list and exact reads. A stale
+  // query key or preview must not read under a replacement cookie.
+  if (proposalVersionRead) {
+    const result = await verifyReviewedCommentSession(
       backend,
       token,
       expectedCommentSession,
       request.signal,
-    ))
-  ) {
-    return NextResponse.json(
-      { detail: "Could not verify the editor session for this proposal." },
-      { status: 401, headers: { "Cache-Control": "no-store" } },
+      "read",
     );
+    if (result !== "verified") {
+      return NextResponse.json(
+        {
+          detail:
+            result === 401
+              ? "Could not verify the editor session for this proposal."
+              : "Editor session verification is unavailable.",
+        },
+        { status: result, headers: { "Cache-Control": "no-store" } },
+      );
+    }
   }
   const target = new URL(
     (reviewedComment ? canonicalPath : path) + request.nextUrl.search,

@@ -54,12 +54,8 @@ export function CommentProposalHistory({
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const { playing } = usePlaybackState();
-  // A failed refetch may still have cached versions. Do not display them when
-  // this session no longer has authorized history, or use them to keep a preview.
-  const data =
-    query.error?.status !== 401 && query.data?.status === 200
-      ? query.data.data
-      : undefined;
+  const historyFailed = query.isError || query.data?.status === 401;
+  const data = query.data?.status === 200 ? query.data.data : undefined;
   const links = new Map(
     thread.messages.flatMap(({ id, tool_activity: activity }) =>
       activity?.tool === "create_proposal" && activity.state === "succeeded"
@@ -105,9 +101,9 @@ export function CommentProposalHistory({
     cameraMode === "orbit" &&
     activeTool === null;
   // Recover blocked startup without tearing down an already-owned preview.
-  const historyBlocksStartup = query.isError && !owned;
+  const historyBlocksStartup = historyFailed && !owned;
   const startPreview = useEffectEvent(() => {
-    if (!selected || busy || ownRejection || query.isError) return;
+    if (!selected || busy || ownRejection || historyFailed) return;
     return start(layout, selection, selected);
   });
   const canonicalRevision = data?.scene_revision;
@@ -168,7 +164,7 @@ export function CommentProposalHistory({
     !busy &&
     !waitingForReadback &&
     !ownRejection &&
-    !query.isError &&
+    !historyFailed &&
     owned.snapshot?.reviewToken === token;
   return (
     <>
@@ -190,7 +186,7 @@ export function CommentProposalHistory({
         }}
       />
       <div className="shrink-0 space-y-1 border-t px-3 py-2 text-xs">
-        {query.isError ? (
+        {historyFailed ? (
           <div className="flex items-center gap-2">
             <p role="status">Could not refresh proposal history.</p>
             <Button
@@ -205,7 +201,7 @@ export function CommentProposalHistory({
         ) : !data ? (
           <p role="status">Loading proposal history…</p>
         ) : null}
-        {explicit && !selected && !query.isError && data && (
+        {explicit && !selected && !historyFailed && data && (
           <p role="status">The selected proposal version is unavailable.</p>
         )}
         {selected && (

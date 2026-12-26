@@ -8498,24 +8498,6 @@
           ]
         },
         {
-          "name": "useListCommentProposalVersions",
-          "kind": "api-hook",
-          "package": "@camera-path/api",
-          "definition": {
-            "file": "packages/api/src/client/generated/client.ts",
-            "line": 15051,
-            "column": 1
-          },
-          "usages": [
-            {
-              "file": "packages/api/src/resources/use-comment-proposal-versions.ts",
-              "line": 18,
-              "column": 10,
-              "expression": "useListCommentProposalVersions<\n    ListCommentProposalVersionsQueryResult,\n    ApiError\n  >(projectId, pinId, {\n    query: {\n      queryKey: [\n        ...getListCommentProposalVersionsQueryKey(projectId, pinId),\n        sessionId,\n      ],\n      enabled,\n      meta: { commentThreadProjectId: projectId, commentProposalPinId: pinId },\n      refetchOnMount: \"always\",\n      retry: false,\n    },\n    request: {\n      cache: \"no-store\",\n      headers: { [REVIEWED_COMMENT_SESSION_HEADER]: sessionId },\n    },\n  })"
-            }
-          ]
-        },
-        {
           "name": "useListDistanceMeasurements",
           "kind": "api-hook",
           "package": "@camera-path/api",
@@ -8963,7 +8945,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 261,
+              "line": 257,
               "column": 42,
               "expression": "apply"
             }
@@ -9401,7 +9383,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 131,
+              "line": 127,
               "column": 23,
               "expression": "actions.dismissSceneReviewNotice"
             },
@@ -9425,13 +9407,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 130,
+              "line": 126,
               "column": 16,
               "expression": "actions.endSceneReview"
             },
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 139,
+              "line": 135,
               "column": 5,
               "expression": "actions.endSceneReview"
             }
@@ -9467,7 +9449,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-proposal-history.tsx",
-              "line": 111,
+              "line": 107,
               "column": 12,
               "expression": "start"
             }

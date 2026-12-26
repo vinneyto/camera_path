@@ -6,9 +6,10 @@ export async function verifyReviewedCommentSession(
   token: string | undefined,
   expectedSessionId: string | null,
   signal: AbortSignal,
-): Promise<boolean> {
+  purpose: "read" | "write",
+): Promise<"verified" | 401 | 502 | 503> {
   if (!token || !expectedSessionId || !sessionIdPattern.test(expectedSessionId))
-    return false;
+    return 401;
 
   try {
     // The expectation is not authentication. Ask the authority to validate the
@@ -22,10 +23,27 @@ export async function verifyReviewedCommentSession(
       redirect: "error",
       signal,
     });
-    if (!response.ok) return false;
-    const session = (await response.json()) as { session_id?: unknown } | null;
-    return session?.session_id === expectedSessionId;
+    if (response.status === 401) return 401;
+    if (response.status === 503) return 503;
+    if (!response.ok || (purpose === "read" && response.status !== 200))
+      return 502;
+    const session = (await response.json()) as {
+      session_id?: unknown;
+      username?: unknown;
+      user_id?: unknown;
+    } | null;
+    const id = session?.session_id;
+    if (typeof id !== "string" || !sessionIdPattern.test(id)) return 502;
+    // Reads distinguish malformed authority responses from actual denials.
+    // Reviewed writes keep their existing matching-ID check and 409 contract.
+    if (
+      purpose === "read" &&
+      (typeof session?.username !== "string" ||
+        typeof session.user_id !== "string")
+    )
+      return 502;
+    return id === expectedSessionId ? "verified" : 401;
   } catch {
-    return false;
+    return 502;
   }
 }

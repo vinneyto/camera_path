@@ -1,5 +1,6 @@
 """Opt-in real Next/FastAPI regression; build frontend/ before running."""
 
+import json
 import os
 import socket
 import subprocess
@@ -184,3 +185,124 @@ def test_late_proposal_read_401s_do_not_clear_replacement_cookie(editor, publish
             editor.request("GET", path, 401, headers={"Authorization": f"Bearer {token_a}"})
     assert project.get("/scene-objects").content == canonical.content
     assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
+
+
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_PROPOSAL_PROXY") != "1",
+    reason="requires a production Next build",
+)
+def test_private_read_preflight_distinguishes_denial_from_outage(tmp_path):
+    session_id = "00000000-0000-4000-8000-000000000001"
+    other_id = "00000000-0000-4000-8000-000000000002"
+    session = {"session_id": session_id, "username": "editor", "user_id": "same-editor"}
+    valid = json.dumps(session).encode()
+    paths = (
+        "/api/v1/projects/p/comment-pins/pin/thread/scene-proposals",
+        "/api/v1/projects/p/comment-pins/pin/thread/scene-proposals/exact-version",
+    )
+    calls = []
+    status, body = 200, valid
+
+    class Authority(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            self.dispatch()
+
+        def do_POST(self):
+            self.dispatch()
+
+        def dispatch(self):
+            calls.append((self.command, self.path, self.headers.get("Authorization")))
+            if self.path == SESSION and status is None:
+                self.connection.shutdown(socket.SHUT_RDWR)
+                self.connection.close()
+                return
+            response_status, payload = (status, body) if self.path == SESSION else (200, b"{}")
+            self.send_response(response_status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    jar = CookieJar(policy=DefaultCookiePolicy(secure_protocols=("http", "https")))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Authority) as authority:
+        thread = Thread(target=authority.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with (
+                running_next(f"http://127.0.0.1:{authority.server_port}", tmp_path) as origin,
+                httpx.Client(base_url=origin, trust_env=False, cookies=jar, timeout=10) as browser,
+            ):
+                browser.cookies.set(COOKIE, "test-bearer", domain="127.0.0.1", path="/")
+                preflight = [("GET", SESSION, "Bearer test-bearer")]
+                observed = {}
+                cases = (
+                    ("upstream 503", 503, b"{}", session_id, 503),
+                    ("transport lost", None, b"", session_id, 502),
+                    ("malformed JSON", 200, b"{", session_id, 502),
+                    ("invalid session payload", 200, b'{"session_id":"invalid"}', session_id, 502),
+                    (
+                        "incomplete session payload",
+                        200,
+                        json.dumps({"session_id": other_id}).encode(),
+                        session_id,
+                        502,
+                    ),
+                    ("unexpected status", 404, b"{}", session_id, 502),
+                    ("upstream denial", 401, b"{}", session_id, 401),
+                    ("different session", 200, valid, other_id, 401),
+                    ("missing expectation", 200, valid, None, 401),
+                    ("malformed expectation", 200, valid, "not-a-session", 401),
+                    ("missing cookie", 200, valid, session_id, 401),
+                )
+                for name, response_status, payload, expected_session, _ in cases:
+                    status, body = response_status, payload
+                    headers = {HEADER: expected_session} if expected_session is not None else {}
+                    if name == "missing cookie":
+                        headers["Cookie"] = ""
+                    for method, path in (
+                        ("GET", paths[0]),
+                        ("GET", paths[1]),
+                        ("POST", paths[1] + "/apply"),
+                    ):
+                        calls.clear()
+                        response = browser.request(
+                            method, path, headers={"Origin": origin, **headers}
+                        )
+                        observed[name, method, path] = (response.status_code, calls.copy())
+                        assert "Set-Cookie" not in response.headers
+                        assert response.headers["Cache-Control"] == "no-store"
+                        if method == "POST":
+                            assert response.json()["code"] == "reviewed_comment_session_unverified"
+                    assert browser.cookies.get(COOKIE) == "test-bearer"
+                expected_results = {
+                    (name, method, path): (
+                        409 if method == "POST" else expected,
+                        [] if name.startswith(("missing", "malformed expectation")) else preflight,
+                    )
+                    for name, _, _, _, expected in cases
+                    for method, path in (
+                        ("GET", paths[0]),
+                        ("GET", paths[1]),
+                        ("POST", paths[1] + "/apply"),
+                    )
+                }
+                mismatches = {
+                    key: (actual, expected_results[key])
+                    for key, actual in observed.items()
+                    if actual != expected_results[key]
+                }
+                assert not mismatches, json.dumps(
+                    [(*key, *pair) for key, pair in mismatches.items()]
+                )
+                status, body = 200, valid
+                assert browser.get(SESSION).json() == session
+                for path in paths:
+                    calls.clear()
+                    assert browser.get(path, headers={HEADER: session_id}).status_code == 200
+                    assert calls == [*preflight, ("GET", path, "Bearer test-bearer")]
+        finally:
+            authority.shutdown()
+            thread.join(timeout=5)
