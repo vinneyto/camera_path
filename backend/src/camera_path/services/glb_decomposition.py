@@ -6,6 +6,7 @@ import struct
 from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass
+from decimal import Decimal
 from io import BytesIO
 from typing import Literal
 
@@ -102,7 +103,7 @@ def _unsupported(detail: str) -> GlbDecompositionError:
     return GlbDecompositionError("unsupported_feature", detail)
 
 
-def _read_source(source: bytes, scene_index: int | None) -> tuple[dict, memoryview]:
+def _read_source(source: bytes, scene_index: int | None) -> tuple[dict, memoryview, memoryview]:
     if len(source) > MAX_SOURCE_BYTES:
         raise GlbDecompositionError("limit_exceeded", "GLB source exceeds the byte limit")
     json_size = struct.unpack_from("<I", source, 12)[0] if len(source) >= 20 else 0
@@ -126,7 +127,8 @@ def _read_source(source: bytes, scene_index: int | None) -> tuple[dict, memoryvi
         }:
             raise _unsupported(detail) from exc
         raise GlbDecompositionError("invalid_glb", detail) from exc
-    return document, memoryview(source)[20 + json_size :]
+    raw = memoryview(source)
+    return document, raw[20 : 20 + json_size], raw[20 + json_size :]
 
 
 def _check_static_document(document: dict) -> None:
@@ -176,6 +178,32 @@ def _check_static_document(document: dict) -> None:
     visit(document, 0)
 
 
+def _sparse_float_integer(token: str) -> int | None:
+    """Normalize exact, bounded JSON integers for sparse validation only (glTF §2.7)."""
+    number = float(token)
+    if not (0 <= number <= MAX_SOURCE_BYTES and number.is_integer()):
+        return None  # No sparse selector, count or offset can exceed the source size limit.
+    if number == 0:
+        # Distinguish an underflowed fraction from zero with any exponent.
+        mantissa = token.lower().partition("e")[0]
+        return None if mantissa.strip("-0.") else 0
+    integer = int(number)
+    return integer if Decimal(token) == integer else None
+
+
+def _sparse_has_float(sparse: dict) -> bool:
+    return any(
+        type(region.get(field)) is float
+        for region, fields in (
+            (sparse, ("count",)),
+            (sparse.get("indices"), ("bufferView", "byteOffset", "componentType")),
+            (sparse.get("values"), ("bufferView", "byteOffset")),
+        )
+        if isinstance(region, dict)
+        for field in fields
+    )
+
+
 def _check_sparse_region(
     region: dict, views: list[dict], kind: str, span: int, alignment: int
 ) -> None:
@@ -195,8 +223,7 @@ def _check_sparse_region(
         raise GlbDecompositionError("invalid_glb", f"GLB {field} extends beyond its buffer view")
 
 
-def _check_sparse_accessor(accessor: dict, views: list[dict]) -> None:
-    sparse = _object(accessor["sparse"], "sparse accessor")
+def _check_sparse_accessor(accessor: dict, sparse: dict, views: list[dict]) -> None:
     count = sparse.get("count")
     if type(count) is not int or not 1 <= count <= accessor["count"]:
         raise GlbDecompositionError("invalid_glb", "Invalid GLB sparse accessor count")
@@ -224,16 +251,27 @@ def _check_sparse_accessor(accessor: dict, views: list[dict]) -> None:
     _check_sparse_region(values, views, "values", span, alignment)
 
 
-def _check_resource_references(document: dict) -> None:
+def _check_resource_references(document: dict, json_chunk: memoryview) -> None:
     """Check references not covered by the Library validator; preserve their tables verbatim."""
     materials = _objects(document, "materials")
     textures = _objects(document, "textures")
     images = _objects(document, "images")
     samplers = _objects(document, "samplers")
     views = _objects(document, "bufferViews")
-    for accessor in document.get("accessors", []):
+    exact_accessors = None
+    for index, accessor in enumerate(document.get("accessors", [])):
         if "sparse" in accessor:
-            _check_sparse_accessor(accessor, views)
+            sparse = _object(accessor["sparse"], "sparse accessor")
+            # Reparse at most once, only for sparse floats: the Library's binary64
+            # parse can round a fractional token to an integer. Keep its document
+            # untouched for all other checks and for deterministic output.
+            if exact_accessors is None and _sparse_has_float(sparse):
+                exact_accessors = json.loads(
+                    str(json_chunk, "utf-8"), parse_float=_sparse_float_integer
+                )["accessors"]
+            if exact_accessors is not None:
+                sparse = exact_accessors[index]["sparse"]
+            _check_sparse_accessor(accessor, sparse, views)
     for mesh in document.get("meshes", []):
         if "weights" in mesh:
             raise _unsupported("GLB morph weights are not supported for static decomposition")
@@ -480,9 +518,9 @@ def decompose_glb(
             raise GlbDecompositionError(
                 "invalid_selection", f"{label} index must be a nonnegative integer"
             )
-    document, binary_tail = _read_source(source, scene_index)
+    document, json_chunk, binary_tail = _read_source(source, scene_index)
     _check_static_document(document)
-    _check_resource_references(document)
+    _check_resource_references(document, json_chunk)
     nodes = document.get("nodes", [])
     parents, transforms = _validate_forest(document, nodes)
     scenes = document["scenes"]

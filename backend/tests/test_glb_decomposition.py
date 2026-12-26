@@ -18,8 +18,11 @@ def _decomposer():
     return glb_decomposition
 
 
-def _glb(document, binary):
+def _glb(document, binary, *, number_tokens=()):
     text = json.dumps(document, separators=(",", ":")).encode()
+    for token in number_tokens:
+        raw = token.encode("ascii")
+        text = text.replace(b'"number:' + raw + b'"', raw)
     text += b" " * (-len(text) % 4)
     tail = b""
     if binary:
@@ -337,15 +340,70 @@ def test_splits_tightly_packed_sparse_positions(index_type):
     _assert_partition(source, result)
 
 
+def _sparse_source_with_integer_spellings(notation):
+    document, binary = _sparse_fixture()
+    sparse = document["accessors"][0]["sparse"]
+    sparse["count"] = "2.0" if notation == "decimal" else "20e-1"
+    sparse["indices"].update(
+        bufferView="0.0" if notation == "decimal" else "0e+0",
+        byteOffset="2.0" if notation == "decimal" else "2E0",
+        componentType="5123.0" if notation == "decimal" else "5.123e3",
+    )
+    sparse["values"].update(
+        bufferView="1.0" if notation == "decimal" else "10e-1",
+        byteOffset="4.0" if notation == "decimal" else "0.4e1",
+    )
+    tokens = set()
+    for fields in (sparse["indices"], sparse["values"], sparse):
+        for field, token in fields.items():
+            if isinstance(token, str):
+                tokens.add(token)
+                fields[field] = f"number:{token}"
+    return _glb(document, binary, number_tokens=tokens)
+
+
+@pytest.mark.parametrize("notation", ["decimal", "exponent"])
+def test_splits_sparse_positions_with_integer_number_spellings(notation):
+    source = _sparse_source_with_integer_spellings(notation)
+    source_accessor = _validate(source)["accessors"][0]
+    decompose = _decomposer().decompose_glb
+    result = decompose(source)
+    assert len(result.parts) == 2
+    assert result == decompose(source)
+    _assert_partition(source, result)
+
+    for part in result.parts:
+        output = _validate(part.glb_bytes)
+        accessor = output["accessors"][0]
+        assert json.dumps(accessor) == json.dumps(source_accessor)
+        region = accessor["sparse"]
+        indices, values = (region[kind] for kind in ("indices", "values"))
+        index_view, value_view = (
+            output["bufferViews"][int(r["bufferView"])] for r in (indices, values)
+        )
+        index_start = index_view.get("byteOffset", 0) + int(indices["byteOffset"])
+        value_start = value_view["byteOffset"] + int(values["byteOffset"])
+        count = int(region["count"])
+        bin_data = _bin_tail(part.glb_bytes)[8:]
+        positions = np.zeros((accessor["count"], 3))
+        positions[np.frombuffer(bin_data, dtype="<u2", count=count, offset=index_start)] = (
+            np.frombuffer(bin_data, dtype="<f4", count=count * 3, offset=value_start).reshape(-1, 3)
+        )
+        np.testing.assert_array_equal(positions, [[0, 0, 0], [1, 0, 0], [0, 1, 0]])
+
+
 @pytest.mark.parametrize(
     ("region", "field", "value", "detail"),
     [
         ("sparse", "count", 0, "count"),
         ("sparse", "count", True, "count"),
-        ("sparse", "count", 2.0, "count"),
+        ("sparse", "count", 2.5, "count"),
         ("sparse", "count", 4, "count"),
         ("indices", "componentType", 5122, "indices.*component type"),
-        ("indices", "componentType", 5123.0, "indices.*component type"),
+        ("indices", "componentType", 5123.5, "indices.*component type"),
+        ("indices", "bufferView", False, "indices.*buffer view"),
+        ("values", "bufferView", 1.5, "values.*buffer view"),
+        ("indices", "byteOffset", 2.5, "indices.*offset"),
         ("indices", "byteOffset", -2, "indices.*offset"),
         ("values", "byteOffset", False, "values.*offset"),
         ("indices", "byteOffset", 8, "indices.*beyond"),
@@ -382,6 +440,41 @@ def test_rejects_malformed_sparse_storage_before_emitting(
     with pytest.raises(converter.GlbDecompositionError, match=detail) as caught:
         converter.decompose_glb(source)
     assert caught.value.code == "invalid_glb"
+
+
+@pytest.mark.parametrize(
+    ("region", "field", "token", "detail"),
+    [
+        ("sparse", "count", "2.00000000000000001", "count"),
+        ("indices", "bufferView", "1e-9999", "indices.*buffer view"),
+        ("values", "byteOffset", "45e-1", "values.*offset"),
+        ("indices", "byteOffset", "1e309", "finite"),
+        ("indices", "byteOffset", "1e0", "indices.*alignment"),
+        ("values", "byteOffset", "32.0", "values.*beyond"),
+        ("values", "bufferView", "2e0", "values.*buffer view"),
+    ],
+)
+def test_rejects_bad_sparse_number_spellings(region, field, token, detail):
+    document, binary = _sparse_fixture()
+    sparse = document["accessors"][0]["sparse"]
+    (sparse if region == "sparse" else sparse[region])[field] = f"number:{token}"
+    source = _glb(document, binary, number_tokens=[token])
+    converter = _decomposer()
+    with pytest.raises(converter.GlbDecompositionError, match=detail) as caught:
+        converter.decompose_glb(source)
+    assert caught.value.code == "invalid_glb"
+
+
+def test_does_not_normalize_legacy_accessor_count():
+    document, binary = _sparse_fixture()
+    accessor = document["accessors"][0]
+    accessor["count"] = accessor["sparse"]["count"] = "number:3e0"
+    source = _glb(document, binary, number_tokens=["3e0"])
+    with pytest.raises(ValueError, match="Invalid GLB accessor count"):
+        _validate(source)
+    converter = _decomposer()
+    with pytest.raises(converter.GlbDecompositionError, match="Invalid GLB accessor count"):
+        converter.decompose_glb(source)
 
 
 @pytest.mark.parametrize(
