@@ -20,7 +20,7 @@ import {
 } from "three";
 import { raycastSceneAtPointer } from "./raycast-scene-at-pointer";
 import { findInteractiveSceneObject } from "./find-interactive-scene-object";
-import type { WidgetOptions } from "./widget-types";
+import type { WidgetCallbacks, WidgetOptions } from "./widget-types";
 
 it("keeps affine translation exact and rotates the authored world basis around its origin", () => {
   const parentRotation = new Quaternion().setFromAxisAngle(
@@ -100,8 +100,8 @@ function setup(mode: WidgetOptions["mode"] = "position", id = "model") {
   const orbit = { enabled: true };
   const callbacks = {
     onStart: vi.fn(),
-    onChange: vi.fn(),
-    onCommit: vi.fn(),
+    onChange: vi.fn<WidgetCallbacks["onChange"]>(),
+    onCommit: vi.fn<WidgetCallbacks["onCommit"]>(),
     onCancel: vi.fn(),
   };
   const initial: WidgetOptions = {
@@ -220,6 +220,46 @@ it("converts displacement through a scaled/rotated parent without promoting TRS"
   expect(translated.local_matrix).toBeUndefined();
 });
 
+it.each(["nonuniform", "uniform"] as const)(
+  "cancels a sub-dead-zone rotation without promoting TRS: %s parent",
+  (kind) => {
+    const { initial, widget, callbacks, scene, orbit } = setup("rotation");
+    try {
+      const parentRotation = new Quaternion().setFromAxisAngle(
+        new Vector3(0, 0, 1),
+        0.4,
+      );
+      const parentMatrix = new Matrix4().compose(
+        new Vector3(),
+        parentRotation,
+        kind === "nonuniform" ? new Vector3(2, 1, 1) : new Vector3(2, 2, 2),
+      );
+      widget.update({ ...initial, parentMatrix, parentRotation });
+      scene.updateMatrixWorld(true);
+      const start = widget.proxy.quaternion.clone();
+      widget.controls.axis = "Z";
+      const angle = 0.0001;
+      const x = 0.25 * Math.cos(angle);
+      const y = 0.25 * Math.sin(angle);
+      widget.controls.pointerDown({ x: 0.25, y: 0, button: 0 } as PointerEvent);
+      widget.controls.pointerMove({ x, y, button: -1 } as PointerEvent);
+      expect(widget.proxy.quaternion.angleTo(start)).toBeCloseTo(angle, 9);
+      widget.controls.pointerUp({ x, y, button: 0 } as PointerEvent);
+
+      expect.soft(callbacks.onCancel).toHaveBeenCalledOnce();
+      expect.soft(callbacks.onCommit).not.toHaveBeenCalled();
+      expect(callbacks.onChange).toHaveBeenCalledOnce();
+      expect
+        .soft(callbacks.onChange.mock.calls[0][0].local_matrix)
+        .toBeUndefined();
+      expect(widget.proxy.quaternion.angleTo(start)).toBeLessThan(1e-7);
+      expect(orbit.enabled).toBe(true);
+    } finally {
+      widget.dispose();
+    }
+  },
+);
+
 it.each(["trs", "affine", "uniform"] as const)(
   "rotates the full world basis using real TransformControls: %s",
   (kind) => {
@@ -239,7 +279,7 @@ it.each(["trs", "affine", "uniform"] as const)(
       );
       const authored =
         kind === "affine"
-          ? [1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]
+          ? [1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, -1, 0, 1, 2, 3, 1]
           : undefined;
       const transform: WidgetOptions["transform"] = {
         ...initial.transform,
@@ -262,6 +302,16 @@ it.each(["trs", "affine", "uniform"] as const)(
       camera.updateMatrixWorld(true);
       widget.update({ ...initial, transform, parentMatrix, parentRotation });
       scene.updateMatrixWorld(true);
+      const before = widget.proxy.quaternion.clone();
+      expect
+        .soft(
+          new Vector3(1, 0, 0)
+            .applyQuaternion(before)
+            .distanceTo(
+              new Vector3().setFromMatrixColumn(world, 0).normalize(),
+            ),
+        )
+        .toBeLessThan(1e-12);
       widget.controls.axis = "Z";
       widget.controls.setRotationSnap(Math.PI / 2);
       widget.controls.pointerDown({ x: 0.25, y: 0, button: 0 } as PointerEvent);
@@ -295,9 +345,77 @@ it.each(["trs", "affine", "uniform"] as const)(
       for (const [index, value] of next.elements.entries())
         expect(value).toBeCloseTo(expected.elements[index], 12);
       expect(Boolean(saved.local_matrix)).toBe(kind !== "uniform");
+      if (saved.local_matrix)
+        expect(saved.quaternion).toEqual(transform.quaternion);
+      // The persisted affine row has only a new matrix; its legacy TRS
+      // fields are unchanged. Retire the draft, then apply an independent list row.
+      widget.update({
+        ...initial,
+        transform,
+        parentMatrix,
+        parentRotation,
+        enabled: false,
+      });
+      const fresh: typeof transform = saved.local_matrix
+        ? { ...transform, local_matrix: [...saved.local_matrix] }
+        : { ...transform, quaternion: [...saved.quaternion] };
+      widget.update({
+        ...initial,
+        transform: fresh,
+        parentMatrix,
+        parentRotation,
+      });
+      scene.updateMatrixWorld(true);
+      const after = before
+        .clone()
+        .premultiply(
+          new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2),
+        );
+      expect.soft(widget.proxy.quaternion.angleTo(after)).toBeLessThan(1e-7);
+      expect(widget.proxy.position.distanceTo(pivot)).toBeLessThan(1e-12);
+      expect(widget.controls.space).toBe("local");
+
+      // Drag tangentially to the expected, now-rotated local X axis.
+      const worldX = new Vector3(1, 0, 0).applyQuaternion(after);
+      const eye = worldX
+        .clone()
+        .add(new Vector3(0, 0, 1))
+        .normalize();
+      camera.position.copy(pivot).addScaledVector(eye, 5);
+      camera.lookAt(pivot);
+      camera.updateMatrixWorld(true);
+      scene.updateMatrixWorld(true);
+      const tangent = worldX.clone().cross(eye).normalize();
+      const start = pivot.clone().addScaledVector(tangent, 0.2).project(camera);
+      const end = pivot.clone().addScaledVector(tangent, 0.6).project(camera);
+      widget.controls.axis = "X";
+      widget.controls.pointerDown({
+        x: start.x,
+        y: start.y,
+        button: 0,
+      } as PointerEvent);
+      widget.controls.pointerMove({
+        x: end.x,
+        y: end.y,
+        button: -1,
+      } as PointerEvent);
+      widget.controls.pointerUp({
+        x: end.x,
+        y: end.y,
+        button: 0,
+      } as PointerEvent);
+      expect(callbacks.onCommit).toHaveBeenCalledTimes(2);
+      const second = callbacks.onCommit.mock.calls[1][0];
+      const secondWorld = parentMatrix.clone().multiply(local(second));
+      const expectedSecond = new Matrix4()
+        .makeRotationAxis(worldX, Math.PI / 2)
+        .multiply(expected)
+        .setPosition(pivot);
+      for (const [index, value] of secondWorld.elements.entries())
+        expect(value).toBeCloseTo(expectedSecond.elements[index], 12);
       if (authored)
         expect(authored).toEqual([
-          1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1,
+          1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, -1, 0, 1, 2, 3, 1,
         ]);
     } finally {
       widget.dispose();

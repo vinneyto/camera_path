@@ -122,7 +122,10 @@ export function createSceneWidget({
     restoreOrbit();
     if (hasTransformChange(completed.pose.transform, completed.value))
       callbacks.onCommit(completed.value);
-    else callbacks.onCancel();
+    else {
+      syncWidgetPose(proxy, completed.pose);
+      callbacks.onCancel();
+    }
   }
   function cancel() {
     if (!session) return;

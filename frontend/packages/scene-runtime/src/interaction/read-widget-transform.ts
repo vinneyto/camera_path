@@ -1,14 +1,17 @@
 import type { SceneObjectTransform } from "@camera-path/types/scene-object-transform";
 import type { SceneWidgetMode } from "@camera-path/types/editor-state";
 import { Matrix4, Quaternion, Vector3, type Object3D } from "three";
+import { TRANSFORM_EPSILON } from "./constants";
+import { getWidgetWorldRotation } from "./get-widget-world-rotation";
 import type { WidgetPose } from "./widget-types";
 
 /** Read the edited local pose without decomposing the authored basis. */
 export function readWidgetTransform(
   proxy: Object3D,
-  { transform, parentMatrix, parentRotation }: WidgetPose,
+  pose: WidgetPose,
   mode: SceneWidgetMode,
 ): SceneObjectTransform {
+  const { transform, parentMatrix, parentRotation } = pose;
   const authored =
     transform.local_matrix && new Matrix4().fromArray(transform.local_matrix);
   const origin = authored
@@ -38,7 +41,7 @@ export function readWidgetTransform(
   }
 
   const rotation = new Quaternion(...transform.quaternion);
-  const start = parentRotation.clone().multiply(rotation).normalize();
+  const start = getWidgetWorldRotation(pose);
   const delta = proxy.quaternion.clone().multiply(start.invert()).normalize();
   if (Math.hypot(delta.x, delta.y, delta.z) <= 8 * Number.EPSILON)
     return transform;
@@ -74,6 +77,9 @@ export function readWidgetTransform(
       );
     });
     if (matches) return { ...transform, quaternion: quaternion.toArray() };
+    // Apply the legacy quaternion dead zone before promoting TRS to a matrix.
+    // For unit quaternions the delta's scalar is the dot of the two poses.
+    if (1 - Math.abs(delta.w) <= TRANSFORM_EPSILON) return transform;
   }
 
   return {

@@ -6,6 +6,7 @@ export function hasTransformChange(
   before: SceneObjectTransform,
   after: SceneObjectTransform,
 ) {
+  // The widget only produces a promotion after clearing the TRS dead zone.
   if (!before.local_matrix && after.local_matrix) return true;
   if (before.local_matrix && after.local_matrix)
     return before.local_matrix.some(
