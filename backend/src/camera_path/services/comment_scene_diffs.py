@@ -201,17 +201,28 @@ def present(row: Draft | None, **fields) -> CommentSceneDiff:
     )
 
 
+def authored_removal_ids(operations: Iterable[SceneDiffOperation]) -> Iterable[str]:
+    for op in operations:
+        if isinstance(
+            op, (SceneDiffDeleteModel, SceneDiffDeleteLight, SceneDiffUngroupObjects)
+        ) or (isinstance(op, SceneDiffSetSkybox) and op.asset is None):
+            yield op.object_id
+
+
 def available_projection(
     stored: StoredSceneProjection,
     revision: int,
     protected: set[str],
     files: dict[tuple[str, str], LibraryAssetFileRecord],
     resolved: ResolvedDecomposition | None,
+    operations: list[SceneDiffOperation],
 ) -> SceneDiffProjection | None:
     changes = stored.changes
     if (
         not review_source_matches(resolved, files)
         or not protected.isdisjoint(changes.removed_object_ids)
+        # A placement can be removed and re-created with the same ID in one draft.
+        or not protected.isdisjoint(authored_removal_ids(operations))
         or any(
             not (file := files.get((ref.asset_id, ref.file_id)))
             or file.format != ref.format
@@ -328,17 +339,18 @@ class CommentSceneDiffs:
     ) -> SceneDiffProjection | None:
         before = await snapshot(session, project_id)
         resolved = stored_decomposition(row)
+        operations = commands(row)
         if before.basis != stored.basis or await occupied_placement_ids(
             session,
             project_id,
-            new_placement_dependencies(before, stored, commands(row), resolved),
+            new_placement_dependencies(before, stored, operations, resolved),
         ):
             return None
         protected = set(await protected_ids(session, project_id))
         files = await ready_preview_files(
             session, review_file_pairs(projection_pairs(stored), resolved)
         )
-        return available_projection(stored, revision, protected, files, resolved)
+        return available_projection(stored, revision, protected, files, resolved, operations)
 
     @overload
     async def list_pending(
@@ -422,7 +434,9 @@ class CommentSceneDiffs:
                 if stored is not None:
                     ids = candidates.get(row.pin_id)
                     fields["projection"] = (
-                        available_projection(stored, revision, protected_set, ready, resolved)
+                        available_projection(
+                            stored, revision, protected_set, ready, resolved, operations
+                        )
                         if ids is not None and occupied.isdisjoint(ids)
                         else None
                     )
@@ -438,13 +452,9 @@ class CommentSceneDiffs:
                 )
             public_removals = (
                 {
-                    op.object_id
+                    object_id
                     for proposal in proposals
-                    for op in proposal.operations
-                    if isinstance(
-                        op, (SceneDiffDeleteModel, SceneDiffDeleteLight, SceneDiffUngroupObjects)
-                    )
-                    or (isinstance(op, SceneDiffSetSkybox) and op.asset is None)
+                    for object_id in authored_removal_ids(proposal.operations)
                 }
                 if public
                 else None
