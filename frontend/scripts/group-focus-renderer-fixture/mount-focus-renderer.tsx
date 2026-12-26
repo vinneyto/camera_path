@@ -54,6 +54,10 @@ const locations = {
   helper: [-0.37, -0.75],
   empty: [0.37, -0.75],
 } as const;
+const transmissionLocations = {
+  throughGlass: [-0.66, 0.88],
+  outsideDirect: [-0.28, 0.88],
+} as const;
 type Point = keyof typeof locations;
 type MeshKind = "red" | "blue" | "opaque" | "premul";
 const model = new GLTFLoader()
@@ -224,7 +228,10 @@ function Fixture() {
             }
           ).pass?.getDebugInfo(),
         points: Object.fromEntries(
-          Object.entries(locations).map(([id, [x, y]]) => [
+          Object.entries({
+            ...locations,
+            ...(!webgpu && transmissionLocations),
+          }).map(([id, [x, y]]) => [
             id,
             [
               Math.round(((1 + x) * width) / 2),
@@ -344,6 +351,7 @@ function Fixture() {
       <Splat point="splatMix" id="blue-splat" distance={5} blue />
       <Splat point="splatMix" distance={6} outside={focus} />
       <Splat point="splatOccluded" distance={6} outside={focus} />
+      {!webgpu && <TransmissionPanels focus={focus} />}
       <mesh
         position={at(locations.helper, 5)}
         layers={RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER}
@@ -352,6 +360,29 @@ function Fixture() {
         <meshBasicMaterial color="#f6ac39" transparent opacity={0.65} />
       </mesh>
     </SceneSurfaceProvider>
+  );
+}
+
+function TransmissionPanels({ focus }: { focus: boolean }) {
+  const [outside, setOutside] = useState<Mesh | null>(null);
+  useGroupFocusLayer(outside, focus);
+  return (
+    <>
+      <mesh ref={setOutside} position={at([-0.47, 0.88], 6)}>
+        <planeGeometry args={[3.25, 0.58]} />
+        <meshBasicMaterial color="#da1608" />
+      </mesh>
+      <mesh position={at(transmissionLocations.throughGlass, 4)}>
+        <planeGeometry args={[0.64, 0.34]} />
+        <meshPhysicalMaterial
+          color="#e0ffff"
+          transmission={1}
+          roughness={0}
+          thickness={0}
+          specularIntensity={0}
+        />
+      </mesh>
+    </>
   );
 }
 

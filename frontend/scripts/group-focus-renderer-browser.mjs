@@ -310,6 +310,38 @@ try {
   );
   for (const id of Object.keys(points))
     close(after[id], baseline[id], 2, `${id} restored`);
+  if (renderer === "webgl") {
+    const fog = [139, 146, 158];
+    const strength = 0.62;
+    const tinted = (before, fogged) =>
+      before * (1 - strength) + fogged * strength;
+    close(baseline.outsideDirect, [218, 22, 8], 1, "unfogged red panel");
+    assert.ok(
+      baseline.throughGlass[0] < baseline.outsideDirect[0] - 8 &&
+        baseline.throughGlass[0] > 170,
+      "in-group glass must shade the sampled red panel",
+    );
+    close(
+      focused.outsideDirect,
+      baseline.outsideDirect.map((v, i) => tinted(v, fog[i])),
+      1,
+      "the directly visible panel receives sRGB presentation fog",
+    );
+    close(
+      focused.meshNear,
+      baseline.meshNear.map((v, i) =>
+        tinted(v, fog[i] * 0.45 + baseline.empty[i] * 0.55),
+      ),
+      2,
+      "GLB BLEND applies the same sRGB fog at its original 0.45 alpha",
+    );
+    close(
+      focused.throughGlass,
+      baseline.throughGlass,
+      2,
+      "in-group glass must sample the unfogged transmission pass",
+    );
+  }
   if (effectOff) {
     for (const id of ["meshNear", "splatNear"])
       assert.ok(

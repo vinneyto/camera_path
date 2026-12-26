@@ -17,10 +17,12 @@ import {
 
 export function createWebGlGroupFocus(renderer: WebGLRenderer, scene: Scene) {
   const render = renderer.render;
+  const renderBufferDirect = renderer.renderBufferDirect;
   const variants = new Map<Material, { material: Material; version: number }>();
   const fogColor = { value: new Color(GROUP_FOCUS_FOG_COLOR) };
   const fogStrength = { value: GROUP_FOCUS_FOG_STRENGTH };
-  let rendering = false;
+  let pass: "presentation" | "auxiliary" | undefined;
+  let disposed = false;
 
   function variant(source: Material) {
     // These are the native mesh shaders used for GLB surfaces and primitives.
@@ -49,6 +51,7 @@ export function createWebGlGroupFocus(renderer: WebGLRenderer, scene: Scene) {
         )
       )
         return;
+      // Mix in the draw's output color space, before Three premultiplies RGB.
       shader.uniforms.groupFocusFogColor = fogColor;
       shader.uniforms.groupFocusFogStrength = fogStrength;
       shader.fragmentShader = `uniform vec3 groupFocusFogColor;
@@ -68,41 +71,59 @@ ${shader.fragmentShader.replace(
     return material;
   }
 
-  // Use the ordinary draw's native depth, sort and blending. An independent
-  // mask cannot encode fragments that blend without writing depth or respect
-  // their relative ordering. Leave auxiliary scene/depth renders untouched.
-  const draw: WebGLRenderer["render"] = (root, camera) => {
-    if (root !== scene || rendering || renderer.getRenderTarget() !== null) {
-      return render.call(renderer, root, camera);
-    }
-    const originals: [Mesh, Material | Material[]][] = [];
-    rendering = true;
+  const renderScene: WebGLRenderer["render"] = (root, camera) => {
+    const previous = pass;
+    pass =
+      previous === undefined &&
+      root === scene &&
+      renderer.getRenderTarget() === null
+        ? "presentation"
+        : "auxiliary";
     try {
-      scene.traverseVisible((object) => {
-        if (
-          !(object instanceof Mesh) ||
-          !camera.layers.test(object.layers) ||
-          !object.layers.isEnabled(GROUP_FOCUS_OUTSIDE_LAYER)
-        )
-          return;
-        const source = object.material;
-        const drawMaterial = Array.isArray(source)
-          ? source.map(variant)
-          : variant(source);
-        if (drawMaterial === source) return;
-        originals.push([object, source]);
-        object.material = drawMaterial;
-      });
       render.call(renderer, root, camera);
     } finally {
-      for (const [object, material] of originals) object.material = material;
-      rendering = false;
+      pass = previous;
     }
   };
-  renderer.render = draw;
+
+  // Three dispatches both its transmission prepass and the final scene draw
+  // through renderBufferDirect. Check the target there, after native sorting
+  // and object/material callbacks, without ever replacing a mesh's material.
+  const draw: WebGLRenderer["renderBufferDirect"] = (
+    camera,
+    root,
+    geometry,
+    material,
+    object,
+    group,
+  ) => {
+    const fog =
+      !disposed &&
+      pass === "presentation" &&
+      root === scene &&
+      scene.overrideMaterial === null &&
+      object instanceof Mesh &&
+      object.layers.isEnabled(GROUP_FOCUS_OUTSIDE_LAYER) &&
+      renderer.getRenderTarget() === null;
+    renderBufferDirect.call(
+      renderer,
+      camera,
+      root,
+      geometry,
+      fog ? variant(material) : material,
+      object,
+      group,
+    );
+  };
+
+  renderer.render = renderScene;
+  renderer.renderBufferDirect = draw;
   return {
     dispose() {
-      if (renderer.render === draw) renderer.render = render;
+      disposed = true;
+      if (renderer.render === renderScene) renderer.render = render;
+      if (renderer.renderBufferDirect === draw)
+        renderer.renderBufferDirect = renderBufferDirect;
       for (const { material } of variants.values()) material.dispose();
       variants.clear();
     },
