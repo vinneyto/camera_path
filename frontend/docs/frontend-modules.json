@@ -14979,6 +14979,7 @@
         "packages/render-pipeline/src/create-depth-tested-decoration-materials.ts",
         "packages/render-pipeline/src/create-perspective-view-depth-node.ts",
         "packages/render-pipeline/src/create-render-pipeline-events.ts",
+        "packages/render-pipeline/src/create-scene-tone-mapping-context.ts",
         "packages/render-pipeline/src/create-webgl-selection-outline.ts",
         "packages/render-pipeline/src/create-webgpu-renderer.ts",
         "packages/render-pipeline/src/create-webgpu-selection-outline.ts",
