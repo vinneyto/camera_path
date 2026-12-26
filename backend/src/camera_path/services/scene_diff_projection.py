@@ -1,6 +1,7 @@
 """Server-resolved projection of an ordered structural proposal, without transport URLs."""
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -67,6 +68,24 @@ class SceneSnapshot:
         if len(changes.model_dump_json().encode()) > MAX_PROJECTION_BYTES:
             raise ReferenceConflictError("The resolved proposal changes too many scene objects")
         return changes
+
+
+async def occupied_placement_ids(
+    session: AsyncSession, project_id: str, candidates: Iterable[str]
+) -> set[str]:
+    """Check only candidate primary keys; never load foreign placement or project data."""
+    unique = list(dict.fromkeys(candidates))
+    occupied = set()
+    for offset in range(0, len(unique), 200):
+        occupied.update(
+            await session.scalars(
+                select(SceneObjectRecord.id).where(
+                    SceneObjectRecord.id.in_(unique[offset : offset + 200]),
+                    SceneObjectRecord.project_id != project_id,
+                )
+            )
+        )
+    return occupied
 
 
 async def snapshot(session: AsyncSession, project_id: str) -> SceneSnapshot:

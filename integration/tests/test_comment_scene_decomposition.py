@@ -7,8 +7,9 @@ from contextlib import closing
 from hashlib import sha256
 from uuid import uuid4
 
-from test_comment_scene_diff import add_model, new_diff, replace
-from test_comment_scene_groups import PUBLIC, SCENE, assert_scene_unchanged, cube
+import pytest
+from test_comment_scene_diff import add_model, new_diff, reference, replace
+from test_comment_scene_groups import PRIVATE, PUBLIC, SCENE, assert_scene_unchanged, cube, group
 from test_comment_threads import PINS
 from test_library import upload
 from test_library_bounds import glb_triangle
@@ -220,3 +221,83 @@ def test_glb_decomposition_uses_earlier_staged_placement(editor):
     assert all(row["parent_id"] == staged for row in suggested[1:])
     project.mutate("POST", path + "/apply", json={"revision": 1})
     assert [without_download(row) for row in project.get(SCENE).json()] == suggested
+
+
+@pytest.mark.parametrize("transient", [False, True], ids=["upsert", "transient"])
+def test_other_project_cannot_leave_an_occupied_placement_preview_ready(editor, transient):
+    project = editor.project()
+    other = editor.project(name="Foreign project must not be disclosed")
+    one, two = (cube(project, name=name)["id"] for name in ("One", "Two"))
+    path, independent = new_diff(project), new_diff(project)
+    pin_id = path.split("/")[2]
+    independent_id = independent.split("/")[2]
+    collision = str(uuid4())
+    content = glb_triangle()
+    asset = upload(editor, content, "glb")
+    create = add_model(collision)
+    create["data"] = {"name": "Proposal-only model", "asset": reference(asset)}
+    operations = [group(str(uuid4()), one, two), create]
+    if transient:
+        operations.append({"op": "delete_model", "object_id": collision})
+    before = project.get(SCENE)
+    draft = replace(editor, project, path, *operations).json()
+    control = replace(editor, project, independent, group(str(uuid4()), one, two)).json()
+    upserts = {row["id"] for row in draft["projection"]["upserts"]}
+    assert (collision in upserts) is not transient
+    guest = editor.request("GET", project.path + PUBLIC, auth=False).json()
+    (file,) = guest["preview_assets"]
+    url = file["download_url"]
+    assert editor.request("GET", url, auth=False).content == content
+    assert project.get(path).json() == draft
+    assert_scene_unchanged(project, before)
+
+    # An unrelated ID in the foreign project must not invalidate either draft or its file.
+    other_path = new_diff(other)
+    unrelated = replace(editor, other, other_path, add_model(str(uuid4()))).json()
+    assert "projection" not in unrelated
+    other.mutate("POST", other_path + "/apply", json={"revision": 1})
+    assert project.get(path).json() == draft
+    assert editor.request("GET", project.path + PUBLIC, auth=False).json() == guest
+    assert editor.request("GET", url, auth=False).content == content
+
+    # B claims the same globally unique PK through normal editor Apply. A is never replaced.
+    claim = new_diff(other)
+    replace(editor, other, claim, add_model(collision))
+    other.mutate("POST", claim + "/apply", json={"revision": 1})
+    foreign_scene = other.get(SCENE)
+    assert collision in {row["id"] for row in foreign_scene.json()}
+    assert_scene_unchanged(project, before)
+
+    scoped = project.get(path).json()
+    private = project.get(PRIVATE).json()
+    guest_after = editor.request("GET", project.path + PUBLIC, auth=False).json()
+    # Read the old exact stream even if discovery no longer offers the URL.
+    stream = editor.client.get(editor.url + url)
+    rejected = editor.request(
+        "POST",
+        project.path + path + "/apply",
+        409,
+        headers={"If-Match": before.headers["etag"]},
+        json={"revision": 1},
+    )
+    assert_scene_unchanged(project, before)
+    assert_scene_unchanged(other, foreign_scene)
+    assert project.get(path).json() == scoped  # Failed Apply did not mutate the draft or receipt.
+    for payload in (scoped, private, guest_after, stream.text, rejected.json()):
+        wire = json.dumps(payload)
+        assert other.id not in wire and claim.split("/")[2] not in wire
+        assert "Foreign project must not be disclosed" not in wire
+
+    assert private["proposals"] == guest_after["proposals"]
+    by_pin = {proposal["pin_id"]: proposal for proposal in guest_after["proposals"]}
+    assert by_pin[independent_id] == {"pin_id": independent_id, **control}
+    assert (
+        scoped["projection"] is None,
+        by_pin[pin_id]["projection"] is None,
+        guest_after["preview_assets"] == [],
+        stream.status_code,
+    ) == (True, True, True, 404)
+    assert scoped == {**draft, "projection": None}
+    assert by_pin[pin_id] == {"pin_id": pin_id, **scoped}
+    assert rejected.json()["detail"] == "The structural proposal no longer matches the scene"
+    project.mutate("POST", independent + "/apply", json={"revision": 1})

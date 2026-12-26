@@ -231,9 +231,12 @@ The authorized draft and public discovery return `projection` with `scene_revisi
 replace these rows over that same revision (not over another proposal) and use only exact file
 references, not locally computed transforms. Projection rows contain no file download URLs.
 Structural dependency conflicts prevent publishing, or produce `projection: null` if dependencies
-change later; replace the draft for a fresh review. Ordinary drafts omit `projection` and keep
-their existing Apply-time validation. Comments that do not alter the graph or its dependencies
-do not invalidate the projection, but the reviewed project revision for Apply must still match.
+change later; replace the draft for a fresh review. New placement IDs needed by the ordered replay
+must still be free globally, even if an earlier create is removed again before the final After.
+If another project occupies that ID, the projection and its exact preview URLs are unavailable
+and Apply rejects the draft. Ordinary drafts omit `projection` and keep their existing Apply-time
+validation. Comments that do not alter the graph or its dependencies do not invalidate the
+projection, but the reviewed project revision for Apply must still match.
 
 Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
 strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,

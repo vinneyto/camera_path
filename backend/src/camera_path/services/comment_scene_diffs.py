@@ -63,7 +63,9 @@ from camera_path.services.scene_diff_operations import (
 from camera_path.services.scene_diff_projection import (
     ProjectedFile,
     SceneDiffProjection,
+    SceneSnapshot,
     StoredSceneProjection,
+    occupied_placement_ids,
     snapshot,
 )
 from camera_path.services.scene_objects import SceneObjectService
@@ -199,21 +201,16 @@ def present(row: Draft | None, **fields) -> CommentSceneDiff:
 
 def available_projection(
     stored: StoredSceneProjection,
-    basis: str | None,
     revision: int,
     protected: set[str],
     files: dict[tuple[str, str], LibraryAssetFileRecord],
 ) -> SceneDiffProjection | None:
     changes = stored.changes
-    if (
-        basis != stored.basis
-        or not protected.isdisjoint(changes.removed_object_ids)
-        or any(
-            not (file := files.get((ref.asset_id, ref.file_id)))
-            or file.format != ref.format
-            or not preview_file_matches(file, ref.format == "png")
-            for ref in changes.required_files
-        )
+    if not protected.isdisjoint(changes.removed_object_ids) or any(
+        not (file := files.get((ref.asset_id, ref.file_id)))
+        or file.format != ref.format
+        or not preview_file_matches(file, ref.format == "png")
+        for ref in changes.required_files
     ):
         return None
     return SceneDiffProjection(scene_revision=revision, **dict(changes))
@@ -243,6 +240,27 @@ def projection_pairs(stored: StoredSceneProjection) -> list[tuple[str, str]]:
     return [(ref.asset_id, ref.file_id) for ref in stored.changes.required_files]
 
 
+def new_placement_dependencies(
+    before: SceneSnapshot,
+    stored: StoredSceneProjection,
+    operations: list[SceneDiffOperation],
+    resolved: ResolvedDecomposition | None,
+) -> set[str]:
+    # The local basis fences existing placements. In addition to new upserts, an ordered
+    # replay can allocate IDs that it removes again before the final projection. Recover
+    # those IDs from the already persisted commands/resolution, including older drafts.
+    ids = {row.id for row in stored.changes.upserts}
+    ids.update(
+        op.object_id
+        for op in operations
+        if isinstance(op, (SceneDiffCreateModel, SceneDiffCreateLight, SceneDiffGroupObjects))
+        or (isinstance(op, SceneDiffSetSkybox) and op.asset is not None)
+    )
+    if resolved is not None:
+        ids.update(resolved.placement_ids)
+    return ids.difference(before.objects)
+
+
 def check_apply_revision(
     row: Draft | None, revision: int, expected: int
 ) -> CommentSceneDiffReceipt | None:
@@ -270,7 +288,7 @@ class CommentSceneDiffs:
             row, revision = await self._read(session, project_id, pin_id)
             if row is not None and (stored := stored_projection(row)) is not None:
                 return present(
-                    row, projection=await self._review(session, project_id, revision, stored)
+                    row, projection=await self._review(session, project_id, revision, row, stored)
                 )
             return present(row)
 
@@ -279,12 +297,19 @@ class CommentSceneDiffs:
         session: AsyncSession,
         project_id: str,
         revision: int,
+        row: Draft,
         stored: StoredSceneProjection,
     ) -> SceneDiffProjection | None:
-        basis = (await snapshot(session, project_id)).basis
+        before = await snapshot(session, project_id)
+        if before.basis != stored.basis or await occupied_placement_ids(
+            session,
+            project_id,
+            new_placement_dependencies(before, stored, commands(row), stored_decomposition(row)),
+        ):
+            return None
         protected = set(await protected_ids(session, project_id))
         files = await ready_preview_files(session, projection_pairs(stored))
-        return available_projection(stored, basis, revision, protected, files)
+        return available_projection(stored, revision, protected, files)
 
     @overload
     async def list_pending(
@@ -330,27 +355,48 @@ class CommentSceneDiffs:
             if not rows:
                 raise ProjectNotFoundError(project_id)
             revision = rows[0][0]
-            drafts = [(row, stored_projection(row)) for _, row in rows if row is not None]
-            versions = [stored for _, stored in drafts if stored is not None]
+            drafts = [
+                (row, commands(row), stored_projection(row)) for _, row in rows if row is not None
+            ]
+            versions = [stored for _, _, stored in drafts if stored is not None]
             protected = await protected_ids(session, project_id)
-            basis = (await snapshot(session, project_id)).basis if versions else None
-            ready = await ready_preview_files(
-                session, (pair for stored in versions for pair in projection_pairs(stored))
+            before = await snapshot(session, project_id) if versions else None
+            candidates = {
+                row.pin_id: new_placement_dependencies(
+                    before, stored, operations, stored_decomposition(row)
+                )
+                for row, operations, stored in drafts
+                if before is not None and stored is not None and before.basis == stored.basis
+            }
+            occupied = await occupied_placement_ids(
+                session, project_id, (id_ for ids in candidates.values() for id_ in ids)
             )
+            pairs = [pair for stored in versions for pair in projection_pairs(stored)]
+            if public:
+                pairs.extend(
+                    pair
+                    for _, operations, stored in drafts
+                    if stored is None
+                    for pair, _ in preview_references(operations)
+                )
+            ready = await ready_preview_files(session, pairs)
             proposals = []
             protected_set = set(protected)
-            for row, stored in drafts:
+            for row, operations, stored in drafts:
                 fields = {}
                 if stored is not None:
-                    fields["projection"] = available_projection(
-                        stored, basis, revision, protected_set, ready
+                    ids = candidates.get(row.pin_id)
+                    fields["projection"] = (
+                        available_projection(stored, revision, protected_set, ready)
+                        if ids is not None and occupied.isdisjoint(ids)
+                        else None
                     )
                 proposals.append(
                     CommentSceneProposal(
                         pin_id=row.pin_id,
                         state="draft",
                         revision=row.revision,
-                        operations=commands(row),
+                        operations=operations,
                         receipt=None,
                         **fields,
                     )
@@ -378,7 +424,6 @@ class CommentSceneDiffs:
                 if "projection" not in proposal.model_fields_set
                 for pair, panorama in preview_references(proposal.operations)
             ]
-            ready.update(await ready_preview_files(session, (pair for _, pair, _ in refs)))
             refs.extend(
                 (proposal, (ref.asset_id, ref.file_id), ref.format == "png")
                 for proposal in proposals
@@ -412,7 +457,7 @@ class CommentSceneDiffs:
             pair = (asset_id, file_id)
             if (stored := stored_projection(row)) is not None:
                 if pair not in projection_pairs(stored) or (
-                    await self._review(session, project_id, scene_revision, stored) is None
+                    await self._review(session, project_id, scene_revision, row, stored) is None
                 ):
                     raise KeyError("Pending proposal file not found")
                 formats = {
@@ -656,7 +701,15 @@ class CommentSceneDiffs:
             if stored is not None:
                 before = await snapshot(session, project_id)
                 files = await self._projected_files(session, operations, resolved)
-                if before.basis != stored.basis or files != stored.changes.required_files:
+                if (
+                    before.basis != stored.basis
+                    or files != stored.changes.required_files
+                    or await occupied_placement_ids(
+                        session,
+                        project_id,
+                        new_placement_dependencies(before, stored, operations, resolved),
+                    )
+                ):
                     raise ReferenceConflictError(
                         "The structural proposal no longer matches the scene"
                     )
