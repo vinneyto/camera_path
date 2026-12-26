@@ -131,12 +131,6 @@ client.setQueryData(getListSceneObjectsQueryKey(projectId), {
   headers,
   data: rows,
 });
-client.setQueryData(
-  editorSessionQueryKey,
-  params.has("guest")
-    ? null
-    : { user_id: "editor", username: "editor", session_id: "fixture-session" },
-);
 rememberProjectRevision(projectId, 7);
 
 function Probe() {
@@ -205,6 +199,11 @@ function Probe() {
       groupFixture: {
         state,
         rows,
+        refreshSession: () =>
+          client.refetchQueries({
+            queryKey: editorSessionQueryKey,
+            exact: true,
+          }),
         pick: (point: { x: number; y: number }) =>
           canvasSelection.current?.pick(point),
         frame() {

@@ -166,10 +166,27 @@ try {
   let scene;
   let revision = 7;
   let guest = false;
+  const sessionUrl = new URL("/api/v1/auth/session", url).href;
+  const sessionReads = [];
   const writes = [];
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    // AuthProvider revalidates even a fresh session during a slow render run.
+    if (request.url() === sessionUrl && request.method() === "GET") {
+      const status = guest ? 401 : 200;
+      sessionReads.push(status);
+      return route.fulfill({
+        status,
+        json: guest
+          ? { detail: "Fixture: not signed in" }
+          : {
+              user_id: "editor",
+              username: "editor",
+              session_id: "fixture-session",
+            },
+      });
+    }
     if (!path.includes("/scene-objects"))
       return route.fulfill({
         status: 404,
@@ -233,6 +250,21 @@ try {
         JSON.stringify(expected),
       path,
     );
+  const rootSelection = (ids) =>
+    wait((expected) => {
+      const { groupPath, selectedTarget, additionalObjectIds } =
+        window.groupFixture.state().interaction;
+      const [primary, ...additional] = expected;
+      return (
+        groupPath.length === 0 &&
+        (primary === undefined
+          ? selectedTarget === null
+          : selectedTarget?.kind === "object" &&
+            selectedTarget.id === primary) &&
+        additionalObjectIds.length === additional.length &&
+        additionalObjectIds.every((id, i) => id === additional[i])
+      );
+    }, ids);
   const tree = page.locator("#objects");
   const button = (name) => tree.getByRole("button", { name, exact: true });
   const selectAt = async (id, double = false) => {
@@ -366,8 +398,9 @@ try {
   await page.keyboard.press("Escape");
   await focusPath(["outer"]);
   await page.keyboard.press("Escape");
-  await focusPath([]);
+  await rootSelection(["outer"]);
   await page.keyboard.press("Escape");
+  await rootSelection([]);
   const restored = await capture("restored");
   assert.deepEqual(restored, before);
   assert.equal((await pickAt(baseline.ids.near.point)).id, "near");
@@ -378,12 +411,27 @@ try {
   });
   assert.equal(writes.length, 0);
   scene = await page.evaluate(() => window.groupFixture.rows);
+  const [refreshedSession] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === sessionUrl && response.request().method() === "GET",
+    ),
+    // Exercise the same session query without depending on the 60s poll.
+    page.evaluate(() => window.groupFixture.refreshSession()),
+  ]);
+  assert.equal(refreshedSession.status(), 200);
+  assert.ok(sessionReads.filter((status) => status === 200).length >= 2);
   await tree.locator("summary").click();
+  await button("Add light").waitFor({ state: "visible" });
   await button("Sheared GLB A").click({ modifiers: ["Control"] });
+  await rootSelection(["part-a"]);
   await button("Outside near").click({ modifiers: ["Control"] });
+  await rootSelection(["part-a", "near"]);
+  assert.equal(writes.length, 0);
   await button("Group").click();
+  await rootSelection(["created"]);
   await button("Ungroup").click();
-  await wait(() => !window.groupFixture.state().interaction.selectedTarget);
+  await rootSelection([]);
   assert.equal(writes.length, 2);
   assert.equal(writes[1].match, '"8"');
   guest = true;
@@ -393,9 +441,12 @@ try {
   });
   await tree.locator("summary").click();
   await button("Outer group").click();
+  await rootSelection(["outer"]);
+  assert.equal(await button("Add light").count(), 0);
   assert.equal(await button("Ungroup").count(), 0);
   await button("Enter group").click();
   await focusPath(["outer"]);
+  assert.ok(sessionReads.includes(401));
   assert.equal(writes.length, 2);
   assert.deepEqual(errors, []);
   console.log(
@@ -409,6 +460,7 @@ try {
         nested,
         restored,
         requests: Object.fromEntries(reads),
+        sessionReads,
         writes,
       },
       null,
