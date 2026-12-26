@@ -3,6 +3,7 @@ import type {
   SceneDiffAsset,
   SceneObject,
 } from "@camera-path/types/api";
+import { foldProjectedSceneDiff } from "./fold-projected-scene-diff";
 import type { ScenePreviewAsset } from "./scene-preview-types";
 
 const NEW_ID =
@@ -19,7 +20,17 @@ export function foldCommentSceneDiff(
     index: number,
     target: SceneObject | undefined,
   ) => void,
+  projected?: {
+    projection: CommentSceneDiff["projection"];
+    sceneEtag?: string;
+    recreatedIds?: ReadonlySet<string>;
+  },
 ): SceneObject[] {
+  if (projected?.projection !== undefined)
+    return foldProjectedSceneDiff(projectId, before, assets, pinLinks, {
+      ...projected,
+      projection: projected.projection,
+    });
   const objects = new Map(before.map((object) => [object.id, object]));
   const canonical = new Map(objects);
   let skyboxSet = false;

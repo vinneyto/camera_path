@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   CommentSceneDiff,
+  CommentSceneProposal,
   LibraryAsset,
   SceneObject,
 } from "@camera-path/types/api";
@@ -93,6 +94,215 @@ const assets = new Map([
   [model.id, model],
   [png.id, png],
 ]);
+
+describe("server-resolved structural proposals", () => {
+  const matrix = [1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 12, 4, -2, 1];
+  const child = { ...original, id: "child", sort_order: 1, parent_id: parent };
+  const independent = { ...original, id: "neighbor", sort_order: 2 };
+  const canonical = [original, child, independent];
+  const group = {
+    ...original,
+    group: true,
+    library_asset_id: null,
+    library_asset_file_id: null,
+    format: null,
+    download_url: null,
+  };
+  const part = {
+    ...original,
+    id: newModel,
+    sort_order: 3,
+    parent_id: parent,
+    local_matrix: matrix,
+    format: "ply" as const,
+    library_asset_file_id: "exact",
+    download_url: null,
+  };
+  const projection = {
+    scene_revision: 7,
+    upserts: [part, group],
+    removed_object_ids: [],
+    required_files: [{ ...touched, format: "ply" as const }],
+  };
+  const structure: CommentSceneProposal = {
+    pin_id: "a",
+    revision: 1,
+    state: "draft",
+    receipt: null,
+    operations: [{ op: "decompose_glb", object_id: parent }],
+    projection,
+  };
+  const options = { sceneEtag: '"7"', beforePinId: "a" };
+  const edit = (object_id: string, pin_id = "b"): CommentSceneProposal => ({
+    pin_id,
+    revision: 1,
+    state: "draft",
+    receipt: null,
+    operations: [{ op: "update_model", object_id, changes: { name: "edit" } }],
+  });
+
+  it("takes exact matrix, order, and assets; Before keeps the independent draft", () => {
+    const result = composeCommentSceneDiffs(
+      "project",
+      canonical,
+      [structure, edit(independent.id)],
+      assets,
+      options,
+    );
+    const expected = [
+      group,
+      child,
+      { ...independent, name: "edit" },
+      { ...part, download_url: "/exact" },
+    ];
+    expect(result.after).toEqual(expected);
+    expect(result.before).toEqual([original, child, expected[2]]);
+    expect(result.afterPlacements.has(newModel)).toBe(true);
+    expect(result.afterPlacements.has(parent)).toBe(false);
+    expect(result.afterRecreatedIds.size).toBe(0);
+    expect(result.standalone.get("a")).toEqual([
+      group,
+      child,
+      independent,
+      expected[3],
+    ]);
+  });
+
+  it("keeps canonical file ownership on a server-moved placement", () => {
+    const moved = { ...child, local_matrix: matrix, download_url: null };
+    const result = composeCommentSceneDiffs(
+      "project",
+      canonical,
+      [
+        {
+          ...structure,
+          projection: {
+            ...projection,
+            upserts: [...projection.upserts, moved],
+          },
+        },
+      ],
+      assets,
+      options,
+    );
+    expect(result.after[1]).toEqual({ ...moved, download_url: "/primary" });
+    expect(result.afterPlacements.has(child.id)).toBe(false);
+  });
+
+  it("rejects stale, mismatched and unavailable deltas without running mixed operations", () => {
+    const mixed = {
+      ...structure,
+      operations: [...structure.operations, ...edit(independent.id).operations],
+    };
+    const rejected = [
+      { proposal: { ...mixed, projection: null }, assets, options },
+      { proposal: mixed, assets, options: { sceneEtag: '"8"' } },
+      { proposal: mixed, assets: new Map(), options },
+      {
+        proposal: mixed,
+        assets: new Map([
+          [
+            model.id,
+            {
+              ...model,
+              files: [{ ...model.files[1]!, format: "glb" as const }],
+            },
+          ],
+        ]),
+        options,
+      },
+    ];
+    for (const candidate of rejected) {
+      const result = composeCommentSceneDiffs(
+        "project",
+        canonical,
+        [candidate.proposal],
+        candidate.assets,
+        candidate.options,
+      );
+      expect(result.after).toBe(canonical);
+      expect(result.status.get("a")?.state).toBe("canonical-conflict");
+    }
+  });
+
+  it("rejects overlapping lineage in either order and competing output slots and IDs", () => {
+    const birth: CommentSceneProposal = {
+      ...edit(independent.id),
+      operations: [
+        {
+          op: "create_model",
+          object_id: light,
+          data: { name: "another", primitive: { type: "cube" } },
+        },
+      ],
+    };
+    for (const neighbor of [
+      edit(child.id),
+      birth,
+      {
+        ...birth,
+        operations: [{ ...birth.operations[0]!, object_id: newModel }],
+      },
+    ]) {
+      const result = composeCommentSceneDiffs(
+        "project",
+        canonical,
+        [structure, neighbor],
+        assets,
+        options,
+      );
+      expect(result.status.get("b")?.state).toBe("preview-conflict");
+    }
+    const reverse = composeCommentSceneDiffs(
+      "project",
+      canonical,
+      [structure, edit(child.id, "0")],
+      assets,
+      options,
+    );
+    expect(reverse.status.get("a")?.state).toBe("preview-conflict");
+    expect(reverse.after.some(({ id }) => id === newModel)).toBe(false);
+  });
+
+  it("marks an identical same-ID recreation even without a projected upsert", () => {
+    const result = composeCommentSceneDiffs(
+      "project",
+      canonical,
+      [
+        {
+          ...structure,
+          operations: [
+            ...structure.operations,
+            { op: "delete_model", object_id: independent.id },
+            {
+              op: "create_model",
+              object_id: independent.id,
+              data: {
+                name: independent.name,
+                asset: { asset_id: "model", file_id: "primary" },
+              },
+            },
+          ],
+          projection: {
+            ...projection,
+            required_files: [
+              ...projection.required_files,
+              { asset_id: "model", file_id: "primary", format: "glb" },
+            ],
+          },
+        },
+      ],
+      assets,
+      options,
+    );
+    expect(result.afterRecreatedIds.has(independent.id)).toBe(true);
+    expect(result.afterPlacements.has(independent.id)).toBe(true);
+    expect(result.beforeRecreatedIds.size).toBe(0);
+    expect(result.before.find(({ id }) => id === independent.id)).toBe(
+      independent,
+    );
+  });
+});
 
 describe("ordered comment scene diff", () => {
   it("keeps the mounted source URL for the same file, not for a replacement", () => {
