@@ -10,13 +10,13 @@ from sqlalchemy.orm.attributes import flag_modified
 from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
-from camera_path.services.scene_group_planner import (
+from camera_path.scene_group_planner import (
     PlacementMove,
     SceneGroupNode,
     plan_group,
     plan_ungroup,
 )
-from camera_path.services.scene_transforms import affine_array
+from camera_path.scene_transforms import affine_array
 
 _TRS_FIELDS = {"position", "quaternion", "scale"}
 _TRANSFORM_FIELDS = _TRS_FIELDS | {"local_matrix"}

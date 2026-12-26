@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import BoundingBox
 from camera_path.persistence.skybox import has_skybox_file
+from camera_path.scene_transforms import affine_array, trs_matrix
 
 _TRANSFORM_COLUMNS = {
     name: tuple(f"{name}_{axis}" for axis in axes)
@@ -63,8 +64,6 @@ _UNIT_BOUNDS = BoundingBox(min=(-0.5, -0.5, -0.5), max=(0.5, 0.5, 0.5))
 
 
 def _local_matrix(entry):
-    from camera_path.services.scene_transforms import affine_array, trs_matrix
-
     if (matrix := entry.get("local_matrix")) is not None:
         return affine_array(matrix)
     position, quaternion, scale = (
