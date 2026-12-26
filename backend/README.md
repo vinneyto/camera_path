@@ -42,6 +42,49 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Scene object groups
+
+Under `/api/v1/projects/{project_id}/scene-objects`, `POST /group` accepts two or more
+distinct saved spatial `object_ids` and an optional `name` (defaults to `Group`). It returns
+the new container as `201`. `POST /{object_id}/ungroup` takes no body and returns `204`.
+Both operations require the current project `If-Match` and advance its `ETag` once.
+Editor sessions and agent keys can group; ungrouping requires the destructive agent grant.
+Refetch the scene object list for the new hierarchy. There is no Library entry for the group.
+
+The group goes under the nearest ancestor that contains all selected top-level placements,
+or at the scene root. Selecting a descendant together with its ancestor leaves that descendant
+under the ancestor. The new group starts visible, with a translation-only pivot at the first
+moved object's origin in saved sort order. If subtracting that pivot would lose precision, use
+the destination frame's origin. Ungrouping removes just the container and promotes its direct
+children to its parent or root. Both operations preserve moved objects' world transforms and
+effective visibility, their IDs and subtrees, and their exact Library asset/file references.
+When a hidden ancestor is removed from the path, the moved object's own visibility retains
+that masking. Empty groups may be deleted; ordinary DELETE refuses to delete a nonempty group.
+
+The scene list returns `group: true` for containers. Only `parent_id` defines membership.
+Skyboxes and ambient/directional lights are nonspatial root objects and cannot be grouped.
+Point lights are spatial leaves. Ordinary placement/PATCH can put a point light directly in a
+group or at the root; ungrouping promotes a point light to the group's parent regardless of
+whether that parent is itself a group. Render its position and visibility through the same
+ancestor chain as other spatial placements. Groups and lights contribute no project geometry bounds.
+
+`local_matrix` is either null (use existing `position`, `quaternion`, and `scale`) or the
+authoritative local affine matrix. Its 16 finite numbers are column-major, `M[row + 4*column]`,
+with last row `[0, 0, 0, 1]` and an invertible linear part. Compose the complete parent chain
+without decomposing matrices into TRS; in particular, rotated nonuniform ancestry can produce
+shear. On matrix-backed objects `position` mirrors the translation, and quaternion/scale are
+legacy values, not a reconstruction of the matrix. Groups accept ordinary `name`, `visible`,
+`sort_order`, `parent_id` and transform patches; `group` itself is immutable. Ordinary
+parent-only PATCH preserves the local transform, not the world transform. Create or PATCH a
+spatial placement using either `local_matrix` or legacy TRS. For a matrix-backed object, use a
+replacement `local_matrix` for transform edits; null and legacy TRS edits are rejected on PATCH.
+Legacy TRS objects continue to accept ordinary TRS edits.
+
+Migration `20261226_0070` preserves existing rows, parent links, Library files and comment
+associations. Its schema downgrade refuses to discard saved groups, affine transforms or
+nested point lights. An older client that ignores matrix-backed transforms cannot render an
+edited scene faithfully; roll the server and renderer out together before enabling group writes.
+
 ### Distance measurements
 
 Under `/api/v1/projects/{project_id}/distance-measurements`, `POST` creates a measurement,

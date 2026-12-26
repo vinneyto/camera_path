@@ -30,6 +30,8 @@ _objects = sa.table(
             *(column for columns in _TRANSFORM_COLUMNS.values() for column in columns),
         )
     ),
+    sa.column("is_group", sa.Boolean),
+    sa.column("local_matrix", sa.JSON(none_as_null=True)),
 )
 _assets = sa.table("library_assets", *(sa.column(name) for name in ("id", "bbox", "status")))
 _files = sa.table(
@@ -58,32 +60,28 @@ scene_bounds_inputs = _scene_inputs.add_columns(
 
 # All three procedural geometries are centered unit shapes (frontend primitive-constants.ts).
 _UNIT_BOUNDS = BoundingBox(min=(-0.5, -0.5, -0.5), max=(0.5, 0.5, 0.5))
-_BASIS = np.eye(3)
 
 
 def _local_matrix(entry):
-    from camera_path.services.scene_transforms import normalize_quaternion, transformed_offset
+    from camera_path.services.scene_transforms import affine_array, trs_matrix
 
+    if (matrix := entry.get("local_matrix")) is not None:
+        return affine_array(matrix)
     position, quaternion, scale = (
         tuple(float(entry[column]) for column in names) for names in _TRANSFORM_COLUMNS.values()
     )
-    if not np.isfinite((*position, *quaternion, *scale)).all() or min(scale) <= 0:
-        raise ValueError("Invalid local transform")
-    rotation = normalize_quaternion(quaternion)
-    local = np.eye(4)
-    local[:3, :3] = np.array([transformed_offset(rotation, scale, axis) for axis in _BASIS]).T
-    local[:3, 3] = position
-    return local
+    return trs_matrix(position, quaternion, scale)
 
 
 def calculate_project_bbox(entries) -> dict | None:
-    """Union the eight corners of each local box after full world TRS composition."""
+    """Union the eight corners of each geometry box after full affine composition."""
     # Avoid loading the service package (which imports repositories) during module import.
     from camera_path.services.scene_primitives import ScenePrimitive
 
     by_id = {entry["id"]: entry for entry in entries}
     resolved = {}
     lower, upper = np.full(3, np.inf), np.full(3, -np.inf)
+    has_geometry = False
     try:
         with np.errstate(over="raise", invalid="raise"):
             for entry in by_id.values():
@@ -105,6 +103,8 @@ def calculate_project_bbox(entries) -> dict | None:
                     parent = ancestor["parent_id"]
                     resolved[ancestor["id"]] = local if parent is None else resolved[parent] @ local
 
+                if entry.get("is_group"):
+                    continue
                 if entry["primitive"] is not None:
                     ScenePrimitive.model_validate_json(entry["primitive"])
                     bbox = _UNIT_BOUNDS
@@ -119,17 +119,18 @@ def calculate_project_bbox(entries) -> dict | None:
                     return None
                 lower = np.minimum(lower, points.min(axis=0))
                 upper = np.maximum(upper, points.max(axis=0))
+                has_geometry = True
     except (ValueError, KeyError, FloatingPointError):
         # Invalid historical bounds/transforms are unknown, not partial bounds.
         return None
-    return {"min": lower.tolist(), "max": upper.tolist()} if by_id else None
+    return {"min": lower.tolist(), "max": upper.tolist()} if has_geometry else None
 
 
 async def refresh_project_bbox(session: AsyncSession, project_id: str) -> None:
     await session.flush()  # Core projections do not autoflush pending ORM geometry edits.
     # Keep the 0045 backfill projection unchanged; skip non-geometric skyboxes at runtime.
     rows = await session.execute(
-        scene_bounds_inputs.where(
+        scene_bounds_inputs.add_columns(_objects.c.is_group, _objects.c.local_matrix).where(
             _objects.c.project_id == project_id,
             _objects.c.light.is_(None),
             ~has_skybox_file(_files, _objects.c.library_asset_id, _objects.c.library_asset_file_id),

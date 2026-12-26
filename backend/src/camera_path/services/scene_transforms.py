@@ -1,6 +1,11 @@
 """Local scene transforms and conversion of the library's existing placement defaults."""
 
 import math
+from collections.abc import Sequence
+from typing import Annotated
+
+import numpy as np
+from pydantic import AfterValidator, Field, FiniteFloat
 
 
 def normalize_quaternion(value: tuple[float, float, float, float]):
@@ -36,3 +41,42 @@ def transformed_offset(quaternion, scale, offset):
         2 * (x * y + z * w) * vx + (1 - 2 * (x * x + z * z)) * vy + 2 * (y * z - x * w) * vz,
         2 * (x * z - y * w) * vx + 2 * (y * z + x * w) * vy + (1 - 2 * (x * x + y * y)) * vz,
     )
+
+
+def affine_array(value: Sequence[float]) -> np.ndarray:
+    """Read and validate a column-major affine matrix without decomposing it."""
+    matrix = np.asarray(value, dtype=np.float64).reshape((4, 4), order="F")
+    if not np.isfinite(matrix).all() or not np.array_equal(matrix[3], (0, 0, 0, 1)):
+        raise ValueError("local_matrix must be finite and affine (last row [0, 0, 0, 1])")
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            inverse = np.linalg.inv(matrix[:3, :3])
+    except (np.linalg.LinAlgError, FloatingPointError) as error:
+        raise ValueError("local_matrix must have an invertible linear transform") from error
+    if not np.isfinite(inverse).all():
+        raise ValueError("local_matrix inverse must be finite")
+    return matrix
+
+
+def _validate_affine(value: tuple[float, ...]) -> tuple[float, ...]:
+    affine_array(value)
+    return value
+
+
+AffineMatrix = Annotated[
+    tuple[FiniteFloat, ...], Field(min_length=16, max_length=16), AfterValidator(_validate_affine)
+]
+
+
+def pack_affine(matrix: np.ndarray) -> tuple[float, ...]:
+    return _validate_affine(tuple(matrix.ravel(order="F").tolist()))
+
+
+def trs_matrix(position, quaternion, scale) -> np.ndarray:
+    if not all(map(math.isfinite, (*position, *quaternion, *scale))) or min(scale) <= 0:
+        raise ValueError("Invalid local TRS transform")
+    rotation = normalize_quaternion(quaternion)
+    matrix = np.eye(4)
+    matrix[:3, :3] = np.array([transformed_offset(rotation, scale, axis) for axis in np.eye(3)]).T
+    matrix[:3, 3] = position
+    return matrix
