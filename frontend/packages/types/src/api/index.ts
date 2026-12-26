@@ -6,6 +6,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './agentProviderConnectionResponse';
+export * from './agentProviderConnectionResponseStatus';
+export * from './agentProviderSettingsResponse';
+export * from './agentProviderSettingsResponseModel';
 export * from './aimTimeline';
 export * from './aimTimelineKeyframes';
 export * from './ambientSceneLight';
@@ -277,12 +281,16 @@ export * from './telegramLinkProfile';
 export * from './telegramLinkResponse';
 export * from './telegramLinkStatus';
 export * from './telegramPasswordRequest';
+export * from './testAgentProviderConnectionRequest';
+export * from './testAgentProviderConnectionRequestModel';
 export * from './tokenResponse';
 export * from './trajectory';
 export * from './transportStatus';
 export * from './transportStatusAvailableCapabilitiesItem';
 export * from './transportStatusCapabilitiesItem';
 export * from './transportStatusPassJobsCapabilitiesItem';
+export * from './updateAgentProviderSettingsRequest';
+export * from './updateAgentProviderSettingsRequestModel';
 export * from './uploadDestination';
 export * from './uploadDestinationHeaders';
 export * from './uploadRequest';

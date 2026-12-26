@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  AGENT_PROVIDER_PATH,
+  AGENT_PROVIDER_TEST_PATH,
+} from "@camera-path/api/identity/agent-provider-session";
+import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
 } from "@camera-path/api/identity/editor-settings-session";
@@ -11,8 +15,9 @@ import {
 } from "@camera-path/api/identity/reviewed-comment-session";
 
 import { proxyAuthentikRequest } from "./proxy-authentik-request";
+import { proxyAgentProviderRequest } from "./proxy-agent-provider-request";
 import { SESSION_COOKIE, sessionCookieOptions } from "./session-cookie";
-import { verifyReviewedCommentSession } from "./verify-reviewed-comment-session";
+import { verifyBoundEditorSession } from "./verify-bound-editor-session";
 
 export async function proxyApiRequest(
   request: NextRequest,
@@ -59,6 +64,8 @@ export async function proxyApiRequest(
   }
   const backend = new URL(backendAddress);
   const token = request.cookies.get(SESSION_COOKIE)?.value;
+  if (path === AGENT_PROVIDER_PATH || path === AGENT_PROVIDER_TEST_PATH)
+    return proxyAgentProviderRequest(request, backend, token);
   const canonicalPath = path.endsWith(REVIEWED_COMMENT_SUFFIX)
     ? path.slice(0, -REVIEWED_COMMENT_SUFFIX.length)
     : path;
@@ -101,7 +108,7 @@ export async function proxyApiRequest(
       });
     }
     if (
-      (await verifyReviewedCommentSession(
+      (await verifyBoundEditorSession(
         backend,
         token,
         expectedCommentSession,
@@ -114,7 +121,7 @@ export async function proxyApiRequest(
   // Require the initiating session for both list and exact reads. A stale
   // query key or preview must not read under a replacement cookie.
   if (proposalVersionRead) {
-    const result = await verifyReviewedCommentSession(
+    const result = await verifyBoundEditorSession(
       backend,
       token,
       expectedCommentSession,
