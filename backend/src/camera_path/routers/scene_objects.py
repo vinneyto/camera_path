@@ -30,6 +30,13 @@ def get_service(request: Request) -> SceneObjectService:
 
 Service = Annotated[SceneObjectService, Depends(get_service)]
 
+_PROJECT_REVISION_HEADER = {
+    "ETag": {
+        "description": "Project revision after the operation commits.",
+        "schema": {"type": "string", "examples": ['"4"']},
+    }
+}
+
 
 @router.get(
     "",
@@ -87,7 +94,10 @@ async def create_scene_object(
         "top-level selections, preserving world affine transforms and effective visibility. "
         "Use the nearest common containing ancestor or root. Refetch the list for moved members."
     ),
-    responses=MUTATION_ERROR_RESPONSES,
+    responses={
+        **MUTATION_ERROR_RESPONSES,
+        201: {"description": "The saved group.", "headers": _PROJECT_REVISION_HEADER},
+    },
 )
 @client_authenticated
 async def group_scene_objects(
@@ -114,7 +124,10 @@ async def group_scene_objects(
         "Remove only the group and promote its direct children to its parent or root. Preserve "
         "world affine transforms, effective visibility and subtrees. Refetch the scene list."
     ),
-    responses=MUTATION_ERROR_RESPONSES,
+    responses={
+        **MUTATION_ERROR_RESPONSES,
+        204: {"description": "The group was removed.", "headers": _PROJECT_REVISION_HEADER},
+    },
 )
 @destructive_client_operation
 async def ungroup_scene_objects(

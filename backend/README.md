@@ -58,6 +58,8 @@ moved object's origin in saved sort order. If subtracting that pivot would lose 
 the destination frame's origin. Ungrouping removes just the container and promotes its direct
 children to its parent or root. Both operations preserve moved objects' world transforms and
 effective visibility, their IDs and subtrees, and their exact Library asset/file references.
+If the target hierarchy cannot reproduce the saved world pose, including at a descendant,
+within binary64 roundoff, the operation returns `422` without changing the scene or revision.
 When a hidden ancestor is removed from the path, the moved object's own visibility retains
 that masking. Empty groups may be deleted; ordinary DELETE refuses to delete a nonempty group.
 
@@ -70,7 +72,8 @@ ancestor chain as other spatial placements. Groups and lights contribute no proj
 
 `local_matrix` is either null (use existing `position`, `quaternion`, and `scale`) or the
 authoritative local affine matrix. Its 16 finite numbers are column-major, `M[row + 4*column]`,
-with last row `[0, 0, 0, 1]` and an invertible linear part. Compose the complete parent chain
+with last row `[0, 0, 0, 1]`, an invertible linear part and a numerically usable finite inverse.
+Compose the complete parent chain
 without decomposing matrices into TRS; in particular, rotated nonuniform ancestry can produce
 shear. On matrix-backed objects `position` mirrors the translation, and quaternion/scale are
 legacy values, not a reconstruction of the matrix. Groups accept ordinary `name`, `visible`,

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import is_comment_annotation
@@ -158,8 +159,8 @@ class SceneObjectUpdate(BaseModel):
     position: Vec3 | None = None
     quaternion: Quaternion | None = None
     scale: Scale3 | None = None
-    local_matrix: AffineMatrix | None = Field(
-        default=None,
+    local_matrix: AffineMatrix | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
         description="Replace the column-major local affine transform; cannot be cleared.",
     )
     light: SceneLight | None = None

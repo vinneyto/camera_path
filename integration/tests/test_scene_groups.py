@@ -224,3 +224,166 @@ def test_exact_scene_matrix_validity_and_direct_parent_patches_keep_local(editor
     p.mutate("PATCH", path, json={"local_matrix": EXACT})
     reloaded = next(row for row in p.get(OBJECTS).json() if row["id"] == b["id"])
     assert math.copysign(1, reloaded["local_matrix"][2]) == 1
+
+
+def world_x(scene, object_id):
+    """Independent root-to-leaf binary64 composition for translation-only fixtures."""
+    by_id = {row["id"]: row for row in scene.json()}
+    positions = []
+    while object_id is not None:
+        row = by_id[object_id]
+        if row["local_matrix"] is not None:
+            assert row["local_matrix"][:12] == [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]
+            positions.append(row["local_matrix"][12])
+        else:
+            assert row["scale"] == [1, 1, 1] and row["quaternion"] == [0, 0, 0, 1]
+            positions.append(row["position"][0])
+        object_id = row["parent_id"]
+    result = 0.0
+    for x in reversed(positions):
+        result += x
+    return result
+
+
+def place_box(project, x, parent=None):
+    return project.mutate(
+        "POST", OBJECTS, 201, json={**BOX, "position": [x, 0, 0], "parent_id": parent}
+    ).json()["id"]
+
+
+def assert_scene_unchanged(project, before):
+    after = project.get(OBJECTS)
+    assert after.headers["etag"] == before.headers["etag"]
+    assert after.json() == before.json()
+
+
+def test_group_preserves_representable_cancelled_origin(editor):
+    project = editor.project()
+    root = place_box(project, 1e16)
+    parent = place_box(project, -1e16, root)
+    member = place_box(project, 1, parent)
+    peer = place_box(project, 8)
+    before = project.get(OBJECTS)
+    assert world_x(before, member) == 1
+    grouped = project.mutate("POST", OBJECTS + "/group", 201, json={"object_ids": [member, peer]})
+    saved = project.get(OBJECTS)
+    assert saved.headers["etag"] == grouped.headers["etag"]
+    assert (
+        next(row for row in saved.json() if row["id"] == member)["parent_id"]
+        == grouped.json()["id"]
+    )
+    assert world_x(saved, member) == 1 and world_x(saved, peer) == 8
+
+
+def test_group_checks_unselected_descendant_and_uses_lossless_pivot(editor):
+    project = editor.project()
+    pivot = place_box(project, 1e16)
+    member = place_box(project, 9e14 + 1)
+    leaf = place_box(project, -9e14, member)
+    before = project.get(OBJECTS)
+    assert world_x(before, leaf) == 1
+    grouped = project.mutate("POST", OBJECTS + "/group", 201, json={"object_ids": [member, pivot]})
+    saved = project.get(OBJECTS)
+    assert grouped.json()["position"] == [0, 0, 0]
+    assert world_x(saved, leaf) == 1 and world_x(saved, member) == 9e14 + 1
+    assert next(row for row in saved.json() if row["id"] == leaf) == next(
+        row for row in before.json() if row["id"] == leaf
+    )
+
+
+def test_group_rejects_pose_loss_in_containing_frame_without_writes(editor):
+    project = editor.project()
+    other = editor.project()
+    root = place_box(project, 1e16)
+    peer = place_box(project, 0, root)
+    branch = place_box(project, -1e16, root)
+    member = place_box(project, 1, branch)
+    foreign = place_box(other, 0)
+    path = OBJECTS + "/group"
+    before = project.get(OBJECTS)
+    other_before = other.get(OBJECTS)
+    project_before = project.get().json()
+    assert world_x(before, member) == 1
+    body = {"object_ids": [member, peer]}
+    editor.request("POST", project.path + path, 409, headers={"If-Match": '"0"'}, json=body)
+    project.mutate("POST", path, 404, json={"object_ids": [member, foreign]})
+    refused = project.mutate("POST", path, 422, json=body)
+    assert "world transform" in refused.json()["detail"]
+    assert_scene_unchanged(project, before)
+    assert_scene_unchanged(other, other_before)
+    assert project.get().json() == project_before
+
+
+@pytest.mark.parametrize("local_x", [1, 9e14 + 1], ids=["promoted-root", "unselected-descendant"])
+def test_ungroup_rejects_unrepresentable_world_pose_atomically(editor, local_x):
+    project = editor.project()
+    other = editor.project()
+    root = place_box(project, 1e16)
+    a, b = place_box(project, 0, root), place_box(project, 0, root)
+    group = project.mutate("POST", OBJECTS + "/group", 201, json={"object_ids": [a, b]}).json()[
+        "id"
+    ]
+    path = f"{OBJECTS}/{group}/ungroup"
+    project.mutate("PATCH", f"{OBJECTS}/{group}", json={"position": [-1e16, 0, 0]})
+    project.mutate("PATCH", f"{OBJECTS}/{a}", json={"position": [local_x, 0, 0]})
+    leaf = place_box(project, 1 - local_x, a)
+    pin = project.mutate(
+        "POST",
+        "/comment-pins",
+        201,
+        json={"position": [0, 0, 0], "text": "Keep the group link", "scene_object_id": group},
+    ).json()
+    before = project.get(OBJECTS)
+    other_before = other.get(OBJECTS)
+    assert world_x(before, leaf) == 1
+
+    editor.request("POST", project.path + path, 409, headers={"If-Match": '"0"'})
+    other.mutate("POST", path, 404)
+    assert_scene_unchanged(other, other_before)
+    assert_scene_unchanged(project, before)
+    project.mutate("POST", path, 422)
+    assert_scene_unchanged(project, before)
+    assert project.get("/comment-pins").json() == [pin]
+
+    # A fresh, representable transform on the same hierarchy can still be promoted.
+    project.mutate("PATCH", f"{OBJECTS}/{a}", json={"position": [2, 0, 0]})
+    before = project.get(OBJECTS)
+    result = project.mutate("POST", path, 204)
+    after = project.get(OBJECTS)
+    assert after.headers["etag"] == result.headers["etag"]
+    assert world_x(after, a) == 2 and world_x(after, leaf) == world_x(before, leaf)
+    assert project.get("/comment-pins").json()[0]["scene_object_id"] is None
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+@pytest.mark.parametrize(
+    "last", [10.0, math.nextafter(10.0, math.inf)], ids=["singular", "unstable"]
+)
+def test_exact_scene_matrix_rejects_unusable_linear_part_without_writes(editor, method, last):
+    project = editor.project()
+    placed = place_box(project, 4)
+    path = OBJECTS if method == "POST" else f"{OBJECTS}/{placed}"
+    # The third row is the sum of the first two, or one ULP away from it.
+    # Floating-point elimination can give a finite inverse in both cases.
+    matrix = [-8, -1, -9, 0, 5, -1, 4, 0, 3, 7, last, 0, 0, 0, 0, 1]
+    payload = {"local_matrix": matrix, **(BOX if method == "POST" else {})}
+    before = project.get(OBJECTS)
+    project.mutate(method, path, 422, json=payload)
+    assert_scene_unchanged(project, before)
+
+
+def test_scene_matrix_patch_allows_omission_but_rejects_explicit_null(editor):
+    project = editor.project()
+    # Highly nonuniform axes and shear are not, on their own, singular.
+    exact = [1e-12, 0, 0, 0, 2e10, 3e10, 0, 0, 0, 0, 2, 0, 1, 2, 3, 1]
+    placed = project.mutate("POST", OBJECTS, 201, json={**BOX, "local_matrix": exact}).json()
+    path = f"{OBJECTS}/{placed['id']}"
+    before = project.get(OBJECTS)
+    project.mutate("PATCH", path, 422, json={"local_matrix": None, "name": "Do not save"})
+    assert_scene_unchanged(project, before)
+    result = project.mutate("PATCH", path, json={"name": "Keep the matrix"})
+    saved = project.get(OBJECTS)
+    assert saved.headers["etag"] == result.headers["etag"]
+    assert saved.json() == [result.json()]
+    assert saved.json()[0]["name"] == "Keep the matrix"
+    assert saved.json()[0]["local_matrix"] == exact

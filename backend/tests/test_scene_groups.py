@@ -9,6 +9,7 @@ from test_scene_objects import mutate, scene  # noqa: F401
 from camera_path.persistence.records import LibraryAssetFileRecord, ProjectRecord, SceneObjectRecord
 from camera_path.services import scene_objects
 from camera_path.services.revisions import advance_project_revision, lock_project_revision
+from camera_path.services.scene_group_planner import SceneGroupNode, plan_group
 
 
 def world_matrices(objects):
@@ -248,3 +249,83 @@ async def test_group_helpers_share_caller_transaction_and_see_earlier_placements
         (first.id, None, False),
         (descendant.id, first.id, False),
     ]
+
+
+@pytest.mark.parametrize("peer_offset", [-1e16, 0], ids=["refit-possible", "refit-impossible"])
+async def test_group_replay_guards_world_pose_in_caller_transaction(scene, peer_offset):  # noqa: F811
+    app, client, _, url = scene
+    repo = app.state.scene_object_service.repository
+    cube = {"primitive": '{"type":"cube"}'}
+
+    async def place(x, parent=None):
+        return (
+            await mutate(client, url, data={**cube, "position": [x, 0, 0], "parent_id": parent})
+        ).json()["id"]
+
+    root = await place(1e16)
+    peer = await place(peer_offset, root)
+    branch = await place(-1e16, root)
+    moved = await place(1, branch)
+    before = await client.get(url)
+    expected = int(before.headers["etag"].strip('"'))
+    project_id = url.split("/")[-2]
+    group_id = "10000000-1000-4000-8000-000000000431"
+
+    async def replay():
+        async with repo.sessions.begin() as session:
+            assert await lock_project_revision(session, project_id) == expected
+            # Model an earlier operation in the caller's transaction.
+            (await session.get(SceneObjectRecord, peer)).name = "Earlier operation"
+            await repo.group(
+                session, project_id, [moved, peer], group_id=group_id, refresh_bounds=False
+            )
+            await advance_project_revision(session, project_id, expected)
+
+    if peer_offset == 0:
+        with pytest.raises(ValueError, match="world (transform|pose)"):
+            await replay()
+        after = await client.get(url)
+        assert after.headers["etag"] == before.headers["etag"]
+        assert after.json() == before.json()
+    else:
+        await replay()
+        after = await client.get(url)
+        assert int(after.headers["etag"].strip('"')) == expected + 1
+        assert world_matrices(after.json())[moved][0, 3] == 1
+        rows = {row["id"]: row for row in after.json()}
+        assert rows[moved]["parent_id"] == group_id
+        assert rows[peer]["name"] == "Earlier operation"
+
+
+def test_group_can_refit_when_only_the_relative_intermediate_overflows():
+    def node(id_, parent, xscale):
+        return SceneGroupNode(
+            id_,
+            parent,
+            (0, 0, 0),
+            (0, 0, 0, 1),
+            (xscale, 1, 1),
+            None,
+            visible=True,
+            group=False,
+            spatial=True,
+            can_parent=True,
+        )
+
+    scene_nodes = [
+        node("container", None, 1e-200),
+        node("peer", "container", 1),
+        node("large-1", "container", 1e200),
+        node("large-2", "large-1", 1e200),
+        node("selected", "large-2", 1e-200),
+    ]
+    plan = plan_group(scene_nodes, ["selected", "peer"])
+    assert plan.parent_id == "container"
+    move = next(move for move in plan.members if move.object_id == "selected")
+    assert move.local_matrix[0] == pytest.approx(1e200)
+
+
+def test_affine_validation_rejects_an_overflowing_inverse():
+    matrix = [1e-308, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 0, 0, 1]
+    with pytest.raises(ValueError, match="inverse must be finite"):
+        scene_objects.SceneObjectUpdate(local_matrix=matrix)
