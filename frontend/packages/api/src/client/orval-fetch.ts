@@ -1,4 +1,5 @@
 import { API_URL } from "@camera-path/api/config";
+import { EDITOR_SETTINGS_PATH } from "@camera-path/api/identity/editor-settings-session";
 import type { ErrorResponse } from "@camera-path/types/api";
 
 const revisions = new Map<string, number>();
@@ -107,6 +108,10 @@ async function fetchResource<T>(
       response.status === 401 &&
       typeof window !== "undefined" &&
       ![
+        EDITOR_SETTINGS_PATH,
+        // The session query itself accepts or discards this result. A late
+        // 401 must not expire an unrelated replacement session.
+        "/api/v1/auth/session",
         "/api/v1/auth/login",
         "/api/v1/auth/verify",
         "/api/v1/auth/resend",

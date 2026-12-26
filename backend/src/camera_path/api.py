@@ -20,6 +20,7 @@ from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
+from camera_path.persistence.records import EditorSettingsRecord, UserSettingsRecord
 from camera_path.repositories import (
     ProjectNotFoundError,
     RevisionConflictError,
@@ -91,7 +92,7 @@ from camera_path.services.marker_conversions import MarkerConversions
 from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.scene_objects import SceneObjectService
 from camera_path.services.telegram_enrollment import TelegramEnrollment
-from camera_path.services.user_settings import UserSettingsService
+from camera_path.services.user_settings import EditorSettingsService, UserSettingsService
 from camera_path.trajectory import GeometryError
 
 OPENAPI_URL = f"{API_PREFIX}/openapi.json"
@@ -361,7 +362,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.inference_artifacts = inference_artifacts
     application.state.dev_user_id = configured.dev_user_id
     application.state.user_settings_service = UserSettingsService(
-        UserSettingsRepository(project_repository.session_factory)
+        UserSettingsRepository(project_repository.session_factory, UserSettingsRecord)
+    )
+    application.state.editor_settings_service = EditorSettingsService(
+        UserSettingsRepository(project_repository.session_factory, EditorSettingsRecord)
     )
     application.state.anchor_service = anchor_service
     application.state.scene_point_service = scene_point_service

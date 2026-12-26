@@ -9,7 +9,7 @@ import {
   useRef,
   type PropsWithChildren,
 } from "react";
-import { Layers } from "three";
+import { Layers, type ToneMapping } from "three";
 import { min, pass as scenePass } from "three/tsl";
 import {
   PerspectiveCamera,
@@ -24,6 +24,7 @@ import { compositeDepthTestedPremultipliedOver } from "./composite-depth-tested-
 import { compositePreSplatAreas } from "./composite-pre-splat-areas";
 import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
+import { createSceneToneMappingContext } from "./create-scene-tone-mapping-context";
 import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
 import {
   RENDER_PIPELINE_OVERLAY_LAYER,
@@ -58,7 +59,10 @@ const RenderPipelineContext = createContext<RenderPipelineContextValue | null>(
   null,
 );
 
-export function RenderPipelineProvider({ children }: PropsWithChildren) {
+export function RenderPipelineProvider({
+  children,
+  sceneToneMapping,
+}: PropsWithChildren<{ sceneToneMapping?: ToneMapping }>) {
   const camera = useThree((state) => state.camera);
   const renderer = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
@@ -309,6 +313,19 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
     transparent.transparent = true;
     transparent.setLayers(sceneLayers);
 
+    // Match the per-material mesh output without grading splats, background,
+    // or decorations in the final composite.
+    if (sceneToneMapping !== undefined) {
+      opaque.contextNode = createSceneToneMappingContext(
+        sceneToneMapping,
+        opaque.renderTarget,
+      );
+      transparent.contextNode = createSceneToneMappingContext(
+        sceneToneMapping,
+        transparent.renderTarget,
+      );
+    }
+
     const overlay = scenePass(scene, camera);
     overlay.opaque = false;
     overlay.transparent = true;
@@ -350,7 +367,7 @@ export function RenderPipelineProvider({ children }: PropsWithChildren) {
       transparent.dispose();
       overlay.dispose();
     };
-  }, [camera, rebuildOutput, renderer, scene]);
+  }, [camera, rebuildOutput, renderer, scene, sceneToneMapping]);
 
   useFrame(() => {
     if (resourcesRef.current) {

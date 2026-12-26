@@ -1,8 +1,8 @@
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool
-from sqlalchemy.exc import IntegrityError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from camera_path.persistence.records import EditorSettingsRecord, UserSettingsRecord
 from camera_path.repositories.user_settings import UserSettingsRepository
 
 
@@ -24,7 +24,7 @@ class UserSettingsUpdate(BaseModel):
 
 
 class UserSettingsService:
-    def __init__(self, repository: UserSettingsRepository) -> None:
+    def __init__(self, repository: UserSettingsRepository[UserSettingsRecord]) -> None:
         self.repository = repository
 
     async def get(self, user_id: str) -> UserSettings:
@@ -36,13 +36,37 @@ class UserSettingsService:
         )
 
     async def update(self, user_id: str, data: UserSettingsUpdate) -> UserSettings:
-        changes = data.model_dump(exclude_unset=True)
-        try:
-            async with self.repository.sessions.begin() as session:
-                record = await self.repository.update(session, user_id, changes)
-        except IntegrityError:
-            # Two clients may create the same user's first settings row at once.
-            # Retry the partial update in a new transaction after the insert rollback.
-            async with self.repository.sessions.begin() as session:
-                record = await self.repository.update(session, user_id, changes)
+        record = await self.repository.update(user_id, data.model_dump(exclude_unset=True))
         return UserSettings.model_validate(record)
+
+
+AccentColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+class EditorSettings(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    webgpu_tile_renderer: bool | None = None
+    show_grid: bool | None = None
+    gaussian_dpr: Literal["1x", "system"] | None = None
+    accent_color: AccentColor | None = None
+
+
+class EditorSettingsUpdate(UserSettingsUpdate):
+    accent_color: AccentColor = "#c57642"
+
+
+class EditorSettingsService:
+    def __init__(self, repository: UserSettingsRepository[EditorSettingsRecord]) -> None:
+        self.repository = repository
+
+    async def get(self, user_id: str) -> EditorSettings:
+        record = await self.repository.get(user_id)
+        return EditorSettings.model_validate(record) if record is not None else EditorSettings()
+
+    async def update(self, user_id: str, data: EditorSettingsUpdate) -> EditorSettings:
+        changes = data.model_dump(exclude_unset=True)
+        if not changes:
+            return await self.get(user_id)
+        record = await self.repository.update(user_id, changes)
+        return EditorSettings.model_validate(record)

@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  EDITOR_SETTINGS_PATH,
+  EDITOR_SETTINGS_SESSION_HEADER,
+} from "@camera-path/api/identity/editor-settings-session";
+import {
   REVIEWED_COMMENT_SESSION_HEADER,
   REVIEWED_COMMENT_SESSION_UNVERIFIED,
   REVIEWED_COMMENT_SUFFIX,
@@ -15,6 +19,7 @@ export async function proxyApiRequest(
   const backendAddress =
     process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
+  const editorSettings = path === EDITOR_SETTINGS_PATH;
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
   let sameOrigin = false;
@@ -108,6 +113,11 @@ export async function proxyApiRequest(
   ]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
+  }
+  if (editorSettings) {
+    const expectedSession = request.headers.get(EDITOR_SETTINGS_SESSION_HEADER);
+    if (expectedSession)
+      headers.set(EDITOR_SETTINGS_SESSION_HEADER, expectedSession);
   }
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -225,7 +235,11 @@ export async function proxyApiRequest(
     });
   }
   if (
-    upstream.status === 401 ||
+    // A settings or session read may belong to a prior cookie. Let the client
+    // accept or discard the result without clearing a replacement cookie.
+    (upstream.status === 401 &&
+      !editorSettings &&
+      path !== "/api/v1/auth/session") ||
     (path === "/api/v1/auth/logout" && upstream.ok)
   ) {
     response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });
