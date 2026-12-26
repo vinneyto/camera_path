@@ -1,5 +1,7 @@
 import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { mergeProjectedPreview } from "./merge-projected-preview";
+import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
 import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store";
 
@@ -11,16 +13,21 @@ export type CommentSceneComposition = {
   afterPlacements: ReadonlyMap<string, string>;
   beforePlacements: ReadonlyMap<string, string>;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
+  standalone: ReadonlyMap<string, Standalone>;
 };
 
 type Operation = CommentSceneProposal["operations"][number];
 type Identities = Map<string, symbol>;
 type Target = { object?: symbol; parent?: symbol };
+type Projected = { objects: readonly SceneObject[]; ids: Identities };
+type Standalone = {
+  objects: readonly SceneObject[];
+  recreatedIds: ReadonlySet<string>;
+};
 
 /**
- * Compose a fresh discovery snapshot from the saved scene. Each draft must be
- * valid on its own (Apply does not include other drafts) and on the accumulated
- * preview. These checks are a preflight, not authorization or a render receipt.
+ * Compose from the saved scene. Each draft must be valid on its own (Apply
+ * does not include other drafts) and compatible with the accumulated preview.
  */
 export function composeCommentSceneDiffs(
   projectId: string,
@@ -30,19 +37,29 @@ export function composeCommentSceneDiffs(
   {
     beforePinId,
     pinLinks,
-  }: { beforePinId?: string; pinLinks?: ReadonlySet<string> } = {},
+    sceneEtag,
+  }: {
+    beforePinId?: string;
+    pinLinks?: ReadonlySet<string>;
+    sceneEtag?: string;
+  } = {},
 ): CommentSceneComposition {
   const pending = proposals
     .filter(({ state, receipt }) => state === "draft" && receipt === null)
     .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
   const status = new Map<string, CommentSceneProposalStatus>();
+  const standaloneByPin = new Map<string, Standalone>();
+  const canonicalById = new Map(canonical.map((object) => [object.id, object]));
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
   const origins = new Map<symbol, string>();
   const accepted: {
     proposal: CommentSceneProposal;
     trace: Target[];
     births: symbol[];
+    impacts: SceneDiffImpact[];
+    projected?: Projected;
   }[] = [];
+  const measureImpact = pending.some(({ projection }) => projection != null);
   let after = canonical;
   let afterIds = originalIds;
 
@@ -92,14 +109,92 @@ export function composeCommentSceneDiffs(
   }
 
   function advance(ids: Identities, op: Operation, birth: symbol) {
-    if (op.op === "create_model" || op.op === "create_light")
+    if (
+      op.op === "create_model" ||
+      op.op === "create_light" ||
+      op.op === "group_objects"
+    ) {
+      if (ids.has(op.object_id))
+        throw new Error("The proposed scene object ID is already occupied.");
       ids.set(op.object_id, birth);
-    if (op.op === "delete_model" || op.op === "delete_light")
+    }
+    if (
+      op.op === "delete_model" ||
+      op.op === "delete_light" ||
+      op.op === "ungroup_objects"
+    )
       ids.delete(op.object_id);
     if (op.op === "set_skybox") {
       if (!op.asset) ids.delete(op.object_id);
       else if (!ids.has(op.object_id)) ids.set(op.object_id, birth);
     }
+  }
+
+  function projectedFold(
+    proposal: CommentSceneProposal,
+    ids: Identities,
+    births: symbol[],
+  ) {
+    const { operations, projection, pin_id, revision } = proposal;
+    if (projection === null)
+      return "This proposal no longer matches the saved scene or files.";
+    try {
+      operations.forEach((op, index) => advance(ids, op, births[index]!));
+      for (const id of projection?.removed_object_ids ?? []) ids.delete(id);
+      for (const { id } of projection?.upserts ?? []) {
+        if (ids.has(id)) continue;
+        const birth = Symbol();
+        ids.set(id, birth);
+        origins.set(birth, JSON.stringify([pin_id, revision, id]));
+      }
+      return foldCommentSceneDiff(
+        projectId,
+        canonical,
+        operations,
+        assets,
+        pinLinks,
+        undefined,
+        {
+          projection,
+          sceneEtag,
+          recreatedIds: recreated(ids),
+        },
+      );
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  function mergeProjection(
+    scene: readonly SceneObject[],
+    ids: Identities,
+    projected: Projected,
+  ) {
+    try {
+      const merged = mergeProjectedPreview(
+        scene,
+        canonicalById,
+        projected.objects,
+        ids,
+        projected.ids,
+        originalIds,
+      );
+      for (const [id, birth] of originalIds)
+        if (projected.ids.get(id) !== birth) ids.delete(id);
+      for (const [id, birth] of projected.ids)
+        if (originalIds.get(id) !== birth) ids.set(id, birth);
+      return merged;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  function overlaps(a: SceneDiffImpact, b: SceneDiffImpact) {
+    for (const id of a.writes)
+      if (b.writes.has(id) || b.lineage.has(id)) return true;
+    for (const id of b.writes) if (a.lineage.has(id)) return true;
+    for (const order of a.sortSlots) if (b.sortSlots.has(order)) return true;
+    return false;
   }
 
   function assertSameTarget(expected: Target, observed: Target) {
@@ -114,18 +209,25 @@ export function composeCommentSceneDiffs(
   }
 
   for (const proposal of pending) {
-    const { pin_id, revision, operations } = proposal;
+    const { pin_id, revision, operations, projection } = proposal;
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     operations.forEach((op, index) => {
-      if (op.op === "create_model" || op.op === "set_skybox")
+      if (
+        op.op === "create_model" ||
+        op.op === "set_skybox" ||
+        op.op === "group_objects"
+      )
         origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
     });
     const standaloneIds = new Map(originalIds);
-    const standalone = tryFold(canonical, operations, (op, index, object) => {
-      trace.push(target(standaloneIds, op, object));
-      advance(standaloneIds, op, births[index]!);
-    });
+    const standalone =
+      projection !== undefined
+        ? projectedFold(proposal, standaloneIds, births)
+        : tryFold(canonical, operations, (op, index, object) => {
+            trace.push(target(standaloneIds, op, object));
+            advance(standaloneIds, op, births[index]!);
+          });
     if (typeof standalone === "string") {
       status.set(pin_id, {
         state: "canonical-conflict",
@@ -134,26 +236,58 @@ export function composeCommentSceneDiffs(
       });
       continue;
     }
+    const projected = projection
+      ? { objects: standalone, ids: standaloneIds }
+      : undefined;
+    const impacts = measureImpact
+      ? [sceneDiffImpact(canonical, standalone, operations)]
+      : [];
+    const candidates = accepted.filter((entry) => projected || entry.projected);
+    const collides = () =>
+      impacts.some((mine) =>
+        candidates.some(({ impacts }) =>
+          impacts.some((other) => overlaps(mine, other)),
+        ),
+      );
     const combinedIds = after === canonical ? standaloneIds : new Map(afterIds);
-    const combined =
-      after === canonical
+    const conflict =
+      "This proposal overlaps another preview's placement, lineage, or order.";
+    const combined = collides()
+      ? conflict
+      : after === canonical
         ? standalone
-        : tryFold(after, operations, (op, index, object) => {
-            assertSameTarget(trace[index]!, target(combinedIds, op, object));
-            advance(combinedIds, op, births[index]!);
-          });
-    if (typeof combined === "string") {
+        : projected
+          ? mergeProjection(after, combinedIds, projected)
+          : tryFold(after, operations, (op, index, object) => {
+              assertSameTarget(trace[index]!, target(combinedIds, op, object));
+              advance(combinedIds, op, births[index]!);
+            });
+    // Legacy folds can also reindex rows based on earlier previews. Compare
+    // both their standalone and actual composed effects to structural drafts.
+    if (
+      measureImpact &&
+      !projected &&
+      typeof combined !== "string" &&
+      after !== canonical
+    )
+      impacts.push(sceneDiffImpact(after, combined, operations));
+    if (typeof combined === "string" || collides()) {
       status.set(pin_id, {
         state: "preview-conflict",
         revision,
-        reason: combined,
+        reason: typeof combined === "string" ? combined : conflict,
       });
       continue;
     }
     after = combined;
     afterIds = combinedIds;
-    accepted.push({ proposal, trace, births });
+    accepted.push({ proposal, trace, births, impacts, projected });
     status.set(pin_id, { state: "included", revision });
+    if (projected)
+      standaloneByPin.set(pin_id, {
+        objects: standalone,
+        recreatedIds: recreated(standaloneIds),
+      });
   }
 
   let before = after;
@@ -162,12 +296,18 @@ export function composeCommentSceneDiffs(
     beforePinId !== undefined &&
     status.get(beforePinId)?.state === "included"
   ) {
-    // Replay only the admitted drafts. A dependent operation can now be
-    // impossible; leave it out without dropping its draft's unrelated edits.
+    // Replay only the admitted drafts. A dependent legacy operation can now
+    // be impossible; leave it out without dropping its draft's unrelated edits.
+    // A structural draft is always replayed or omitted as one delta.
     before = canonical;
     beforeIds = new Map(originalIds);
-    for (const { proposal, trace, births } of accepted) {
+    for (const { proposal, trace, births, projected } of accepted) {
       if (proposal.pin_id === beforePinId) continue;
+      if (projected) {
+        const remaining = mergeProjection(before, beforeIds, projected);
+        if (typeof remaining !== "string") before = remaining;
+        continue;
+      }
       for (const [index, op] of proposal.operations.entries()) {
         const remaining = tryFold(before, [op], (_, __, object) => {
           assertSameTarget(trace[index]!, target(beforeIds, op, object));
@@ -186,6 +326,7 @@ export function composeCommentSceneDiffs(
         .map(([id]) => id),
     );
   }
+
   function placements(ids: Identities) {
     const result = new Map<string, string>();
     for (const [id, birth] of ids) {
@@ -202,5 +343,6 @@ export function composeCommentSceneDiffs(
     beforePlacements: placements(beforeIds),
     afterPlacements: placements(afterIds),
     status,
+    standalone: standaloneByPin,
   };
 }

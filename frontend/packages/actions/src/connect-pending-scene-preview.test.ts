@@ -3,12 +3,14 @@ import { QueryClient } from "@tanstack/react-query";
 import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  getLibraryAsset,
   listPendingCommentSceneDiffs,
   listPublicPendingScenePreviews,
 } from "@camera-path/api/client/generated/client";
 import type {
   LibraryAsset,
   PendingCommentSceneDiffs,
+  PublicPendingScenePreviews,
   SceneObject,
 } from "@camera-path/types/api";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
@@ -21,6 +23,7 @@ import { readPendingSceneAssets } from "./read-pending-scene-assets";
 vi.mock("@camera-path/api/client/generated/client", () => ({
   listPendingCommentSceneDiffs: vi.fn(),
   listPublicPendingScenePreviews: vi.fn(),
+  getLibraryAsset: vi.fn(),
   getListSceneObjectsQueryKey: () => ["scene"],
   getListCommentPinsQueryKey: () => ["pins"],
 }));
@@ -37,6 +40,246 @@ afterEach(() => {
   vi.useRealTimers();
 });
 const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
+
+it("wires an atomic projection through scoped discovery and the exact reviewed pair from both sides", async () => {
+  const saved: SceneObject = {
+    id: "source",
+    project_id: "project",
+    name: "saved",
+    sort_order: 0,
+    library_asset_id: "source-asset",
+    library_asset_file_id: "source-file",
+    format: "glb",
+    download_url: "/saved-original",
+    parent_id: null,
+    visible: true,
+    position: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    scale: [1, 1, 1],
+  };
+  const neighbor = { ...saved, id: "neighbor", sort_order: 1 };
+  const matrix = [1, 0, 0, 0, 0.3, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1];
+  const part = {
+    ...saved,
+    id: objectId,
+    sort_order: 2,
+    parent_id: saved.id,
+    library_asset_id: "derived",
+    library_asset_file_id: "exact-part",
+    local_matrix: matrix,
+    position: [5, 6, 7] as SceneObject["position"],
+    download_url: null,
+  };
+  const ref = {
+    asset_id: "derived",
+    file_id: "exact-part",
+    format: "glb" as const,
+  };
+  const scoped =
+    "/api/v1/projects/project/public-comment-scene-diffs/pin/1/files/derived/exact-part";
+  const discovery: PendingCommentSceneDiffs = {
+    scene_revision: 7,
+    protected_object_ids: [saved.id],
+    proposals: [
+      {
+        pin_id: "pin",
+        revision: 1,
+        state: "draft",
+        receipt: null,
+        operations: [{ op: "decompose_glb", object_id: saved.id }],
+        projection: {
+          scene_revision: 7,
+          upserts: [
+            {
+              ...saved,
+              library_asset_id: null,
+              library_asset_file_id: null,
+              format: null,
+              group: true,
+              download_url: null,
+            },
+            part,
+          ],
+          removed_object_ids: [],
+          required_files: [ref],
+        },
+      },
+      {
+        pin_id: "sibling",
+        revision: 1,
+        state: "draft",
+        receipt: null,
+        operations: [
+          {
+            op: "update_model",
+            object_id: neighbor.id,
+            changes: { name: "independent" },
+          },
+        ],
+      },
+    ],
+  };
+  const library = vi.mocked(getLibraryAsset);
+  for (const guest of [true, false]) {
+    library.mockClear();
+    let available = false;
+    const asset: LibraryAsset = {
+      id: "derived",
+      name: "parts",
+      status: "ready",
+      format: "glb",
+      created_at: "",
+      size_bytes: 20,
+      tags: [],
+      primary_file_id: "decoy",
+      default_scale: 1,
+      default_offset: [0, 0, 0],
+      default_rotation_deg: [0, 0, 0],
+      files: [],
+    };
+    library.mockImplementation(async () => ({
+      status: 200,
+      headers: new Headers(),
+      data: {
+        ...asset,
+        files: [
+          {
+            id: "decoy",
+            download_url: "/decoy",
+            size_bytes: 10,
+            format: "glb",
+          },
+          ...(available
+            ? [
+                {
+                  id: ref.file_id,
+                  download_url: "/editor-exact",
+                  size_bytes: 10,
+                  format: "glb" as const,
+                },
+              ]
+            : []),
+        ],
+      },
+    }));
+    vi.mocked(listPendingCommentSceneDiffs).mockResolvedValue({
+      status: 200,
+      headers: new Headers(),
+      data: discovery,
+    });
+    vi.mocked(listPublicPendingScenePreviews).mockImplementation(async () => ({
+      status: 200,
+      headers: new Headers(),
+      data: {
+        ...discovery,
+        preview_assets: available
+          ? [{ ...ref, size_bytes: 10, download_url: scoped }]
+          : [],
+      } satisfies PublicPendingScenePreviews,
+    }));
+    const client = new QueryClient();
+    const pinKey = getListCommentPinsQueryKey("project");
+    client.setQueryData(pinKey, []);
+    const store = createEditorStore();
+    const selection = { kind: "comment", id: "pin" } as const;
+    store.setState({ mobilePointSelection: selection });
+    const base = { objects: [saved, neighbor], etag: '"7"' };
+    const owner = new AbortController();
+    const access = {
+      projectId: "project",
+      subject: "editor",
+      signal: owner.signal,
+      isCurrent: () => !owner.signal.aborted,
+    };
+    const actions = createPendingScenePreviewActions(
+      store,
+      () => base,
+      () => true,
+      () => (guest ? undefined : access),
+    );
+    const stop = connectPendingScenePreview(
+      "project",
+      client,
+      guest
+        ? {
+            projectId: access.projectId,
+            signal: access.signal,
+            isCurrent: access.isCurrent,
+          }
+        : access,
+      () => base,
+      actions,
+      guest,
+    );
+    const preview = () => store.getState().pendingScenePreview!;
+    try {
+      await vi.waitFor(() =>
+        expect(preview()?.status.get("pin")?.state).toBe("canonical-conflict"),
+      );
+      expect(preview().presentation.objects).toEqual([
+        saved,
+        { ...neighbor, name: "independent" },
+      ]);
+      expect(
+        actions.getPendingReviewedPair(preview().presentation, selection),
+      ).toBeNull();
+      available = true;
+      await client.invalidateQueries({ queryKey: pinKey });
+      await vi.waitFor(() =>
+        expect(preview()?.status.get("pin")?.state).toBe("included"),
+      );
+      const after = preview().presentation;
+      expect(after.objects[0]).toMatchObject({
+        id: saved.id,
+        group: true,
+        download_url: null,
+      });
+      expect(after.objects[2]).toMatchObject({
+        id: objectId,
+        local_matrix: matrix,
+        download_url: guest ? scoped : "/editor-exact",
+      });
+      expect(after.draftPlacements?.has(objectId)).toBe(true);
+      expect(after.recreatedIds?.has(saved.id)).toBe(false);
+      const pair = actions.getPendingReviewedPair(after, selection);
+      if (guest) {
+        expect(library).not.toHaveBeenCalled();
+        expect(vi.mocked(listPublicPendingScenePreviews)).toHaveBeenCalledWith(
+          "project",
+          expect.objectContaining({ credentials: "omit" }),
+        );
+        expect(
+          actions.publicSceneAssetAuthorization(after, scoped),
+        ).toBeDefined();
+        expect(pair).toBeNull();
+      } else {
+        expect(library.mock.calls.map(([id]) => id)).toEqual([
+          "derived",
+          "derived",
+        ]);
+        expect(pair).toMatchObject({
+          etag: '"7"',
+          pinId: "pin",
+          revision: 1,
+          structural: true,
+        });
+        expect(pair?.objects[1]).toBe(neighbor);
+      }
+      actions.setPendingScenePreviewSide(selection, "before");
+      const before = preview().presentation;
+      expect(before.objects).toEqual([
+        saved,
+        { ...neighbor, name: "independent" },
+      ]);
+      expect(actions.getPendingReviewedPair(after, selection)).toBeNull();
+      expect(actions.getPendingReviewedPair(before, selection)).toEqual(pair);
+    } finally {
+      owner.abort();
+      stop();
+      client.clear();
+    }
+  }
+});
 
 function setup(publicPreview = false, panorama = false, sibling = false) {
   const client = new QueryClient();

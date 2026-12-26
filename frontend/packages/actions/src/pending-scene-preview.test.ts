@@ -2,10 +2,11 @@ import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { createEditorStore } from "@camera-path/store";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
-import type { CommentSceneProposal } from "@camera-path/types/api";
+import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
+import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 
 const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
 const proposal = (
@@ -23,6 +24,259 @@ const proposal = (
       data: { name: pin_id, primitive: { type: "cube" } },
     },
   ],
+});
+
+describe("proposal conflicts before Apply", () => {
+  type Operation = CommentSceneProposal["operations"][number];
+  type Case = readonly [string, SceneObject, Operation];
+  const model = {
+    id: objectId,
+    project_id: "p",
+    name: "saved",
+    sort_order: 2,
+    parent_id: null,
+    library_asset_id: null,
+    library_asset_file_id: null,
+    format: null,
+    download_url: null,
+    visible: true,
+    position: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    scale: [1, 1, 1],
+    primitive: '{"type":"cube","color":"#60a5fa"}',
+  } satisfies SceneObject;
+  const point: SceneObject = {
+    ...model,
+    primitive: null,
+    light: {
+      type: "point",
+      color: "#ffffff",
+      intensity: 1,
+      cast_shadow: false,
+    },
+  };
+  const group: SceneObject = { ...model, primitive: null, group: true };
+  const matrix = [1, 0, 0, 0, 0.25, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const legacyCases = [
+    [
+      "group rename",
+      group,
+      { op: "update_model", object_id: objectId, changes: { name: "edit" } },
+    ],
+    ["group deletion", group, { op: "delete_model", object_id: objectId }],
+    ...(["position", "quaternion", "scale"] as const).map(
+      (field) =>
+        [
+          `matrix model ${field} (unchanged value)`,
+          { ...model, local_matrix: matrix },
+          {
+            op: "update_model",
+            object_id: objectId,
+            changes: { [field]: model[field] },
+          },
+        ] as const,
+    ),
+    [
+      "matrix point light position",
+      { ...point, local_matrix: matrix },
+      {
+        op: "update_light",
+        object_id: objectId,
+        changes: { position: [0, 0, 0] },
+      },
+    ],
+  ] satisfies readonly Case[];
+  const orderedRemovals = [
+    ["model", model, { op: "delete_model", object_id: objectId }],
+    ["light", point, { op: "delete_light", object_id: objectId }],
+    [
+      "skybox",
+      {
+        ...model,
+        primitive: null,
+        skybox: true,
+        library_asset_id: "panorama",
+        library_asset_file_id: "png",
+        format: "png",
+        download_url: "/panorama.png",
+      },
+      { op: "set_skybox", object_id: objectId, asset: null },
+    ],
+    ["group", group, { op: "ungroup_objects", object_id: objectId }],
+  ] satisfies readonly Case[];
+
+  it.each([
+    ...legacyCases.map(([name, saved, op]) => ({
+      name,
+      saved,
+      op,
+      projected: false,
+    })),
+    ...orderedRemovals.map(([kind, saved, op]) => ({
+      name: `linked ${kind} removed and recreated by a still-ready projection`,
+      saved,
+      op,
+      projected: true,
+    })),
+  ])(
+    "excludes $name from the standalone review, After and Apply",
+    async ({ saved, op, projected }) => {
+      const store = createEditorStore();
+      const actions = createEditorActions(store);
+      const client = new QueryClient();
+      client.setQueryData(editorSessionQueryKey, {
+        user_id: "editor",
+        username: "editor",
+      });
+      const authority = actions.connectSceneReviewAuthority("p", client);
+      const neighbor = { ...model, id: "neighbor", sort_order: 0 };
+      const prefix = { ...model, id: "prefix", sort_order: 1 };
+      const emptyGroup = { ...group, id: "empty-group", sort_order: 3 };
+      let base: SceneReviewBase = {
+        objects:
+          projected && op.op !== "ungroup_objects"
+            ? [neighbor, prefix, saved, emptyGroup]
+            : [neighbor, prefix, saved],
+        etag: '"7"',
+      };
+      const viewport = actions.connectSceneReview("p", () => base);
+      const access = actions.getSceneReviewEditor("p")!;
+      const preview = () => store.getState().pendingScenePreview!;
+      const candidate: CommentSceneProposal = {
+        ...proposal("a"),
+        operations: [
+          {
+            op: "update_model",
+            object_id: prefix.id,
+            changes: { name: "must not leak" },
+          },
+          op,
+          ...(projected
+            ? [
+                ...(op.op === "ungroup_objects"
+                  ? []
+                  : [
+                      {
+                        op: "ungroup_objects" as const,
+                        object_id: emptyGroup.id,
+                      },
+                    ]),
+                ...proposal("a", saved.id).operations,
+              ]
+            : []),
+        ],
+      };
+      const sibling: CommentSceneProposal = {
+        ...proposal("b"),
+        operations: [
+          {
+            op: "update_model",
+            object_id: neighbor.id,
+            changes: { name: "independent" },
+          },
+        ],
+      };
+      const selection = { kind: "comment", id: candidate.pin_id } as const;
+      const assets = new Map();
+      const publish = (revision: number, protectedIds: string[]) => {
+        const projection = projected
+          ? {
+              scene_revision: revision,
+              required_files: [],
+              upserts: [
+                { ...prefix, name: "must not leak" },
+                { ...model, name: "a" },
+              ],
+              removed_object_ids:
+                op.op === "ungroup_objects" ? [] : [emptyGroup.id],
+            }
+          : undefined;
+        expect(
+          actions.providePendingScenePreview(
+            base,
+            {
+              scene_revision: revision,
+              proposals: [{ ...candidate, projection }, sibling],
+              protected_object_ids: protectedIds,
+            },
+            assets,
+            access,
+          ),
+        ).toBe(true);
+        return projection;
+      };
+      try {
+        actions.selectMobilePoint(selection);
+        const protectedIds = projected ? [saved.id] : [];
+        const revision = projected ? 8 : 7;
+        if (projected) {
+          // Simulate older/stale readiness: the projection advances to the new
+          // scene ETag but reports the same net changes after a comment links the ID.
+          publish(7, []);
+          const unlinked = preview().presentation;
+          expect(
+            actions.getPendingReviewedPair(unlinked, selection),
+          ).toMatchObject({ structural: true, etag: '"7"' });
+          base = { ...base, etag: '"8"' };
+          viewport.checkCanonical();
+          expect(
+            actions.getPendingReviewedPair(unlinked, selection),
+          ).toBeNull();
+        }
+        const projection = publish(revision, protectedIds);
+        const reason = projected
+          ? /linked to a comment/
+          : /scene group|matrix-backed/;
+        expect
+          .soft(() =>
+            foldCommentSceneDiff(
+              "p",
+              base.objects,
+              candidate.operations,
+              assets,
+              new Set(protectedIds),
+              undefined,
+              { projection, sceneEtag: base.etag },
+            ),
+          )
+          .toThrow(reason);
+        const after = preview().presentation;
+        expect.soft(preview().status.get("a")).toMatchObject({
+          state: "canonical-conflict",
+          reason: expect.stringMatching(reason),
+        });
+        expect.soft(preview().status.get("b")?.state).toBe("included");
+        expect
+          .soft(after.objects)
+          .toEqual([
+            { ...neighbor, name: "independent" },
+            ...base.objects.slice(1),
+          ]);
+        expect
+          .soft(actions.getPendingReviewedPair(after, selection))
+          .toBeNull();
+        const send = vi.fn(async () => ({
+          revision: 1,
+          reviewed_scene_revision: revision,
+          applied_scene_revision: revision + 1,
+        }));
+        const readback = vi.fn(async () => "applied" as const);
+        await actions.dispatchPendingSceneApply(
+          after,
+          selection,
+          send,
+          readback,
+          access,
+        );
+        expect.soft(send).not.toHaveBeenCalled();
+        expect.soft(readback).not.toHaveBeenCalled();
+      } finally {
+        viewport.disconnect();
+        authority();
+        client.clear();
+      }
+    },
+  );
 });
 
 it("keeps public rendering and comparison separate from even an available editor authority", async () => {

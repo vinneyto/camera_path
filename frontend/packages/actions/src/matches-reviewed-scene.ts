@@ -37,6 +37,8 @@ export function matchesReviewedScene(
     format: object.format,
     light: object.light ?? null,
     skybox: object.skybox ?? false,
+    group: object.group ?? false,
+    local_matrix: object.local_matrix ?? null,
     primitive: object.primitive
       ? (JSON.parse(object.primitive) as unknown)
       : null,
