@@ -1,5 +1,6 @@
 """One editable proposal per active pin, with a terminal, exactly-once apply receipt."""
 
+from collections.abc import Iterable
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal, overload
 
@@ -42,6 +43,7 @@ from camera_path.services.scene_diff_glb import (
     ProposalGlbLibrary,
     ResolvedDecomposition,
     apply_decomposition,
+    glb_source_identity,
     source_file,
 )
 from camera_path.services.scene_diff_operations import (
@@ -204,13 +206,18 @@ def available_projection(
     revision: int,
     protected: set[str],
     files: dict[tuple[str, str], LibraryAssetFileRecord],
+    resolved: ResolvedDecomposition | None,
 ) -> SceneDiffProjection | None:
     changes = stored.changes
-    if not protected.isdisjoint(changes.removed_object_ids) or any(
-        not (file := files.get((ref.asset_id, ref.file_id)))
-        or file.format != ref.format
-        or not preview_file_matches(file, ref.format == "png")
-        for ref in changes.required_files
+    if (
+        not review_source_matches(resolved, files)
+        or not protected.isdisjoint(changes.removed_object_ids)
+        or any(
+            not (file := files.get((ref.asset_id, ref.file_id)))
+            or file.format != ref.format
+            or not preview_file_matches(file, ref.format == "png")
+            for ref in changes.required_files
+        )
     ):
         return None
     return SceneDiffProjection(scene_revision=revision, **dict(changes))
@@ -238,6 +245,25 @@ async def protected_ids(session: AsyncSession, project_id: str) -> list[str]:
 
 def projection_pairs(stored: StoredSceneProjection) -> list[tuple[str, str]]:
     return [(ref.asset_id, ref.file_id) for ref in stored.changes.required_files]
+
+
+def review_file_pairs(
+    pairs: Iterable[tuple[str, str]], resolved: ResolvedDecomposition | None
+) -> Iterable[tuple[str, str]]:
+    yield from pairs
+    # A saved source can be an Apply dependency without being a scoped preview download.
+    if resolved is not None:
+        yield resolved.source.pair
+
+
+def review_source_matches(
+    resolved: ResolvedDecomposition | None, files: dict[tuple[str, str], LibraryAssetFileRecord]
+) -> bool:
+    if resolved is None:
+        return True
+    # Deterministic asset/file IDs and checksums can survive deletion and regeneration.
+    source = resolved.source
+    return glb_source_identity(files.get(source.pair)) == source
 
 
 def new_placement_dependencies(
@@ -301,15 +327,18 @@ class CommentSceneDiffs:
         stored: StoredSceneProjection,
     ) -> SceneDiffProjection | None:
         before = await snapshot(session, project_id)
+        resolved = stored_decomposition(row)
         if before.basis != stored.basis or await occupied_placement_ids(
             session,
             project_id,
-            new_placement_dependencies(before, stored, commands(row), stored_decomposition(row)),
+            new_placement_dependencies(before, stored, commands(row), resolved),
         ):
             return None
         protected = set(await protected_ids(session, project_id))
-        files = await ready_preview_files(session, projection_pairs(stored))
-        return available_projection(stored, revision, protected, files)
+        files = await ready_preview_files(
+            session, review_file_pairs(projection_pairs(stored), resolved)
+        )
+        return available_projection(stored, revision, protected, files, resolved)
 
     @overload
     async def list_pending(
@@ -356,38 +385,44 @@ class CommentSceneDiffs:
                 raise ProjectNotFoundError(project_id)
             revision = rows[0][0]
             drafts = [
-                (row, commands(row), stored_projection(row)) for _, row in rows if row is not None
+                (row, commands(row), stored_projection(row), stored_decomposition(row))
+                for _, row in rows
+                if row is not None
             ]
-            versions = [stored for _, _, stored in drafts if stored is not None]
+            versions = [
+                (stored, resolved) for _, _, stored, resolved in drafts if stored is not None
+            ]
             protected = await protected_ids(session, project_id)
             before = await snapshot(session, project_id) if versions else None
             candidates = {
-                row.pin_id: new_placement_dependencies(
-                    before, stored, operations, stored_decomposition(row)
-                )
-                for row, operations, stored in drafts
+                row.pin_id: new_placement_dependencies(before, stored, operations, resolved)
+                for row, operations, stored, resolved in drafts
                 if before is not None and stored is not None and before.basis == stored.basis
             }
             occupied = await occupied_placement_ids(
                 session, project_id, (id_ for ids in candidates.values() for id_ in ids)
             )
-            pairs = [pair for stored in versions for pair in projection_pairs(stored)]
+            pairs = [
+                pair
+                for stored, resolved in versions
+                for pair in review_file_pairs(projection_pairs(stored), resolved)
+            ]
             if public:
                 pairs.extend(
                     pair
-                    for _, operations, stored in drafts
+                    for _, operations, stored, _ in drafts
                     if stored is None
                     for pair, _ in preview_references(operations)
                 )
             ready = await ready_preview_files(session, pairs)
             proposals = []
             protected_set = set(protected)
-            for row, operations, stored in drafts:
+            for row, operations, stored, resolved in drafts:
                 fields = {}
                 if stored is not None:
                     ids = candidates.get(row.pin_id)
                     fields["projection"] = (
-                        available_projection(stored, revision, protected_set, ready)
+                        available_projection(stored, revision, protected_set, ready, resolved)
                         if ids is not None and occupied.isdisjoint(ids)
                         else None
                     )
@@ -622,7 +657,9 @@ class CommentSceneDiffs:
         refs = dict(preview_references(operations))
         if resolved is not None:
             refs.update((pair, False) for pair in resolved.file_pairs())
-        ready = await ready_preview_files(session, refs)
+        ready = await ready_preview_files(session, review_file_pairs(refs, resolved))
+        if not review_source_matches(resolved, ready):
+            raise ReferenceConflictError("The structural proposal no longer matches the scene")
         result = []
         for pair, panorama in refs.items():
             file = ready.get(pair)

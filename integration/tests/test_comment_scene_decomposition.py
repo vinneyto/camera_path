@@ -24,10 +24,13 @@ def unpack_glb(raw):
     return json.loads(raw[20 : 20 + size]), raw[20 + size :]
 
 
-def two_branches():
+def two_branches(*, nested=False):
     document, binary = unpack_glb(glb_triangle())
     document["scenes"][0]["nodes"].append(2)
     document["nodes"].append({"mesh": 0, "translation": ROOTS[1]})
+    if nested:
+        document["nodes"][0]["children"].append(3)
+        document["nodes"].append({"mesh": 0, "translation": [1, 2, 3]})
     content = json.dumps(document).encode()
     content += b" " * (-len(content) % 4)
     return (
@@ -115,6 +118,10 @@ def test_exact_decomposition_files_and_placement_survive_review_and_apply(editor
         assert "translation" not in part_document["nodes"][0]
         assert part_document["scenes"][0]["nodes"] == [0]
         editor.request("GET", url.replace(project.id, other.id), 404, auth=False)
+    # A canonical source's private review dependency must not add another scoped file.
+    preview_scope = guest["preview_assets"][0]["download_url"].rsplit("/files/", 1)[0]
+    source_scope = f"{preview_scope}/files/{source['id']}/{source['primary_file_id']}"
+    editor.request("GET", source_scope, 404, auth=False)
     assert editor.request("GET", source["download_url"], auth=False).content == content
 
     same = replace(editor, project, path, command(saved["id"]), revision=1).json()
@@ -221,6 +228,106 @@ def test_glb_decomposition_uses_earlier_staged_placement(editor):
     assert all(row["parent_id"] == staged for row in suggested[1:])
     project.mutate("POST", path + "/apply", json={"revision": 1})
     assert [without_download(row) for row in project.get(SCENE).json()] == suggested
+
+
+def test_recreated_glb_source_does_not_revive_review(editor):
+    generator = editor.project()
+    root = place(generator, upload(editor, two_branches(nested=True), "glb"))
+    generator_path = new_diff(generator)
+    generate = command(root["id"])
+    original = replace(editor, generator, generator_path, generate).json()
+    (source_id,) = {f["asset_id"] for f in original["projection"]["required_files"]}
+    source_url = f"{LIBRARY}/{source_id}"
+    source = editor.request("GET", source_url).json()
+    ref = reference(source)
+
+    def object_key():
+        with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+            return db.execute(
+                "SELECT object_key FROM library_asset_files WHERE asset_id=? AND id=?",
+                (ref["asset_id"], ref["file_id"]),
+            ).fetchone()[0]
+
+    original_key = object_key()
+    original_bytes = editor.request("GET", source["download_url"], auth=False).content
+    project = editor.project()
+    path = new_diff(project)
+    pin_id = path.split("/")[2]
+    staged = str(uuid4())
+    create = add_model(staged)
+    create["data"] = {"name": "Derived source", "asset": ref}
+    operations = (create, command(staged, wrapper_node_index=0))
+    before = project.get(SCENE)
+    generator_scene = generator.get(SCENE)
+    draft = replace(editor, project, path, *operations).json()
+
+    def guest():
+        return editor.request("GET", project.path + PUBLIC, auth=False).json()
+
+    preview = guest()
+    assert project.get(path).json() == draft
+    assert (
+        project.get(PRIVATE).json()["proposals"]
+        == preview["proposals"]
+        == [{"pin_id": pin_id, **draft}]
+    )
+    files = preview["preview_assets"]
+    assert len(files) == 3  # Staged source and both derived outputs are dependencies.
+    old_url = next(f["download_url"] for f in files if f["asset_id"] != source_id)
+    original_part = editor.request("GET", old_url, auth=False).content
+    assert original_part.startswith(b"glTF")
+    editor.request("GET", old_url.replace(project.id, generator.id), 404, auth=False)
+
+    editor.request("DELETE", source_url, 204)
+    editor.request("GET", source_url, 404, auth=False)
+    assert project.get(path).json() == {**draft, "projection": None}
+    editor.request("GET", old_url, 404, auth=False)
+    regenerated = replace(editor, generator, generator_path, generate, revision=1).json()
+    assert regenerated["projection"] == original["projection"]
+    source = editor.request("GET", source_url).json()
+    assert reference(source) == ref and object_key() != original_key
+    assert editor.request("GET", source["download_url"], auth=False).content == original_bytes
+
+    scoped = project.get(path).json()
+    private = project.get(PRIVATE).json()
+    public = guest()
+    stream = editor.client.get(old_url)  # Test the original exact URL, independent of discovery.
+    rejected = editor.request(
+        "POST",
+        project.path + path + "/apply",
+        409,
+        headers={"If-Match": before.headers["etag"]},
+        json={"revision": draft["revision"]},
+    )
+    assert_scene_unchanged(project, before)
+    assert_scene_unchanged(generator, generator_scene)
+    assert project.get(path).json() == scoped
+    assert (
+        scoped["projection"] is None,
+        private["proposals"][0]["projection"] is None,
+        public["proposals"][0]["projection"] is None,
+        public["preview_assets"] == [],
+        stream.status_code,
+    ) == (True, True, True, True, 404)
+    assert scoped == {**draft, "projection": None}
+    assert private["proposals"] == public["proposals"] == [{"pin_id": pin_id, **scoped}]
+    assert rejected.json()["detail"] == "The structural proposal no longer matches the scene"
+
+    reviewed = replace(editor, project, path, *operations, revision=draft["revision"]).json()
+    assert reviewed["projection"] == draft["projection"]
+    editor.request("GET", old_url, 404, auth=False)
+    new_url = next(
+        f["download_url"] for f in guest()["preview_assets"] if f["asset_id"] != source_id
+    )
+    assert (
+        new_url != old_url and editor.request("GET", new_url, auth=False).content == original_part
+    )
+    project.mutate("POST", path + "/apply", json={"revision": reviewed["revision"]})
+    assert [without_download(row) for row in project.get(SCENE).json()] == reviewed["projection"][
+        "upserts"
+    ]
+    assert project.get(path).json()["state"] == "applied"
+    editor.request("GET", new_url, 404, auth=False)
 
 
 @pytest.mark.parametrize("transient", [False, True], ids=["upsert", "transient"])

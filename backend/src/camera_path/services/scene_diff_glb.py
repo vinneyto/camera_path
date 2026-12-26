@@ -54,6 +54,28 @@ class SourceFile(SceneDiffAsset):
     size_bytes: int
     sha256: str | None
 
+    @property
+    def pair(self) -> tuple[str, str]:
+        return self.asset_id, self.file_id
+
+
+def glb_source_identity(file: LibraryAssetFileRecord | None) -> SourceFile | None:
+    """Project a ready Library file's identity for both preview and ordered replay."""
+    if (
+        file is None
+        or file.format != "glb"
+        or is_comment_annotation(file.object_key)
+        or not 0 < file.size_bytes <= MAX_SOURCE_BYTES
+    ):
+        return None
+    return SourceFile(
+        asset_id=file.asset_id,
+        file_id=file.id,
+        object_key=file.object_key,
+        size_bytes=file.size_bytes,
+        sha256=file.sha256,
+    )
+
 
 class DerivedPart(SceneDiffObject):
     part_id: str
@@ -122,21 +144,12 @@ async def source_file(
         raise ReferenceConflictError(
             "The source placement's Library file is unavailable"
         ) from error
-    if (
-        file.format != "glb"
-        or is_comment_annotation(file.object_key)
-        or not 0 < file.size_bytes <= MAX_SOURCE_BYTES
-    ):
+    source = glb_source_identity(file)
+    if source is None:
         raise ReferenceConflictError(
             "The source must be a ready GLB within the decomposition byte limit"
         )
-    return target, SourceFile(
-        asset_id=file.asset_id,
-        file_id=file.id,
-        object_key=file.object_key,
-        size_bytes=file.size_bytes,
-        sha256=file.sha256,
-    )
+    return target, source
 
 
 def _verify_asset(asset: LibraryAssetRecord, resolved: ResolvedDecomposition) -> None:

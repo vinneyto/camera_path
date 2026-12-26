@@ -234,7 +234,9 @@ Structural dependency conflicts prevent publishing, or produce `projection: null
 change later; replace the draft for a fresh review. New placement IDs needed by the ordered replay
 must still be free globally, even if an earlier create is removed again before the final After.
 If another project occupies that ID, the projection and its exact preview URLs are unavailable
-and Apply rejects the draft. Ordinary drafts omit `projection` and keep their existing Apply-time
+and Apply rejects the draft. A GLB decomposition also requires the exact source file incarnation:
+deleting and regenerating the source does not restore the old preview or make it applicable, even
+when file IDs and bytes match. Ordinary drafts omit `projection` and keep their existing Apply-time
 validation. Comments that do not alter the graph or its dependencies do not invalidate the
 projection, but the reviewed project revision for Apply must still match.
 
