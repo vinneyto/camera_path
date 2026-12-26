@@ -58,6 +58,38 @@ def test_hermes_comment_agent_is_off_by_default(editor):
     assert versions["versions"] == []
 
 
+def test_pinned_comment_startup_rejects_malformed_provider_before_intake(editor):
+    runtime = os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME")
+    if not runtime:
+        pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
+    project = editor.project()
+    item = project.mutate("POST", CREATE, 201, json=note("Pending", position=[0, 0, 0])).json()
+    message_id = item["message"]["id"]
+    editor.stop()
+    # Model input left pending by an earlier enabled instance, before any claim.
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.execute("UPDATE comment_messages SET hermes_pending=1 WHERE id=?", (message_id,))
+    assert intake(editor) == ([message_id], [])
+
+    base_url = "https://🦉.example.invalid/v1"
+    model = "malformed-route-fixture"
+    editor.env.update(
+        CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
+        CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
+        CAMERA_PATH_HERMES_COMMENT_MODEL=model,
+        CAMERA_PATH_HERMES_COMMENT_BASE_URL=base_url,
+        CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
+    )
+    if python := os.environ.get("CP_TEST_HERMES_COMMENT_PYTHON"):
+        editor.env["CAMERA_PATH_HERMES_COMMENT_PYTHON"] = python
+    with pytest.raises(RuntimeError, match="Backend exited"):
+        editor.start()
+    log = (editor.directory / "backend.log").read_text()
+    assert "Set the comment agent's explicit model, provider URL and API key" in log
+    assert all(value not in log for value in (base_url, model, PROVIDER_KEY))
+    assert intake(editor) == ([message_id], [])
+
+
 def test_exact_proposal_http_contract_without_optional_runtime(editor):
     # The standard HTTP contract job does not install pinned Hermes. Seed through
     # the real storage service in a separate Python process, not a fake HTTP reply.

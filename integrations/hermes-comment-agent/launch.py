@@ -64,18 +64,25 @@ class ProviderRoute:
             port if port is not None else (443 if url.scheme == "https" else 80),
         )
 
+    def chat_completions_url(self):
+        # Use the worker's transport parser in preflight and in the delivery guard.
+        # URL construction is local; it does not create a client or resolve the host.
+        import httpx
+
+        try:
+            return httpx.URL(self.base_url.rstrip("/") + "/chat/completions")
+        except (httpx.InvalidURL, UnicodeError):
+            raise ValueError(PROVIDER_ERROR) from None
+
 
 def run(runtime, ipc, deadline, profile, graph_delivery, route):
-    import httpx
     from agent.reasoning_promotion import answer_in_reasoning_capability
     from approval.context import current_tool_call_id
     from run_agent import AIAgent
     from tools.registry import registry
     from tools.schema_sanitizer import sanitize_tool_schemas
 
-    delivery = graph_delivery(
-        httpx.URL(route.base_url.rstrip("/") + "/chat/completions"), route.model
-    )
+    delivery = graph_delivery(route.chat_completions_url(), route.model)
 
     class CommentAgent(AIAgent):
         def _interruptible_api_call(self, *args, **kwargs):
@@ -271,7 +278,7 @@ def worker(runtime, fd, deadline_ns, integration):
 def main():
     if sys.argv[1:] == ["--check-provider"]:
         try:
-            ProviderRoute.load()
+            ProviderRoute.load().chat_completions_url()
         except ValueError:
             raise SystemExit(PROVIDER_ERROR) from None
         return 0

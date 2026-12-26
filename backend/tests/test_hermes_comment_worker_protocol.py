@@ -104,48 +104,59 @@ PROVIDER_ENV = {
 }
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        (None, None),
-        ("BASE_URL", "http://service.invalid/v1"),
-        ("BASE_URL", "http://127.0.0.1:0/v1"),
-        ("BASE_URL", "http://127.0.0.1:654321/v1"),
-        ("BASE_URL", "https://user:private-url-secret@service.invalid/v1"),
-        ("BASE_URL", "https://service.invalid/v1?secret=private-url-secret"),
-        ("BASE_URL", "http://127.0.0.1\t:8081/v1"),
-        ("MODEL", ""),
-        ("API_KEY", None),
-        ("API_KEY", "  disposable-provider-key\r\n"),
-    ],
-)
-def test_launcher_preflights_only_explicit_provider_configuration(tmp_path, name, value):
-    env = {**PROVIDER_ENV, "OPENAI_API_KEY": "ambient-not-a-provider-key"}
-    if name is not None:
-        name = f"CAMERA_PATH_HERMES_COMMENT_{name}"
-        if value is None:
-            env.pop(name)
-        else:
-            env[name] = value
-    process = subprocess.run(
+def check_provider(tmp_path, env):
+    return subprocess.run(
         [sys.executable, "-IB", str(INTEGRATION / "launch.py"), "--check-provider"],
         cwd=tmp_path,
         env=env,
         timeout=5,
         capture_output=True,
     )
-    assert not process.stdout
-    if name is None:
-        assert process.returncode == 0 and not process.stderr
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "https://service.invalid/v1",
+        "https://bücher.example.invalid/v1/",
+        "http://127.0.0.1:8081/v1",
+    ],
+)
+def test_launcher_preflights_valid_provider_urls(tmp_path, base_url):
+    process = check_provider(
+        tmp_path, {**PROVIDER_ENV, "CAMERA_PATH_HERMES_COMMENT_BASE_URL": base_url}
+    )
+    assert (process.returncode, process.stdout, process.stderr) == (0, b"", b"")
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("BASE_URL", "http://service.invalid/v1"),
+        ("BASE_URL", "http://127.0.0.1:0/v1"),
+        ("BASE_URL", "http://127.0.0.1:654321/v1"),
+        ("BASE_URL", "https://user:private-url-secret@service.invalid/v1"),
+        ("BASE_URL", "https://service.invalid/v1?secret=private-url-secret"),
+        ("BASE_URL", "http://127.0.0.1\t:8081/v1"),
+        ("BASE_URL", "https://🦉.example.invalid/v1"),
+        ("MODEL", ""),
+        ("API_KEY", None),
+        ("API_KEY", "  disposable-provider-key\r\n"),
+    ],
+)
+def test_launcher_preflights_invalid_provider_configuration(tmp_path, name, value):
+    env = {**PROVIDER_ENV, "OPENAI_API_KEY": "ambient-not-a-provider-key"}
+    name = f"CAMERA_PATH_HERMES_COMMENT_{name}"
+    if value is None:
+        env.pop(name)
     else:
-        assert process.returncode != 0
-        assert b"Set the comment agent's explicit model, provider URL and API key" in process.stderr
-        for secret in (
-            b"disposable-provider-key",
-            b"ambient-not-a-provider-key",
-            b"private-url-secret",
-        ):
-            assert secret not in process.stderr
+        env[name] = value
+    process = check_provider(tmp_path, env)
+    assert (process.returncode, process.stdout, process.stderr) == (
+        1,
+        b"",
+        b"Set the comment agent's explicit model, provider URL and API key\n",
+    )
 
 
 def test_worker_uses_the_validated_route_as_its_only_landlock_tcp_port(tmp_path):
