@@ -260,6 +260,26 @@ export function createPendingScenePreviewActions(
     );
   }
 
+  function withCurrentLeases(
+    { objects, recreatedIds }: ScenePresentation,
+    base: SceneReviewBase,
+    assets: ReadonlyMap<string, ScenePreviewAsset>,
+  ) {
+    const saved = new Map(base.objects.map((object) => [object.id, object]));
+    return objects.map((object) => {
+      const canonical = saved.get(object.id);
+      const url =
+        isSavedFile(canonical, object) &&
+        !recreatedIds?.has(object.id) &&
+        canonical.download_url
+          ? canonical.download_url
+          : fileFor(assets, object)?.download_url;
+      return url && url !== object.download_url
+        ? { ...object, download_url: url }
+        : object;
+    });
+  }
+
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
     const { access, base, discovery, assets, combined } = snapshot;
@@ -277,6 +297,7 @@ export function createPendingScenePreviewActions(
           {
             beforePinId: effectiveBefore.id,
             pinLinks: new Set(discovery.protected_object_ids),
+            sceneEtag: base.etag,
           },
         )
       : null;
@@ -324,6 +345,7 @@ export function createPendingScenePreviewActions(
       ({ pin_id }) => pin_id === selection.id,
     );
     const status = preview?.status.get(selection.id);
+    const standalone = draft?.combined.standalone.get(selection.id);
     // The presentation identifies a current generation, not a render receipt.
     // Either side reviews the same compatible proposal against the saved base.
     if (
@@ -331,6 +353,7 @@ export function createPendingScenePreviewActions(
       editor(draft.access.projectId) !== draft.access ||
       !!handoff ||
       !proposal ||
+      (proposal.projection !== undefined && !standalone) ||
       preview?.presentation !== presentation ||
       (preview.before && preview.before !== selection) ||
       status?.state !== "included" ||
@@ -348,14 +371,17 @@ export function createPendingScenePreviewActions(
       pinId: selection.id,
       etag: draft.base.etag,
       revision: proposal.revision,
-      // Receipt readback must match only the applied draft, never the overlay.
-      objects: foldCommentSceneDiff(
-        draft.access.projectId,
-        draft.base.objects,
-        proposal.operations,
-        draft.assets,
-        new Set(draft.discovery.protected_object_ids),
-      ),
+      ...(proposal.projection && { structural: true as const }),
+      // Receipt readback must match the admitted standalone draft, never the overlay.
+      objects: standalone
+        ? withCurrentLeases(standalone, draft.base, draft.assets)
+        : foldCommentSceneDiff(
+            draft.access.projectId,
+            draft.base.objects,
+            proposal.operations,
+            draft.assets,
+            new Set(draft.discovery.protected_object_ids),
+          ),
     };
   }
 
@@ -370,8 +396,9 @@ export function createPendingScenePreviewActions(
     if (
       !access.isCurrent() ||
       !samePendingSceneBase(base, canonical) ||
-      !/^"\d+"$/.test(base.etag) ||
-      Number(base.etag.slice(1, -1)) !== discovery.scene_revision
+      !Number.isSafeInteger(discovery.scene_revision) ||
+      discovery.scene_revision < 0 ||
+      base.etag !== `"${discovery.scene_revision}"`
     )
       return false;
     const before = store.getState().pendingScenePreview?.before ?? null;
@@ -409,7 +436,10 @@ export function createPendingScenePreviewActions(
       base.objects,
       proposals,
       usable,
-      { pinLinks: new Set(discovery.protected_object_ids) },
+      {
+        pinLinks: new Set(discovery.protected_object_ids),
+        sceneEtag: base.etag,
+      },
     );
     const status = new Map(combined.status);
     for (const { pin_id, revision } of discovery.proposals) {
@@ -574,19 +604,7 @@ export function createPendingScenePreviewActions(
         canonical && samePendingSceneBase(canonical, draft.base)
           ? canonical
           : draft.base;
-      const saved = new Map(base.objects.map((object) => [object.id, object]));
-      return presentation.objects.map((object) => {
-        const canonical = saved.get(object.id);
-        const url =
-          isSavedFile(canonical, object) &&
-          !presentation.recreatedIds?.has(object.id) &&
-          canonical.download_url
-            ? canonical.download_url
-            : fileFor(draft.assets, object)?.download_url;
-        return url && url !== object.download_url
-          ? { ...object, download_url: url }
-          : object;
-      });
+      return withCurrentLeases(presentation, base, draft.assets);
     },
     clearPendingApplyConflicts() {
       rejected.clear();

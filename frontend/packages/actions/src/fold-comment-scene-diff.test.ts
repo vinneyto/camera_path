@@ -100,6 +100,18 @@ describe("server-resolved structural proposals", () => {
   const child = { ...original, id: "child", sort_order: 1, parent_id: parent };
   const independent = { ...original, id: "neighbor", sort_order: 2 };
   const canonical = [original, child, independent];
+  const assets = new Map([
+    [
+      model.id,
+      {
+        ...model,
+        files: [
+          model.files[0]!,
+          { ...model.files[1]!, format: "glb" as const },
+        ],
+      },
+    ],
+  ]);
   const group = {
     ...original,
     group: true,
@@ -114,22 +126,33 @@ describe("server-resolved structural proposals", () => {
     sort_order: 3,
     parent_id: parent,
     local_matrix: matrix,
-    format: "ply" as const,
+    position: [12, 4, -2] as SceneObject["position"],
     library_asset_file_id: "exact",
     download_url: null,
   };
   const projection = {
     scene_revision: 7,
-    upserts: [part, group],
+    upserts: [
+      part,
+      group,
+      { ...child, name: "mixed edit", download_url: null },
+    ],
     removed_object_ids: [],
-    required_files: [{ ...touched, format: "ply" as const }],
+    required_files: [{ ...touched, format: "glb" as const }],
   };
   const structure: CommentSceneProposal = {
     pin_id: "a",
     revision: 1,
     state: "draft",
     receipt: null,
-    operations: [{ op: "decompose_glb", object_id: parent }],
+    operations: [
+      { op: "decompose_glb", object_id: parent },
+      {
+        op: "update_model",
+        object_id: child.id,
+        changes: { name: "mixed edit" },
+      },
+    ],
     projection,
   };
   const options = { sceneEtag: '"7"', beforePinId: "a" };
@@ -151,7 +174,7 @@ describe("server-resolved structural proposals", () => {
     );
     const expected = [
       group,
-      child,
+      { ...child, name: "mixed edit" },
       { ...independent, name: "edit" },
       { ...part, download_url: "/exact" },
     ];
@@ -160,9 +183,9 @@ describe("server-resolved structural proposals", () => {
     expect(result.afterPlacements.has(newModel)).toBe(true);
     expect(result.afterPlacements.has(parent)).toBe(false);
     expect(result.afterRecreatedIds.size).toBe(0);
-    expect(result.standalone.get("a")).toEqual([
+    expect(result.standalone.get("a")?.objects).toEqual([
       group,
-      child,
+      expected[1],
       independent,
       expected[3],
     ]);
@@ -178,7 +201,7 @@ describe("server-resolved structural proposals", () => {
           ...structure,
           projection: {
             ...projection,
-            upserts: [...projection.upserts, moved],
+            upserts: [part, group, moved],
           },
         },
       ],
@@ -200,15 +223,7 @@ describe("server-resolved structural proposals", () => {
       { proposal: mixed, assets: new Map(), options },
       {
         proposal: mixed,
-        assets: new Map([
-          [
-            model.id,
-            {
-              ...model,
-              files: [{ ...model.files[1]!, format: "glb" as const }],
-            },
-          ],
-        ]),
+        assets: new Map([[model.id, model]]),
         options,
       },
     ];
@@ -262,6 +277,49 @@ describe("server-resolved structural proposals", () => {
     );
     expect(reverse.status.get("a")?.state).toBe("preview-conflict");
     expect(reverse.after.some(({ id }) => id === newModel)).toBe(false);
+  });
+
+  it("rejects an occupied proposed ID and a protected group removal", () => {
+    const occupied: CommentSceneProposal = {
+      ...structure,
+      operations: [
+        {
+          op: "group_objects",
+          object_id: independent.id,
+          object_ids: [parent, child.id],
+        },
+      ],
+    };
+    const protectedRemoval: CommentSceneProposal = {
+      ...structure,
+      operations: [{ op: "ungroup_objects", object_id: parent }],
+      projection: {
+        ...projection,
+        upserts: [],
+        removed_object_ids: [parent],
+        required_files: [],
+      },
+    };
+    for (const [draft, reason] of [
+      [occupied, "occupied"],
+      [protectedRemoval, "linked"],
+    ] as const) {
+      const result = composeCommentSceneDiffs(
+        "project",
+        canonical,
+        [draft],
+        assets,
+        {
+          ...options,
+          pinLinks: new Set([parent]),
+        },
+      );
+      expect(result.after).toBe(canonical);
+      expect(result.status.get("a")).toMatchObject({
+        state: "canonical-conflict",
+        reason: expect.stringContaining(reason),
+      });
+    }
   });
 
   it("marks an identical same-ID recreation even without a projected upsert", () => {

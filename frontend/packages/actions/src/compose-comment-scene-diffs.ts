@@ -13,13 +13,17 @@ export type CommentSceneComposition = {
   afterPlacements: ReadonlyMap<string, string>;
   beforePlacements: ReadonlyMap<string, string>;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
-  standalone: ReadonlyMap<string, readonly SceneObject[]>;
+  standalone: ReadonlyMap<string, Standalone>;
 };
 
 type Operation = CommentSceneProposal["operations"][number];
 type Identities = Map<string, symbol>;
 type Target = { object?: symbol; parent?: symbol };
 type Projected = { objects: readonly SceneObject[]; ids: Identities };
+type Standalone = {
+  objects: readonly SceneObject[];
+  recreatedIds: ReadonlySet<string>;
+};
 
 /**
  * Compose from the saved scene. Each draft must be valid on its own (Apply
@@ -44,7 +48,7 @@ export function composeCommentSceneDiffs(
     .filter(({ state, receipt }) => state === "draft" && receipt === null)
     .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
   const status = new Map<string, CommentSceneProposalStatus>();
-  const standaloneByPin = new Map<string, readonly SceneObject[]>();
+  const standaloneByPin = new Map<string, Standalone>();
   const canonicalById = new Map(canonical.map((object) => [object.id, object]));
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
   const origins = new Map<symbol, string>();
@@ -132,6 +136,8 @@ export function composeCommentSceneDiffs(
     births: symbol[],
   ) {
     const { operations, projection, pin_id, revision } = proposal;
+    if (projection === null)
+      return "This proposal no longer matches the saved scene or files.";
     try {
       operations.forEach((op, index) => advance(ids, op, births[index]!));
       for (const id of projection?.removed_object_ids ?? []) ids.delete(id);
@@ -277,7 +283,11 @@ export function composeCommentSceneDiffs(
     afterIds = combinedIds;
     accepted.push({ proposal, trace, births, impacts, projected });
     status.set(pin_id, { state: "included", revision });
-    standaloneByPin.set(pin_id, standalone);
+    if (projected)
+      standaloneByPin.set(pin_id, {
+        objects: standalone,
+        recreatedIds: recreated(standaloneIds),
+      });
   }
 
   let before = after;

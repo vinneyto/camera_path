@@ -31,6 +31,17 @@ export function foldCommentSceneDiff(
       ...projected,
       projection: projected.projection,
     });
+  if (
+    operations.some(
+      ({ op }) =>
+        op === "group_objects" ||
+        op === "ungroup_objects" ||
+        op === "decompose_glb",
+    )
+  )
+    throw new Error(
+      "The server projection for this structural proposal is missing.",
+    );
   const objects = new Map(before.map((object) => [object.id, object]));
   const canonical = new Map(objects);
   let skyboxSet = false;

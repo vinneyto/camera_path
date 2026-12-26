@@ -197,6 +197,18 @@ export function useCommentSceneReview() {
       rejected("The scene proposal changed. Start a fresh review.", true);
       return;
     }
+    if (
+      pair.structural
+        ? !diff.projection ||
+          pair.etag !== `"${diff.projection.scene_revision}"`
+        : diff.projection !== undefined
+    ) {
+      rejected(
+        "The proposal no longer matches the reviewed scene or files.",
+        true,
+      );
+      return;
+    }
     const send: Parameters<typeof actions.dispatchSceneReviewApply>[1] = async (
       pair,
     ) => {
