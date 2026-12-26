@@ -25,7 +25,7 @@ export function useSceneObjectTransform(nativeSceneRevision?: number) {
     id: string;
     saving: boolean;
     reviewed: boolean;
-    affineBasisRevision?: number;
+    basisRevision: number;
     ownsTool(): boolean;
   };
   const session = useRef<Draft | null>(null);
@@ -59,9 +59,8 @@ export function useSceneObjectTransform(nativeSceneRevision?: number) {
       id,
       saving: false,
       reviewed,
-      affineBasisRevision: transform.local_matrix
-        ? (nativeSceneRevision ?? getProjectRevision(projectId) ?? -1)
-        : undefined,
+      // A TRS drag can also need an affine write under a nonuniform parent.
+      basisRevision: nativeSceneRevision ?? getProjectRevision(projectId) ?? -1,
       ownsTool: captureSceneEditTool(),
     };
     session.current = current;
@@ -122,7 +121,9 @@ export function useSceneObjectTransform(nativeSceneRevision?: number) {
               ...(review ? { scale: transform.scale } : {}),
             },
         review,
-        affineBasisRevision: current.affineBasisRevision,
+        affineBasisRevision: transform.local_matrix
+          ? current.basisRevision
+          : undefined,
       });
     } catch (reason) {
       if (session.current === current)

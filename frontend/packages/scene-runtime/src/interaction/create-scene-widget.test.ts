@@ -87,7 +87,7 @@ it("keeps affine translation exact and rotates the authored world basis around i
   }
 });
 
-function setup(mode: WidgetOptions["mode"] = "position") {
+function setup(mode: WidgetOptions["mode"] = "position", id = "model") {
   const scene = new Scene();
   const camera = new PerspectiveCamera(50, 1, 0.01, 100);
   camera.position.set(0, 0, 5);
@@ -119,7 +119,7 @@ function setup(mode: WidgetOptions["mode"] = "position") {
     scene,
     camera,
     canvas,
-    sceneObjectID: "model",
+    sceneObjectID: id,
     initial,
     getOrbitControls: () => orbit,
     callbacks,
@@ -186,7 +186,7 @@ it.each(["Escape", "pointercancel", "blur", "dispose", "mode"])(
   },
 );
 
-it("converts world displacement exactly through a scaled/rotated parent and rotates local quaternion without changing position or scale", () => {
+it("converts displacement through a scaled/rotated parent without promoting TRS", () => {
   const parentRotation = new Quaternion().setFromAxisAngle(
     new Vector3(0, 0, 1),
     Math.PI / 2,
@@ -217,18 +217,115 @@ it("converts world displacement exactly through a scaled/rotated parent and rota
     actualWorld.distanceTo(original.clone().add(new Vector3(3, 0, 0))),
   ).toBeLessThan(1e-8);
   expect(translated.quaternion).toEqual([0, 0, 0, 1]);
-  syncWidgetPose(proxy, pose);
-  const localDelta = new Quaternion().setFromAxisAngle(
-    new Vector3(1, 0, 0),
-    Math.PI / 4,
-  );
-  proxy.quaternion.multiply(localDelta);
-  const rotated = readWidgetTransform(proxy, pose, "rotation");
-  expect(
-    new Quaternion(...rotated.quaternion).angleTo(localDelta),
-  ).toBeLessThan(1e-7);
-  expect(rotated.position).toEqual(pose.transform.position);
-  expect(rotated.scale).toEqual(pose.transform.scale);
+  expect(translated.local_matrix).toBeUndefined();
+});
+
+it.each(["trs", "affine", "uniform"] as const)(
+  "rotates the full world basis using real TransformControls: %s",
+  (kind) => {
+    const { initial, widget, callbacks, scene, camera } = setup(
+      "rotation",
+      "nested-group",
+    );
+    try {
+      const parentRotation = new Quaternion().setFromAxisAngle(
+        new Vector3(0, 0, 1),
+        0.4,
+      );
+      const parentMatrix = new Matrix4().compose(
+        new Vector3(0.1, 0.2, 0.3),
+        parentRotation,
+        kind === "uniform" ? new Vector3(2, 2, 2) : new Vector3(2, 1, 1),
+      );
+      const authored =
+        kind === "affine"
+          ? [1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]
+          : undefined;
+      const transform: WidgetOptions["transform"] = {
+        ...initial.transform,
+        position: [1, 2, 3],
+        local_matrix: authored,
+      };
+      function local(value: WidgetOptions["transform"]) {
+        return value.local_matrix
+          ? new Matrix4().fromArray(value.local_matrix)
+          : new Matrix4().compose(
+              new Vector3(...value.position),
+              new Quaternion(...value.quaternion),
+              new Vector3(...value.scale),
+            );
+      }
+      const world = parentMatrix.clone().multiply(local(transform));
+      const pivot = new Vector3().setFromMatrixPosition(world);
+      camera.position.copy(pivot).add(new Vector3(0, 0, 5));
+      camera.lookAt(pivot);
+      camera.updateMatrixWorld(true);
+      widget.update({ ...initial, transform, parentMatrix, parentRotation });
+      scene.updateMatrixWorld(true);
+      widget.controls.axis = "Z";
+      widget.controls.setRotationSnap(Math.PI / 2);
+      widget.controls.pointerDown({ x: 0.25, y: 0, button: 0 } as PointerEvent);
+      widget.controls.pointerMove({
+        x: 0.25,
+        y: 0,
+        button: -1,
+      } as PointerEvent);
+      widget.controls.pointerUp({ x: 0.25, y: 0, button: 0 } as PointerEvent);
+      expect(callbacks.onCancel).toHaveBeenCalledOnce();
+      expect(callbacks.onCommit).not.toHaveBeenCalled();
+      widget.controls.axis = "Z";
+      widget.controls.pointerDown({ x: 0.25, y: 0, button: 0 } as PointerEvent);
+      widget.controls.pointerMove({
+        x: 0,
+        y: 0.25,
+        button: -1,
+      } as PointerEvent);
+      widget.controls.pointerUp({ x: 0, y: 0.25, button: 0 } as PointerEvent);
+      expect(callbacks.onCommit).toHaveBeenCalledOnce();
+      const saved = callbacks.onCommit.mock.calls[0][0];
+      expect(saved).toEqual(callbacks.onChange.mock.calls.at(-1)![0]);
+      expect(saved.position).toEqual(transform.position);
+      const next = parentMatrix.clone().multiply(local(saved));
+      const worldTurn = new Matrix4().makeRotationZ(Math.PI / 2);
+      const expected = worldTurn.multiply(world).setPosition(pivot);
+      expect(new Vector3().setFromMatrixColumn(next, 0).length()).toBeCloseTo(
+        new Vector3().setFromMatrixColumn(world, 0).length(),
+        12,
+      );
+      for (const [index, value] of next.elements.entries())
+        expect(value).toBeCloseTo(expected.elements[index], 12);
+      expect(Boolean(saved.local_matrix)).toBe(kind !== "uniform");
+      if (authored)
+        expect(authored).toEqual([
+          1, 0.3, 0, 0, 0.25, 2, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1,
+        ]);
+    } finally {
+      widget.dispose();
+    }
+  },
+);
+
+it("keeps TRS when rotating about an axis that commutes with the parent scale", () => {
+  const { initial, widget } = setup("rotation");
+  try {
+    const pose = {
+      ...initial,
+      parentMatrix: new Matrix4().makeScale(2, 1, 1),
+    };
+    syncWidgetPose(widget.proxy, pose);
+    const delta = new Quaternion().setFromAxisAngle(
+      new Vector3(1, 0, 0),
+      Math.PI / 4,
+    );
+    widget.proxy.quaternion.multiply(delta);
+    const rotated = readWidgetTransform(widget.proxy, pose, "rotation");
+    expect(rotated.local_matrix).toBeUndefined();
+    expect(new Quaternion(...rotated.quaternion).angleTo(delta)).toBeLessThan(
+      1e-7,
+    );
+  } finally {
+    widget.dispose();
+  }
 });
 
 it.each(["position", "rotation"] as const)(

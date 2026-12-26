@@ -203,7 +203,7 @@ try {
     assert.equal(request.headers()["if-match"], `"${revision}"`);
     revision++;
     if (path.endsWith("/group")) {
-      assert.deepEqual(body, { object_ids: ["part-a", "near"] });
+      assert.deepEqual(body, { object_ids: ["outer", "near"] });
       const group = {
         ...scene[0],
         id: "created",
@@ -228,12 +228,7 @@ try {
       .filter((row) => row.id !== "created")
       .map((row, i) => ({
         ...row,
-        parent_id:
-          row.id === "part-a"
-            ? "outer"
-            : row.id === "near"
-              ? null
-              : row.parent_id,
+        parent_id: row.parent_id === "created" ? null : row.parent_id,
         sort_order: i,
       }));
     return route.fulfill({ status: 204, headers: { ETag: `"${revision}"` } });
@@ -423,17 +418,35 @@ try {
   assert.ok(sessionReads.filter((status) => status === 200).length >= 2);
   await tree.locator("summary").click();
   await button("Add light").waitFor({ state: "visible" });
+  await button("Sheared GLB A").click();
+  await rootSelection(["outer"]);
+  await button("GLB B").click({ modifiers: ["Control"] });
+  await rootSelection([]); // Both rows resolve to the already-selected owner.
+  assert.equal(await button("Group").count(), 0);
+  await button("Sheared GLB A").click({ modifiers: ["Meta"] });
+  await rootSelection(["outer"]);
+  await button("Enter group").click();
+  await focusPath(["outer"]);
   await button("Sheared GLB A").click({ modifiers: ["Control"] });
-  await rootSelection(["part-a"]);
+  assert.deepEqual((await state()).interaction.selectedTarget, {
+    kind: "object",
+    id: "part-a",
+  });
+  await button("Exit group").click();
+  await rootSelection(["outer"]);
   await button("Outside near").click({ modifiers: ["Control"] });
-  await rootSelection(["part-a", "near"]);
+  await rootSelection(["outer", "near"]);
   assert.equal(writes.length, 0);
   await button("Group").click();
   await rootSelection(["created"]);
   await button("Ungroup").click();
   await rootSelection([]);
   assert.equal(writes.length, 2);
-  assert.equal(writes[1].match, '"8"');
+  assert.deepEqual(
+    writes.map(({ match }) => match),
+    ['"7"', '"8"'],
+  );
+  assert.equal(scene.find(({ id }) => id === "part-a").parent_id, "outer");
   guest = true;
   await page.goto(`${url}&guest`, {
     waitUntil: "domcontentloaded",

@@ -6,6 +6,7 @@ export function hasTransformChange(
   before: SceneObjectTransform,
   after: SceneObjectTransform,
 ) {
+  if (!before.local_matrix && after.local_matrix) return true;
   if (before.local_matrix && after.local_matrix)
     return before.local_matrix.some(
       (value, i) =>

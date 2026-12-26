@@ -6,6 +6,7 @@ import {
 import {
   forgetProjectRevision,
   rememberAnnouncedProjectRevision,
+  rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { useSceneModels } from "@camera-path/api/resources";
 import {
@@ -154,6 +155,29 @@ it("previews locally, saves once on release and waits for refreshed server data 
   expect(test.result.current.interaction.pending).toBe(false);
 });
 
+it("saves the promoted TRS group's exact basis without writing any TRS fields", async () => {
+  const test = await setup();
+  const group = { ...original, group: true, local_matrix: null };
+  const matrix = [0, 2, 0, 0, -0.5, 0.125, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  act(() => test.result.current.interaction.begin(group.id, group));
+  act(() =>
+    test.result.current.interaction.commit(group.id, {
+      ...group,
+      local_matrix: matrix,
+    }),
+  );
+  await waitFor(() =>
+    expect(test.requests).toEqual([
+      { body: { local_matrix: matrix }, revision: '"3"' },
+    ]),
+  );
+  await act(async () => test.complete(true));
+  await waitFor(() =>
+    expect(test.result.current.interaction.pending).toBe(false),
+  );
+  expect(test.result.current.models.data?.data[0].local_matrix).toEqual(matrix);
+});
+
 it("sends affine-only PATCH data and pins If-Match to the displayed basis", async () => {
   const test = await setup();
   const before = {
@@ -184,6 +208,25 @@ it("sends affine-only PATCH data and pins If-Match to the displayed basis", asyn
     ),
   );
   expect(test.requests).toHaveLength(1);
+  expect(test.result.current.interaction.preview).toBeNull();
+});
+
+it("keeps a promoted TRS drag bound to the displayed basis when another project read advances", async () => {
+  const test = await setup();
+  const group = { ...original, group: true, local_matrix: null };
+  const rotated = {
+    ...group,
+    local_matrix: [0, 2, 0, 0, -0.5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  };
+  act(() => test.result.current.interaction.begin(group.id, group));
+  rememberProjectRevision(group.project_id, 4);
+  act(() => test.result.current.interaction.commit(group.id, rotated));
+  await waitFor(() =>
+    expect(test.result.current.interaction.error?.message).toContain(
+      "revision changed",
+    ),
+  );
+  expect(test.requests).toEqual([]);
   expect(test.result.current.interaction.preview).toBeNull();
 });
 

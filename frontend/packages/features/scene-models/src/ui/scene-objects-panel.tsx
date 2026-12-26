@@ -28,26 +28,24 @@ export function SceneObjectsPanel() {
     enterSceneGroup,
     exitSceneGroup,
   } = useEditorActions();
-  const groupMutation = useSceneGroupMutation();
   const review = useSceneReviewActive();
   const { activeTool } = useEditorTool();
   const { cameraMode } = useCameraState();
   const { playing } = usePlaybackState();
   const models = useSceneModels();
+  const groupMutation = useSceneGroupMutation(models.data);
   const objects = models.data?.data ?? [];
   const scope = createSceneGroupScope(objects, groupPath);
   const active = objects.find((object) => object.id === scope.activeGroupId);
   const selectedIds = new Set([selectedObjectId, ...additionalObjectIds]);
   const selectedRows = objects.filter(
     (object) =>
-      selectedIds.has(object.id) && scope.selectionId(object.id) !== null,
+      selectedIds.has(object.id) && scope.selectionId(object.id) === object.id,
   );
-  const selected =
-    selectedRows.length === 1 &&
-    scope.selectionId(selectedRows[0].id) === selectedRows[0].id
-      ? selectedRows[0]
-      : undefined;
+  const selected = selectedRows.length === 1 ? selectedRows[0] : undefined;
   const canFocus = !review && !activeTool && !playing && cameraMode === "orbit";
+  const canWriteHierarchy =
+    canFocus && groupMutation.hasListRevision && !groupMutation.isPending;
   const canGroup =
     selectedRows.length >= 2 &&
     selectedRows.every(
@@ -113,11 +111,12 @@ export function SceneObjectsPanel() {
             enterSceneGroup(object.id, objects)
           }
           onSelect={(object, additive) => {
+            const id = scope.selectionId(object.id);
+            if (id === null) return;
             if (additive && canEdit && canFocus) {
-              toggleSceneObjectSelection(object.id);
+              toggleSceneObjectSelection(id);
               return;
             }
-            const id = scope.selectionId(object.id);
             const row = objects.find((item) => item.id === id);
             if (!row) return;
             selectObject({
@@ -142,7 +141,7 @@ export function SceneObjectsPanel() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!canFocus || groupMutation.isPending}
+                disabled={!canWriteHierarchy}
                 onClick={() =>
                   groupMutation.mutate({ type: "ungroup", id: selected.id })
                 }
@@ -154,7 +153,7 @@ export function SceneObjectsPanel() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!canFocus || groupMutation.isPending}
+                disabled={!canWriteHierarchy}
                 onClick={() =>
                   groupMutation.mutate({
                     type: "group",
