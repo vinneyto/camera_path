@@ -7,13 +7,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useUserSettings } from "@camera-path/store";
 import {
-  getUserSettings,
-  updateUserSettings,
+  getEditorSettings,
+  updateEditorSettings,
 } from "@camera-path/api/client/generated/client";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { EDITOR_SETTINGS_SESSION_HEADER } from "@camera-path/api/identity/editor-settings-session";
 import { DesktopCommentReframeSettings } from "@camera-path/feature-camera-view/ui/desktop-comment-reframe-settings";
 import { AccentColorSettings } from "@camera-path/feature-appearance/ui/accent-color-settings";
 import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
@@ -22,9 +25,10 @@ import { slots } from "@camera-path/feature-chat-agent";
 import { Slot, SlotProvider } from "@camera-path/slots";
 import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "./project-providers";
-import { UserSettingsProvider } from "./user-settings-provider";
+import { UserSettingsProvider as MountedSettingsProvider } from "./user-settings-provider";
 
 let canEdit = false;
+let client: QueryClient;
 vi.mock("@camera-path/api/identity/auth-provider", () => ({
   useAuth: () => ({ canEdit }),
 }));
@@ -32,25 +36,35 @@ vi.mock("@camera-path/api/client/generated/client", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@camera-path/api/client/generated/client")
   >()),
-  getUserSettings: vi.fn(),
-  updateUserSettings: vi.fn(),
+  getEditorSettings: vi.fn(),
+  updateEditorSettings: vi.fn(),
 }));
-const server = {
-  webgpu_tile_renderer: true,
-  show_grid: true,
-  gaussian_dpr: "1x" as const,
+const editorSession = {
+  user_id: "editor-a",
+  username: "a@example.test",
+  session_id: "session-a",
 };
+
+function UserSettingsProvider({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={client}>
+      <MountedSettingsProvider>{children}</MountedSettingsProvider>
+    </QueryClientProvider>
+  );
+}
+
 beforeEach(() => {
   canEdit = false;
+  client = new QueryClient();
   localStorage.clear();
   vi.clearAllMocks();
-  vi.mocked(getUserSettings).mockResolvedValue({
-    data: server,
+  vi.mocked(getEditorSettings).mockResolvedValue({
+    data: {},
     status: 200,
     headers: new Headers(),
   });
-  vi.mocked(updateUserSettings).mockResolvedValue({
-    data: server,
+  vi.mocked(updateEditorSettings).mockResolvedValue({
+    data: {},
     status: 200,
     headers: new Headers(),
   });
@@ -84,28 +98,32 @@ it("connects feature controls to a read-only selector and actions, across projec
   await waitFor(() => expect((grid as HTMLInputElement).disabled).toBe(false));
   fireEvent.click(grid);
   expect(screen.getByText("grid-off:1x:data-only")).toBeTruthy();
-  expect(updateUserSettings).not.toHaveBeenCalled();
-  const loads = vi.mocked(getUserSettings).mock.calls.length;
+  expect(updateEditorSettings).not.toHaveBeenCalled();
   view.rerender(tree("two"));
   expect(screen.getByText("grid-off:1x:data-only")).toBeTruthy();
-  expect(getUserSettings).toHaveBeenCalledTimes(loads);
+  expect(getEditorSettings).not.toHaveBeenCalled();
   canEdit = true;
+  act(() => client.setQueryData(editorSessionQueryKey, editorSession));
   view.rerender(tree("two"));
   fireEvent.change(screen.getByRole("combobox", { name: "Gaussian DPR" }), {
     target: { value: "system" },
   });
   await waitFor(() =>
-    expect(updateUserSettings).toHaveBeenCalledExactlyOnceWith({
-      gaussian_dpr: "system",
-    }),
+    expect(updateEditorSettings).toHaveBeenCalledExactlyOnceWith(
+      { gaussian_dpr: "system" },
+      {
+        headers: { [EDITOR_SETTINGS_SESSION_HEADER]: editorSession.session_id },
+      },
+    ),
   );
   await act(async () => {});
   expect(screen.getByText("grid-off:system:data-only")).toBeTruthy();
   canEdit = false;
+  act(() => client.setQueryData(editorSessionQueryKey, null));
   view.rerender(tree("two"));
   fireEvent.click(grid);
   expect(screen.getByText("grid-on:system:data-only")).toBeTruthy();
-  expect(updateUserSettings).toHaveBeenCalledTimes(1);
+  expect(updateEditorSettings).toHaveBeenCalledTimes(1);
 });
 
 it("keeps desktop chat visibility across project switches and reloads without a backend write", async () => {
@@ -140,7 +158,7 @@ it("keeps desktop chat visibility across project switches and reloads without a 
   render(tree("two"));
   expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
   await act(async () => {});
-  expect(updateUserSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
 });
 
 it("toggles desktop chat with blocked storage and keeps the editor permission gate", async () => {
@@ -208,7 +226,7 @@ it("applies the app accent immediately, remembers it across project changes and 
   expect(rootColor()).toBe("#c57642");
   expect(contrast()).toBe("#000000");
   await act(async () => {});
-  expect(updateUserSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
 });
 
 it("restores the desktop comment reframe setting across reloads and project switches", async () => {
@@ -239,5 +257,5 @@ it("restores the desktop comment reframe setting across reloads and project swit
   render(tree("one"));
   expect(checkbox().checked).toBe(false);
   await act(async () => {});
-  expect(updateUserSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
 });

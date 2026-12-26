@@ -3,23 +3,23 @@ import {
   createUserSettingsActions,
   UserSettingsActionsProvider,
 } from "@camera-path/actions";
-import { useAuth } from "@camera-path/api/identity/auth-provider";
+import { useEditorSessionCache } from "@camera-path/api/identity/use-editor-session-cache";
 import {
   createUserSettingsStore,
   UserSettingsStoreProvider,
 } from "@camera-path/store";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { getAppAccentContrastColor } from "./get-app-accent-contrast-color";
 
 /** Host owns one settings store/action set for the whole application. */
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createUserSettingsStore);
   const [actions] = useState(() => createUserSettingsActions(store));
-  const { canEdit } = useAuth();
+  const session = useEditorSessionCache();
   useLayoutEffect(() => {
     actions.restoreAlwaysReframeDesktopComments();
     actions.restoreDesktopChatVisibility();
-    actions.restoreAccentColor();
+    actions.restore();
     const updateAccent = () => {
       const accent = store.getState().userSettings.accentColor;
       const style = document.documentElement.style;
@@ -41,12 +41,15 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     };
   }, [actions, store]);
   useLayoutEffect(() => {
-    actions.setCanEdit(canEdit);
-  }, [actions, canEdit]);
-  useEffect(() => {
-    void actions.load();
-    return actions.cancel;
-  }, [actions]);
+    // Observe authority changes even when React batches consecutive session updates.
+    const sync = () => actions.setSession(session.read()?.session_id ?? null);
+    const unsubscribe = session.subscribe(sync);
+    sync();
+    return () => {
+      unsubscribe();
+      actions.cancel();
+    };
+  }, [actions, session]);
   return (
     <UserSettingsStoreProvider store={store}>
       <UserSettingsActionsProvider actions={actions}>
