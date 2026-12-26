@@ -7,6 +7,7 @@ export type EditorSettingsAuth =
   | { kind: "failed"; attempt?: symbol }
   | { kind: "guest"; attempt?: symbol }
   | { kind: "editor"; sessionId: string; attempt?: symbol }
+  | { kind: "transition" }
   | { kind: "unconfirmed" };
 
 /** A synchronous view of accepted session results for personal settings. */
@@ -114,13 +115,19 @@ export function createEditorSettingsAuth(client: QueryClient) {
       // (including Strict Mode's first mount) never transfers them to its successor.
       if (bootstrap && check && check !== signal) bootstrap = Symbol();
       check = signal;
+      const query = client
+        .getQueryCache()
+        .find({ queryKey: editorSessionQueryKey });
       signal.addEventListener(
         "abort",
         () => {
           if (check !== signal) return;
           check = undefined;
           if (bootstrap) {
-            bootstrap = Symbol();
+            // An unobserved GET (e.g. Strict Mode's rehearsal mount) can be
+            // replaced with a fresh startup attempt. If still mounted after
+            // cancellation, there is no startup owner to wait for anymore.
+            bootstrap = query?.getObserversCount() === 0 ? Symbol() : undefined;
             sync();
           }
         },
@@ -131,7 +138,7 @@ export function createEditorSettingsAuth(client: QueryClient) {
     beginTransition() {
       retireCheck();
       transitions++;
-      if (current.kind !== "unconfirmed") publish({ kind: "unconfirmed" });
+      if (current.kind !== "transition") publish({ kind: "transition" });
       return () => {
         transitions--;
         sync();

@@ -24,6 +24,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { UserSettingsProvider } from "./user-settings-provider";
 
@@ -71,19 +72,43 @@ afterEach(() => {
 });
 
 function AuthControls() {
-  const { login, logout, username, loading, error } = useAuth();
+  const {
+    login,
+    logout,
+    verify,
+    challenge,
+    username,
+    loading,
+    pending,
+    error,
+  } = useAuth();
   return (
     <>
       <output>{loading ? "Checking session" : (username ?? "Guest")}</output>
       {error && <output>{error.message}</output>}
-      <button onClick={() => void login(b.username, "fixture")}>Sign in</button>
-      <button onClick={() => void logout()}>Sign out</button>
+      <button
+        disabled={pending}
+        onClick={() => void login(b.username, "fixture").catch(() => {})}
+      >
+        Sign in
+      </button>
+      <button disabled={pending} onClick={() => void logout()}>
+        Sign out
+      </button>
+      {challenge && (
+        <button
+          disabled={pending}
+          onClick={() => void verify("000000").catch(() => {})}
+        >
+          Verify code
+        </button>
+      )}
     </>
   );
 }
 
-function mount() {
-  render(
+function mount(strict = false) {
+  const tree = (
     <QueryClientProvider client={client}>
       <AuthProvider>
         <UserSettingsProvider>
@@ -93,8 +118,9 @@ function mount() {
           <RendererSettings />
         </UserSettingsProvider>
       </AuthProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  render(strict ? <StrictMode>{tree}</StrictMode> : tree);
   return {
     color: screen.getByLabelText<HTMLInputElement>("Accent color"),
     grid: screen.getByRole<HTMLInputElement>("checkbox", { name: "Show grid" }),
@@ -258,6 +284,161 @@ it("keeps only the latest pending renderer pick, including returning to the acti
   expect(updateEditorSettings).not.toHaveBeenCalled();
   fireEvent.click(renderer);
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it("switches locally on a fresh pick after failed session discovery and a rejected password", async () => {
+  vi.mocked(getEditorSession).mockRejectedValueOnce(
+    new ApiError("Session unavailable", 503),
+  );
+  const fetch = vi.fn(async () =>
+    Response.json({ detail: "Wrong password" }, { status: 401 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { renderer } = mount();
+  await screen.findByText("Session unavailable");
+  fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByText("Wrong password");
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/\/auth\/login$/),
+    expect.objectContaining({ method: "POST" }),
+  );
+  expect(renderer.disabled).toBe(false);
+  expect(renderer.checked).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+  expect(localStorage.getItem(CACHE)).toBeNull();
+
+  fireEvent.click(renderer);
+  expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":true}');
+  expect(reload).toHaveBeenCalledOnce();
+  expect(getEditorSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+});
+
+it.each(["login", "verify", "logout"])(
+  "blocks the checkbox accessibly only during %s and never flushes a retired choice",
+  async (operation) => {
+    const startup = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+    const response = Promise.withResolvers<Response>();
+    vi.mocked(getEditorSession).mockReturnValueOnce(startup.promise);
+    const fetch = vi.fn((url: string) => {
+      if (url.endsWith(`/auth/${operation}`)) return response.promise;
+      if (operation === "verify" && url.endsWith("/auth/login"))
+        return Promise.resolve(
+          Response.json({ challenge_id: "fixture", expires_in: 300 }),
+        );
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {});
+    const { renderer } = mount();
+    fireEvent.click(renderer);
+    expect(renderer.checked).toBe(true);
+    if (operation === "verify") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      await screen.findByRole("button", { name: "Verify code" });
+      expect(renderer.disabled).toBe(false); // An idle OTP challenge owns no renderer work.
+    }
+    const button = screen.getByRole("button", {
+      name: { login: "Sign in", verify: "Verify code", logout: "Sign out" }[
+        operation
+      ],
+    });
+    fireEvent.click(button);
+    expect(renderer.disabled).toBe(true);
+    expect(renderer.getAttribute("aria-describedby")).toBe(
+      screen.getByText(
+        "Wait for the authentication request to finish before switching renderers.",
+      ).id,
+    );
+    expect(renderer.checked).toBe(false);
+    fireEvent.click(renderer);
+    await act(async () => startup.resolve(ok(a)));
+    await act(async () =>
+      response.resolve(
+        Response.json({ detail: "Request rejected" }, { status: 503 }),
+      ),
+    );
+    await screen.findByText("Request rejected");
+    expect(renderer.disabled).toBe(false);
+    expect(renderer.hasAttribute("aria-describedby")).toBe(false);
+    expect(renderer.checked).toBe(false);
+    expect(localStorage.getItem(CACHE)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+
+    fireEvent.click(renderer);
+    expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":true}');
+    expect(reload).toHaveBeenCalledOnce();
+    expect(getEditorSettings).not.toHaveBeenCalled();
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["cancel", "invalidate"])(
+  "accepts a fresh local renderer pick after bootstrap %s without reviving an earlier one",
+  async (retirement) => {
+    const startup = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+    vi.mocked(getEditorSession).mockReturnValueOnce(startup.promise);
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {});
+    const { renderer } = mount();
+    fireEvent.click(renderer);
+    expect(renderer.checked).toBe(true);
+    await act(async () => {
+      if (retirement === "cancel")
+        await client.cancelQueries({ queryKey: editorSessionQueryKey });
+      else
+        await client.invalidateQueries({
+          queryKey: editorSessionQueryKey,
+          refetchType: "none",
+        });
+    });
+    expect(renderer.checked).toBe(false);
+    expect(renderer.disabled).toBe(false);
+    expect(localStorage.getItem(CACHE)).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(renderer);
+    expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":true}');
+    expect(reload).toHaveBeenCalledOnce();
+    await act(async () =>
+      startup.reject(new ApiError("Retired response", 503)),
+    );
+    expect(reload).toHaveBeenCalledOnce();
+    expect(getEditorSettings).not.toHaveBeenCalled();
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the mounted startup check eligible for fresh picks after Strict Mode's rehearsal abort", async () => {
+  const rehearsal = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  const startup = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  const session = vi
+    .mocked(getEditorSession)
+    .mockReturnValueOnce(rehearsal.promise)
+    .mockReturnValueOnce(startup.promise);
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { renderer } = mount(true);
+  expect(session).toHaveBeenCalledTimes(2);
+  expect(session.mock.calls[0]?.[0]?.signal?.aborted).toBe(true);
+  fireEvent.click(renderer);
+  expect(renderer.checked).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
+  await act(async () =>
+    rehearsal.reject(new ApiError("Retired response", 503)),
+  );
+  expect(reload).not.toHaveBeenCalled();
+  await act(async () => startup.reject(new ApiError("Signed out", 401)));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":true}');
+  expect(getEditorSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
 });
 
 it("reports unreadable storage after failure and reconciles a later confirmed profile without adopting the pick", async () => {

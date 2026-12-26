@@ -152,7 +152,12 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       Object.assign(owner.bootstrapEdits, valid);
       if (webgpu_tile_renderer !== undefined)
         patch({ pendingBootstrapRenderer: webgpu_tile_renderer });
-    } else if (owner.auth.kind === "guest" || owner.auth.kind === "failed") {
+    } else if (
+      owner.auth.kind === "guest" ||
+      owner.auth.kind === "failed" ||
+      owner.auth.kind === "unconfirmed"
+    ) {
+      // This is a new local edit, not a choice retired by an auth event.
       owner.renderer = webgpu_tile_renderer;
       reloadRenderer(owner);
     } else if (owner.auth.kind === "editor") {
@@ -280,11 +285,13 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
         error: null,
         loading: false,
         saving: false,
+        authTransition: auth.kind === "transition",
         pendingBootstrapRenderer: undefined,
       });
       if (
         owner !== scope ||
         auth.kind === "bootstrap" ||
+        auth.kind === "transition" ||
         auth.kind === "unconfirmed"
       )
         return;
@@ -306,7 +313,8 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       return reading;
     },
     cancel() {
-      scope = newScope({ kind: "unconfirmed" });
+      // A detached action owner must not accept a fresh local restart.
+      scope = newScope({ kind: "transition" });
     },
   };
 }
