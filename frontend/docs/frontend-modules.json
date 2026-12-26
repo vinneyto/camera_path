@@ -9045,7 +9045,7 @@
             {
               "name": "AgentProviderSettings",
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 11,
+              "line": 14,
               "column": 1
             }
           ]
@@ -9064,13 +9064,19 @@
           "usages": [
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 103,
+              "line": 80,
+              "column": 7,
+              "expression": "clearFeedback"
+            },
+            {
+              "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
+              "line": 125,
               "column": 15,
               "expression": "clearFeedback"
             },
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 135,
+              "line": 161,
               "column": 13,
               "expression": "clearFeedback"
             }
@@ -9088,19 +9094,13 @@
           "usages": [
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 153,
-              "column": 13,
+              "line": 86,
+              "column": 5,
               "expression": "run"
             },
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 171,
-              "column": 13,
-              "expression": "run"
-            },
-            {
-              "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 191,
+              "line": 208,
               "column": 15,
               "expression": "run"
             }
@@ -9118,7 +9118,7 @@
           "usages": [
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 57,
+              "line": 62,
               "column": 13,
               "expression": "retry"
             }
@@ -9136,7 +9136,7 @@
           "usages": [
             {
               "file": "packages/features/agent-provider/src/ui/agent-provider-settings.tsx",
-              "line": 12,
+              "line": 15,
               "column": 48,
               "expression": "useAgentProviderSettings"
             }

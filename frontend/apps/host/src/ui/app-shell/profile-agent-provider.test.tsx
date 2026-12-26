@@ -11,7 +11,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProfileMenu } from "./profile-menu";
 
 const path = "/api/v1/admin/agent-provider";
@@ -145,8 +145,10 @@ it("loads the saved model, replaces the key explicitly, preserves it on model-on
   fireEvent.change(model, { target: { value: "gpt-6-luna" } });
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   await screen.findByText("Settings saved.");
+  fireEvent.input(key, { target: { value: "   " } });
   fireEvent.click(screen.getByRole("button", { name: "Remove saved key" }));
   await screen.findByText("No API key saved");
+  expect(key.value).toBe("");
   expect(
     agentRequests().map(({ path, method, body, session }) => ({
       path,
@@ -188,12 +190,48 @@ it("loads the saved model, replaces the key explicitly, preserves it on model-on
   expect(sessionStorage.length).toBe(0);
 });
 
+describe.each(["Save settings", "Test connection"])("%s", (action) => {
+  it.each([
+    ["whitespace only", "   "],
+    ["embedded whitespace", "synthetic\tkey"],
+    ["non-ASCII", "synthetic-é"],
+    ["ASCII control characters", "synthetic-\x7f"],
+    ["over 4096 characters", "x".repeat(4097)],
+  ])(
+    "rejects an API key with %s without sending a request",
+    async (_, value) => {
+      fetchMock
+        .mockResolvedValueOnce(Response.json(editor))
+        .mockResolvedValueOnce(Response.json(savedConfig()));
+      mountSettings();
+      await selectAgentProvider();
+      fireEvent.change(await screen.findByLabelText("Model"), {
+        target: { value: "gpt-6-luna" },
+      });
+      const key = screen.getByLabelText<HTMLInputElement>("OpenAI API key");
+      fireEvent.input(key, { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: action }));
+
+      expect(agentRequests().map(({ method }) => method)).toEqual(["GET"]);
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Enter an API key of 1–4096 printable ASCII characters with no whitespace.",
+      );
+      expect(key.getAttribute("aria-invalid")).toBe("true");
+      expect(key.value).toBe(value);
+      fireEvent.input(key, { target: { value: "" } });
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
+});
+
 it("tests a candidate or saved credential without saving and invalidates connection status when the draft changes", async () => {
   fetchMock
     .mockResolvedValueOnce(Response.json(editor))
     .mockResolvedValueOnce(Response.json(savedConfig()))
     .mockResolvedValueOnce(Response.json({ status: "connected" }))
-    .mockResolvedValueOnce(Response.json({ status: "connection_failed" }));
+    .mockResolvedValueOnce(
+      Response.json({ status: "connection_failed", detail: secret }),
+    );
   const client = mountSettings();
   await selectAgentProvider();
   const model = await screen.findByLabelText<HTMLSelectElement>("Model");
@@ -208,7 +246,10 @@ it("tests a candidate or saved credential without saving and invalidates connect
     screen.queryByText("Connection successful. Nothing was saved."),
   ).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
-  await screen.findByText("Could not connect to OpenAI.");
+  await screen.findByText(
+    "Could not connect to OpenAI. Check the API key and its access to the selected model, then try again.",
+  );
+  expect(document.body.textContent).not.toContain(secret);
   expect(agentRequests().map(({ method, body }) => [method, body])).toEqual([
     ["GET", undefined],
     ["POST", { model: "gpt-6-luna", api_key: secret }],
@@ -284,7 +325,9 @@ it("keeps the admin section out of the mobile detail until selected and retires 
     .mockResolvedValueOnce(Response.json(editor))
     .mockResolvedValueOnce(Response.json(savedConfig("gpt-6.2-sol", false)))
     .mockResolvedValueOnce(Response.json({ status: "missing_key" }))
-    .mockResolvedValueOnce(Response.json({ status: "runtime_unavailable" }));
+    .mockResolvedValueOnce(
+      Response.json({ status: "runtime_unavailable", detail: secret }),
+    );
   mountSettings();
   const row = await screen.findByRole("button", { name: "Agent provider" });
   expect(agentRequests()).toEqual([]);
@@ -296,7 +339,10 @@ it("keeps the admin section out of the mobile detail until selected and retires 
   await screen.findByText("Enter an API key or save one before testing.");
   fireEvent.input(candidate, { target: { value: secret } });
   fireEvent.click(test);
-  await screen.findByText("The agent runtime is unavailable.");
+  await screen.findByText(
+    "The agent runtime is unavailable. Ask your deployment operator to check the Hermes runtime, then try again.",
+  );
+  expect(document.body.textContent).not.toContain(secret);
   fireEvent.click(
     screen.getByRole("button", { name: "Back to settings sections" }),
   );

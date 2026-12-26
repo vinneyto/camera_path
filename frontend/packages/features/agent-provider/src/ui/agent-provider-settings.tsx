@@ -8,12 +8,16 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 
 type Model = Settings["model"];
 
+// Match the backend APIKey validator; only an empty field means no candidate.
+const MAX_API_KEY_LENGTH = 4096;
+
 export function AgentProviderSettings() {
   const { state, run, clearFeedback, retry } = useAgentProviderSettings();
   const id = useId();
   const password = useRef<HTMLInputElement>(null);
   const [draftModel, setDraftModel] = useState<Model>();
   const [hasCandidate, setHasCandidate] = useState(false);
+  const [keyInvalid, setKeyInvalid] = useState(false);
 
   useLayoutEffect(() => {
     if (state.kind !== "ready") return;
@@ -26,6 +30,7 @@ export function AgentProviderSettings() {
   function clearKey() {
     if (password.current) password.current.value = "";
     setHasCandidate(false);
+    setKeyInvalid(false);
   }
 
   if (state.kind === "loading") {
@@ -67,6 +72,23 @@ export function AgentProviderSettings() {
   const { has_api_key: hasSavedKey } = settings;
   const model = draftModel ?? settings.model;
   const busy = pending !== undefined;
+
+  function submit(kind: "save" | "test") {
+    const candidate = password.current?.value;
+    if (candidate === undefined) return;
+    if (candidate.length > MAX_API_KEY_LENGTH || /[^!-~]/.test(candidate)) {
+      clearFeedback();
+      setKeyInvalid(true);
+      return;
+    }
+    if (kind === "save") clearKey();
+    else setKeyInvalid(false);
+    run({
+      kind,
+      body: { model, ...(candidate === "" ? {} : { api_key: candidate }) },
+    });
+  }
+
   return (
     <div className="space-y-4" aria-busy={busy}>
       <p className="text-sm text-muted-foreground">
@@ -128,10 +150,14 @@ export function AgentProviderSettings() {
               ? "Enter a new key to replace the saved key"
               : "Enter an OpenAI API key"
           }
-          aria-describedby={`${id}-key-help`}
+          aria-invalid={keyInvalid || undefined}
+          aria-describedby={
+            keyInvalid ? `${id}-key-help ${id}-key-error` : `${id}-key-help`
+          }
           className="h-9 text-sm"
           onInput={({ currentTarget }) => {
-            setHasCandidate(Boolean(currentTarget.value.trim()));
+            setHasCandidate(currentTarget.value !== "");
+            setKeyInvalid(false);
             clearFeedback();
           }}
         />
@@ -141,23 +167,23 @@ export function AgentProviderSettings() {
             : "Saved keys are never displayed."}{" "}
           Testing does not save changes.
         </p>
+        {keyInvalid && (
+          <p
+            id={`${id}-key-error`}
+            role="alert"
+            className="text-xs text-destructive"
+          >
+            Enter an API key of 1–{MAX_API_KEY_LENGTH} printable ASCII
+            characters with no whitespace.
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           size="sm"
           disabled={busy || (!hasCandidate && model === settings.model)}
-          onClick={() => {
-            const candidate = password.current?.value;
-            clearKey();
-            run({
-              kind: "save",
-              body: {
-                model,
-                ...(candidate?.trim() ? { api_key: candidate } : {}),
-              },
-            });
-          }}
+          onClick={() => submit("save")}
         >
           {pending === "save" ? "Saving…" : "Save settings"}
         </Button>
@@ -166,16 +192,7 @@ export function AgentProviderSettings() {
           size="sm"
           variant="outline"
           disabled={busy}
-          onClick={() => {
-            const candidate = password.current?.value;
-            run({
-              kind: "test",
-              body: {
-                model,
-                ...(candidate?.trim() ? { api_key: candidate } : {}),
-              },
-            });
-          }}
+          onClick={() => submit("test")}
         >
           {pending === "test" ? "Testing…" : "Test connection"}
         </Button>
