@@ -10,6 +10,7 @@ import {
   type Texture,
 } from "three";
 import { useViewportServices } from "./viewport-provider";
+import { useOptionalSceneServices } from "./scene-services-provider";
 
 const MESSAGE_ID = "scene.skybox";
 const UNAVAILABLE = "Skybox image unavailable.";
@@ -18,6 +19,7 @@ type PanoramaLoad = {
   url: string | null;
   status: "loading" | "ready" | "failed";
   texture?: Texture;
+  cleanup?: () => void;
   notifiedSuccessors?: WeakSet<object>;
 };
 
@@ -43,11 +45,19 @@ export function PanoramaBackground({
   const scene = useThree((state) => state.scene);
   const registerBackground = useOptionalRenderPipeline()?.registerBackground;
   const { setMessage } = useViewportServices();
+  const services = useOptionalSceneServices();
+  const readPublicAsset = services?.readPublicAsset;
+  const authorization = url
+    ? services?.publicAssetAuthorization?.(url)
+    : undefined;
   const lifecycle = useRef<{
     updateLease: (retry: object | undefined) => void;
     syncBackground: () => void;
   }>(null);
   const downloadUrl = useEffectEvent(() => url);
+  const acquirePublicFile = useEffectEvent((url: string, signal: AbortSignal) =>
+    readPublicAsset?.(url, signal),
+  );
   const isVisible = useEffectEvent(() => visible);
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
@@ -106,6 +116,7 @@ export function PanoramaBackground({
       const previous = load;
       const attempt: PanoramaLoad = { url, status: "loading" };
       load = attempt;
+      previous?.cleanup?.();
       previous?.texture?.dispose();
       clearError?.();
       clearError = undefined;
@@ -122,28 +133,65 @@ export function PanoramaBackground({
         }
       }
       if (!url) return reportFailure();
-      attempt.texture = new TextureLoader().load(
-        url,
-        (loaded) => {
-          if (load !== attempt || attempt.status !== "loading") return;
-          const { naturalWidth, naturalHeight } = loaded.image;
-          if (
-            naturalHeight < 1 ||
-            naturalWidth !== naturalHeight * 2 ||
-            naturalWidth > 4096
-          ) {
-            reportFailure();
-            return;
-          }
-          loaded.mapping = EquirectangularReflectionMapping;
-          loaded.colorSpace = SRGBColorSpace;
-          attempt.texture = loaded;
-          attempt.status = "ready";
-          syncBackground();
-        },
-        undefined,
-        reportFailure,
-      );
+      const controller = new AbortController();
+      const publicFile = acquirePublicFile(url, controller.signal);
+      let blobUrl: string | undefined;
+      const releaseUrl = () => {
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = undefined;
+      };
+      const signal = publicFile?.signal ?? controller.signal;
+      attempt.cleanup = () => {
+        controller.abort();
+        releaseUrl();
+      };
+      function loadTexture(source: string) {
+        attempt.texture = new TextureLoader().load(
+          source,
+          (loaded) => {
+            releaseUrl();
+            if (
+              load !== attempt ||
+              attempt.status !== "loading" ||
+              signal.aborted
+            )
+              return;
+            const { naturalWidth, naturalHeight } = loaded.image;
+            if (
+              naturalHeight < 1 ||
+              naturalWidth !== naturalHeight * 2 ||
+              naturalWidth > 4096
+            ) {
+              reportFailure();
+              return;
+            }
+            loaded.mapping = EquirectangularReflectionMapping;
+            loaded.colorSpace = SRGBColorSpace;
+            attempt.texture = loaded;
+            attempt.status = "ready";
+            syncBackground();
+          },
+          undefined,
+          () => {
+            releaseUrl();
+            if (!signal.aborted) reportFailure();
+          },
+        );
+      }
+      if (publicFile) {
+        // The acquired PNG already passed validation. Three only sees a local
+        // blob URL, so opening the same preview cannot trigger another GET.
+        void publicFile.promise
+          .then((blob) => {
+            if (signal.aborted) return;
+            blobUrl = URL.createObjectURL(blob);
+            loadTexture(blobUrl);
+          })
+          .catch(() => {
+            releaseUrl();
+            if (!signal.aborted) reportFailure();
+          });
+      } else loadTexture(url);
     }
     lifecycle.current = {
       updateLease: (retry) => {
@@ -163,6 +211,7 @@ export function PanoramaBackground({
     };
     return () => {
       const texture = load?.texture;
+      load?.cleanup?.();
       load = undefined;
       lifecycle.current = null;
       detach?.();
@@ -170,10 +219,10 @@ export function PanoramaBackground({
       texture?.dispose();
       clearError?.();
     };
-  }, [registerBackground, scene]);
+  }, [registerBackground, scene, authorization]);
   useLayoutEffect(() => {
     lifecycle.current?.updateLease(retry);
-  }, [registerBackground, retry, scene, url]);
+  }, [registerBackground, retry, scene, url, authorization]);
   useLayoutEffect(() => {
     lifecycle.current?.syncBackground();
   }, [presentation, preparing, registerBackground, scene, visible]);

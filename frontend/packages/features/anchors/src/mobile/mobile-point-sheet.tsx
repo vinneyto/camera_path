@@ -80,24 +80,24 @@ export function MobilePointSheet({
   const pinId = selection.kind === "comment" ? selection.id : undefined;
   const history = useCommentThread(pinId, canEdit);
   const missing =
-    history.error instanceof ApiError && history.error.status === 404;
+    history.error instanceof ApiError &&
+    history.error.status === 404 &&
+    !history.legacyPublicFallback;
   const thread =
-    canEdit && !missing && history.data?.status === 200
+    !missing && (canEdit || !history.isError) && history.data?.status === 200
       ? history.data.data
       : undefined;
   const publicPin =
     pins.data?.status === 200
       ? pins.data.data.find((item) => item.id === pinId)
       : undefined;
-  const pin = missing ? undefined : (thread?.pin ?? publicPin);
+  const pin =
+    missing || (!canEdit && history.isError && !history.legacyPublicFallback)
+      ? undefined
+      : (thread?.pin ?? publicPin);
   const hasProposal = useHasPendingSceneProposal(pinId);
   const canCompare =
-    canEdit &&
-    canReview &&
-    !!pin &&
-    hasProposal &&
-    !drawing &&
-    editDraft === null;
+    canReview && !!pin && hasProposal && !drawing && editDraft === null;
   const comparisonDisabled =
     busy ||
     annotation.capturing ||
@@ -292,7 +292,8 @@ export function MobilePointSheet({
               {thread && thread.messages.length ? (
                 <CommentHistory
                   thread={thread}
-                  editFirstNote={editFirstNote}
+                  publicProjectId={history.publicProjectId}
+                  editFirstNote={canEdit ? editFirstNote : undefined}
                   compact
                 />
               ) : pin ? (
@@ -306,7 +307,9 @@ export function MobilePointSheet({
                   )}
                 </div>
               ) : null}
-              {canEdit && !thread ? (
+              {!thread &&
+              !history.legacyPublicFallback &&
+              (history.isError || history.isPending) ? (
                 <div className="flex shrink-0 items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
                   <p role="status">
                     {missing
@@ -336,13 +339,14 @@ export function MobilePointSheet({
               )}
             </div>
           )}
-          {canEdit &&
-            canReview &&
+          {canReview &&
             selection.kind === "comment" &&
+            pin &&
             !drawing &&
             editDraft === null && (
               <CommentSceneReviewButton
                 selection={selection}
+                canApply={canEdit}
                 disabled={comparisonDisabled}
               />
             )}

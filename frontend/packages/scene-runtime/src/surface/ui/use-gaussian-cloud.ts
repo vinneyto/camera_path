@@ -5,12 +5,14 @@ import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surfa
 import type { GaussianCloudInstance } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type { GaussianCloudSource } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { useGaussianCloudResourceCache } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
+import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 
 interface LoadedGaussianCloud {
   instance: GaussianCloudInstance;
   resourceKey: string | undefined;
   name: string | undefined;
   source: GaussianCloudSource;
+  authorization?: AbortSignal;
 }
 
 interface UseGaussianCloudOptions {
@@ -38,6 +40,15 @@ export function useGaussianCloud({
   source,
 }: UseGaussianCloudOptions): UseGaussianCloudResult {
   const cache = useGaussianCloudResourceCache();
+  const services = useOptionalSceneServices();
+  const readPublicAsset = services?.readPublicAsset;
+  const authorization =
+    source.kind === "url"
+      ? services?.publicAssetAuthorization?.(source.url)
+      : undefined;
+  const acquirePublicFile = useEffectEvent((url: string, signal: AbortSignal) =>
+    readPublicAsset?.(url, signal),
+  );
   const [progressState, setProgressState] = useState<{
     source: GaussianCloudSource;
     resourceKey: string | undefined;
@@ -53,6 +64,8 @@ export function useGaussianCloud({
   } | null>(null);
   const cloud =
     loaded &&
+    loaded.authorization === authorization &&
+    !authorization?.aborted &&
     (resourceKey === undefined
       ? loaded.resourceKey === undefined &&
         loaded.source === source &&
@@ -75,7 +88,13 @@ export function useGaussianCloud({
     let release: (() => void) | undefined;
     const options = { name, worldMatrix: getInitialWorldMatrix() };
     function observe(allowNewLease: boolean) {
-      const lease = cache.acquire(source, options, resourceKey);
+      const lease = cache.acquire(
+        source,
+        options,
+        resourceKey,
+        (url, signal) => acquirePublicFile(url, signal),
+        authorization,
+      );
       const unsubscribe = lease.subscribeProgress((value) => {
         if (!active) return;
         setProgressState({ source, resourceKey, name, value });
@@ -90,7 +109,13 @@ export function useGaussianCloud({
         (result) => {
           if (!active) return;
           setFailed(null);
-          setLoaded({ instance: result, name, source, resourceKey });
+          setLoaded({
+            instance: result,
+            name,
+            source,
+            resourceKey,
+            authorization,
+          });
         },
         (reason: unknown) => {
           if (!active) return;
@@ -120,7 +145,7 @@ export function useGaussianCloud({
     };
     // Keyed placements can renew the lease without tearing down the instance:
     // the cache releases on a microtask, and an acquired failure is evicted.
-  }, [cache, name, resourceKey, source, retry]);
+  }, [cache, name, resourceKey, source, retry, authorization]);
 
   const progress =
     progressState &&

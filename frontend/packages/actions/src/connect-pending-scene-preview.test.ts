@@ -4,6 +4,7 @@ import {
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listPendingCommentSceneDiffs,
+  listPublicPendingScenePreviews,
 } from "@camera-path/api/client/generated/client";
 import type {
   LibraryAsset,
@@ -19,17 +20,25 @@ import { readPendingSceneAssets } from "./read-pending-scene-assets";
 
 vi.mock("@camera-path/api/client/generated/client", () => ({
   listPendingCommentSceneDiffs: vi.fn(),
+  listPublicPendingScenePreviews: vi.fn(),
   getListSceneObjectsQueryKey: () => ["scene"],
   getListCommentPinsQueryKey: () => ["pins"],
 }));
-vi.mock("./read-pending-scene-assets", () => ({
-  readPendingSceneAssets: vi.fn(),
+vi.mock("./read-pending-scene-assets", async (original) => ({
+  readPendingSceneAssets: vi.fn(
+    (await original<typeof import("./read-pending-scene-assets")>())
+      .readPendingSceneAssets,
+  ),
 }));
 
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
 
-function setup() {
+function setup(publicPreview = false, panorama = false, sibling = false) {
   const client = new QueryClient();
   const pinKey = getListCommentPinsQueryKey("project");
   client.setQueryData(pinKey, []);
@@ -51,13 +60,15 @@ function setup() {
   };
   let base: SceneReviewBase | null = { objects: [saved], etag: '"7"' };
   const owner = new AbortController();
-  const access = {
+  const viewer = {
     projectId: "project",
-    subject: "editor",
     signal: owner.signal,
     isCurrent: () => !owner.signal.aborted,
   };
+  const access = { ...viewer, subject: "editor" };
   let revision = 1;
+  let fileId = "file";
+  let fileAvailable = true;
   const discovery = vi.mocked(listPendingCommentSceneDiffs);
   discovery.mockImplementation(async () => ({
     status: 200,
@@ -71,20 +82,67 @@ function setup() {
           revision,
           state: "draft",
           receipt: null,
-          operations: [
-            {
-              op: "create_model",
-              object_id: objectId,
-              data: {
-                name: "mesh",
-                asset: { asset_id: "asset", file_id: "file" },
-              },
-            },
-          ],
+          operations: panorama
+            ? [
+                {
+                  op: "set_skybox",
+                  object_id: objectId,
+                  asset: { asset_id: "asset", file_id: fileId },
+                },
+              ]
+            : [
+                {
+                  op: "create_model",
+                  object_id: objectId,
+                  data: {
+                    name: "mesh",
+                    asset: { asset_id: "asset", file_id: fileId },
+                  },
+                },
+              ],
         },
+        ...(sibling
+          ? [
+              {
+                pin_id: "sibling",
+                revision: 1,
+                state: "draft" as const,
+                receipt: null,
+                operations: [
+                  {
+                    op: "update_model" as const,
+                    object_id: saved.id,
+                    changes: { visible: false },
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
     } satisfies PendingCommentSceneDiffs,
   }));
+  const publicDiscovery = vi.mocked(listPublicPendingScenePreviews);
+  publicDiscovery.mockImplementation(async (...args) => {
+    const response = await discovery.getMockImplementation()!(...args);
+    if (response.status !== 200) throw new Error("Unexpected test response");
+    return {
+      ...response,
+      data: {
+        ...response.data,
+        preview_assets: fileAvailable
+          ? [
+              {
+                asset_id: "asset",
+                file_id: fileId,
+                format: panorama ? "png" : "glb",
+                size_bytes: 42,
+                download_url: `/api/v1/projects/project/public-comment-scene-diffs/pin/${revision}/files/asset/${fileId}`,
+              },
+            ]
+          : [],
+      },
+    };
+  });
   const metadata = vi.mocked(readPendingSceneAssets);
   const assets = (download_url: string, fileId = "file") =>
     new Map([
@@ -98,7 +156,7 @@ function setup() {
         } as LibraryAsset,
       ],
     ]);
-  metadata.mockResolvedValue(assets("/signed-1"));
+  if (!publicPreview) metadata.mockResolvedValue(assets("/signed-1"));
   const store = createEditorStore();
   const selection = { kind: "comment", id: "pin" } as const;
   store.setState({ mobilePointSelection: selection });
@@ -106,16 +164,17 @@ function setup() {
     store,
     () => base,
     (id) => id === selection.id,
-    () => (access.isCurrent() ? access : undefined),
+    () => (!publicPreview && access.isCurrent() ? access : undefined),
   );
   const publish = vi.spyOn(actions, "providePendingScenePreview");
   const clear = vi.spyOn(actions, "clearPendingScenePreview");
   const stop = connectPendingScenePreview(
     "project",
     client,
-    access,
+    publicPreview ? viewer : access,
     () => base,
     actions,
+    publicPreview,
   );
   const preview = () => store.getState().pendingScenePreview!;
   return {
@@ -123,6 +182,7 @@ function setup() {
     clear,
     metadata,
     discovery,
+    publicDiscovery,
     assets,
     proposalPins: () => [...store.getState().pendingSceneProposalPins],
     eligible: () => preview()?.status.get("pin")?.revision,
@@ -131,6 +191,16 @@ function setup() {
     actions,
     replace: (value: number) => {
       revision = value;
+    },
+    replaceFile: (value: string) => {
+      fileId = value;
+    },
+    revokeFile: () => {
+      fileAvailable = false;
+    },
+    revokeProject: () => {
+      owner.abort();
+      actions.clearPendingScenePreview();
     },
     renewCanonicalUrl: () => {
       base = {
@@ -151,41 +221,86 @@ function setup() {
   };
 }
 
-it("keeps known proposal pins through failed discovery but replaces them on a newer empty response", async () => {
-  const h = setup();
-  try {
-    await vi.waitFor(() => expect(h.eligible()).toBe(1));
-    expect(h.proposalPins()).toEqual(["pin"]);
-    const sample = await h.discovery.getMockImplementation()!("project");
-    if (sample.status !== 200) throw new Error("Expected fixture discovery");
-    const held = Promise.withResolvers<typeof sample>();
-    h.discovery.mockReturnValueOnce(held.promise);
-    await h.invalidate();
-    await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(3));
-    h.discovery.mockRejectedValueOnce(new Error("Temporarily unavailable"));
-    await h.invalidate();
-    await vi.waitFor(() => expect(h.preview()).toBeNull());
-    expect(h.proposalPins()).toEqual(["pin"]);
+it.each([false, true])(
+  "keeps known pins through failed discovery but clears them on a newer empty response (public=%s)",
+  async (publicPreview) => {
+    const h = setup(publicPreview);
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      expect(h.proposalPins()).toEqual(["pin"]);
+      const source = publicPreview ? h.publicDiscovery : h.discovery;
+      const sample =
+        await h.publicDiscovery.getMockImplementation()!("project");
+      if (sample.status !== 200) throw new Error("Expected fixture discovery");
+      const held = Promise.withResolvers<typeof sample>();
+      source.mockReturnValueOnce(held.promise);
+      await h.invalidate();
+      await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(3));
+      source.mockRejectedValueOnce(new Error("Temporarily unavailable"));
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).toBeNull());
+      expect(h.proposalPins()).toEqual(["pin"]);
 
-    h.discovery.mockResolvedValueOnce({
-      ...sample,
-      data: { ...sample.data, proposals: [] },
-    });
-    await h.invalidate();
-    await vi.waitFor(() => expect(h.proposalPins()).toEqual([]));
-    held.resolve({
-      ...sample,
-      data: {
-        ...sample.data,
-        proposals: sample.data.proposals.map((p) => ({ ...p, pin_id: "old" })),
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(h.proposalPins()).toEqual([]);
-    expect(h.preview()?.status.size).toBe(0);
+      source.mockResolvedValueOnce({
+        ...sample,
+        data: { ...sample.data, proposals: [] },
+      });
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.proposalPins()).toEqual([]));
+      held.resolve({
+        ...sample,
+        data: {
+          ...sample.data,
+          proposals: sample.data.proposals.map((p) => ({
+            ...p,
+            pin_id: "old",
+          })),
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.proposalPins()).toEqual([]);
+      expect(h.preview()?.status.size).toBe(0);
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("updates public proposal presence from the post-panorama confirmation before the next refresh", async () => {
+  const body = Promise.withResolvers<Response>();
+  const fetch = vi.fn(() => body.promise);
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn().mockResolvedValue({ close: vi.fn() }),
+  );
+  const h = setup(true, true);
+  try {
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(h.proposalPins()).toEqual(["pin"]);
+    expect(h.preview()).toBeNull();
+    const latest = await h.publicDiscovery.getMockImplementation()!("project");
+    if (latest.status !== 200) throw new Error("Expected fixture discovery");
+    h.publicDiscovery
+      .mockResolvedValueOnce({
+        ...latest,
+        data: {
+          ...latest.data,
+          proposals: latest.data.proposals.map((p) => ({
+            ...p,
+            pin_id: "late",
+          })),
+        },
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+    body.resolve(new Response(panoramaBytes()));
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(4));
+    expect(h.proposalPins()).toEqual(["late"]);
+    expect(h.preview()).toBeNull();
   } finally {
     h.stop();
   }
+  expect(h.proposalPins()).toEqual([]);
 });
 
 it("retires an old presentation before awaiting newly discovered assets and cannot publish an aborted read", async () => {
@@ -355,3 +470,566 @@ it("rechecks proposal revision after the held read before ever publishing it", a
     h.stop();
   }
 });
+
+it("keeps both public GLB placements in one exact retry transport", async () => {
+  const h = setup(true);
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const first = h.preview().presentation;
+    const model = first.objects.find(({ id }) => id === objectId)!;
+    h.actions.failPendingSceneAsset(first, model);
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    const held = Promise.withResolvers<Response>();
+    const fetch = vi.fn(() => held.promise);
+    vi.stubGlobal("fetch", fetch);
+    const stamp = h.preview().presentation;
+    const left = new AbortController();
+    const right = new AbortController();
+    // Both placements independently reach the exact same scoped URL.
+    const acquire = (signal: AbortSignal) =>
+      h.actions.readPendingSceneAsset(stamp, model.download_url!, signal)!;
+    const a = acquire(left.signal);
+    const b = acquire(right.signal);
+    const firstOutcome = a.promise.catch((error: unknown) => error);
+    const secondOutcome = b.promise.catch((error: unknown) => error);
+    left.abort();
+    held.resolve(new Response("shared payload"));
+    const bytes = await secondOutcome;
+    expect(bytes).toBeInstanceOf(Blob);
+    expect(await (bytes as Blob).text()).toBe("shared payload");
+    expect(await firstOutcome).toMatchObject({ name: "AbortError" });
+    expect(fetch).toHaveBeenCalledOnce();
+    b.ready();
+    expect(await acquire(new AbortController().signal).promise).toBe(bytes);
+    expect(fetch).toHaveBeenCalledOnce();
+  } finally {
+    h.stop();
+  }
+});
+
+it.each([200, 503])(
+  "does not redownload a public panorama after failing twice with HTTP %s",
+  async (status) => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(async () => new Response("not a PNG", { status }));
+    vi.stubGlobal("fetch", fetch);
+    const h = setup(true, true);
+    const unrelatedTimers = vi.getTimerCount();
+    try {
+      await vi.waitFor(() =>
+        expect(h.preview()?.status.get("pin")?.state).toBe(
+          "canonical-conflict",
+        ),
+      );
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(unrelatedTimers);
+      for (const [event, discoveries] of [
+        ["online", 6],
+        ["focus", 8],
+        ["online", 10],
+      ] as const) {
+        window.dispatchEvent(new Event(event));
+        await vi.waitFor(() =>
+          expect(h.publicDiscovery).toHaveBeenCalledTimes(discoveries),
+        );
+        expect(h.preview()?.status.get("pin")?.state).toBe(
+          "canonical-conflict",
+        );
+      }
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("keeps a held panorama retry shared until changed discovery retires it", async () => {
+  const held = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn<(url: string, init: RequestInit) => Promise<Response>>(
+      () => held.promise,
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  const h = setup(true, true);
+  try {
+    await vi.waitFor(() =>
+      expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict"),
+    );
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    const transport = fetch.mock.calls[1][1].signal!;
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(7));
+    expect(transport.aborted).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    h.revokeFile();
+    await h.invalidate();
+    await vi.waitFor(() => expect(transport.aborted).toBe(true));
+    held.resolve(new Response("late bytes"));
+    expect(
+      h.preview()?.presentation.objects.every(({ skybox }) => !skybox) ?? true,
+    ).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    h.stop();
+  }
+});
+
+function panoramaBytes() {
+  // The actual decoder is exercised by the mounted browser fixture.
+  const png = new Uint8Array(33);
+  const view = new DataView(png.buffer);
+  view.setUint32(0, 0x89504e47);
+  view.setUint32(4, 0x0d0a1a0a);
+  view.setUint32(8, 13);
+  view.setUint32(12, 0x49484452);
+  view.setUint32(16, 2);
+  view.setUint32(20, 1);
+  view.setUint8(25, 2);
+  return png;
+}
+
+it("bounds a held PNG body without renewing the deadline or stalling a sibling past it", async () => {
+  vi.useFakeTimers();
+  const body = Promise.withResolvers<Uint8Array>();
+  const pull = vi.fn(
+    async (stream: ReadableStreamDefaultController<Uint8Array>) => {
+      stream.enqueue(await body.promise);
+      stream.close();
+    },
+  );
+  const headers = new Response(new ReadableStream({ pull }), {
+    headers: { "Content-Type": "image/png" },
+  });
+  const readBody = vi.spyOn(headers, "blob");
+  const retryHeaders = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(headers)
+    .mockReturnValueOnce(retryHeaders.promise);
+  vi.stubGlobal("fetch", fetch);
+  const decode = vi.fn().mockResolvedValue({ close: vi.fn() });
+  vi.stubGlobal("createImageBitmap", decode);
+  const h = setup(true, true, true);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readBody).toHaveBeenCalledOnce();
+    expect(pull).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    const first = fetch.mock.calls[0][1].signal!;
+    expect(h.preview()).toBeNull();
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.publicDiscovery).toHaveBeenCalledTimes(6);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(first.aborted).toBe(false);
+    expect(h.preview()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.aborted).toBe(true);
+    expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict");
+    expect(h.preview().status.get("sibling")?.state).toBe("included");
+    expect(
+      h.preview().presentation.objects.find(({ id }) => id === "mesh")?.visible,
+    ).toBe(false);
+    expect(h.publish).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce(); // The post-acquisition fence does not admit a retry.
+
+    await h.invalidate();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe(fetch.mock.calls[0][0]);
+    const second = fetch.mock.calls[1][1].signal!;
+    // The old body ignores abort and completes during the retry. It cannot
+    // start validation or seed a Blob for the new attempt.
+    body.resolve(panoramaBytes());
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(second.aborted).toBe(false);
+    expect(decode).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.aborted).toBe(true);
+    const exhausted = h.preview();
+    retryHeaders.reject(new Error("late transport failure"));
+    await vi.advanceTimersByTimeAsync(20_000); // Includes periodic refresh.
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.preview()).toBe(exhausted);
+    expect(exhausted.status.get("pin")?.state).toBe("canonical-conflict");
+    expect(exhausted.status.get("sibling")?.state).toBe("included");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    h.stop();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(["deadline", "revocation"])(
+  "releases a held browser decode at %s and fences its late bitmap",
+  async (end) => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<{ close: () => void }>();
+    const decode = vi.fn(() => held.promise);
+    vi.stubGlobal("createImageBitmap", decode);
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+      async () => new Response(panoramaBytes()),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const h = setup(true, true, true);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(decode).toHaveBeenCalledOnce();
+      expect(h.preview()).toBeNull();
+      const activeTimers = vi.getTimerCount();
+      if (end === "revocation") {
+        h.revokeFile();
+        await h.invalidate();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(activeTimers - 1);
+      } else await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true);
+      expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict");
+      expect(h.preview().status.get("sibling")?.state).toBe("included");
+      const published = h.preview();
+      const close = vi.fn();
+      held.resolve({ close });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(close).toHaveBeenCalledOnce();
+      expect(h.preview()).toBe(published);
+      expect(published.presentation.objects.some(({ skybox }) => skybox)).toBe(
+        false,
+      );
+    } finally {
+      h.stop();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("keeps a valid acquired PNG across identical discovery and renderer remount", async () => {
+  vi.useFakeTimers();
+  const png = panoramaBytes();
+  const close = vi.fn();
+  vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close }));
+  const fetch = vi.fn(async () => new Response(png));
+  vi.stubGlobal("fetch", fetch);
+  const h = setup(true, true);
+  const unrelatedTimers = vi.getTimerCount();
+  try {
+    await vi.waitFor(() =>
+      expect(h.preview()?.status.get("pin")?.state).toBe("included"),
+    );
+    const { presentation } = h.preview();
+    const skybox = presentation.objects.find(({ skybox }) => skybox)!;
+    const read = () =>
+      h.actions.readPendingSceneAsset(
+        presentation,
+        skybox.download_url!,
+        new AbortController().signal,
+      )!;
+    const result = await read().promise;
+    expect(await result.arrayBuffer()).toEqual(png.buffer);
+    expect(result.type).toBe("image/png");
+    window.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(5));
+    expect(await read().promise).toBe(result);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(unrelatedTimers);
+  } finally {
+    h.stop();
+  }
+});
+
+it("retries a failed public file at its same scoped URL after fresh discovery", async () => {
+  const h = setup(true);
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const { presentation } = h.preview();
+    const model = presentation.objects.find(({ id }) => id === objectId)!;
+    const saved = presentation.objects.find(({ id }) => id === "mesh")!;
+    h.actions.failPendingSceneAsset(presentation, model);
+    expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict");
+    expect(h.preview().presentation.objects).toEqual([saved]);
+    expect(h.publicDiscovery).toHaveBeenCalledTimes(2);
+
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    expect(h.preview().presentation.objects).toEqual([saved, model]);
+    expect(h.discovery).not.toHaveBeenCalled();
+    expect(h.publicDiscovery).toHaveBeenLastCalledWith(
+      "project",
+      expect.objectContaining({ credentials: "omit", cache: "no-store" }),
+    );
+    const recovered = h.preview().presentation;
+    const fetch = vi.fn(async () => new Response("payload"));
+    vi.stubGlobal("fetch", fetch);
+    const complete = h.actions.readPendingSceneAsset(
+      recovered,
+      model.download_url!,
+      new AbortController().signal,
+    )!;
+    await complete.promise;
+    complete.ready();
+    h.actions.recordPendingSceneFrame(recovered, true);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(6));
+    expect(h.preview().presentation).toBe(recovered);
+    expect(h.preview().rendered).toBe(true);
+    expect(h.actions.getPendingReviewedPair(recovered, h.selection)).toBeNull();
+    h.publicDiscovery.mockRejectedValueOnce(new Error("unavailable"));
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.preview()).toBeNull());
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    expect(h.preview().status.get("pin")?.state).toBe("included");
+    await expect(
+      h.actions.readPendingSceneAsset(
+        h.preview().presentation,
+        model.download_url!,
+        new AbortController().signal,
+      )!.promise,
+    ).resolves.toBeInstanceOf(Blob);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    h.stop();
+  }
+});
+
+it("does not repeat a failed public retry across overlapping and later refreshes", async () => {
+  const h = setup(true);
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const fail = () => {
+      const { presentation } = h.preview();
+      h.actions.failPendingSceneAsset(
+        presentation,
+        presentation.objects.find(({ id }) => id === objectId)!,
+      );
+      expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict");
+    };
+    fail();
+    const held =
+      Promise.withResolvers<Awaited<ReturnType<typeof h.publicDiscovery>>>();
+    const discover = h.publicDiscovery.getMockImplementation()!;
+    h.publicDiscovery.mockReturnValueOnce(held.promise);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(3));
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    const retry = h.preview().presentation;
+    const { download_url } = retry.objects.find(({ id }) => id === objectId)!;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 })),
+    );
+    await expect(
+      h.actions.readPendingSceneAsset(
+        retry,
+        download_url!,
+        new AbortController().signal,
+      )!.promise,
+    ).rejects.toThrow("unavailable");
+    fail();
+    const exhausted = h.preview();
+    held.resolve(await discover(...h.publicDiscovery.mock.calls[2]));
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(7));
+    expect(h.preview()).toBe(exhausted);
+    expect(
+      h.preview().presentation.objects.some(({ id }) => id === objectId),
+    ).toBe(false);
+
+    // A temporary mixed-version/read error must not reset the spent retry.
+    const legacy = await discover(...h.publicDiscovery.mock.calls[2]);
+    if (legacy.status !== 200) throw new Error("Unexpected test response");
+    Reflect.deleteProperty(legacy.data, "preview_assets");
+    h.publicDiscovery.mockResolvedValueOnce(legacy);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.preview()).toBeNull());
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict"),
+    );
+  } finally {
+    h.stop();
+  }
+});
+
+it.each([true, false])(
+  "retires a public preview with an identical rediscovery (retry started: %s)",
+  async (started) => {
+    const h = setup(true);
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const { presentation } = h.preview();
+      const model = presentation.objects.find(({ id }) => id === objectId)!;
+      h.actions.failPendingSceneAsset(presentation, model);
+      await h.invalidate();
+      await vi.waitFor(() =>
+        expect(h.preview().status.get("pin")?.state).toBe("included"),
+      );
+      const attempted = h.preview().presentation;
+      const late = Promise.withResolvers<Response>();
+      const fetch = vi.fn(() => late.promise);
+      vi.stubGlobal("fetch", fetch);
+      const retry = started
+        ? h.actions.readPendingSceneAsset(
+            attempted,
+            model.download_url!,
+            new AbortController().signal,
+          )
+        : undefined;
+      const canceled = retry?.promise.catch((error: unknown) => error);
+      if (started) {
+        expect(fetch).toHaveBeenCalledOnce();
+        await h.invalidate();
+        await vi.waitFor(() =>
+          expect(h.publicDiscovery).toHaveBeenCalledTimes(6),
+        );
+        expect(h.preview().presentation).toBe(attempted);
+      }
+
+      h.publicDiscovery.mockRejectedValueOnce(new Error("unavailable"));
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).toBeNull());
+      // The retired renderer never reports a failure. Even a late success
+      // must not hand the spent retry back to the next owner.
+      if (retry) {
+        late.resolve(new Response("late bytes"));
+        expect(await canceled).toMatchObject({ name: "AbortError" });
+        retry.ready();
+      }
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).not.toBeNull());
+      expect(h.preview().status.get("pin")?.state).toBe(
+        started ? "canonical-conflict" : "included",
+      );
+      expect(
+        h.preview().presentation.objects.some(({ id }) => id === objectId),
+      ).toBe(!started);
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("does not give a new renderer a retry spent by an aborted owner", async () => {
+  const h = setup(true);
+  try {
+    await vi.waitFor(() => expect(h.eligible()).toBe(1));
+    const { presentation } = h.preview();
+    const model = presentation.objects.find(({ id }) => id === objectId)!;
+    h.actions.failPendingSceneAsset(presentation, model);
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("included"),
+    );
+    const attempted = h.preview().presentation;
+    const url = model.download_url!;
+    const held = Promise.withResolvers<Response>();
+    const fetch = vi
+      .fn()
+      .mockReturnValueOnce(held.promise)
+      .mockImplementation(async () => new Response("replacement"));
+    vi.stubGlobal("fetch", fetch);
+    const controller = new AbortController();
+    const attempt = h.actions.readPendingSceneAsset(
+      attempted,
+      url,
+      controller.signal,
+    )!;
+    controller.abort();
+    await expect(attempt.promise).rejects.toMatchObject({ name: "AbortError" });
+    held.resolve(new Response("late bytes"));
+    await expect(
+      h.actions.readPendingSceneAsset(
+        attempted,
+        url,
+        new AbortController().signal,
+      )!.promise,
+    ).rejects.toThrow("unavailable");
+    expect(fetch).toHaveBeenCalledOnce();
+    await h.invalidate();
+    await vi.waitFor(() =>
+      expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict"),
+    );
+    h.replace(2);
+    await h.invalidate();
+    await vi.waitFor(() => expect(h.eligible()).toBe(2));
+    const replacement = h.preview().presentation;
+    const next = replacement.objects.find(({ id }) => id === objectId)!;
+    expect(next.download_url).not.toBe(url);
+    await expect(
+      h.actions.readPendingSceneAsset(
+        replacement,
+        next.download_url!,
+        new AbortController().signal,
+      )!.promise,
+    ).resolves.toBeInstanceOf(Blob);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    h.stop();
+  }
+});
+
+it.each(["revision", "replacement file", "revoked file", "revoked project"])(
+  "does not revive the old public failure after %s during refresh",
+  async (change) => {
+    const h = setup(true);
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      const { presentation } = h.preview();
+      const old = presentation.objects.find(({ id }) => id === objectId)!;
+      h.actions.failPendingSceneAsset(presentation, old);
+      const held =
+        Promise.withResolvers<Awaited<ReturnType<typeof h.publicDiscovery>>>();
+      const discover = h.publicDiscovery.getMockImplementation()!;
+      h.publicDiscovery.mockReturnValueOnce(held.promise);
+      await h.invalidate();
+      await vi.waitFor(() =>
+        expect(h.publicDiscovery).toHaveBeenCalledTimes(3),
+      );
+      const oldDiscovery = await discover(...h.publicDiscovery.mock.calls[2]);
+      if (change === "revision") h.replace(2);
+      else if (change === "replacement file") h.replaceFile("replacement");
+      else if (change === "revoked file") h.revokeFile();
+      else h.revokeProject();
+      held.resolve(oldDiscovery);
+      if (change === "revoked project") {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(h.preview()).toBeNull();
+        expect(h.publish).toHaveBeenCalledOnce();
+        expect(h.publicDiscovery).toHaveBeenCalledTimes(3);
+        return;
+      }
+      await vi.waitFor(() => expect(h.publish).toHaveBeenCalledTimes(2));
+      h.actions.failPendingSceneAsset(presentation, old);
+      const current = h
+        .preview()
+        .presentation.objects.find(({ id }) => id === objectId);
+      if (change === "revoked file") {
+        expect(current).toBeUndefined();
+        expect(h.preview().status.get("pin")?.state).toBe("canonical-conflict");
+      } else {
+        expect(current?.download_url).not.toBe(old.download_url);
+        expect(h.preview().status.get("pin")?.state).toBe("included");
+      }
+    } finally {
+      h.stop();
+    }
+  },
+);

@@ -92,6 +92,8 @@ import type {
   GetCommentAnnotationImageParams,
   GetCommentFileOriginalParams,
   GetInferenceSourceImageParams,
+  GetPublicCommentAttachmentParams,
+  GetPublicCommentScreenshotParams,
   HTTPValidationError,
   Job,
   JobDefinition,
@@ -120,6 +122,8 @@ import type {
   ProjectCreate,
   ProjectMetadata,
   ProjectUpdate,
+  PublicCommentThread,
+  PublicPendingScenePreviews,
   PutInferenceUploadParams,
   RaiseCommentMarker,
   Receipt,
@@ -13082,6 +13086,485 @@ export const useUpdateCommentPin = <TError = void | ErrorResponse,
       return useMutation(getUpdateCommentPinMutationOptions(options), queryClient);
     }
 
+export type getPublicCommentThreadResponse200 = {
+  data: PublicCommentThread
+  status: 200
+}
+
+export type getPublicCommentThreadResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getPublicCommentThreadResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getPublicCommentThreadResponseSuccess = (getPublicCommentThreadResponse200) & {
+  headers: Headers;
+};
+export type getPublicCommentThreadResponseError = (getPublicCommentThreadResponse404 | getPublicCommentThreadResponse422) & {
+  headers: Headers;
+};
+
+export type getPublicCommentThreadResponse = (getPublicCommentThreadResponseSuccess | getPublicCommentThreadResponseError)
+
+export const getGetPublicCommentThreadUrl = (projectId: string,
+    pinId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread`
+}
+
+/**
+ * Return the active thread in posting order with its public media URLs and attribution as an agent where applicable. Editor identities and screenshot replay data are not included. No editor session or share token is needed.
+ * @summary Read a public project's saved comment conversation
+ */
+export const getPublicCommentThread = async (projectId: string,
+    pinId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPublicCommentThreadResponse> => {
+
+  return orvalFetch<getPublicCommentThreadResponse>(getGetPublicCommentThreadUrl(projectId,pinId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicCommentThreadQueryKey = (projectId: string,
+    pinId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread`
+    ] as const;
+    }
+
+
+export const getGetPublicCommentThreadQueryOptions = <TData = Awaited<ReturnType<typeof getPublicCommentThread>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicCommentThreadQueryKey(projectId,pinId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicCommentThread>>> = ({ signal }) => getPublicCommentThread(projectId,pinId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPublicCommentThreadQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicCommentThread>>>
+export type GetPublicCommentThreadQueryError = void | HTTPValidationError
+
+
+export function useGetPublicCommentThread<TData = Awaited<ReturnType<typeof getPublicCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentThread>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentThread>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentThread<TData = Awaited<ReturnType<typeof getPublicCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentThread>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentThread>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentThread<TData = Awaited<ReturnType<typeof getPublicCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read a public project's saved comment conversation
+ */
+
+export function useGetPublicCommentThread<TData = Awaited<ReturnType<typeof getPublicCommentThread>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentThread>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPublicCommentThreadQueryOptions(projectId,pinId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getPublicCommentScreenshotResponse200 = {
+  data: Blob
+  status: 200
+}
+
+export type getPublicCommentScreenshotResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getPublicCommentScreenshotResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getPublicCommentScreenshotResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getPublicCommentScreenshotResponseSuccess = (getPublicCommentScreenshotResponse200) & {
+  headers: Headers;
+};
+export type getPublicCommentScreenshotResponseError = (getPublicCommentScreenshotResponse404 | getPublicCommentScreenshotResponse422 | getPublicCommentScreenshotResponse502) & {
+  headers: Headers;
+};
+
+export type getPublicCommentScreenshotResponse = (getPublicCommentScreenshotResponseSuccess | getPublicCommentScreenshotResponseError)
+
+export const getGetPublicCommentScreenshotUrl = (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/annotation?${stringifiedParams}` : `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/annotation`
+}
+
+/**
+ * Return the saved annotated PNG, or its reduced thumbnail, only when linked to the exact message in the active thread of this publicly readable project.
+ * @summary Read an active public comment's screenshot
+ */
+export const getPublicCommentScreenshot = async (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getPublicCommentScreenshotResponse> => {
+
+  return orvalFetch<getPublicCommentScreenshotResponse>(getGetPublicCommentScreenshotUrl(projectId,pinId,messageId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicCommentScreenshotQueryKey = (projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/annotation`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPublicCommentScreenshotQueryOptions = <TData = Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicCommentScreenshotQueryKey(projectId,pinId,messageId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicCommentScreenshot>>> = ({ signal }) => getPublicCommentScreenshot(projectId,pinId,messageId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined && messageId !== null && messageId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPublicCommentScreenshotQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicCommentScreenshot>>>
+export type GetPublicCommentScreenshotQueryError = void | HTTPValidationError
+
+
+export function useGetPublicCommentScreenshot<TData = Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params: undefined |  GetPublicCommentScreenshotParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentScreenshot>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentScreenshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentScreenshot<TData = Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentScreenshot>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentScreenshot>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentScreenshot<TData = Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read an active public comment's screenshot
+ */
+
+export function useGetPublicCommentScreenshot<TData = Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    params?: GetPublicCommentScreenshotParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentScreenshot>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPublicCommentScreenshotQueryOptions(projectId,pinId,messageId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getPublicCommentAttachmentResponse200ApplicationOctetStream = {
+  data: Blob
+  status: 200
+}
+
+export type getPublicCommentAttachmentResponse200ImagePng = {
+  data: Blob
+  status: 200
+}
+
+export type getPublicCommentAttachmentResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getPublicCommentAttachmentResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getPublicCommentAttachmentResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getPublicCommentAttachmentResponseSuccess = (getPublicCommentAttachmentResponse200ApplicationOctetStream | getPublicCommentAttachmentResponse200ImagePng) & {
+  headers: Headers;
+};
+export type getPublicCommentAttachmentResponseError = (getPublicCommentAttachmentResponse404 | getPublicCommentAttachmentResponse422 | getPublicCommentAttachmentResponse502) & {
+  headers: Headers;
+};
+
+export type getPublicCommentAttachmentResponse = (getPublicCommentAttachmentResponseSuccess | getPublicCommentAttachmentResponseError)
+
+export const getGetPublicCommentAttachmentUrl = (projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/files/${assetId}/${fileId}?${stringifiedParams}` : `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/files/${assetId}/${fileId}`
+}
+
+/**
+ * The asset and file must be saved with the exact message of the active pin in this publicly readable project. Originals are downloads; thumbnail=true returns the safe reduced PNG for raster images only. Does not grant Library access.
+ * @summary Read an active public comment's original attachment
+ */
+export const getPublicCommentAttachment = async (projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams, options?: Parameters<typeof orvalFetch>[1]): Promise<getPublicCommentAttachmentResponse> => {
+
+  return orvalFetch<getPublicCommentAttachmentResponse>(getGetPublicCommentAttachmentUrl(projectId,pinId,messageId,assetId,fileId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicCommentAttachmentQueryKey = (projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/${pinId}/public-thread/messages/${messageId}/files/${assetId}/${fileId}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetPublicCommentAttachmentQueryOptions = <TData = Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicCommentAttachmentQueryKey(projectId,pinId,messageId,assetId,fileId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicCommentAttachment>>> = ({ signal }) => getPublicCommentAttachment(projectId,pinId,messageId,assetId,fileId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined && messageId !== null && messageId !== undefined && assetId !== null && assetId !== undefined && fileId !== null && fileId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPublicCommentAttachmentQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicCommentAttachment>>>
+export type GetPublicCommentAttachmentQueryError = void | HTTPValidationError
+
+
+export function useGetPublicCommentAttachment<TData = Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params: undefined |  GetPublicCommentAttachmentParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentAttachment>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentAttachment>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentAttachment<TData = Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicCommentAttachment>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicCommentAttachment>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicCommentAttachment<TData = Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read an active public comment's original attachment
+ */
+
+export function useGetPublicCommentAttachment<TData = Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    messageId: string,
+    assetId: string,
+    fileId: string,
+    params?: GetPublicCommentAttachmentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicCommentAttachment>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPublicCommentAttachmentQueryOptions(projectId,pinId,messageId,assetId,fileId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type getCommentThreadResponse200 = {
   data: CommentThread
   status: 200
@@ -16639,6 +17122,300 @@ export const useUpdateSpeedKeyframe = <TError = void | ErrorResponse,
       > => {
       return useMutation(getUpdateSpeedKeyframeMutationOptions(options), queryClient);
     }
+
+export type listPublicPendingScenePreviewsResponse200 = {
+  data: PublicPendingScenePreviews
+  status: 200
+}
+
+export type listPublicPendingScenePreviewsResponse404 = {
+  data: void
+  status: 404
+}
+
+export type listPublicPendingScenePreviewsResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type listPublicPendingScenePreviewsResponseSuccess = (listPublicPendingScenePreviewsResponse200) & {
+  headers: Headers;
+};
+export type listPublicPendingScenePreviewsResponseError = (listPublicPendingScenePreviewsResponse404 | listPublicPendingScenePreviewsResponse422) & {
+  headers: Headers;
+};
+
+export type listPublicPendingScenePreviewsResponse = (listPublicPendingScenePreviewsResponseSuccess | listPublicPendingScenePreviewsResponseError)
+
+export const getListPublicPendingScenePreviewsUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/public-comment-scene-diffs`
+}
+
+/**
+ * Return active unapplied proposals in pin ID order at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.
+ * @summary Discover a public project's pending scene previews
+ */
+export const listPublicPendingScenePreviews = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPublicPendingScenePreviewsResponse> => {
+
+  return orvalFetch<listPublicPendingScenePreviewsResponse>(getListPublicPendingScenePreviewsUrl(projectId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPublicPendingScenePreviewsQueryKey = (projectId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/public-comment-scene-diffs`
+    ] as const;
+    }
+
+
+export const getListPublicPendingScenePreviewsQueryOptions = <TData = Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError = void | HTTPValidationError>(projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPublicPendingScenePreviewsQueryKey(projectId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>> = ({ signal }) => listPublicPendingScenePreviews(projectId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPublicPendingScenePreviewsQueryResult = NonNullable<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>>
+export type ListPublicPendingScenePreviewsQueryError = void | HTTPValidationError
+
+
+export function useListPublicPendingScenePreviews<TData = Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError = void | HTTPValidationError>(
+ projectId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPublicPendingScenePreviews>>,
+          TError,
+          Awaited<ReturnType<typeof listPublicPendingScenePreviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPublicPendingScenePreviews<TData = Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPublicPendingScenePreviews>>,
+          TError,
+          Awaited<ReturnType<typeof listPublicPendingScenePreviews>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPublicPendingScenePreviews<TData = Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Discover a public project's pending scene previews
+ */
+
+export function useListPublicPendingScenePreviews<TData = Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError = void | HTTPValidationError>(
+ projectId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicPendingScenePreviews>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPublicPendingScenePreviewsQueryOptions(projectId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type getPublicScenePreviewFileResponse200ApplicationOctetStream = {
+  data: Blob
+  status: 200
+}
+
+export type getPublicScenePreviewFileResponse200ImagePng = {
+  data: Blob
+  status: 200
+}
+
+export type getPublicScenePreviewFileResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getPublicScenePreviewFileResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getPublicScenePreviewFileResponse502 = {
+  data: void
+  status: 502
+}
+
+export type getPublicScenePreviewFileResponseSuccess = (getPublicScenePreviewFileResponse200ApplicationOctetStream | getPublicScenePreviewFileResponse200ImagePng) & {
+  headers: Headers;
+};
+export type getPublicScenePreviewFileResponseError = (getPublicScenePreviewFileResponse404 | getPublicScenePreviewFileResponse422 | getPublicScenePreviewFileResponse502) & {
+  headers: Headers;
+};
+
+export type getPublicScenePreviewFileResponse = (getPublicScenePreviewFileResponseSuccess | getPublicScenePreviewFileResponseError)
+
+export const getGetPublicScenePreviewFileUrl = (projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/public-comment-scene-diffs/${pinId}/${revision}/files/${assetId}/${fileId}`
+}
+
+/**
+ * Resolve a ready model or panorama only under the exact publicly readable project, active pin, proposal revision and file referenced by a compatible operation type. No reusable Library or storage URL is issued.
+ * @summary Stream one file referenced by a current public scene proposal
+ */
+export const getPublicScenePreviewFile = async (projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getPublicScenePreviewFileResponse> => {
+
+  return orvalFetch<getPublicScenePreviewFileResponse>(getGetPublicScenePreviewFileUrl(projectId,pinId,revision,assetId,fileId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicScenePreviewFileQueryKey = (projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/public-comment-scene-diffs/${pinId}/${revision}/files/${assetId}/${fileId}`
+    ] as const;
+    }
+
+
+export const getGetPublicScenePreviewFileQueryOptions = <TData = Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError = void | HTTPValidationError>(projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicScenePreviewFileQueryKey(projectId,pinId,revision,assetId,fileId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicScenePreviewFile>>> = ({ signal }) => getPublicScenePreviewFile(projectId,pinId,revision,assetId,fileId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && pinId !== null && pinId !== undefined && revision !== null && revision !== undefined && assetId !== null && assetId !== undefined && fileId !== null && fileId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPublicScenePreviewFileQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicScenePreviewFile>>>
+export type GetPublicScenePreviewFileQueryError = void | HTTPValidationError
+
+
+export function useGetPublicScenePreviewFile<TData = Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicScenePreviewFile>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicScenePreviewFile>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicScenePreviewFile<TData = Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPublicScenePreviewFile>>,
+          TError,
+          Awaited<ReturnType<typeof getPublicScenePreviewFile>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPublicScenePreviewFile<TData = Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Stream one file referenced by a current public scene proposal
+ */
+
+export function useGetPublicScenePreviewFile<TData = Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    pinId: string,
+    revision: string,
+    assetId: string,
+    fileId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPublicScenePreviewFile>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPublicScenePreviewFileQueryOptions(projectId,pinId,revision,assetId,fileId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export type resetProjectResponse200 = {
   data: ProjectMetadata

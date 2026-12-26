@@ -86,9 +86,13 @@ export function DesktopCommentThread({
   // The overlay keys this component per selection. Don't rearm on a refresh or send.
   const focusPending = useRef(true);
   const missing =
-    history.error instanceof ApiError && history.error.status === 404;
+    history.error instanceof ApiError &&
+    history.error.status === 404 &&
+    !history.legacyPublicFallback;
   const thread =
-    !missing && history.data?.status === 200 ? history.data.data : undefined;
+    !missing && (canEdit || !history.isError) && history.data?.status === 200
+      ? history.data.data
+      : undefined;
   const submitting = submission.isSubmitting(selection);
   const disabled = submitting || (pinId !== undefined && !thread);
   const reviewingThisPin = submission.isReviewTarget(selection);
@@ -257,21 +261,9 @@ export function DesktopCommentThread({
     return result;
   }
 
-  if (!canEdit) {
-    return (
-      <DesktopCommentPanel {...panel}>
-        {pin && (
-          <p className="min-h-0 overflow-y-auto p-3 whitespace-pre-wrap wrap-anywhere text-sm">
-            {pin.text}
-          </p>
-        )}
-      </DesktopCommentPanel>
-    );
-  }
-
   return (
     <>
-      {annotation.frame && (
+      {canEdit && annotation.frame && (
         <DesktopAnnotationLayer
           panelSide={panel.side}
           frame={annotation.frame}
@@ -284,10 +276,12 @@ export function DesktopCommentThread({
         {...panel}
         // The visible background and marker overlay share the frozen camera.
         // Do not move the dock until capture/drawing finishes.
-        dockLocked={Boolean(annotation.capturing || annotation.frame)}
-        onEscape={annotating ? closeAnnotation : undefined}
+        dockLocked={
+          canEdit && Boolean(annotation.capturing || annotation.frame)
+        }
+        onEscape={canEdit && annotating ? closeAnnotation : undefined}
       >
-        {deleteError && (
+        {canEdit && deleteError && (
           <p
             role="alert"
             className="shrink-0 px-3 pt-2 text-xs text-destructive"
@@ -296,7 +290,17 @@ export function DesktopCommentThread({
           </p>
         )}
         {thread ? (
-          <CommentHistory thread={thread} />
+          <CommentHistory
+            thread={thread}
+            publicProjectId={history.publicProjectId}
+          />
+        ) : !canEdit &&
+          !missing &&
+          pin &&
+          (!history.isError || history.legacyPublicFallback) ? (
+          <p className="min-h-0 overflow-y-auto p-3 whitespace-pre-wrap wrap-anywhere text-sm">
+            {pin.text}
+          </p>
         ) : (
           <div className="min-h-0 flex-1" />
         )}
@@ -305,7 +309,7 @@ export function DesktopCommentThread({
             Loading comment thread…
           </p>
         )}
-        {history.isError && (
+        {history.isError && !history.legacyPublicFallback && (
           <div className="flex shrink-0 items-center gap-2 px-3 py-1 text-xs">
             <p role="status">
               {missing
@@ -326,134 +330,140 @@ export function DesktopCommentThread({
         {canReview && selection.kind === "comment" && thread && (
           <CommentSceneReviewButton
             selection={selection}
+            canApply={canEdit}
             disabled={disabled || annotating || Boolean(attempt?.pending)}
           />
         )}
-        <MessageComposer
-          splitControls
-          inputRef={inputRef}
-          message={message}
-          onChange={changeMessage}
-          onSubmit={submit}
-          disabled={disabled}
-          sendDisabled={
-            !!review || blocksSend || incompleteAnnotation || files.blocked
-          }
-          inlineActions={
-            <CommentAttachmentMenu
-              triggerRef={attachmentTrigger}
-              locked={attachmentsLocked}
-              fileDisabled={files.pickerDisabled}
-              onFile={files.open}
-              project={projectLink}
-              onProject={(next) => {
-                draft.change();
-                setSendError(undefined);
-                setProjectLink(next);
-              }}
-            />
-          }
-          beforeSendAction={
-            <CommentScreenshotButton
-              disabled={Boolean(
-                attachmentsLocked ||
-                attempt ||
-                annotation.frame ||
-                annotation.capturing,
-              )}
-              onCapture={() => void annotation.start()}
-            />
-          }
-          actions={
-            !annotation.frame && annotating
-              ? [
-                  {
-                    id: "cancel-annotation",
-                    label: "Cancel annotation capture",
-                    icon: <X className="size-4" />,
-                    onClick: closeAnnotation,
-                  },
-                ]
-              : []
-          }
-          label="Comment message"
-          placeholder={
-            pinId ? "Reply to this pin…" : "Leave a note on this pin…"
-          }
-          sendLabel="Send comment"
-          submitOnEnter
-          maxLength={MAX_COMMENT_TEXT_LENGTH}
-          content={
-            <>
-              {carriedDraft && hasDraft && (
-                <p role="status" className="text-xs text-muted-foreground">
-                  Your unsent draft is now a reply to this pin.
-                </p>
-              )}
-              {pinId === undefined && (
-                <p className="text-xs text-muted-foreground">
-                  Your first message is public and visible to anyone who can
-                  view this project.
-                </p>
-              )}
-              {annotation.capturing && (
-                <p role="status" className="text-xs">
-                  Capturing scene…
-                </p>
-              )}
-              {annotation.frame && (
-                <p className="text-xs text-muted-foreground">
-                  The screenshot and drawing are visible only to editors.
-                </p>
-              )}
-              {annotation.error && (
-                <p role="alert" className="text-xs text-destructive">
-                  {annotation.error} Your draft is still here.
-                </p>
-              )}
-              {files.content}
-              {projectLink && (
-                <CommentProjectDraft
-                  name={projectLink.name}
-                  locked={attachmentsLocked}
-                  onRemove={() => {
-                    draft.change();
-                    attachmentTrigger.current?.focus({ preventScroll: true });
-                    setSendError(undefined);
-                    setProjectLink(undefined);
-                  }}
-                />
-              )}
-              {replyReview && (
-                <CommentSubmissionReview
-                  review={replyReview}
-                  disabled={!!review || (pinId !== undefined && !thread)}
-                  pending={submitting}
-                  onSend={
-                    reviewingThisPin
-                      ? () => void sendRecoveredComment()
-                      : undefined
-                  }
-                  onRepair={reviewingThisPin ? sendRecoveredComment : undefined}
-                  onDiscard={submission.discardReview}
-                />
-              )}
-              {(attempt ||
-                deletedPin ||
-                submission.recoveryCopies.length > 0) && (
-                <CommentRecovery
-                  submission={submission}
-                  onRetry={() => void retryOriginal()}
-                />
-              )}
-              {!attempt && !deletedPin && sendError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {sendError}
-                </p>
-              )}
-            </>
-          }
-        />
+        {canEdit && (
+          <MessageComposer
+            splitControls
+            inputRef={inputRef}
+            message={message}
+            onChange={changeMessage}
+            onSubmit={submit}
+            disabled={disabled}
+            sendDisabled={
+              !!review || blocksSend || incompleteAnnotation || files.blocked
+            }
+            inlineActions={
+              <CommentAttachmentMenu
+                triggerRef={attachmentTrigger}
+                locked={attachmentsLocked}
+                fileDisabled={files.pickerDisabled}
+                onFile={files.open}
+                project={projectLink}
+                onProject={(next) => {
+                  draft.change();
+                  setSendError(undefined);
+                  setProjectLink(next);
+                }}
+              />
+            }
+            beforeSendAction={
+              <CommentScreenshotButton
+                disabled={Boolean(
+                  attachmentsLocked ||
+                  attempt ||
+                  annotation.frame ||
+                  annotation.capturing,
+                )}
+                onCapture={() => void annotation.start()}
+              />
+            }
+            actions={
+              !annotation.frame && annotating
+                ? [
+                    {
+                      id: "cancel-annotation",
+                      label: "Cancel annotation capture",
+                      icon: <X className="size-4" />,
+                      onClick: closeAnnotation,
+                    },
+                  ]
+                : []
+            }
+            label="Comment message"
+            placeholder={
+              pinId ? "Reply to this pin…" : "Leave a note on this pin…"
+            }
+            sendLabel="Send comment"
+            submitOnEnter
+            maxLength={MAX_COMMENT_TEXT_LENGTH}
+            content={
+              <>
+                {carriedDraft && hasDraft && (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Your unsent draft is now a reply to this pin.
+                  </p>
+                )}
+                {pinId === undefined && (
+                  <p className="text-xs text-muted-foreground">
+                    Your first message is public and visible to anyone who can
+                    view this project.
+                  </p>
+                )}
+                {annotation.capturing && (
+                  <p role="status" className="text-xs">
+                    Capturing scene…
+                  </p>
+                )}
+                {annotation.frame && (
+                  <p className="text-xs text-muted-foreground">
+                    The screenshot and drawing are visible to anyone who can
+                    view this project.
+                  </p>
+                )}
+                {annotation.error && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {annotation.error} Your draft is still here.
+                  </p>
+                )}
+                {files.content}
+                {projectLink && (
+                  <CommentProjectDraft
+                    name={projectLink.name}
+                    locked={attachmentsLocked}
+                    onRemove={() => {
+                      draft.change();
+                      attachmentTrigger.current?.focus({ preventScroll: true });
+                      setSendError(undefined);
+                      setProjectLink(undefined);
+                    }}
+                  />
+                )}
+                {replyReview && (
+                  <CommentSubmissionReview
+                    review={replyReview}
+                    disabled={!!review || (pinId !== undefined && !thread)}
+                    pending={submitting}
+                    onSend={
+                      reviewingThisPin
+                        ? () => void sendRecoveredComment()
+                        : undefined
+                    }
+                    onRepair={
+                      reviewingThisPin ? sendRecoveredComment : undefined
+                    }
+                    onDiscard={submission.discardReview}
+                  />
+                )}
+                {(attempt ||
+                  deletedPin ||
+                  submission.recoveryCopies.length > 0) && (
+                  <CommentRecovery
+                    submission={submission}
+                    onRetry={() => void retryOriginal()}
+                  />
+                )}
+                {!attempt && !deletedPin && sendError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {sendError}
+                  </p>
+                )}
+              </>
+            }
+          />
+        )}
       </DesktopCommentPanel>
     </>
   );

@@ -26,6 +26,12 @@ export interface SceneSurfaceReady {
   bounds: SceneSurfaceBounds;
 }
 
+/** Proposal files share immutable bytes, not renderer objects. Ordinary URLs fall through. */
+export type ReadPublicSceneAsset = (
+  url: string,
+  consumer: AbortSignal,
+) => { promise: Promise<Blob>; signal: AbortSignal; ready(): void } | undefined;
+
 export type SceneSurfacePointerHandler = (
   hit: SceneSurfaceHit,
   event: ThreeEvent<PointerEvent>,

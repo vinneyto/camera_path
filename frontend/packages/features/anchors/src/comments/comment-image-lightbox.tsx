@@ -11,6 +11,7 @@ export function CommentImageLightbox({
   openLabel,
   thumbnailClassName,
   caption,
+  onThumbnailError,
 }: {
   thumbnailSrc: string;
   originalSrc: string;
@@ -18,6 +19,7 @@ export function CommentImageLightbox({
   openLabel: string;
   thumbnailClassName: string;
   caption?: string;
+  onThumbnailError?: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -85,6 +87,7 @@ export function CommentImageLightbox({
         <img
           src={thumbnailSrc}
           alt={alt}
+          onError={onThumbnailError}
           className={`max-w-full rounded object-contain ${thumbnailClassName}`}
         />
       </button>
