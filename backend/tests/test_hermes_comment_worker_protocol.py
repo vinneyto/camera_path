@@ -1,5 +1,7 @@
+import ctypes
 import json
 import os
+import platform
 import runpy
 import socket
 import subprocess
@@ -93,6 +95,128 @@ def test_invalidated_context_cannot_reuse_a_provider_graph_receipt():
         send(client)
         delivery.begin_call()  # A fallback without observed HTTP cannot reuse a receipt.
         assert delivery.take_receipt("proposal", args) is None
+
+
+PROVIDER_ENV = {
+    "CAMERA_PATH_HERMES_COMMENT_BASE_URL": "http://127.0.0.1:8081/v1",
+    "CAMERA_PATH_HERMES_COMMENT_MODEL": "explicit-fixture-model",
+    "CAMERA_PATH_HERMES_COMMENT_API_KEY": "disposable-provider-key",
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        (None, None),
+        ("BASE_URL", "http://service.invalid/v1"),
+        ("BASE_URL", "http://127.0.0.1:0/v1"),
+        ("BASE_URL", "http://127.0.0.1:654321/v1"),
+        ("BASE_URL", "https://user:private-url-secret@service.invalid/v1"),
+        ("BASE_URL", "https://service.invalid/v1?secret=private-url-secret"),
+        ("BASE_URL", "http://127.0.0.1\t:8081/v1"),
+        ("MODEL", ""),
+        ("API_KEY", None),
+        ("API_KEY", "  disposable-provider-key\r\n"),
+    ],
+)
+def test_launcher_preflights_only_explicit_provider_configuration(tmp_path, name, value):
+    env = {**PROVIDER_ENV, "OPENAI_API_KEY": "ambient-not-a-provider-key"}
+    if name is not None:
+        name = f"CAMERA_PATH_HERMES_COMMENT_{name}"
+        if value is None:
+            env.pop(name)
+        else:
+            env[name] = value
+    process = subprocess.run(
+        [sys.executable, "-IB", str(INTEGRATION / "launch.py"), "--check-provider"],
+        cwd=tmp_path,
+        env=env,
+        timeout=5,
+        capture_output=True,
+    )
+    assert not process.stdout
+    if name is None:
+        assert process.returncode == 0 and not process.stderr
+    else:
+        assert process.returncode != 0
+        assert b"Set the comment agent's explicit model, provider URL and API key" in process.stderr
+        for secret in (
+            b"disposable-provider-key",
+            b"ambient-not-a-provider-key",
+            b"private-url-secret",
+        ):
+            assert secret not in process.stderr
+
+
+def test_worker_uses_the_validated_route_as_its_only_landlock_tcp_port(tmp_path):
+    if sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}:
+        pytest.skip("Linux comment worker containment")
+    if ctypes.CDLL(None).syscall(444, None, 0, 1) < 4:
+        pytest.skip("Landlock ABI 4 is required")
+    # Run the real worker bootstrap up to the model entry point. The network
+    # check uses two listening localhost ports, so refusal is not a closed port.
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    folder = tmp_path / "job"
+    folder.mkdir()
+    script = """
+import os, runpy, socket, sys, time
+from pathlib import Path
+integration, runtime, fd, allowed, denied = sys.argv[1:]
+worker = runpy.run_path(str(Path(integration) / 'launch.py'))['worker']
+
+def probe(runtime, ipc, deadline, profile, graph_delivery, route):
+    assert route.tcp_port == int(allowed)
+    assert route.api_key == 'disposable-provider-key'
+    assert not any(name.startswith('CAMERA_PATH_HERMES_COMMENT_') for name in os.environ)
+    home_config = (Path(os.environ['HERMES_HOME']) / 'config.yaml').read_text()
+    assert route.api_key not in home_config
+    with socket.create_connection(('127.0.0.1', int(allowed)), timeout=1):
+        pass
+    try:
+        socket.create_connection(('127.0.0.1', int(denied)), timeout=1).close()
+    except PermissionError:
+        pass
+    else:
+        raise AssertionError('Landlock did not refuse a distinct listening port')
+
+worker.__globals__['run'] = probe
+worker(Path(runtime), int(fd), time.monotonic_ns() + 10_000_000_000, Path(integration))
+"""
+    peer, child = socket.socketpair()
+    with (
+        peer,
+        child,
+        socket.create_server(("127.0.0.1", 0)) as allowed,
+        socket.create_server(("127.0.0.1", 0)) as denied,
+    ):
+        port = allowed.getsockname()[1]
+        denied_port = denied.getsockname()[1]
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                "-c",
+                script,
+                str(INTEGRATION),
+                str(runtime),
+                str(child.fileno()),
+                str(port),
+                str(denied_port),
+            ],
+            cwd=folder,
+            env={
+                **PROVIDER_ENV,
+                "CAMERA_PATH_HERMES_COMMENT_BASE_URL": f"http://127.0.0.1:{port}/v1",
+                "CP_COMMENT_PROVIDER_PORT": str(denied_port),  # A separate port cannot override it.
+                "HERMES_HOME": str(folder / "home"),
+                "HERMES_INSTALL_STATE_DIR": str(folder / "install"),
+            },
+            pass_fds=(child.fileno(),),
+            timeout=10,
+            capture_output=True,
+        )
+    assert process.returncode == 0, process.stderr.decode()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux worker guardian")

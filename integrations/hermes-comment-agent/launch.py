@@ -5,16 +5,67 @@ import os
 import socket
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 MAX_REQUEST = 128 * 1024
 MAX_RESPONSE = 192 * 1024
 # JSON's ASCII escapes can take 12 bytes per character; leave room for the envelope.
 MAX_FINAL_PREFIX = MAX_REQUEST // 16
 ALLOWED = {"read_scene", "create_proposal"}
+PROVIDER_ERROR = "Set the comment agent's explicit model, provider URL and API key"
 
 
-def run(runtime, ipc, deadline, profile, graph_delivery):
+@dataclass(frozen=True)
+class ProviderRoute:
+    base_url: str
+    model: str
+    api_key: str = field(repr=False)
+    tcp_port: int
+
+    @classmethod
+    def load(cls):
+        # Consume the private launch inputs before any Hermes or SDK import.
+        base_url = os.environ.pop("CAMERA_PATH_HERMES_COMMENT_BASE_URL", "")
+        model = os.environ.pop("CAMERA_PATH_HERMES_COMMENT_MODEL", "")
+        key = os.environ.pop("CAMERA_PATH_HERMES_COMMENT_API_KEY", "")
+        try:
+            url = urlsplit(base_url)
+            port = url.port
+        except ValueError:
+            raise ValueError(PROVIDER_ERROR) from None
+        if (
+            not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or url.netloc.endswith(":")
+            or port == 0
+            or any(
+                c in "?#\\" or c.isspace() or ord(c) < 32 or ord(c) == 127
+                for c in base_url
+            )
+            or not (
+                url.scheme == "https"
+                or (
+                    url.scheme == "http"
+                    and url.hostname in {"127.0.0.1", "localhost", "::1"}
+                )
+            )
+            or not model.strip()
+            or not key
+            or any(not 33 <= ord(c) <= 126 for c in key)
+        ):
+            raise ValueError(PROVIDER_ERROR)
+        return cls(
+            base_url,
+            model,
+            key,
+            port if port is not None else (443 if url.scheme == "https" else 80),
+        )
+
+
+def run(runtime, ipc, deadline, profile, graph_delivery, route):
     import httpx
     from agent.reasoning_promotion import answer_in_reasoning_capability
     from approval.context import current_tool_call_id
@@ -22,10 +73,8 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
     from tools.registry import registry
     from tools.schema_sanitizer import sanitize_tool_schemas
 
-    base_url = os.environ["CP_COMMENT_BASE_URL"]
-    model = os.environ["CP_COMMENT_MODEL"]
     delivery = graph_delivery(
-        httpx.URL(base_url.rstrip("/") + "/chat/completions"), model
+        httpx.URL(route.base_url.rstrip("/") + "/chat/completions"), route.model
     )
 
     class CommentAgent(AIAgent):
@@ -96,9 +145,9 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
     agent = CommentAgent(
         provider="custom",
         api_mode="chat_completions",
-        base_url=base_url,
-        api_key=os.environ.pop("CP_COMMENT_PROVIDER_KEY"),
-        model=model,
+        base_url=route.base_url,
+        api_key=route.api_key,
+        model=route.model,
         enabled_toolsets=[toolset],
         quiet_mode=True,
         skip_context_files=True,
@@ -174,6 +223,7 @@ def run(runtime, ipc, deadline, profile, graph_delivery):
 
 
 def worker(runtime, fd, deadline_ns, integration):
+    route = ProviderRoute.load()
     folder = Path.cwd()
     sys.path.insert(0, str(integration))  # Python -I excludes the script directory.
     from containment import contain
@@ -200,7 +250,7 @@ def worker(runtime, fd, deadline_ns, integration):
                 "custom_providers": [
                     {
                         "name": "Camera Path Comments",
-                        "base_url": os.environ["CP_COMMENT_BASE_URL"],
+                        "base_url": route.base_url,
                         "capabilities": {"answer_in_reasoning": False},
                     }
                 ],
@@ -213,14 +263,18 @@ def worker(runtime, fd, deadline_ns, integration):
     os.environ["HERMES_SINGLE_QUERY_SESSION"] = "1"
     os.set_inheritable(fd, False)
     with socket.socket(fileno=fd) as peer, peer.makefile("rwb") as ipc:
-        contain(
-            runtime, folder, integration, int(os.environ["CP_COMMENT_PROVIDER_PORT"])
-        )
+        contain(runtime, folder, integration, route.tcp_port)
         deadline = max(0.1, (deadline_ns - time.monotonic_ns()) / 1e9 - 1)
-        run(runtime, ipc, deadline, profile, GraphDelivery)
+        run(runtime, ipc, deadline, profile, GraphDelivery, route)
 
 
 def main():
+    if sys.argv[1:] == ["--check-provider"]:
+        try:
+            ProviderRoute.load()
+        except ValueError:
+            raise SystemExit(PROVIDER_ERROR) from None
+        return 0
     runtime = Path(sys.argv[1]).resolve(strict=True)
     dotenv = runtime / ".env"
     if dotenv.exists() or dotenv.is_symlink():

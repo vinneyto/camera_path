@@ -4,20 +4,18 @@ import asyncio
 import json
 import logging
 import os
-import signal
 import socket
 import sqlite3
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
+from typing import Protocol
 from uuid import uuid4
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from camera_path.config import Settings
 from camera_path.services.hermes_comment_protocol import (
     MAX_CONTEXT_BYTES,
     conversation_bytes,
@@ -48,8 +46,6 @@ SQLITE_TURN_ERRORS = {
     sqlite3.SQLITE_RANGE,
     sqlite3.SQLITE_TOOBIG,
 }
-# A cold container overlay can take tens of seconds to attest the checkout.
-STARTUP_GIT_TIMEOUT = 60
 WORKER_EXIT_GRACE_SECONDS = 3
 
 
@@ -61,42 +57,32 @@ def _sqlite_code(error: Exception) -> int:
     return getattr(original, "sqlite_errorcode", 0) & 0xFF
 
 
+class WorkerSetup(Protocol):
+    def protect_database(self, database: Path) -> None: ...
+
+    async def verify_runtime(self) -> None: ...
+
+    def prepare(
+        self, folder: Path, fd: int, lifetime: int, deadline: int
+    ) -> tuple[tuple[str, ...], dict[str, str]]: ...
+
+
 class HermesCommentDispatcher:
-    def __init__(self, work: HermesCommentWork, settings: Settings):
+    def __init__(
+        self,
+        work: HermesCommentWork,
+        *,
+        database_url: str,
+        timeout_seconds: int,
+        worker: WorkerSetup,
+    ):
         self.work = work
-        self.settings = settings
+        self.worker = worker
+        self.timeout_seconds = timeout_seconds
         self.wake = asyncio.Event()
         self.health = "starting"
         self._drain_restarts = 0
-        self.base_url = settings.hermes_comment_base_url
-        url = urlsplit(self.base_url)
-        if (
-            not url.hostname
-            or url.username is not None
-            or url.password is not None
-            or url.query
-            or url.fragment
-            or not (
-                url.scheme == "https"
-                or (url.scheme == "http" and url.hostname in {"127.0.0.1", "localhost", "::1"})
-            )
-            or not settings.hermes_comment_model.strip()
-            or not settings.hermes_comment_api_key
-            or not settings.hermes_comment_api_key.get_secret_value()
-        ):
-            raise ValueError("Set the comment agent's explicit model, provider URL and API key")
-        self.provider_port = url.port or (443 if url.scheme == "https" else 80)
-        if settings.hermes_comment_runtime_dir is None:
-            raise ValueError("Set HERMES_COMMENT_RUNTIME_DIR to the pinned runtime checkout")
-        self.runtime = settings.hermes_comment_runtime_dir.resolve(strict=True)
-        self.integration = (
-            settings.hermes_comment_integration_dir
-            or (Path(__file__).resolve().parents[4] / "integrations/hermes-comment-agent")
-        ).resolve(strict=True)
-        self.python = (
-            settings.hermes_comment_python or self.runtime / ".venv/bin/python"
-        ).absolute()
-        db = make_url(settings.database_url)
+        db = make_url(database_url)
         if (
             db.get_backend_name() != "sqlite"
             or not db.database
@@ -106,10 +92,7 @@ class HermesCommentDispatcher:
             raise ValueError("The comment agent requires a local SQLite database file")
         self.database = Path(db.database).resolve()
         self.lock_path = self.database.with_name(self.database.name + ".hermes-comment.lock")
-        # Do not place a sensitive SQLite file inside anything readable by the worker.
-        for path in (self.runtime, self.python.parent.parent, self.python.resolve().parent.parent):
-            if self.database.is_relative_to(path):
-                raise ValueError("The SQLite database must be outside the worker runtime")
+        worker.protect_database(self.database)
 
     def notify(self) -> None:
         self.wake.set()
@@ -123,7 +106,7 @@ class HermesCommentDispatcher:
             # This feature has one dispatcher per local SQLite file, also across
             # overlapping server restarts. Only this holder can reconcile turns.
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            await self.verify_runtime()
+            await self.worker.verify_runtime()
             self.health = "starting"
             self._drain_restarts = 0
             task = asyncio.create_task(self.run(), name="hermes-comment-dispatch")
@@ -135,61 +118,6 @@ class HermesCommentDispatcher:
                     await task
         finally:
             os.close(descriptor)
-
-    async def verify_runtime(self) -> None:
-        # Upstream also loads checkout-local .env, which git status ignores.
-        dotenv = self.runtime / ".env"
-        if dotenv.exists() or dotenv.is_symlink():
-            raise ValueError("The dedicated comment runtime cannot contain a .env file")
-        url, revision = (self.integration / "runtime.lock").read_text().splitlines()
-        for args, expected in (
-            (("rev-parse", "HEAD"), revision),
-            (("remote", "get-url", "origin"), url),
-            (("status", "--porcelain", "--untracked-files=all"), ""),
-        ):
-            if await self._git(*args) != expected:
-                raise ValueError(
-                    "The Hermes comment runtime must be a clean checkout of runtime.lock"
-                )
-        if not self.python.is_file() or not os.access(self.python, os.X_OK):
-            raise ValueError("The pinned Hermes comment interpreter is not installed")
-
-    async def _git(self, *args) -> str | None:
-        probe = None
-
-        async def start():
-            nonlocal probe
-            probe = await asyncio.create_subprocess_exec(
-                "git",
-                "-c",
-                f"safe.directory={self.runtime}",
-                "-c",
-                "core.fsmonitor=false",
-                "--no-optional-locks",
-                "-C",
-                str(self.runtime),
-                *args,
-                env={
-                    "PATH": os.defpath,
-                    "LANG": "C.UTF-8",
-                    "GIT_CONFIG_NOSYSTEM": "1",
-                    "GIT_CONFIG_GLOBAL": os.devnull,
-                },
-                start_new_session=True,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-
-        try:
-            async with asyncio.timeout(STARTUP_GIT_TIMEOUT):
-                await finish_on_cancel(start())
-                stdout, _ = await probe.communicate()
-                return stdout.decode().strip() if probe.returncode == 0 else None
-        finally:
-            if probe is not None and probe.returncode is None:
-                with suppress(ProcessLookupError):
-                    os.killpg(probe.pid, signal.SIGKILL)
-                await finish_on_cancel(probe.communicate())
 
     async def _retry_contention(self, operation, *args):
         delay = RETRY_INITIAL_SECONDS
@@ -297,33 +225,14 @@ class HermesCommentDispatcher:
             lifetime_read, lifetime_write = os.pipe()
             process = writer = None
             try:
-                key = self.settings.hermes_comment_api_key.get_secret_value()
-                env = {
-                    "PATH": os.defpath,
-                    "LANG": "C.UTF-8",
-                    "HOME": temporary,
-                    "TMPDIR": temporary,
-                    "HERMES_HOME": str(folder / "home"),
-                    "HERMES_INSTALL_STATE_DIR": str(folder / "install"),
-                    "HERMES_DISABLE_LAZY_INSTALLS": "1",
-                    "CP_COMMENT_MODEL": self.settings.hermes_comment_model,
-                    "CP_COMMENT_BASE_URL": self.base_url,
-                    "CP_COMMENT_PROVIDER_KEY": key,
-                    "CP_COMMENT_PROVIDER_PORT": str(self.provider_port),
-                }
-                timeout = self.settings.hermes_comment_timeout_seconds
+                timeout = self.timeout_seconds
                 deadline = time.monotonic_ns() + timeout * 1_000_000_000
+                argv, env = self.worker.prepare(folder, child.fileno(), lifetime_read, deadline)
 
                 async def start():
                     nonlocal process
                     process = await asyncio.create_subprocess_exec(
-                        str(self.python),
-                        "-IB",
-                        str(self.integration / "launch.py"),
-                        str(self.runtime),
-                        str(child.fileno()),
-                        str(lifetime_read),
-                        str(deadline),
+                        *argv,
                         env=env,
                         cwd=folder,
                         pass_fds=(child.fileno(), lifetime_read),

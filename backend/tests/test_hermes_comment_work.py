@@ -15,12 +15,14 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event, select, text
 from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
 
+from camera_path import hermes_comment_worker_setup
 from camera_path.api import create_app
 from camera_path.config import Settings
+from camera_path.hermes_comment_worker_setup import HermesCommentWorkerSetup
 from camera_path.persistence.comment_threads import CommentMessageRecord as Message
 from camera_path.persistence.records import CommentPinRecord as Pin
 from camera_path.persistence.records import SceneObjectRecord
-from camera_path.services import comment_message_mutations, hermes_comment_dispatch
+from camera_path.services import comment_message_mutations
 from camera_path.services.comment_scene_diffs import ReplaceCommentSceneDiff
 from camera_path.services.hermes_comment_dispatch import HermesCommentDispatcher
 from camera_path.services.hermes_comment_protocol import MAX_CONTEXT_BYTES, conversation_bytes
@@ -38,10 +40,16 @@ def dispatcher_settings(tmp_path, **kwargs):
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite3'}",
         hermes_comment_enabled=True,
         hermes_comment_runtime_dir=runtime,
-        hermes_comment_model="fixture",
-        hermes_comment_base_url="http://127.0.0.1:8081/v1",
-        hermes_comment_api_key="local-fixture",
         **kwargs,
+    )
+
+
+def make_dispatcher(work, settings):
+    return HermesCommentDispatcher(
+        work,
+        database_url=settings.database_url,
+        timeout_seconds=settings.hermes_comment_timeout_seconds,
+        worker=HermesCommentWorkerSetup(settings),
     )
 
 
@@ -144,7 +152,7 @@ async def test_conversation_ipc_limits_keep_complete_groups(
 
     reader = asyncio.StreamReader()
     reader.feed_data(b'{"done":"Got it"}\n')
-    dispatcher = HermesCommentDispatcher(work, dispatcher_settings(tmp_path))
+    dispatcher = make_dispatcher(work, dispatcher_settings(tmp_path))
     assert await dispatcher.serve(current, reader, Peer()) == "Got it"
     (outbound,) = sent
     assert len(outbound) < MAX_CONTEXT_BYTES  # Only source counts can trim this frame.
@@ -163,6 +171,47 @@ async def test_conversation_ipc_limits_keep_complete_groups(
             "prior_proposals": proposals,
         }
     )
+
+
+async def test_dispatcher_spawns_without_provider_configuration(fixture, tmp_path):
+    client, base, _, work, bound, path, _, target = await proposal_turn(fixture)
+    original_scene = (await client.get(base + "/scene-objects")).json()
+    assert [item["id"] for item in original_scene] == [target]
+
+    class Worker:
+        def protect_database(self, database):
+            assert database == tmp_path / "unused.sqlite3"
+
+        def prepare(self, folder, fd, lifetime, deadline):
+            assert folder.is_dir() and deadline > 0
+            # No provider configuration: the dispatcher only owns the process and IPC.
+            script = """
+import json, os, socket, sys
+os.fstat(int(sys.argv[2]))  # Inherited owner lifetime FD, separate from the socket.
+with socket.socket(fileno=int(sys.argv[1])) as peer, peer.makefile('rwb') as stream:
+    assert json.loads(stream.readline()) == {'conversation': {
+        'message': 'Hide cube', 'prior_messages': [], 'pin_placement_hint': None,
+        'prior_proposals': [],
+    }}
+    stream.write(b'{"done":"Does the cube need to stay visible?"}\\n')
+    stream.flush()
+"""
+            return (sys.executable, "-IB", "-c", script, str(fd), str(lifetime)), {}
+
+    dispatcher = HermesCommentDispatcher(
+        work,
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'unused.sqlite3'}",
+        timeout_seconds=5,
+        worker=Worker(),
+    )
+    reply = await dispatcher.run_worker(bound)
+    assert reply == "Does the cube need to stay visible?"
+    await work.finish(bound, reply)
+    thread = (await client.get(base + path)).json()
+    assert [item["text"] for item in thread["messages"]] == ["Hide cube", reply]
+    assert thread["messages"][-1]["author_kind"] == "local_agent"
+    assert (await client.get(base + path + "/scene-proposals")).json()["versions"] == []
+    assert (await client.get(base + "/scene-objects")).json() == original_scene
 
 
 @pytest.mark.parametrize("drift", ["owner", "manual", "canonical"])
@@ -378,8 +427,7 @@ async def test_proposal_replay_distinguishes_signed_zero(fixture):
     assert json.dumps(actual["position"]) == "[0.0, -0.0, 0.0]"
 
 
-async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path):
-    _, _, _, work, _ = fixture
+async def test_runtime_cannot_load_an_ignored_checkout_dotenv(tmp_path):
     runtime = tmp_path / "hermes"
     runtime.mkdir()
     (runtime / ".env").touch()
@@ -389,12 +437,9 @@ async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path)
         database_url=f"sqlite+aiosqlite:///{tmp_path / 'jobs.sqlite3'}",
         hermes_comment_runtime_dir=runtime,
         hermes_comment_integration_dir=integration,
-        hermes_comment_model="fixture",
-        hermes_comment_base_url="http://127.0.0.1:8081/v1",
-        hermes_comment_api_key="local-fixture",
     )
     with pytest.raises(ValueError, match=r"cannot contain a \.env"):
-        await HermesCommentDispatcher(work, settings).verify_runtime()
+        await HermesCommentWorkerSetup(settings).verify_runtime()
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-IB",
@@ -406,9 +451,8 @@ async def test_runtime_cannot_load_an_ignored_checkout_dotenv(fixture, tmp_path)
     assert process.returncode == 1 and b"cannot contain a .env" in stderr
 
 
-async def test_runtime_git_probe_timeout_reaps_its_subprocess(fixture, tmp_path, monkeypatch):
-    _, _, _, work, _ = fixture
-    dispatcher = HermesCommentDispatcher(work, dispatcher_settings(tmp_path))
+async def test_runtime_git_probe_timeout_reaps_its_subprocess(tmp_path, monkeypatch):
+    setup = HermesCommentWorkerSetup(dispatcher_settings(tmp_path))
     spawn = asyncio.create_subprocess_exec
     started = []
 
@@ -417,12 +461,38 @@ async def test_runtime_git_probe_timeout_reaps_its_subprocess(fixture, tmp_path,
         started.append(process)
         return process
 
-    monkeypatch.setattr(hermes_comment_dispatch, "STARTUP_GIT_TIMEOUT", 0.1)
+    monkeypatch.setattr(hermes_comment_worker_setup, "STARTUP_GIT_TIMEOUT", 0.1)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", hold_git)
     with pytest.raises(TimeoutError):
-        await dispatcher._git("rev-parse", "HEAD")
+        await setup._git("rev-parse", "HEAD")
     (child,) = started
     assert child.returncode == -signal.SIGKILL
+
+
+def test_worker_setup_forwards_only_fresh_job_state_and_explicit_provider_inputs(
+    tmp_path, monkeypatch
+):
+    inputs = {
+        "CAMERA_PATH_HERMES_COMMENT_BASE_URL": "http://127.0.0.1:8081/v1",
+        "CAMERA_PATH_HERMES_COMMENT_MODEL": "explicit-fixture",
+        "CAMERA_PATH_HERMES_COMMENT_API_KEY": "disposable-worker-key",
+    }
+    for name in (*inputs, "OPENAI_API_KEY", "CAMERA_PATH_JWT_SECRET", "HTTPS_PROXY", "HERMES_HOME"):
+        monkeypatch.setenv(name, inputs.get(name, "ambient-must-stay-out"))
+    setup = HermesCommentWorkerSetup(dispatcher_settings(tmp_path))
+    job = tmp_path / "job"
+    argv, env = setup.prepare(job, 4, 5, 6)
+    assert env == {
+        **inputs,
+        "PATH": hermes_comment_worker_setup.os.defpath,
+        "LANG": "C.UTF-8",
+        "HOME": str(job),
+        "TMPDIR": str(job),
+        "HERMES_HOME": str(job / "home"),
+        "HERMES_INSTALL_STATE_DIR": str(job / "install"),
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
+    }
+    assert all(value not in " ".join(argv) for value in inputs.values())
 
 
 async def test_input_admission_is_atomic_and_wakes_only_after_commit(fixture):
@@ -680,7 +750,7 @@ async def test_dispatcher_io_supervision_and_health(auth_app, monkeypatch, tmp_p
 
     monkeypatch.setattr(aiosqlite.Cursor, "execute", cursor_with_fault)
     monkeypatch.setattr(HermesCommentWork, "claim_next", observe_claim)
-    monkeypatch.setattr(HermesCommentDispatcher, "verify_runtime", verified_runtime)
+    monkeypatch.setattr(HermesCommentWorkerSetup, "verify_runtime", verified_runtime)
     monkeypatch.setattr(HermesCommentDispatcher, "run_worker", worker)
     async with (
         app.router.lifespan_context(app),
@@ -816,7 +886,7 @@ async def test_dispatcher_supervises_scene_tool_faults_without_turn_replay(
     monkeypatch.setattr(HermesCommentWork, "claim_next", observe_claim)
     monkeypatch.setattr(HermesCommentWork, "recover_interrupted", observe_recovery)
     monkeypatch.setattr(HermesCommentDispatcher, "run", observe_run)
-    monkeypatch.setattr(HermesCommentDispatcher, "verify_runtime", verified_runtime)
+    monkeypatch.setattr(HermesCommentWorkerSetup, "verify_runtime", verified_runtime)
     monkeypatch.setattr(HermesCommentDispatcher, "run_worker", worker)
     event.listen(repository.engine.sync_engine, "handle_error", observe_driver_wrap)
     async with (
@@ -914,19 +984,7 @@ async def test_dispatcher_retries_a_real_sqlite_writer_lock_without_idle_polling
         await work.read_conversation(bound)
         return "Which cube?"
 
-    runtime = tmp_path / "runtime"
-    runtime.mkdir()
-    dispatcher = HermesCommentDispatcher(
-        work,
-        Settings(
-            _env_file=None,
-            database_url=f"sqlite+aiosqlite:///{tmp_path / 'auth.sqlite3'}",
-            hermes_comment_runtime_dir=runtime,
-            hermes_comment_model="fixture",
-            hermes_comment_base_url="http://127.0.0.1:8081/v1",
-            hermes_comment_api_key="local-fixture",
-        ),
-    )
+    dispatcher = make_dispatcher(work, dispatcher_settings(tmp_path))
     monkeypatch.setattr(work, "claim_next", claim_with_short_busy_timeout)
     monkeypatch.setattr(dispatcher, "run_worker", run_worker)
     async with work.sessions() as session:

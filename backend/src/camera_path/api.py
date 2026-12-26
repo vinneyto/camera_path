@@ -20,6 +20,7 @@ from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
+from camera_path.hermes_comment_worker_setup import HermesCommentWorkerSetup
 from camera_path.repositories import (
     ProjectNotFoundError,
     RevisionConflictError,
@@ -216,7 +217,10 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     comment_scene_diffs = CommentSceneDiffs(scene_object_service)
     hermes_comments = (
         HermesCommentDispatcher(
-            HermesCommentWork(project_repository.session_factory, comment_event_hub), configured
+            HermesCommentWork(project_repository.session_factory, comment_event_hub),
+            database_url=configured.database_url,
+            timeout_seconds=configured.hermes_comment_timeout_seconds,
+            worker=HermesCommentWorkerSetup(configured),
         )
         if configured.hermes_comment_enabled
         else None

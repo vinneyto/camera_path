@@ -35,9 +35,6 @@ class Settings(BaseSettings):
     hermes_comment_integration_dir: Path | None = None
     hermes_comment_runtime_dir: Path | None = None
     hermes_comment_python: Path | None = None
-    hermes_comment_model: str = ""
-    hermes_comment_base_url: str = ""
-    hermes_comment_api_key: SecretStr | None = None
     hermes_comment_timeout_seconds: int = Field(default=90, ge=5, le=300)
     library_directory: Path = Path.home() / ".camera-path" / "library"
     library_storage: Literal["local", "s3"] = Field(

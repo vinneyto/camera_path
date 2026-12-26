@@ -250,6 +250,22 @@ class ModelHandler(BaseHTTPRequestHandler):
             ready.set()
             assert release.wait(25)
         tools = [m for m in messages if m["role"] == "tool"]
+        if current == "Propose without scene input":
+            if not tools:
+                return (
+                    None,
+                    "create_proposal",
+                    {
+                        "summary": "Hide the cube",
+                        "operations": self.server.proposals[current][0],
+                    },
+                )
+            (outcome,) = tools
+            assert json.loads(outcome["content"]) == {
+                "ok": False,
+                "error": "Read the complete scene before preparing a proposal",
+            }
+            return "No proposal was saved.", None, None
         if current in self.server.proposals:
             ops, success, prior = self.server.proposals[current]
             if prior is not None:
@@ -873,6 +889,30 @@ def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
         assert len(outputs) == 1 and all(target not in outputs[0] for target in targets)
         assert project.get(path + "/scene-diff").json()["state"] == "none"
         assert not any(m["is_solution"] for m in saved["messages"])
+        assert project.get("/scene-objects").json() == original
+
+
+def test_pinned_proposal_without_scene_delivery_cannot_publish(editor):
+    project = editor.project("No scene delivery")
+    cube = project.mutate(
+        "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+    ).json()
+    original = project.get("/scene-objects").json()
+    assert original == [cube]
+    text = "Propose without scene input"
+    with enabled_fixture_model(editor) as model:
+        operations = [
+            {"op": "update_model", "object_id": cube["id"], "changes": {"visible": False}}
+        ]
+        model.proposals[text] = (operations, False, None)
+        item = project.mutate("POST", CREATE, 201, json=note(text, position=[0, 0, 0])).json()
+        path = pin_thread(item["pin"]["id"])
+        wait_for(lambda state: state == ([], []), lambda: intake(editor))
+        owner, reply = project.get(path).json()["messages"]
+        assert owner == item["message"]
+        assert reply["author_kind"] == "local_agent" and reply["text"] == "No proposal was saved."
+        assert len(model.seen) == 2 and not model.errors
+        assert project.get(path + "/scene-proposals").json()["versions"] == []
         assert project.get("/scene-objects").json() == original
 
 

@@ -8,7 +8,6 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 
@@ -27,18 +26,16 @@ def main():
     interpreter = (args.python or runtime / ".venv/bin/python").absolute()
     fixture = json.loads(args.fixture.read_text())
     key = os.environ["CP_COMMENT_DEBUG_PROVIDER_KEY"]
-    url = urlsplit(args.base_url)
-    if (
-        not url.hostname
-        or url.username is not None
-        or url.query
-        or url.fragment
-        or not (
-            url.scheme == "https"
-            or (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"})
-        )
-    ):
-        parser.error("Use a configured HTTPS model endpoint or loopback HTTP")
+    provider_env = {
+        "CAMERA_PATH_HERMES_COMMENT_BASE_URL": args.base_url,
+        "CAMERA_PATH_HERMES_COMMENT_MODEL": args.model,
+        "CAMERA_PATH_HERMES_COMMENT_API_KEY": key,
+    }
+    launcher = [str(interpreter), "-IB", str(integration / "launch.py")]
+    if subprocess.run(
+        [*launcher, "--check-provider"], env=provider_env, timeout=5, check=False
+    ).returncode:
+        return 2
     with TemporaryDirectory(prefix="cp-comment-debug-") as temporary:
         folder = Path(temporary)
         parent, child = socket.socketpair()
@@ -52,9 +49,7 @@ def main():
             parent.settimeout(45)
             with subprocess.Popen(
                 [
-                    str(interpreter),
-                    "-IB",
-                    str(integration / "launch.py"),
+                    *launcher,
                     str(runtime),
                     str(child.fileno()),
                     str(read_fd),
@@ -68,12 +63,7 @@ def main():
                     "HERMES_HOME": str(folder / "home"),
                     "HERMES_INSTALL_STATE_DIR": str(folder / "install"),
                     "HERMES_DISABLE_LAZY_INSTALLS": "1",
-                    "CP_COMMENT_MODEL": args.model,
-                    "CP_COMMENT_BASE_URL": args.base_url,
-                    "CP_COMMENT_PROVIDER_KEY": key,
-                    "CP_COMMENT_PROVIDER_PORT": str(
-                        url.port or (443 if url.scheme == "https" else 80)
-                    ),
+                    **provider_env,
                 },
                 cwd=folder,
                 pass_fds=(child.fileno(), read_fd),
@@ -89,7 +79,9 @@ def main():
                         final = None
                         for line in stream:
                             frame = json.loads(line)
-                            visible = {"tool": frame["tool"]} if "tool" in frame else frame
+                            visible = (
+                                {"tool": frame["tool"]} if "tool" in frame else frame
+                            )
                             print(json.dumps(visible), flush=True)
                             if "done" in frame:
                                 final = frame["done"]
