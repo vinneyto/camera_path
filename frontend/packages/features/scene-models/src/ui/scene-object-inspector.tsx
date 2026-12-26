@@ -177,17 +177,19 @@ export function SceneObjectInspector({
         Visible
       </label>
       <div className="flex justify-between gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={mutation.isPending}
-          onClick={() =>
-            mutation.mutate({ type: "remove", cloudId: object.id })
-          }
-        >
-          Remove object
-        </Button>
+        {!object.group && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={mutation.isPending}
+            onClick={() =>
+              mutation.mutate({ type: "remove", cloudId: object.id })
+            }
+          >
+            Remove object
+          </Button>
+        )}
         <Button type="submit" size="sm" disabled={mutation.isPending}>
           Save
         </Button>

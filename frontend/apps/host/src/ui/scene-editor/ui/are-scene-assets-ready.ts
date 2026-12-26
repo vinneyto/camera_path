@@ -9,7 +9,7 @@ export function areSceneAssetsReady(
     presentation.objects.map((object) => [object.id, object]),
   );
   return presentation.objects.every((object) => {
-    if (!object.visible || object.light) return true;
+    if (!object.visible || object.light || object.group) return true;
     if (object.skybox) return panoramaReady;
     for (let id = object.parent_id; id !== null;) {
       const parent = objects.get(id);

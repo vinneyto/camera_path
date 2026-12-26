@@ -1,4 +1,5 @@
 "use client";
+import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 import { Slot } from "@camera-path/slots";
 import {
   SceneSurfaceProvider,
@@ -62,7 +63,7 @@ export function ViewerContents({
         }}
       >
         <Slot name="project.viewerScene" />
-        {!objects.some((object) => object.visible && object.light) && (
+        {!hasVisibleSceneLights(objects) && (
           <>
             <ambientLight intensity={lighting.ambient} />
             <directionalLight

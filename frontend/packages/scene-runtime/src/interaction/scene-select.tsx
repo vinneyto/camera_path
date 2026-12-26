@@ -67,6 +67,7 @@ export function SceneSelect({
       disconnect?.();
       const state = editor?.getState();
       const epoch = state?.sceneWriteEpoch;
+      const groupPath = state?.sceneInteraction.groupPath;
       if (!connect || state?.sceneReview) return;
       let active = true;
       function assertPicker() {
@@ -74,7 +75,8 @@ export function SceneSelect({
         if (
           !active ||
           current?.sceneReview ||
-          current?.sceneWriteEpoch !== epoch
+          current?.sceneWriteEpoch !== epoch ||
+          current?.sceneInteraction.groupPath !== groupPath
         )
           throw new Error("This scene picker is no longer active.");
       }
@@ -107,11 +109,16 @@ export function SceneSelect({
     connectPicker();
     const stopReview = editor?.subscribe((state, previous) => {
       // Rotate the imperative port without interrupting fresh native taps.
-      if (state.sceneWriteEpoch !== previous.sceneWriteEpoch) connectPicker();
+      if (
+        state.sceneWriteEpoch !== previous.sceneWriteEpoch ||
+        state.sceneInteraction.groupPath !== previous.sceneInteraction.groupPath
+      )
+        connectPicker();
     });
     const pointers = new Set<number>();
     let start: PointerEvent | null = null;
     let epoch: number | undefined;
+    let path: readonly string[] | undefined;
     let lastTap: CanvasSelectionHit | null = null;
     function cancel() {
       start = null;
@@ -123,6 +130,7 @@ export function SceneSelect({
       const state = editor?.getState();
       if (state?.sceneReview) return cancel();
       epoch = state?.sceneWriteEpoch;
+      path = state?.sceneInteraction.groupPath;
       pointers.add(event.pointerId);
       start =
         pointers.size === 1 &&
@@ -147,7 +155,12 @@ export function SceneSelect({
       if (origin?.pointerId !== event.pointerId) return;
       start = null;
       const state = editor?.getState();
-      if (state?.sceneReview || state?.sceneWriteEpoch !== epoch) return;
+      if (
+        state?.sceneReview ||
+        state?.sceneWriteEpoch !== epoch ||
+        state?.sceneInteraction.groupPath !== path
+      )
+        return;
       const rect = canvas.getBoundingClientRect();
       if (
         event.button !== POINTER_BUTTON.primary ||
@@ -172,6 +185,7 @@ export function SceneSelect({
       if (
         state?.sceneReview ||
         state?.sceneWriteEpoch !== epoch ||
+        state?.sceneInteraction.groupPath !== path ||
         event.metaKey ||
         event.ctrlKey ||
         event.shiftKey

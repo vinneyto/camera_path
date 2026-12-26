@@ -28,6 +28,7 @@ interface SceneCloudsProps {
   transformInteraction?: SceneObjectTransformInteraction;
   scope?: ReturnType<typeof createSceneGroupScope>;
   selectedGroupId?: string | null;
+  transformGroupEditable?: boolean;
   transformEditable?: boolean;
   clouds: SceneObject[];
   preview: PlacementPreview | null;
@@ -72,6 +73,7 @@ export function SceneClouds({
   transformInteraction,
   scope,
   selectedGroupId,
+  transformGroupEditable = false,
   transformEditable = false,
   preview,
   placed,
@@ -326,7 +328,7 @@ export function SceneClouds({
               ? transforms.get(selection.parent_id)!.rotation
               : ROOT_ROTATION
           }
-          editable={transformEditable}
+          editable={transformEditable && transformGroupEditable}
           interaction={transformInteraction}
         />
       )}

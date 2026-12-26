@@ -10,6 +10,7 @@ import {
 import { createSceneWidget } from "./create-scene-widget";
 import { readWidgetTransform } from "./read-widget-transform";
 import { syncWidgetPose } from "./sync-widget-pose";
+import { hasTransformChange } from "./has-transform-change";
 import {
   Object3D,
   Mesh,
@@ -20,6 +21,71 @@ import {
 import { raycastSceneAtPointer } from "./raycast-scene-at-pointer";
 import { findInteractiveSceneObject } from "./find-interactive-scene-object";
 import type { WidgetOptions } from "./widget-types";
+
+it("keeps affine translation exact and rotates the authored world basis around its origin", () => {
+  const parentRotation = new Quaternion().setFromAxisAngle(
+    new Vector3(0, 0, 1),
+    0.4,
+  );
+  const parentMatrix = new Matrix4().compose(
+    new Vector3(6, -3, 5),
+    parentRotation,
+    new Vector3(2, 4, 3),
+  );
+  const local_matrix = [
+    0.8, 0.35, -0, 0, 0.5, 0.9, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1,
+  ];
+  const pose = {
+    parentMatrix,
+    parentRotation,
+    transform: {
+      position: [1, 2, 3] as [number, number, number],
+      quaternion: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+      local_matrix,
+    },
+  };
+  const proxy = new Object3D();
+  syncWidgetPose(proxy, pose);
+  const pivot = proxy.position.clone();
+  const displacement = new Vector3(2, -3, 1);
+  proxy.position.add(displacement);
+  const translated = readWidgetTransform(proxy, pose, "position");
+  expect(translated.local_matrix?.slice(0, 12)).toEqual(
+    local_matrix.slice(0, 12),
+  );
+  const translatedOrigin = new Vector3(...translated.position).applyMatrix4(
+    parentMatrix,
+  );
+  expect(
+    translatedOrigin.distanceTo(pivot.clone().add(displacement)),
+  ).toBeLessThan(1e-12);
+  syncWidgetPose(proxy, pose);
+  const delta = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.6);
+  proxy.quaternion.premultiply(delta);
+  const rotated = readWidgetTransform(proxy, pose, "rotation");
+  expect(rotated.position).toEqual(pose.transform.position);
+  expect(hasTransformChange(pose.transform, rotated)).toBe(true);
+  const world = parentMatrix
+    .clone()
+    .multiply(new Matrix4().fromArray(local_matrix));
+  const next = parentMatrix
+    .clone()
+    .multiply(new Matrix4().fromArray(rotated.local_matrix!));
+  for (const point of [
+    new Vector3(1, 0, 0),
+    new Vector3(0, 1, 0),
+    new Vector3(0, 0, 1),
+  ]) {
+    const expected = point
+      .clone()
+      .applyMatrix4(world)
+      .sub(pivot)
+      .applyQuaternion(delta)
+      .add(pivot);
+    expect(point.applyMatrix4(next).distanceTo(expected)).toBeLessThan(1e-12);
+  }
+});
 
 function setup(mode: WidgetOptions["mode"] = "position") {
   const scene = new Scene();

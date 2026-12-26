@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import { useProjectId } from "@camera-path/store";
 import { useEditorActions } from "../../actions-provider";
 import { useSceneWriteGuard } from "../../use-scene-write-guard";
 import { useOnSceneWriteRetirement } from "../../use-on-scene-write-retirement";
@@ -13,8 +15,9 @@ import type {
   SceneObjectTransformInteraction,
 } from "@camera-path/types/scene-object-transform";
 
-export function useSceneObjectTransform() {
+export function useSceneObjectTransform(nativeSceneRevision?: number) {
   const mutation = useSceneObjectActions();
+  const projectId = useProjectId();
   const allowed = useSceneWriteGuard();
   const { setActiveTool, finishObjectTransform, captureSceneEditTool } =
     useEditorActions();
@@ -22,6 +25,7 @@ export function useSceneObjectTransform() {
     id: string;
     saving: boolean;
     reviewed: boolean;
+    affineBasisRevision?: number;
     ownsTool(): boolean;
   };
   const session = useRef<Draft | null>(null);
@@ -55,6 +59,9 @@ export function useSceneObjectTransform() {
       id,
       saving: false,
       reviewed,
+      affineBasisRevision: transform.local_matrix
+        ? (nativeSceneRevision ?? getProjectRevision(projectId) ?? -1)
+        : undefined,
       ownsTool: captureSceneEditTool(),
     };
     session.current = current;
@@ -115,6 +122,7 @@ export function useSceneObjectTransform() {
               ...(review ? { scale: transform.scale } : {}),
             },
         review,
+        affineBasisRevision: current.affineBasisRevision,
       });
     } catch (reason) {
       if (session.current === current)
