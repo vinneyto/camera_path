@@ -1,5 +1,6 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
+import { Vector3 } from "three";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { mergeSurfaceBounds } from "../lib/merge-surface-bounds";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
@@ -17,23 +18,25 @@ export function SceneLightsContent({
   const hasShadowLight = lights.some(
     ({ light }) => light && light.type !== "ambient" && light.cast_shadow,
   );
-  const transforms = hasShadowLight
-    ? resolveSceneObjectTransforms(objects)
-    : null;
+  const transforms =
+    hasShadowLight || lights.some(({ light }) => light?.type === "point")
+      ? resolveSceneObjectTransforms(objects)
+      : null;
   // Fit to the rendered meshes, including Library models without stored bounds.
-  const bounds = transforms
-    ? mergeSurfaceBounds(
-        objects.flatMap((object) => {
-          const surface = renderedSurfaceBounds[object.id];
-          return surface &&
-            (object.primitive || object.format === "glb") &&
-            transforms.get(object.id)?.visible
-            ? [surface]
-            : [];
-        }),
-      )
-    : null;
-  return lights.map(({ id, name, light, position }) => {
+  const bounds =
+    hasShadowLight && transforms
+      ? mergeSurfaceBounds(
+          objects.flatMap((object) => {
+            const surface = renderedSurfaceBounds[object.id];
+            return surface &&
+              (object.primitive || object.format === "glb") &&
+              transforms.get(object.id)?.visible
+              ? [surface]
+              : [];
+          }),
+        )
+      : null;
+  return lights.map(({ id, name, light }) => {
     if (!light) return null;
     switch (light.type) {
       case "ambient":
@@ -45,17 +48,22 @@ export function SceneLightsContent({
             intensity={light.intensity}
           />
         );
-      case "point":
+      case "point": {
+        const transform = transforms?.get(id);
+        if (!transform?.visible) return null;
         // Recreate only this renderer light on a shadow toggle; R3F disposes its old map.
         return (
           <ScenePointLight
             key={`${id}:${light.cast_shadow}`}
             name={name}
             light={light}
-            position={position}
+            position={new Vector3()
+              .setFromMatrixPosition(transform.matrix)
+              .toArray()}
             bounds={bounds}
           />
         );
+      }
       case "directional":
         return (
           <SceneDirectionalLight

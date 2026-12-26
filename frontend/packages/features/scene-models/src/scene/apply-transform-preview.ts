@@ -33,6 +33,17 @@ export function applyTransformPreview(
     throw new TypeError(
       "Expected finite position, quaternion and positive scale tuples.",
     );
+  if (current.local_matrix) {
+    if (changes.quaternion || changes.scale)
+      throw new TypeError(
+        "Use the viewport gizmo to rotate an authored affine placement.",
+      );
+    return {
+      ...current,
+      position: [...position],
+      local_matrix: [...current.local_matrix.slice(0, 12), ...position, 1],
+    };
+  }
   const largest = Math.max(...quaternion.map(Math.abs));
   if (largest === 0) throw new TypeError("Expected a nonzero quaternion.");
   const scaled = quaternion.map((v) => v / largest);

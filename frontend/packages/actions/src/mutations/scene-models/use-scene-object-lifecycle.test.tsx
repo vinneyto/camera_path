@@ -121,6 +121,8 @@ it("clears a deleted instance without clearing another instance's hover or widge
     test.result.current.remove.mutateAsync({ type: "remove", cloudId: "leaf" }),
   );
   expect(test.store.getState().sceneInteraction).toEqual({
+    additionalObjectIds: [],
+    groupPath: [],
     hoveredObjectId: "survivor",
     selectedTarget: null,
     widget: "rotation",

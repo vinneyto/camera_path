@@ -1,6 +1,7 @@
 "use client";
 import type { ThreeEvent } from "@react-three/fiber";
 import { useEffect, useEffectEvent, useLayoutEffect } from "react";
+import { GROUP_FOCUS_OUTSIDE_LAYER } from "@camera-path/render-pipeline";
 
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { useGaussianCloud } from "@camera-path/scene-runtime/surface/ui/use-gaussian-cloud";
@@ -10,6 +11,7 @@ export function SceneSurface({
   initialWorldMatrix,
   hovered = false,
   selected = false,
+  focusOutside = false,
   onProgress,
   onClick,
   onContextMenu,
@@ -57,6 +59,16 @@ export function SceneSurface({
     cloud?.setInteractionState(hovered, selected);
     return () => cloud?.setInteractionState(false, false);
   }, [cloud, hovered, selected]);
+  useLayoutEffect(() => {
+    if (!cloud || !focusOutside) return;
+    const enabled = cloud.object.layers.isEnabled(GROUP_FOCUS_OUTSIDE_LAYER);
+    cloud.object.layers.enable(GROUP_FOCUS_OUTSIDE_LAYER);
+    cloud.setGroupFocusOutside?.(true);
+    return () => {
+      if (!enabled) cloud.object.layers.disable(GROUP_FOCUS_OUTSIDE_LAYER);
+      cloud.setGroupFocusOutside?.(false);
+    };
+  }, [cloud, focusOutside]);
 
   useEffect(() => {
     notifyStatus();

@@ -54,6 +54,7 @@ export interface SceneSurfaceProps extends Omit<
   /** Lighten this cloud only, without changing its source or transform. */
   hovered?: boolean;
   selected?: boolean;
+  focusOutside?: boolean;
   /** Project instance ID supplied by the owner of this surface. */
   sceneObjectId?: string;
   /** Controls R3F pointer events; the object remains available to scene raycasts. */

@@ -49,6 +49,15 @@ export function getLatestObservedProjectRevision(projectId: string) {
 }
 
 export function orvalFetch<T>(url: string, options: RequestInit): Promise<T> {
+  // These two operations act on the rendered hierarchy (including descendants
+  // not in the POST body), so only its caller-supplied list ETag can authorize them.
+  if (
+    options.method?.toUpperCase() === "POST" &&
+    /^\/api\/v1\/projects\/[^/]+\/scene-objects\/(?:group|[^/]+\/ungroup)$/.test(
+      url,
+    )
+  )
+    return orvalFetchWithReviewedRevision<T>(url, options);
   return fetchResource<T>(url, options, true);
 }
 

@@ -28,11 +28,13 @@ export function resolveSceneObjectTransforms(objects: readonly SceneObject[]) {
     for (const entry of pending.reverse()) {
       const parent =
         entry.parent_id === null ? undefined : resolved.get(entry.parent_id);
-      const local = new Matrix4().compose(
-        new Vector3(...entry.position),
-        new Quaternion(...entry.quaternion),
-        new Vector3(...entry.scale),
-      );
+      const local = entry.local_matrix
+        ? new Matrix4().fromArray(entry.local_matrix)
+        : new Matrix4().compose(
+            new Vector3(...entry.position),
+            new Quaternion(...entry.quaternion),
+            new Vector3(...entry.scale),
+          );
       resolved.set(entry.id, {
         matrix: parent ? parent.matrix.clone().multiply(local) : local,
         rotation: parent

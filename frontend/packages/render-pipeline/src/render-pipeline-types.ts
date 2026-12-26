@@ -37,6 +37,7 @@ export interface SceneRenderPipeline {
 
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
   enableAreaMeasurements: () => () => void;
+  enableGroupFocus: () => () => void;
   enableSelectionOutline: () => () => void;
   setSelectionOutlineColor: (color: string) => void;
 }

@@ -23,6 +23,9 @@ export function GlbSceneObject({
   effectiveVisible,
   hoverable = true,
   selectable = true,
+  selectionId,
+  suppressLoadingRing,
+  focusOutside,
   boundsSource,
   meshBoundsBeforeFrame,
   retry,
@@ -64,6 +67,7 @@ export function GlbSceneObject({
       <SceneObjectInteractor
         {...commentPlacementOccluder}
         model={cloud}
+        selectionId={selectionId}
         worldMatrix={worldMatrix}
         parentMatrix={parentMatrix}
         parentRotation={parentRotation}
@@ -80,6 +84,7 @@ export function GlbSceneObject({
             url={cloud.download_url}
             retry={loadRetry}
             selected={selected}
+            focusOutside={focusOutside}
             onReady={({ bounds }) => {
               setBounds(bounds);
             }}
@@ -106,7 +111,7 @@ export function GlbSceneObject({
           />
         )}
       </SceneObjectInteractor>
-      {effectiveVisible && !bounds && !failed && (
+      {!suppressLoadingRing && effectiveVisible && !bounds && !failed && (
         <CloudLoadingRing
           position={new Vector3().setFromMatrixPosition(worldMatrix).toArray()}
           progress={progress}

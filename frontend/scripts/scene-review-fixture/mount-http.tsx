@@ -18,7 +18,6 @@ import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
-import { SceneLights } from "@camera-path/feature-scene-models/scene/scene-lights";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -281,7 +280,6 @@ function Fixture() {
                       scene: [
                         SceneSkybox,
                         SceneModels,
-                        SceneLights,
                         CameraViewScene,
                         FrameProbe,
                       ],

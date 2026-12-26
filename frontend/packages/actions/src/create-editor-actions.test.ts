@@ -17,11 +17,15 @@ it("isolates two projects and guards against stale pointer-out clearing another 
   actions.selectObject({ id: "trajectory" });
   actions.selectObject({ id: null, ifCurrentId: "anchor:b" });
   expect(first.getState().sceneInteraction).toEqual({
+    additionalObjectIds: [],
+    groupPath: [],
     hoveredObjectId: "anchor:b",
     selectedTarget: { kind: "object", id: "trajectory" },
     widget: "position",
   });
   expect(second.getState().sceneInteraction).toEqual({
+    additionalObjectIds: [],
+    groupPath: [],
     hoveredObjectId: null,
     selectedTarget: null,
     widget: "position",
@@ -47,6 +51,8 @@ it("switches widget mode independently and releases only the transform tool", ()
   actions.selectObject({ id: "model" });
   actions.setSceneWidget("rotation");
   expect(store.getState().sceneInteraction).toEqual({
+    additionalObjectIds: [],
+    groupPath: [],
     hoveredObjectId: null,
     selectedTarget: { kind: "object", id: "model" },
     widget: "rotation",

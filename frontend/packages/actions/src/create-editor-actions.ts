@@ -13,6 +13,8 @@ import type {
   SceneSelectionTarget,
 } from "@camera-path/types/editor-state";
 import type { SceneObjectUpdate } from "@camera-path/types/scene-object-update";
+import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
+import type { SceneObject } from "@camera-path/types/api";
 import { appendChatReference } from "./append-chat-reference";
 import { createSceneReviewActions } from "./create-scene-review-actions";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
@@ -43,9 +45,18 @@ export function createEditorActions(store: EditorStoreApi) {
       )
         return state;
       const same = current?.kind === target?.kind && current?.id === target?.id;
-      if (same && (!target || !state.desktopCommentDraft)) return state;
+      if (
+        same &&
+        (!target || !state.desktopCommentDraft) &&
+        !state.sceneInteraction.additionalObjectIds.length
+      )
+        return state;
       return {
-        sceneInteraction: { ...state.sceneInteraction, selectedTarget: target },
+        sceneInteraction: {
+          ...state.sceneInteraction,
+          selectedTarget: target,
+          additionalObjectIds: [],
+        },
         ...(target ? { desktopCommentDraft: null } : {}),
         ...(!same && target?.kind === "object" && name
           ? {
@@ -73,6 +84,10 @@ export function createEditorActions(store: EditorStoreApi) {
       if (
         state.sceneInteraction.selectedTarget !==
           previous.sceneInteraction.selectedTarget ||
+        state.sceneInteraction.groupPath !==
+          previous.sceneInteraction.groupPath ||
+        state.sceneInteraction.additionalObjectIds !==
+          previous.sceneInteraction.additionalObjectIds ||
         state.desktopCommentDraft !== previous.desktopCommentDraft ||
         state.mobilePointSelection !== previous.mobilePointSelection ||
         state.sceneWriteEpoch !== previous.sceneWriteEpoch
@@ -96,6 +111,102 @@ export function createEditorActions(store: EditorStoreApi) {
   return {
     ...createSceneReviewActions(store),
     captureDeferredObjectSelection,
+    toggleSceneObjectSelection: (id: string) => {
+      store.setState((state) => {
+        const scene = state.sceneInteraction;
+        if (
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.desktopCommentDraft ||
+          state.mobilePointSelection ||
+          scene.selectedTarget?.kind === "comment"
+        )
+          return state;
+        const ids =
+          scene.selectedTarget?.kind === "object"
+            ? [scene.selectedTarget.id, ...scene.additionalObjectIds]
+            : [];
+        const next = ids.includes(id)
+          ? ids.filter((entry) => entry !== id)
+          : [...ids, id];
+        const [primary, ...additionalObjectIds] = next;
+        return {
+          sceneInteraction: {
+            ...scene,
+            selectedTarget: primary ? { kind: "object", id: primary } : null,
+            additionalObjectIds,
+          },
+        };
+      });
+    },
+    enterSceneGroup: (id: string, objects: readonly SceneObject[]) => {
+      store.setState((state) => {
+        const interaction = state.sceneInteraction;
+        if (
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.desktopCommentDraft ||
+          state.mobilePointSelection ||
+          interaction.selectedTarget?.kind === "comment" ||
+          state.camera.cameraMode !== "orbit" ||
+          state.playback.playing
+        )
+          return state;
+        const scope = createSceneGroupScope(objects, interaction.groupPath);
+        if (
+          !objects.some((object) => object.id === id && object.group) ||
+          scope.selectionId(id) !== id
+        )
+          return state;
+        return {
+          sceneInteraction: {
+            ...interaction,
+            groupPath: [...scope.path, id],
+            selectedTarget: null,
+            additionalObjectIds: [],
+            hoveredObjectId: null,
+          },
+        };
+      });
+    },
+    exitSceneGroup: () => {
+      store.setState((state) => {
+        const interaction = state.sceneInteraction;
+        const id = interaction.groupPath.at(-1);
+        if (
+          !id ||
+          state.sceneReview ||
+          state.tool.activeTool ||
+          state.desktopCommentDraft ||
+          state.mobilePointSelection ||
+          interaction.selectedTarget?.kind === "comment"
+        )
+          return state;
+        return {
+          sceneInteraction: {
+            ...interaction,
+            groupPath: interaction.groupPath.slice(0, -1),
+            selectedTarget: { kind: "object", id },
+            additionalObjectIds: [],
+            hoveredObjectId: null,
+          },
+        };
+      });
+    },
+    reconcileSceneGroupPath: (objects: readonly SceneObject[]) => {
+      store.setState((state) => {
+        const interaction = state.sceneInteraction;
+        const scope = createSceneGroupScope(objects, interaction.groupPath);
+        if (scope.path === interaction.groupPath) return state;
+        return {
+          sceneInteraction: {
+            ...interaction,
+            groupPath: scope.path,
+            hoveredObjectId: null,
+          },
+        };
+      });
+    },
     observeCommentSelection: (
       layout: "desktop" | "mobile",
       observe: (
@@ -137,12 +248,39 @@ export function createEditorActions(store: EditorStoreApi) {
         const clearSelection =
           interaction.selectedTarget?.kind === "object" &&
           removed.has(interaction.selectedTarget.id);
-        if (!clearHover && !clearSelection) return state;
+        const additionalObjectIds = interaction.additionalObjectIds.filter(
+          (id) => !removed.has(id),
+        );
+        const groupDepth = interaction.groupPath.findIndex((id) =>
+          removed.has(id),
+        );
+        if (
+          !clearHover &&
+          !clearSelection &&
+          additionalObjectIds.length ===
+            interaction.additionalObjectIds.length &&
+          groupDepth < 0
+        )
+          return state;
+        const [nextPrimary, ...nextAdditional] = additionalObjectIds;
         return {
           sceneInteraction: {
             ...interaction,
+            additionalObjectIds: clearSelection
+              ? nextAdditional
+              : additionalObjectIds,
+            groupPath:
+              groupDepth < 0
+                ? interaction.groupPath
+                : interaction.groupPath.slice(0, groupDepth),
             ...(clearHover ? { hoveredObjectId: null } : {}),
-            ...(clearSelection ? { selectedTarget: null } : {}),
+            ...(clearSelection
+              ? {
+                  selectedTarget: nextPrimary
+                    ? { kind: "object", id: nextPrimary }
+                    : null,
+                }
+              : {}),
           },
         };
       });

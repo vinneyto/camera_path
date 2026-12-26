@@ -11,8 +11,8 @@ import { useEffect, useEffectEvent } from "react";
 
 /** Last-resort desktop Escape, including when focus is in the objects list. */
 export function useClearSceneSelectionOnEscape() {
-  const { selectSceneTarget } = useEditorActions();
-  const { selectedObjectId } = useSceneInteraction();
+  const { selectSceneTarget, exitSceneGroup } = useEditorActions();
+  const { selectedObjectId, groupPath } = useSceneInteraction();
   const { activeTool } = useEditorTool();
   const desktopComment = useDesktopCommentSelection();
   const mobilePoint = useMobilePointSelection();
@@ -26,13 +26,15 @@ export function useClearSceneSelectionOnEscape() {
       activeTool !== null ||
       desktopComment !== null ||
       mobilePoint !== null ||
-      selectedObjectId === null
+      (selectedObjectId === null && groupPath.length === 0)
     )
       return;
     // The desktop panel handles its own Escape (annotation, draft or saved
     // target) and focus restoration. Its saved-target close uses this same
     // canonical action; never clear an object underneath a draft.
     event.preventDefault();
+    if (groupPath.length) return exitSceneGroup();
+    if (selectedObjectId === null) return;
     selectSceneTarget({
       target: null,
       ifCurrentTarget: { kind: "object", id: selectedObjectId },

@@ -14,7 +14,8 @@ import { anchorObjectId } from "@camera-path/types/anchor-object-id";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 
 export function SceneSelectEffect() {
-  const { selectObject, referenceChatObject } = useEditorActions();
+  const { selectObject, referenceChatObject, enterSceneGroup } =
+    useEditorActions();
   const { canvasSelection } = useViewportServices();
   const { canEdit } = useAuth();
   const anchors = useAnchors();
@@ -43,6 +44,7 @@ export function SceneSelectEffect() {
             : models.data?.data.find((item) => item.id === id)?.name;
         selectObject({ id, name: canEdit ? name : undefined });
       }}
+      onOpenSelection={(id) => enterSceneGroup(id, models.data?.data ?? [])}
     />
   );
 }

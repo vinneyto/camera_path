@@ -15,13 +15,20 @@ export function isCanonicalModelGeometry(
     if (!item || !saved || recreatedIds?.has(cursor)) return false;
     if (
       item !== saved &&
-      (item.parent_id !== saved.parent_id ||
+      (Boolean(item.group) !== Boolean(saved.group) ||
+        item.parent_id !== saved.parent_id ||
         item.visible !== saved.visible ||
         (cursor === id &&
           sceneModelSourceKey(item) !== sceneModelSourceKey(saved)) ||
-        item.position.some((value, i) => value !== saved.position[i]) ||
-        item.quaternion.some((value, i) => value !== saved.quaternion[i]) ||
-        item.scale.some((value, i) => value !== saved.scale[i]))
+        (item.local_matrix || saved.local_matrix
+          ? !item.local_matrix ||
+            !saved.local_matrix ||
+            item.local_matrix.some(
+              (value, i) => value !== saved.local_matrix![i],
+            )
+          : item.position.some((value, i) => value !== saved.position[i]) ||
+            item.quaternion.some((value, i) => value !== saved.quaternion[i]) ||
+            item.scale.some((value, i) => value !== saved.scale[i])))
     )
       return false;
     cursor = item.parent_id;

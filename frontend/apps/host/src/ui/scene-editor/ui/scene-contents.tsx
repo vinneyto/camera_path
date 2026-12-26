@@ -39,6 +39,7 @@ import { SCENE_DIRECTIONAL_LIGHT_POSITION } from "../constants";
 import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
+import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
 export function SceneContents({
@@ -168,9 +169,7 @@ export function SceneContents({
     (review?.snapshot?.base ?? (showingSuccessor ? undefined : handoff?.base))
       ?.objects ?? canonicalObjects,
   );
-  const hasCustomLighting = renderObjects?.some(
-    (object) => object.visible && object.light,
-  );
+  const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
   const interactive = useCameraState().cameraMode === "orbit";
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
