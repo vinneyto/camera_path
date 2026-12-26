@@ -2,6 +2,7 @@
 import type { CommandPaletteCommand } from "../types";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
 import {
+  type MouseEvent,
   useEffect,
   useEffectEvent,
   useId,
@@ -37,10 +38,9 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const activeOptionRef = useRef<HTMLButtonElement>(null);
-  const listPointer = useRef<{
+  const lastMousePosition = useRef<{
     x: number;
     y: number;
-    keyboardScrolled: boolean;
   } | null>(null);
   const listId = useId();
   useCommandPaletteViewport(mobile && open, rootRef, listRef);
@@ -67,26 +67,30 @@ export function CommandPalette({
       row.top < top
         ? Math.floor(row.top - top)
         : Math.max(0, Math.ceil(row.bottom - bottom));
-    if (!delta) return;
-
-    // Scrolling can send mouseenter to a new row under a stationary pointer.
-    if (listPointer.current) listPointer.current.keyboardScrolled = true;
-    list.scrollTop += delta;
+    if (delta) list.scrollTop += delta;
   }, [active]);
 
   function reset() {
-    if (listPointer.current) listPointer.current.keyboardScrolled = false;
+    lastMousePosition.current = null;
     setOpen(false);
     setCommandId(null);
     setQuery("");
     setActive(firstOption);
   }
 
-  function trackPointer(x: number, y: number) {
-    const pointer = listPointer.current;
-    if (pointer?.x !== x || pointer.y !== y) {
-      listPointer.current = { x, y, keyboardScrolled: false };
-    }
+  function selectUnderMouse({ clientX: x, clientY: y, target }: MouseEvent) {
+    // Scroll and list changes can send mouseover without physical movement.
+    // Transfer the active row only when the mouse moves, even within one row.
+    const previous = lastMousePosition.current;
+    if (previous?.x === x && previous.y === y) return;
+    lastMousePosition.current = { x, y };
+    if (!(target instanceof Element)) return;
+    const option = target.closest<HTMLButtonElement>(
+      "button[data-option-index]",
+    );
+    if (!option || option.disabled) return;
+    const index = Number(option.dataset.optionIndex);
+    if (index !== activeIndex) setActive({ index, reveal: false });
   }
 
   const dismissOutside = useEffectEvent((event: PointerEvent) => {
@@ -183,12 +187,9 @@ export function CommandPalette({
         }
       }}
       onMouseLeave={() => {
-        listPointer.current = null;
+        lastMousePosition.current = null;
       }}
-      onMouseMove={({ clientX, clientY }) => trackPointer(clientX, clientY)}
-      onMouseOverCapture={({ clientX, clientY }) =>
-        trackPointer(clientX, clientY)
-      }
+      onMouseMove={selectUnderMouse}
       onKeyDown={(event) => {
         if (mobile && open && event.key === "Escape") {
           event.preventDefault();
@@ -278,9 +279,6 @@ export function CommandPalette({
         <div
           className={`absolute left-0 right-0 top-full z-30 mt-1 overflow-y-auto rounded-lg border bg-background p-1 shadow-lg ${mobile ? "max-h-[min(16rem,var(--command-palette-list-height,16rem))] overscroll-contain" : "max-h-64"}`}
           id={listId}
-          onWheel={({ clientX: x, clientY: y }) => {
-            listPointer.current = { x, y, keyboardScrolled: false };
-          }}
           ref={listRef}
           role="listbox"
         >
@@ -299,22 +297,11 @@ export function CommandPalette({
             filtered.map((item, index) => (
               <button
                 aria-selected={activeIndex === index}
-                className="block w-full rounded px-2 py-2 text-left hover:bg-accent aria-selected:bg-accent disabled:opacity-50"
+                className="block w-full rounded px-2 py-2 text-left aria-selected:bg-accent disabled:opacity-50"
+                data-option-index={index}
                 disabled={disabled || command?.disabled || item.disabled}
                 key={item.id}
                 onClick={() => choose(index)}
-                onMouseEnter={({ clientX: x, clientY: y }) => {
-                  const pointer = listPointer.current;
-                  if (
-                    active.reveal &&
-                    pointer?.keyboardScrolled &&
-                    pointer.x === x &&
-                    pointer.y === y
-                  ) {
-                    return;
-                  }
-                  setActive({ index, reveal: false });
-                }}
                 ref={activeIndex === index ? activeOptionRef : undefined}
                 role="option"
                 type="button"
