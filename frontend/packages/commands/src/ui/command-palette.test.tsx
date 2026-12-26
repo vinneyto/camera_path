@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommandPalette } from "./command-palette";
@@ -118,7 +124,86 @@ describe("mobile command palette", () => {
 });
 
 describe("CommandPalette", () => {
-  it("selects the first command whenever the list opens again", () => {
+  it.each(["commands", "picker"])(
+    "reveals keyboard-active rows with minimal list scroll in the %s",
+    (mode) => {
+      const items = [
+        { id: "first", label: "First" },
+        { id: "second", label: "Second" },
+        { id: "third", label: "Third" },
+      ];
+      const pickingItems = mode === "picker";
+      render(
+        <CommandPalette
+          commands={
+            pickingItems
+              ? [
+                  {
+                    id: "pick",
+                    label: "Cloud: Remove",
+                    items,
+                    onSelectItem: vi.fn(),
+                    emptyMessage: "No clouds.",
+                  },
+                ]
+              : items.map((item) => ({ ...item, onSelect: vi.fn() }))
+          }
+        />,
+      );
+      const search = screen.getByRole("combobox");
+      act(() => search.focus());
+      if (pickingItems) fireEvent.keyDown(search, { key: "Enter" });
+
+      const list = screen.getByRole("listbox");
+      const rows = screen.getAllByRole("option");
+      vi.spyOn(list, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 100, 160, 72),
+      );
+      vi.spyOn(list, "clientTop", "get").mockReturnValue(1);
+      vi.spyOn(list, "clientHeight", "get").mockReturnValue(70);
+      rows.forEach((row, index) => {
+        vi.spyOn(row, "getBoundingClientRect").mockImplementation(
+          () =>
+            new DOMRect(
+              0,
+              101 + (pickingItems ? 12 : 0) + index * 28 - list.scrollTop,
+              160,
+              28,
+            ),
+        );
+      });
+
+      fireEvent.keyDown(search, { key: "ArrowDown" });
+      expect(rows[1].getAttribute("aria-selected")).toBe("true");
+      expect(list.scrollTop).toBe(0);
+      const pointer = { clientX: 20, clientY: 145 };
+      if (pickingItems) fireEvent.mouseMove(list, pointer);
+      else fireEvent.mouseMove(rows[1], pointer);
+      fireEvent.keyDown(search, { key: "ArrowDown" });
+      expect(rows[2].getAttribute("aria-selected")).toBe("true");
+      const scrollAtBottom = pickingItems ? 26 : 14;
+      expect(list.scrollTop).toBe(scrollAtBottom);
+      fireEvent.mouseOver(rows[1], pointer);
+      fireEvent.mouseMove(rows[1], pointer);
+      expect(rows[2].getAttribute("aria-selected")).toBe("true");
+
+      fireEvent.keyDown(search, { key: "ArrowUp" });
+      expect(list.scrollTop).toBe(scrollAtBottom);
+      fireEvent.keyDown(search, { key: "ArrowUp" });
+      expect(rows[0].getAttribute("aria-selected")).toBe("true");
+      const scrollAtTop = pickingItems ? 12 : 0;
+      expect(list.scrollTop).toBe(scrollAtTop);
+      expect(document.activeElement).toBe(search);
+
+      fireEvent.mouseOver(rows[2], pointer);
+      expect(rows[0].getAttribute("aria-selected")).toBe("true");
+      fireEvent.mouseMove(rows[2], { ...pointer, clientX: 26 });
+      expect(rows[2].getAttribute("aria-selected")).toBe("true");
+      expect(list.scrollTop).toBe(scrollAtTop);
+    },
+  );
+
+  it("selects the first command on reopen and accepts fresh hover", () => {
     render(
       <CommandPalette
         commands={[
@@ -130,11 +215,11 @@ describe("CommandPalette", () => {
     const search = screen.getByRole("combobox");
     fireEvent.focus(search);
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    expect(
-      screen
-        .getByRole("option", { name: "Remove cloud" })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
+    const removeOption = () =>
+      screen.getByRole("option", { name: "Remove cloud" });
+    const pointer = { clientX: 20, clientY: 45 };
+    fireEvent.mouseMove(removeOption(), pointer);
+    expect(removeOption().getAttribute("aria-selected")).toBe("true");
 
     fireEvent.blur(search);
     fireEvent.focus(search);
@@ -143,6 +228,9 @@ describe("CommandPalette", () => {
         .getByRole("option", { name: "Add cloud" })
         .getAttribute("aria-selected"),
     ).toBe("true");
+    // Closing unmounted the results before the mouse could leave the row.
+    fireEvent.mouseMove(removeOption(), pointer);
+    expect(removeOption().getAttribute("aria-selected")).toBe("true");
   });
 
   it("searches commands and cloud instances, then sends only the selected ID", () => {

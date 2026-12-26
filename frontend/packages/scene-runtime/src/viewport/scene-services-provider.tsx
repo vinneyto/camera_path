@@ -25,6 +25,7 @@ export interface SceneServices {
   renderedSurfaceBounds?: SceneServices["surfaceBounds"];
   publicAssetAuthorization?: (url: string) => AbortSignal | undefined;
   readPublicAsset?: ReadPublicSceneAsset;
+  meshBoundsBeforeFrame?: boolean;
   reportPresentationBounds?: (
     presentation: ScenePresentation,
     id: string,

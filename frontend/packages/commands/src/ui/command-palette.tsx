@@ -1,7 +1,15 @@
 "use client";
 import type { CommandPaletteCommand } from "../types";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useCommandPaletteViewport } from "./use-command-palette-viewport";
 import { useMobileCommandLayout } from "./use-mobile-command-layout";
@@ -12,6 +20,8 @@ interface CommandPaletteProps {
   floatingOnMobile?: boolean;
 }
 
+const firstOption = { index: 0, reveal: false };
+
 export function CommandPalette({
   commands,
   disabled = false,
@@ -21,11 +31,17 @@ export function CommandPalette({
   const [open, setOpen] = useState(false);
   const [commandId, setCommandId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [active, setActive] = useState(firstOption);
+  const activeIndex = active.index;
   const rootRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const activeOptionRef = useRef<HTMLButtonElement>(null);
+  const lastMousePosition = useRef<{
+    x: number;
+    y: number;
+  } | null>(null);
   const listId = useId();
   useCommandPaletteViewport(mobile && open, rootRef, listRef);
   const command = commands.find((item) => item.id === commandId);
@@ -38,11 +54,43 @@ export function CommandPalette({
   const loading = command && "items" in command && command.loading;
   const error = command && "items" in command && command.error;
 
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const option = activeOptionRef.current;
+    if (!active.reveal || !list || !option) return;
+
+    // Measure the scrollport inside its border without scrolling any ancestor.
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const row = option.getBoundingClientRect();
+    const delta =
+      row.top < top
+        ? Math.floor(row.top - top)
+        : Math.max(0, Math.ceil(row.bottom - bottom));
+    if (delta) list.scrollTop += delta;
+  }, [active]);
+
   function reset() {
+    lastMousePosition.current = null;
     setOpen(false);
     setCommandId(null);
     setQuery("");
-    setActiveIndex(0);
+    setActive(firstOption);
+  }
+
+  function selectUnderMouse({ clientX: x, clientY: y, target }: MouseEvent) {
+    // Scroll and list changes can send mouseover without physical movement.
+    // Transfer the active row only when the mouse moves, even within one row.
+    const previous = lastMousePosition.current;
+    if (previous?.x === x && previous.y === y) return;
+    lastMousePosition.current = { x, y };
+    if (!(target instanceof Element)) return;
+    const option = target.closest<HTMLButtonElement>(
+      "button[data-option-index]",
+    );
+    if (!option || option.disabled) return;
+    const index = Number(option.dataset.optionIndex);
+    if (index !== activeIndex) setActive({ index, reveal: false });
   }
 
   const dismissOutside = useEffectEvent((event: PointerEvent) => {
@@ -80,7 +128,7 @@ export function CommandPalette({
       if ("items" in selected) {
         setCommandId(selected.id);
         setQuery("");
-        setActiveIndex(0);
+        setActive(firstOption);
         inputRef.current?.focus();
       } else {
         selected.onSelect();
@@ -93,7 +141,7 @@ export function CommandPalette({
   function goBack() {
     setCommandId(null);
     setQuery("");
-    setActiveIndex(0);
+    setActive(firstOption);
     inputRef.current?.focus();
   }
 
@@ -138,6 +186,10 @@ export function CommandPalette({
           event.preventDefault();
         }
       }}
+      onMouseLeave={() => {
+        lastMousePosition.current = null;
+      }}
+      onMouseMove={selectUnderMouse}
       onKeyDown={(event) => {
         if (mobile && open && event.key === "Escape") {
           event.preventDefault();
@@ -167,10 +219,10 @@ export function CommandPalette({
           disabled={disabled}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActiveIndex(0);
+            setActive(firstOption);
           }}
           onFocus={() => {
-            setActiveIndex(0);
+            setActive(firstOption);
             setOpen(true);
           }}
           onKeyDown={(event) => {
@@ -183,23 +235,24 @@ export function CommandPalette({
                 setQuery("");
                 inputRef.current?.blur();
               }
-            } else if (event.key === "ArrowDown" && filtered.length) {
+            } else if (
+              (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+              filtered.length
+            ) {
               event.preventDefault();
-              setActiveIndex((index) =>
-                open ? (index + 1) % filtered.length : 0,
-              );
-              setOpen(true);
-            } else if (event.key === "ArrowUp" && filtered.length) {
-              event.preventDefault();
-              setActiveIndex((index) =>
-                open ? (index - 1 + filtered.length) % filtered.length : 0,
-              );
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setActive(({ index }) => ({
+                index: open
+                  ? (index + step + filtered.length) % filtered.length
+                  : 0,
+                reveal: true,
+              }));
               setOpen(true);
             } else if (event.key === "Enter") {
               event.preventDefault();
               if (open) choose(activeIndex);
               else {
-                setActiveIndex(0);
+                setActive(firstOption);
                 setOpen(true);
               }
             }
@@ -244,11 +297,12 @@ export function CommandPalette({
             filtered.map((item, index) => (
               <button
                 aria-selected={activeIndex === index}
-                className="block w-full rounded px-2 py-2 text-left hover:bg-accent aria-selected:bg-accent disabled:opacity-50"
+                className="block w-full rounded px-2 py-2 text-left aria-selected:bg-accent disabled:opacity-50"
+                data-option-index={index}
                 disabled={disabled || command?.disabled || item.disabled}
                 key={item.id}
                 onClick={() => choose(index)}
-                onMouseEnter={() => setActiveIndex(index)}
+                ref={activeIndex === index ? activeOptionRef : undefined}
                 role="option"
                 type="button"
               >

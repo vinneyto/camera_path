@@ -10,6 +10,7 @@ import {
   useCameraState,
   usePlaybackState,
   useEditorTool,
+  useHasPendingSceneProposal,
 } from "@camera-path/store";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
@@ -44,14 +45,15 @@ export function SceneReviewControls({
   const { playing } = usePlaybackState();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
-  const intent = review?.intent;
+  const editorReview = canEdit ? review : null;
+  const intent = editorReview?.intent;
   const target = mobile ? point : desktop;
   const selection = target?.kind === "comment" ? target : null;
+  const hasProposal = useHasPendingSceneProposal(selection?.id);
   const pointComparison = mobile ? pointFrame?.comparison : undefined;
   const pendingStatus = selection && preview?.status.get(selection.id);
-  const editorReview = canEdit ? review : null;
   const canShow =
-    !!editorReview || (!!pendingStatus && (!mobile || !!pointComparison));
+    !!editorReview || (hasProposal && (!mobile || !!pointComparison));
   const sheetTop = mobile ? pointFrame?.bottom : undefined;
   const controlsRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

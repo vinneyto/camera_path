@@ -168,6 +168,7 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
             position=[0.7, 0.5, 0.72],
         ),
     ).json()["pin"]
+    p.mutate("POST", CREATE, 201, json=note("Notes on the stand", position=[-1.25, 0.4, 0.72]))
     asset = upload(editor, preview_model(), "glb")
     editor.request(
         "PUT",

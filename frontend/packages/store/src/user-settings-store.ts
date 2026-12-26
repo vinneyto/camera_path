@@ -8,10 +8,12 @@ export interface UserSettingsState {
     alwaysReframeDesktopComments: boolean;
     accentColor: string;
     webGpuTileRenderer: boolean;
+    pendingBootstrapRenderer?: boolean;
     showGrid: boolean;
     gaussianDpr: "1x" | "system";
     loading: boolean;
     saving: boolean;
+    authTransition: boolean;
     ready: boolean;
     error: Error | null;
   };
@@ -30,6 +32,7 @@ export function createUserSettingsStore(): UserSettingsStoreApi {
       gaussianDpr: "1x",
       loading: true,
       saving: false,
+      authTransition: false,
       ready: false,
       error: null,
     },

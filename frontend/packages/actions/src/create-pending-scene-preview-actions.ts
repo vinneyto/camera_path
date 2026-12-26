@@ -75,15 +75,21 @@ export function createPendingScenePreviewActions(
     Map<string, PublicScenePreviewAsset>
   >();
 
-  function clearPendingScenePreview() {
+  function clearPendingScenePreview({ resetPresence = false } = {}) {
     // Retire acquired bytes and cancel transport before renderer teardown.
     // A PNG may already have an owner even if the fold never published.
     publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
-    const { pendingScenePreview, sceneApplyHandoff } = store.getState();
-    if (pendingScenePreview || sceneApplyHandoff?.successor)
+    const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
+      store.getState();
+    if (
+      pendingScenePreview ||
+      sceneApplyHandoff?.successor ||
+      (resetPresence && pendingSceneProposalPins.size)
+    )
       store.setState({
+        ...(resetPresence && { pendingSceneProposalPins: new Set<string>() }),
         pendingScenePreview: null,
         sceneApplyHandoff: sceneApplyHandoff
           ? withSuccessor(sceneApplyHandoff, undefined)
@@ -440,6 +446,23 @@ export function createPendingScenePreviewActions(
         publicOwner = { access, files: new PublicPreviewFiles(access) };
       }
       return publicOwner.files.confirm(files);
+    },
+    recordPendingSceneProposalPins(
+      { proposals }: PendingCommentSceneDiffs,
+      access: ScenePreviewAccess,
+    ) {
+      if (
+        !access.isCurrent() ||
+        ("subject" in access && editor(access.projectId) !== access)
+      )
+        return;
+      const current = store.getState().pendingSceneProposalPins;
+      const next = new Set(proposals.map(({ pin_id }) => pin_id));
+      if (
+        next.size !== current.size ||
+        [...next].some((id) => !current.has(id))
+      )
+        store.setState({ pendingSceneProposalPins: next });
     },
     clearSceneApplyHandoff,
     holdAppliedPresentation(

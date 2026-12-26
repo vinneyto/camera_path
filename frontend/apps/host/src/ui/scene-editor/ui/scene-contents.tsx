@@ -79,12 +79,13 @@ export function SceneContents({
     readPendingSceneRenderObjects,
     completeSceneApplyHandoff,
   } = useEditorActions();
-  const normalPreview =
+  const canShowPending =
     !review &&
     (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
-    pending &&
-    pending.presentation.objects !== sceneObjects.data?.data
+    !!pending;
+  const normalPreview =
+    canShowPending && pending.presentation.objects !== sceneObjects.data?.data
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
@@ -282,6 +283,9 @@ export function SceneContents({
               ? (url, signal) =>
                   readPendingSceneAsset(normalPreview, url, signal)
               : undefined,
+          // Include canonical Before; keep Apply and capture on their normal receipts.
+          meshBoundsBeforeFrame:
+            canShowPending && !handoff && (!!normalPreview || !!pending.before),
           reportPresentationBounds: (stamp, id, value) => {
             if (!ownsPresentation(stamp)) return;
             if (!value && stamp === after) invalidateSceneReviewFrame(stamp);

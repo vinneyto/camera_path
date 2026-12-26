@@ -276,20 +276,27 @@ describe("library selection and deletion", () => {
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@camera-path/api/identity/auth-provider", () => ({
-  useAuth: () => ({
-    canEdit: true,
-    loading: false,
-    username: "editor",
-    error: null,
-    pending: false,
-    challenge: null,
-    login: vi.fn(),
-    verify: vi.fn(),
-    resend: vi.fn(),
-    cancelLogin: vi.fn(),
-    logout: vi.fn(),
-  }),
-  EditorOnly: ({ children }: { children: React.ReactNode }) => children,
-  AuthControl: () => null,
-}));
+vi.mock("@camera-path/api/identity/auth-provider", () => {
+  const editorSettingsAuth = {
+    read: () => ({ kind: "unconfirmed" }),
+    subscribe: () => () => {},
+  };
+  return {
+    useAuth: () => ({
+      canEdit: true,
+      loading: false,
+      username: "editor",
+      error: null,
+      pending: false,
+      challenge: null,
+      editorSettingsAuth,
+      login: vi.fn(),
+      verify: vi.fn(),
+      resend: vi.fn(),
+      cancelLogin: vi.fn(),
+      logout: vi.fn(),
+    }),
+    EditorOnly: ({ children }: { children: React.ReactNode }) => children,
+    AuthControl: () => null,
+  };
+});

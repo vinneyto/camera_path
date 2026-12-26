@@ -60,12 +60,12 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   };
   let base: SceneReviewBase | null = { objects: [saved], etag: '"7"' };
   const owner = new AbortController();
-  const access = {
+  const viewer = {
     projectId: "project",
-    subject: "editor",
     signal: owner.signal,
     isCurrent: () => !owner.signal.aborted,
   };
+  const access = { ...viewer, subject: "editor" };
   let revision = 1;
   let fileId = "file";
   let fileAvailable = true;
@@ -171,7 +171,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   const stop = connectPendingScenePreview(
     "project",
     client,
-    access,
+    publicPreview ? viewer : access,
     () => base,
     actions,
     publicPreview,
@@ -184,6 +184,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
     discovery,
     publicDiscovery,
     assets,
+    proposalPins: () => [...store.getState().pendingSceneProposalPins],
     eligible: () => preview()?.status.get("pin")?.revision,
     preview,
     selection,
@@ -220,6 +221,88 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   };
 }
 
+it.each([false, true])(
+  "keeps known pins through failed discovery but clears them on a newer empty response (public=%s)",
+  async (publicPreview) => {
+    const h = setup(publicPreview);
+    try {
+      await vi.waitFor(() => expect(h.eligible()).toBe(1));
+      expect(h.proposalPins()).toEqual(["pin"]);
+      const source = publicPreview ? h.publicDiscovery : h.discovery;
+      const sample =
+        await h.publicDiscovery.getMockImplementation()!("project");
+      if (sample.status !== 200) throw new Error("Expected fixture discovery");
+      const held = Promise.withResolvers<typeof sample>();
+      source.mockReturnValueOnce(held.promise);
+      await h.invalidate();
+      await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(3));
+      source.mockRejectedValueOnce(new Error("Temporarily unavailable"));
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.preview()).toBeNull());
+      expect(h.proposalPins()).toEqual(["pin"]);
+
+      source.mockResolvedValueOnce({
+        ...sample,
+        data: { ...sample.data, proposals: [] },
+      });
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.proposalPins()).toEqual([]));
+      held.resolve({
+        ...sample,
+        data: {
+          ...sample.data,
+          proposals: sample.data.proposals.map((p) => ({
+            ...p,
+            pin_id: "old",
+          })),
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.proposalPins()).toEqual([]);
+      expect(h.preview()?.status.size).toBe(0);
+    } finally {
+      h.stop();
+    }
+  },
+);
+
+it("updates public proposal presence from the post-panorama confirmation before the next refresh", async () => {
+  const body = Promise.withResolvers<Response>();
+  const fetch = vi.fn(() => body.promise);
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal(
+    "createImageBitmap",
+    vi.fn().mockResolvedValue({ close: vi.fn() }),
+  );
+  const h = setup(true, true);
+  try {
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(h.proposalPins()).toEqual(["pin"]);
+    expect(h.preview()).toBeNull();
+    const latest = await h.publicDiscovery.getMockImplementation()!("project");
+    if (latest.status !== 200) throw new Error("Expected fixture discovery");
+    h.publicDiscovery
+      .mockResolvedValueOnce({
+        ...latest,
+        data: {
+          ...latest.data,
+          proposals: latest.data.proposals.map((p) => ({
+            ...p,
+            pin_id: "late",
+          })),
+        },
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+    body.resolve(new Response(panoramaBytes()));
+    await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(4));
+    expect(h.proposalPins()).toEqual(["late"]);
+    expect(h.preview()).toBeNull();
+  } finally {
+    h.stop();
+  }
+  expect(h.proposalPins()).toEqual([]);
+});
+
 it("retires an old presentation before awaiting newly discovered assets and cannot publish an aborted read", async () => {
   const h = setup();
   try {
@@ -230,6 +313,7 @@ it("retires an old presentation before awaiting newly discovered assets and cann
     await h.invalidate();
     await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(2));
     expect(h.eligible()).toBeUndefined();
+    expect(h.proposalPins()).toEqual(["pin"]);
     expect(h.clear).toHaveBeenCalledOnce();
     h.replace(3);
     await h.invalidate();

@@ -128,7 +128,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           stamp?.abort();
           const intent = store.getState().sceneReview?.intent;
           if (intent) endSceneReview(intent);
-          pending.clearPendingScenePreview();
+          pending.clearPendingScenePreview({ resetPresence: true });
           pending.clearSceneApplyHandoff();
           pending.clearPendingApplyConflicts();
           apply.setEditor(undefined);
@@ -142,7 +142,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         stamp?.abort();
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
-        pending.clearPendingScenePreview();
+        pending.clearPendingScenePreview({ resetPresence: true });
         pending.clearSceneApplyHandoff();
         pending.clearPendingApplyConflicts();
         stamp = next ? new AbortController() : undefined;

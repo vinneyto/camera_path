@@ -88,6 +88,17 @@ class UserSettingsRecord(Base):
     show_grid: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
+class EditorSettingsRecord(Base):
+    __tablename__ = "editor_settings"
+
+    # The login slot is reused on account recreation; use the stable account ID instead.
+    user_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    webgpu_tile_renderer: Mapped[bool | None] = mapped_column(Boolean)
+    show_grid: Mapped[bool | None] = mapped_column(Boolean)
+    gaussian_dpr: Mapped[str | None] = mapped_column(Text)
+    accent_color: Mapped[str | None] = mapped_column(Text)
+
+
 class ProjectRecord(Base):
     __tablename__ = "projects"
 

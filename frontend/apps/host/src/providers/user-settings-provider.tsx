@@ -8,18 +8,18 @@ import {
   createUserSettingsStore,
   UserSettingsStoreProvider,
 } from "@camera-path/store";
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { getAppAccentContrastColor } from "./get-app-accent-contrast-color";
 
 /** Host owns one settings store/action set for the whole application. */
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createUserSettingsStore);
   const [actions] = useState(() => createUserSettingsActions(store));
-  const { canEdit } = useAuth();
+  const { editorSettingsAuth } = useAuth();
   useLayoutEffect(() => {
     actions.restoreAlwaysReframeDesktopComments();
     actions.restoreDesktopChatVisibility();
-    actions.restoreAccentColor();
+    actions.restore();
     const updateAccent = () => {
       const accent = store.getState().userSettings.accentColor;
       const style = document.documentElement.style;
@@ -41,12 +41,13 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     };
   }, [actions, store]);
   useLayoutEffect(() => {
-    actions.setCanEdit(canEdit);
-  }, [actions, canEdit]);
-  useEffect(() => {
-    void actions.load();
-    return actions.cancel;
-  }, [actions]);
+    const unsubscribe = editorSettingsAuth.subscribe(actions.setAuth);
+    void actions.setAuth(editorSettingsAuth.read());
+    return () => {
+      unsubscribe();
+      actions.cancel();
+    };
+  }, [actions, editorSettingsAuth]);
   return (
     <UserSettingsStoreProvider store={store}>
       <UserSettingsActionsProvider actions={actions}>

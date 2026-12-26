@@ -276,6 +276,7 @@ export function SceneModels() {
       <SceneClouds
         clouds={displayedClouds}
         boundsSource={presented}
+        meshBoundsBeforeFrame={services.meshBoundsBeforeFrame}
         interactionDisabled={!!review || !!capture || !!handoff}
         preparing={
           successor && preparedClouds && preparedById

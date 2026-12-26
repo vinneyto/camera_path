@@ -3481,6 +3481,68 @@ it("moves the same panel and composer between measured docks and remembers the c
   ).toBe("right");
 });
 
+it.each(["left", "right"] as const)(
+  "keeps the %s dock control keyboard-accessible without a visual tooltip",
+  async (side) => {
+    const test = setup({ capture: true });
+    test.open(pinA.id);
+    await screen.findByText("Editor reply A");
+    const panel = screen.getByRole("complementary", { name: "Comment thread" });
+    if (side === "right") {
+      fireEvent.click(
+        within(panel).getByRole("button", {
+          name: "Move comment panel to right",
+        }),
+      );
+    }
+    const destination = side === "left" ? "right" : "left";
+    const name = `Move comment panel to ${destination}`;
+    const dock = within(panel).getByRole<HTMLButtonElement>("button", { name });
+    expect(panel.getAttribute("data-comment-panel-side")).toBe(side);
+    expect(dock.querySelector(`svg.lucide-panel-${destination}`)).toBeTruthy();
+    expect(dock.closest("[title]")).toBeNull();
+    expect(dock.querySelector("title, [title]")).toBeNull();
+
+    function checkWithoutTooltip(state: string) {
+      act(() => dock.blur());
+      fireEvent.pointerEnter(dock);
+      expect.soft(screen.queryByRole("tooltip"), `${state} hover`).toBeNull();
+      fireEvent.pointerLeave(dock);
+      const matches = dock.matches.bind(dock);
+      const focusVisible = vi
+        .spyOn(dock, "matches")
+        .mockImplementation(
+          (selector) => selector === ":focus-visible" || matches(selector),
+        );
+      act(() => dock.focus());
+      focusVisible.mockRestore();
+      expect(document.activeElement).toBe(dock);
+      expect.soft(screen.queryByRole("tooltip"), `${state} focus`).toBeNull();
+    }
+
+    checkWithoutTooltip("unlocked");
+    startScreenshot();
+    await screen.findByLabelText("Annotation canvas");
+    expect(dock.getAttribute("aria-disabled")).toBe("true");
+    expect(dock.disabled).toBe(false);
+    expect(dock.getAttribute("aria-description")).toBe(
+      "Finish or cancel drawing before moving the panel",
+    );
+    checkWithoutTooltip("locked");
+    // Native Enter/Space activation dispatches a click with detail zero.
+    fireEvent.click(dock, { detail: 0 });
+    expect(panel.getAttribute("data-comment-panel-side")).toBe(side);
+    fireEvent.click(screen.getByRole("button", { name: "Close annotation" }));
+    expect(dock.hasAttribute("aria-disabled")).toBe(false);
+    expect(dock.hasAttribute("aria-description")).toBe(false);
+    act(() => dock.focus());
+    fireEvent.click(dock, { detail: 0 });
+    expect(panel.getAttribute("data-comment-panel-side")).toBe(destination);
+    expect(document.activeElement).toBe(dock);
+    expect(test.writes).toEqual([]);
+  },
+);
+
 it.each([false, true])(
   "keeps the captured marker and strokes visible until drawing ends (Always reframe=%s)",
   async (alwaysReframe) => {

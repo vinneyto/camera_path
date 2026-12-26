@@ -239,6 +239,14 @@ async function verifyLayout(mobile, editor = false) {
     const before = named("button", "Before");
     const after = named("button", "After");
     await after.waitFor();
+    const comparisonSpace = () =>
+      named("dialog", "Comment pin").evaluate(
+        (sheet) =>
+          (window.visualViewport?.height ??
+            document.documentElement.clientHeight) -
+          Number.parseFloat(sheet.style.maxHeight),
+      );
+    if (mobile) assert.equal(await comparisonSpace(), 64);
     const editorComposer = named(
       "textbox",
       mobile ? "Comment text" : "Comment message",
@@ -326,6 +334,17 @@ async function verifyLayout(mobile, editor = false) {
       assert.equal(await apply.count(), 0);
       await record(page, `${layout}-conflict`);
     }
+    await press(named("button", mobile ? "Close" : "Close comment"));
+    await press(named("button", "Open comment: Notes on the stand"));
+    await history.getByText(/Notes on the stand$/).waitFor();
+    // The After scene still includes another thread's two placements. A
+    // selected note without its own proposal must not reserve comparison UI.
+    const noteOnlyPixels = await greenPixels(page, true, 1);
+    assert.equal(await before.count(), 0);
+    assert.equal(await after.count(), 0);
+    assert.equal(await apply.count(), 0);
+    if (mobile) assert.equal(await comparisonSpace(), 0);
+    if (!editor) await record(page, `${layout}-no-proposal`);
     if (recovering) {
       assert.equal(assetReads(cfg.siblingUrl), 1);
       assert.equal(
@@ -344,6 +363,7 @@ async function verifyLayout(mobile, editor = false) {
       beforePixels,
       afterPixels,
       conflictPixels,
+      noteOnlyPixels,
       modelHashes,
       retry,
       writes,
@@ -458,6 +478,8 @@ async function verifyInterruptedRetry() {
     await refresh();
     const cancellation = (await aborted).failure()?.errorText;
     assert.equal(cancellation, "net::ERR_ABORTED");
+    await after.waitFor({ state: "visible" });
+    assert.equal(await after.isEnabled(), false);
     assert.equal(requests(cfg.modelUrl), 2);
     release.resolve();
     await released.promise;
@@ -802,6 +824,11 @@ async function verifyStalledPanorama() {
     assert.equal(headers.status(), 200);
     assert.equal(headers.headers()["content-length"], String(bytes.length));
     assert.equal(headers.request().resourceType(), "fetch");
+    // Sample the overlapping discovery while the first body is still held.
+    // Opening the sheet and taking a GPU screenshot can consume that window.
+    await refresh("focus");
+    assert.equal(pngGets, 1);
+    assert.equal(siblingGets, 0);
     await page
       .getByRole("button", {
         name: "Open comment: Review the stalled panorama",
@@ -811,9 +838,6 @@ async function verifyStalledPanorama() {
     const conflict = page.getByText("Conflict:", { exact: true });
     const after = page.getByRole("button", { name: "After", exact: true });
     const initialPixels = await greenPixels(page, false);
-    await refresh("focus");
-    assert.equal(pngGets, 1);
-    assert.equal(siblingGets, 0);
     await conflict.waitFor();
     const canceled = await streamClosed.promise;
     assert.equal(canceled.complete, false);
@@ -896,11 +920,6 @@ async function verifyStalledPanorama() {
 
 try {
   await mkdir(cfg.output, { recursive: true });
-  const interrupted = await verifyInterruptedRetry();
-  const panoramas = [];
-  for (const mode of ["valid", "recovering", "malformed"])
-    panoramas.push(await verifyPanorama(mode));
-  const stalledPanorama = await verifyStalledPanorama();
   const runs = [];
   for (const [mobile, editor] of [
     [false, false],
@@ -909,6 +928,11 @@ try {
     [true, true],
   ])
     runs.push(await verifyLayout(mobile, editor));
+  const interrupted = await verifyInterruptedRetry();
+  const panoramas = [];
+  for (const mode of ["valid", "recovering", "malformed"])
+    panoramas.push(await verifyPanorama(mode));
+  const stalledPanorama = await verifyStalledPanorama();
   await writeFile(
     join(cfg.output, "browser-proof.json"),
     JSON.stringify(
