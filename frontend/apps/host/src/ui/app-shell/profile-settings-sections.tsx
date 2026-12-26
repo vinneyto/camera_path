@@ -39,7 +39,7 @@ export function ProfileSettingsSections() {
         aria-label="Settings sections"
         aria-orientation={wide ? "vertical" : "horizontal"}
         role="tablist"
-        className="flex gap-1 border-b p-1 pb-3 sm:flex-col sm:border-r sm:border-b-0 sm:pr-4 sm:pb-1"
+        className="flex gap-1 border-b p-1 pb-3 sm:flex-col sm:overflow-y-auto sm:overscroll-y-contain sm:scroll-py-1 sm:border-r sm:border-b-0 sm:pr-4 sm:pb-1"
       >
         {sections.map(({ label }, index) => (
           <Button
