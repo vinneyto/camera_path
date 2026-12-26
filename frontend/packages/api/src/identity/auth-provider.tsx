@@ -9,11 +9,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { createEditorSettingsAuth } from "./create-editor-settings-auth";
 import { editorSessionQueryKey as SESSION_KEY } from "./editor-session-query-key";
 
 interface AuthContextValue {
@@ -24,6 +24,10 @@ interface AuthContextValue {
   error: Error | null;
   pending: boolean;
   challenge: ChallengeResponse | null;
+  editorSettingsAuth: Pick<
+    ReturnType<typeof createEditorSettingsAuth>,
+    "read" | "subscribe"
+  >;
   login: (username: string, password: string) => Promise<boolean>;
   verify: (code: string) => Promise<void>;
   resend: () => Promise<void>;
@@ -36,12 +40,16 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const [editorSettingsAuth] = useState(() =>
+    createEditorSettingsAuth(queryClient),
+  );
   const [challenge, setChallenge] = useState<ChallengeResponse | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const session = useQuery({
     queryKey: SESSION_KEY,
     queryFn: async ({ signal }) => {
+      editorSettingsAuth.startAttempt(signal);
       try {
         const response = await getEditorSession({ signal });
         return response.data;
@@ -77,20 +85,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, [editor, userId, queryClient]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const unsubscribe = editorSettingsAuth.observe();
     const expire = () => {
+      const finish = editorSettingsAuth.beginTransition();
       void queryClient.cancelQueries({ queryKey: SESSION_KEY });
       queryClient.setQueryData(SESSION_KEY, null);
+      finish();
     };
     window.addEventListener("camera-path-auth-expired", expire);
-    return () => window.removeEventListener("camera-path-auth-expired", expire);
-  }, [queryClient]);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("camera-path-auth-expired", expire);
+    };
+  }, [editorSettingsAuth, queryClient]);
 
   async function login(username: string, password: string) {
+    const finish = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
+      await queryClient.cancelQueries({ queryKey: SESSION_KEY });
       const response = await orvalFetch<{
         data: ChallengeResponse | { expires_in: number };
       }>("/api/v1/auth/login", {
@@ -109,12 +124,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setError(error instanceof Error ? error : new Error("Sign in failed"));
       throw error;
     } finally {
+      finish();
       setPending(false);
     }
   }
 
   async function verify(code: string) {
     if (!challenge || pending) return;
+    const finish = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
     try {
@@ -130,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
       throw error;
     } finally {
+      finish();
       setPending(false);
     }
   }
@@ -161,24 +179,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   async function changePassword(data: ChangePasswordRequest) {
+    const finish = editorSettingsAuth.beginTransition();
     setPending(true);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
-      await orvalFetch("/api/v1/auth/change-password", {
-        method: "POST",
-        body: JSON.stringify(data),
-      });
+      try {
+        await queryClient.cancelQueries({ queryKey: SESSION_KEY });
+        await orvalFetch("/api/v1/auth/change-password", {
+          method: "POST",
+          body: JSON.stringify(data),
+        });
+      } finally {
+        setPending(false);
+      }
+      await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
     } finally {
-      setPending(false);
+      finish();
     }
-    await queryClient.invalidateQueries({ queryKey: SESSION_KEY });
   }
 
   async function logout() {
+    const finish = editorSettingsAuth.beginTransition();
     setPending(true);
     setError(null);
-    await queryClient.cancelQueries({ queryKey: SESSION_KEY });
     try {
+      await queryClient.cancelQueries({ queryKey: SESSION_KEY });
       await orvalFetch("/api/v1/auth/logout", { method: "POST" });
       queryClient.setQueryData(SESSION_KEY, null);
     } catch (error) {
@@ -187,6 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       else
         setError(error instanceof Error ? error : new Error("Sign out failed"));
     } finally {
+      finish();
       setPending(false);
     }
   }
@@ -201,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         error: error ?? session.error,
         pending,
         challenge,
+        editorSettingsAuth,
         login,
         verify,
         resend,

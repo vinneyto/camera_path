@@ -235,9 +235,11 @@ export async function proxyApiRequest(
     });
   }
   if (
-    // A settings response may belong to a prior session. Let the authoritative
-    // session query discover expiry rather than clearing a replacement cookie.
-    (upstream.status === 401 && !editorSettings) ||
+    // A settings or session read may belong to a prior cookie. Let the client
+    // accept or discard the result without clearing a replacement cookie.
+    (upstream.status === 401 &&
+      !editorSettings &&
+      path !== "/api/v1/auth/session") ||
     (path === "/api/v1/auth/logout" && upstream.ok)
   ) {
     response.cookies.set(SESSION_COOKIE, "", { ...cookieOptions, maxAge: 0 });

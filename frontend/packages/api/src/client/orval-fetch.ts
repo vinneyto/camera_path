@@ -109,6 +109,9 @@ async function fetchResource<T>(
       typeof window !== "undefined" &&
       ![
         EDITOR_SETTINGS_PATH,
+        // The session query itself accepts or discards this result. A late
+        // 401 must not expire an unrelated replacement session.
+        "/api/v1/auth/session",
         "/api/v1/auth/login",
         "/api/v1/auth/verify",
         "/api/v1/auth/resend",

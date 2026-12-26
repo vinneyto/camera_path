@@ -1,0 +1,264 @@
+// @vitest-environment happy-dom
+import {
+  getEditorSession,
+  getEditorSettings,
+  updateEditorSettings,
+} from "@camera-path/api/client/generated/client";
+import { ApiError } from "@camera-path/api/client/orval-fetch";
+import { AuthProvider, useAuth } from "@camera-path/api/identity/auth-provider";
+import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { EDITOR_SETTINGS_SESSION_HEADER } from "@camera-path/api/identity/editor-settings-session";
+import { AccentColorSettings } from "@camera-path/feature-appearance/ui/accent-color-settings";
+import { RendererSettings } from "@camera-path/feature-renderer-preferences/ui/renderer-settings";
+import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { UserSettingsProvider } from "./user-settings-provider";
+
+vi.mock("@camera-path/api/client/generated/client", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@camera-path/api/client/generated/client")
+  >()),
+  getEditorSession: vi.fn(),
+  getEditorSettings: vi.fn(),
+  updateEditorSettings: vi.fn(),
+}));
+const a = {
+  user_id: "editor-a",
+  username: "a@example.test",
+  session_id: "session-a",
+};
+const b = {
+  user_id: "editor-b",
+  username: "b@example.test",
+  session_id: "session-b",
+};
+const ok = <T,>(data: T) => ({
+  data,
+  status: 200 as const,
+  headers: new Headers(),
+});
+let client: QueryClient;
+
+beforeEach(() => {
+  client = new QueryClient();
+  vi.resetAllMocks();
+  localStorage.clear();
+  localStorage.setItem("camera-path-accent-color", "#10243a");
+  vi.mocked(getEditorSettings).mockResolvedValue(
+    ok({ accent_color: "#654321" }),
+  );
+  vi.mocked(updateEditorSettings).mockResolvedValue(ok({}));
+});
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function AuthControls() {
+  const { login, logout, username, loading, error } = useAuth();
+  return (
+    <>
+      <output>{loading ? "Checking session" : (username ?? "Guest")}</output>
+      {error && <output>{error.message}</output>}
+      <button onClick={() => void login(b.username, "fixture")}>Sign in</button>
+      <button onClick={() => void logout()}>Sign out</button>
+    </>
+  );
+}
+
+function mount() {
+  render(
+    <QueryClientProvider client={client}>
+      <AuthProvider>
+        <UserSettingsProvider>
+          <AuthControls />
+          <AccentColorSettings />
+          <GridSettings />
+          <RendererSettings />
+        </UserSettingsProvider>
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+  return {
+    color: screen.getByLabelText<HTMLInputElement>("Accent color"),
+    grid: screen.getByRole<HTMLInputElement>("checkbox", { name: "Show grid" }),
+    dpr: screen.getByRole<HTMLSelectElement>("combobox", {
+      name: "Gaussian DPR",
+    }),
+    renderer: screen.getByRole<HTMLInputElement>("checkbox", {
+      name: /Use WebGPU renderer/,
+    }),
+    reset: () =>
+      fireEvent.click(screen.getByRole("button", { name: "Reset color" })),
+  };
+}
+
+it("keeps and saves the newest pending edits only when the initiating session confirms", async () => {
+  const session = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  const old = Promise.withResolvers<
+    ReturnType<
+      typeof ok<{
+        show_grid: boolean;
+        gaussian_dpr: "system";
+        accent_color: string;
+      }>
+    >
+  >();
+  vi.mocked(getEditorSession).mockReturnValueOnce(session.promise);
+  vi.mocked(getEditorSettings).mockReturnValueOnce(old.promise);
+  const { color, grid, dpr, reset } = mount();
+  expect(screen.getByText("Checking session")).toBeTruthy();
+  fireEvent.change(color, { target: { value: "#2266ee" } });
+  fireEvent.click(grid);
+  reset();
+  expect(color.value).toBe("#c57642");
+  expect(grid.checked).toBe(false);
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+  await act(async () => session.resolve(ok(a)));
+  await screen.findByText(a.username);
+  await act(async () =>
+    old.resolve(
+      ok({ show_grid: true, gaussian_dpr: "system", accent_color: "#10243a" }),
+    ),
+  );
+  await waitFor(() => expect(dpr.value).toBe("system"));
+  expect(grid.checked).toBe(false);
+  expect(color.value).toBe("#c57642");
+  expect(updateEditorSettings).toHaveBeenCalledExactlyOnceWith(
+    { accent_color: "#c57642", show_grid: false },
+    { headers: { [EDITOR_SETTINGS_SESSION_HEADER]: a.session_id } },
+  );
+});
+
+it("keeps the active renderer until a pending-auth edit can be saved to the confirmed session", async () => {
+  const session = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  const saving =
+    Promise.withResolvers<
+      ReturnType<typeof ok<{ webgpu_tile_renderer: boolean }>>
+    >();
+  vi.mocked(getEditorSession).mockReturnValueOnce(session.promise);
+  vi.mocked(getEditorSettings).mockResolvedValueOnce(
+    ok({ webgpu_tile_renderer: false }),
+  );
+  vi.mocked(updateEditorSettings).mockReturnValueOnce(saving.promise);
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { renderer } = mount();
+  fireEvent.click(renderer);
+  expect(renderer.checked).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+  await act(async () => session.resolve(ok(a)));
+  expect(updateEditorSettings).toHaveBeenCalledExactlyOnceWith(
+    { webgpu_tile_renderer: true },
+    { headers: { [EDITOR_SETTINGS_SESSION_HEADER]: a.session_id } },
+  );
+  expect(reload).not.toHaveBeenCalled();
+  await act(async () => saving.resolve(ok({ webgpu_tile_renderer: true })));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(
+    JSON.parse(localStorage.getItem("camera-path-editor-settings")!),
+  ).toEqual({ webgpu_tile_renderer: true });
+});
+
+it("keeps a renderer edit local when the initiating check confirms a guest", async () => {
+  const session = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  vi.mocked(getEditorSession).mockReturnValueOnce(session.promise);
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { renderer } = mount();
+  fireEvent.click(renderer);
+  expect(reload).not.toHaveBeenCalled();
+  await act(async () => session.reject(new ApiError("Signed out", 401)));
+  await screen.findByText("Guest");
+  expect(reload).toHaveBeenCalledOnce();
+  expect(localStorage.getItem("camera-path-editor-settings")).toBe(
+    '{"webgpu_tile_renderer":true}',
+  );
+  expect(getEditorSettings).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+});
+
+it.each([
+  "401",
+  "503",
+  "sign-in",
+  "sign-out",
+  "invalidate",
+  "cancel and refetch",
+  "expire",
+])(
+  "does not transfer pending color to a later session after %s",
+  async (transition) => {
+    const old = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+    const attempt = vi
+      .mocked(getEditorSession)
+      .mockReturnValueOnce(old.promise);
+    if (["sign-in", "401", "cancel and refetch"].includes(transition))
+      attempt.mockResolvedValueOnce(ok(b));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/auth/login"))
+          return Response.json({ expires_in: 3600 });
+        if (url.endsWith("/auth/logout"))
+          return new Response(null, { status: 204 });
+        throw new Error(`Unexpected request: ${url}`);
+      }),
+    );
+    const { color, reset } = mount();
+    reset();
+    expect(color.value).toBe("#c57642");
+    if (transition === "sign-in") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    } else if (transition === "sign-out") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await screen.findByText("Guest");
+    } else if (transition === "invalidate") {
+      act(() => {
+        void client.invalidateQueries({ queryKey: editorSessionQueryKey });
+      });
+    } else if (transition === "cancel and refetch") {
+      await act(async () => {
+        await client.cancelQueries({ queryKey: editorSessionQueryKey });
+        await client.refetchQueries({ queryKey: editorSessionQueryKey });
+      });
+    } else if (transition === "expire") {
+      act(() => window.dispatchEvent(new Event("camera-path-auth-expired")));
+      await screen.findByText("Guest");
+    } else {
+      await act(async () =>
+        old.reject(new ApiError("Session unavailable", Number(transition))),
+      );
+      await screen.findByText(
+        transition === "401" ? "Guest" : "Session unavailable",
+      );
+      if (transition === "401") {
+        fireEvent.change(color, { target: { value: "#2266ee" } });
+        expect(color.value).toBe("#2266ee");
+        fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      }
+    }
+    await act(async () => old.resolve(ok(a)));
+    if (transition === "invalidate") await screen.findByText(a.username);
+    if (!["sign-in", "401", "cancel and refetch"].includes(transition)) {
+      act(() => client.setQueryData(editorSessionQueryKey, b));
+    }
+    await screen.findByText(b.username);
+    await waitFor(() => expect(color.value).toBe("#654321"));
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+  },
+);

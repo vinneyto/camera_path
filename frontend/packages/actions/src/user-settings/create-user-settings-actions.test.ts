@@ -34,6 +34,8 @@ let store: ReturnType<typeof createUserSettingsStore>;
 let actions: ReturnType<typeof createUserSettingsActions>;
 let reload: ReturnType<typeof vi.spyOn>;
 const settings = () => store.getState().userSettings;
+const setEditorSession = (sessionId: string) =>
+  actions.setAuth({ kind: "editor", sessionId });
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -47,6 +49,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 it("restores all cached values synchronously and never reads or writes a guest profile", async () => {
+  actions.setAuth({ kind: "guest" });
   seed({
     webgpu_tile_renderer: true,
     show_grid: false,
@@ -102,7 +105,7 @@ it("merges valid saved fields individually and ignores missing or invalid values
       accent_color: null,
     } as unknown as EditorSettings),
   );
-  await actions.setSession(A);
+  await setEditorSession(A);
   expect(getEditorSettings).toHaveBeenCalledExactlyOnceWith(options(A));
   expect(settings()).toMatchObject({
     webGpuTileRenderer: false,
@@ -137,7 +140,7 @@ it("populates a clean cache, reloads once without live renderer replacement, and
     }),
   );
   actions.restore();
-  await actions.setSession(A);
+  await setEditorSession(A);
   expect(settings().webGpuTileRenderer).toBe(false);
   expect(reload).toHaveBeenCalledOnce();
   expect(cache()).toEqual({
@@ -150,7 +153,7 @@ it("populates a clean cache, reloads once without live renderer replacement, and
   actions = createUserSettingsActions(store);
   actions.restore();
   expect(settings().webGpuTileRenderer).toBe(true);
-  await actions.setSession(A);
+  await setEditorSession(A);
   expect(reload).toHaveBeenCalledOnce();
 });
 
@@ -158,7 +161,7 @@ it("ignores edited fields but reconciles untouched ones from the same held read"
   actions.restore();
   const held = Promise.withResolvers<ReturnType<typeof response>>();
   vi.mocked(getEditorSettings).mockReturnValueOnce(held.promise);
-  const reading = actions.setSession(A);
+  const reading = setEditorSession(A);
   expect(settings()).toMatchObject({ ready: true, loading: true });
   await actions.save({ show_grid: false });
   actions.resetAccentColor(); // Even resetting to the current color is an edit.
@@ -199,10 +202,10 @@ it("retires an old read even after A → B → A returns to the same session ID"
     .mockResolvedValueOnce(
       response({ show_grid: true, accent_color: "#abc123" }),
     );
-  const oldA = actions.setSession(A);
-  await actions.setSession(B);
+  const oldA = setEditorSession(A);
+  await setEditorSession(B);
   expect(settings().accentColor).toBe("#bead00");
-  await actions.setSession(A);
+  await setEditorSession(A);
   held.resolve(
     response({
       accent_color: "#dead00",
@@ -222,7 +225,7 @@ it("retires an old read even after A → B → A returns to the same session ID"
 
 it("waits for a signed-in renderer save before reloading and does not reload on failure", async () => {
   actions.restore();
-  await actions.setSession(A);
+  await setEditorSession(A);
   vi.mocked(updateEditorSettings).mockRejectedValueOnce(
     new Error("Save failed"),
   );
@@ -244,12 +247,12 @@ it("waits for a signed-in renderer save before reloading and does not reload on 
 
 it("does not cache or reload obsolete renderer responses or dispatch queued edits after account switch", async () => {
   actions.restore();
-  await actions.setSession(A);
+  await setEditorSession(A);
   const held = Promise.withResolvers<ReturnType<typeof response>>();
   vi.mocked(updateEditorSettings).mockReturnValueOnce(held.promise);
   const saving = actions.save({ webgpu_tile_renderer: true });
   actions.setAccentColor("#aaddff");
-  await actions.setSession(B);
+  await setEditorSession(B);
   expect(settings().saving).toBe(false);
   await actions.save({ show_grid: false });
   held.resolve(response({ webgpu_tile_renderer: true }));
@@ -270,7 +273,7 @@ it("defers a server renderer reload until pending edits finish and lets a newer 
   const saving = Promise.withResolvers<ReturnType<typeof response>>();
   vi.mocked(getEditorSettings).mockReturnValueOnce(reading.promise);
   vi.mocked(updateEditorSettings).mockReturnValueOnce(saving.promise);
-  const read = actions.setSession(A);
+  const read = setEditorSession(A);
   const first = actions.save({ accent_color: "#10243a" });
   reading.resolve(response({ webgpu_tile_renderer: true }));
   await read;
@@ -295,7 +298,7 @@ it("keeps controls usable with blocked storage and never loops a renderer reload
       webgpu_tile_renderer: true,
     }),
   );
-  await actions.setSession(A);
+  await setEditorSession(A);
   expect(settings()).toMatchObject({
     ready: true,
     showGrid: false,
@@ -313,7 +316,7 @@ it("keeps controls usable with blocked storage and never loops a renderer reload
 
 it("applies optimistic preferences even if the personal save fails", async () => {
   actions.restore();
-  await actions.setSession(A);
+  await setEditorSession(A);
   vi.mocked(updateEditorSettings).mockRejectedValueOnce(
     new Error("Save failed"),
   );

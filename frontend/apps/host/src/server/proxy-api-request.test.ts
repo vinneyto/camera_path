@@ -373,7 +373,7 @@ it("streams local binary uploads and forwards download ranges", async () => {
   );
 });
 
-it("clears the cookie only after logout succeeds, or the backend rejects the JWT", async () => {
+it("keeps logout and ordinary unauthorized cookie cleanup, but makes session reads non-mutating", async () => {
   const logout = new NextRequest(`${origin}/api/v1/auth/logout`, {
     method: "POST",
     headers: { origin, cookie: "camera-path-session=token" },
@@ -394,9 +394,17 @@ it("clears the cookie only after logout succeeds, or the backend rejects the JWT
   fetchMock.mockResolvedValue(
     Response.json({ detail: "Authentication required" }, { status: 401 }),
   );
+  const session = await proxyApiRequest(
+    new NextRequest(`${origin}/api/v1/auth/session`, {
+      headers: { cookie: "camera-path-session=token" },
+    }),
+  );
+  expect(session.status).toBe(401);
+  expect(session.headers.get("set-cookie")).toBeNull();
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 401 }));
   expect(
     (
-      await proxyApiRequest(new NextRequest(`${origin}/api/v1/auth/session`))
+      await proxyApiRequest(new NextRequest(`${origin}/api/v1/library`))
     ).headers.get("set-cookie"),
   ).toContain("Max-Age=0");
 });

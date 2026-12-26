@@ -11,6 +11,7 @@ import { StrictMode, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useUserSettings } from "@camera-path/store";
+import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import {
   getEditorSettings,
   updateEditorSettings,
@@ -27,11 +28,7 @@ import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "./project-providers";
 import { UserSettingsProvider as MountedSettingsProvider } from "./user-settings-provider";
 
-let canEdit = false;
 let client: QueryClient;
-vi.mock("@camera-path/api/identity/auth-provider", () => ({
-  useAuth: () => ({ canEdit }),
-}));
 vi.mock("@camera-path/api/client/generated/client", async (importOriginal) => ({
   ...(await importOriginal<
     typeof import("@camera-path/api/client/generated/client")
@@ -48,14 +45,18 @@ const editorSession = {
 function UserSettingsProvider({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
-      <MountedSettingsProvider>{children}</MountedSettingsProvider>
+      <AuthProvider>
+        <MountedSettingsProvider>{children}</MountedSettingsProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }
 
 beforeEach(() => {
-  canEdit = false;
-  client = new QueryClient();
+  client = new QueryClient({
+    defaultOptions: { queries: { staleTime: 60_000 } },
+  });
+  client.setQueryData(editorSessionQueryKey, null);
   localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(getEditorSettings).mockResolvedValue({
@@ -102,7 +103,6 @@ it("connects feature controls to a read-only selector and actions, across projec
   view.rerender(tree("two"));
   expect(screen.getByText("grid-off:1x:data-only")).toBeTruthy();
   expect(getEditorSettings).not.toHaveBeenCalled();
-  canEdit = true;
   act(() => client.setQueryData(editorSessionQueryKey, editorSession));
   view.rerender(tree("two"));
   fireEvent.change(screen.getByRole("combobox", { name: "Gaussian DPR" }), {
@@ -118,7 +118,6 @@ it("connects feature controls to a read-only selector and actions, across projec
   );
   await act(async () => {});
   expect(screen.getByText("grid-off:system:data-only")).toBeTruthy();
-  canEdit = false;
   act(() => client.setQueryData(editorSessionQueryKey, null));
   view.rerender(tree("two"));
   fireEvent.click(grid);
@@ -127,7 +126,7 @@ it("connects feature controls to a read-only selector and actions, across projec
 });
 
 it("keeps desktop chat visibility across project switches and reloads without a backend write", async () => {
-  canEdit = true;
+  client.setQueryData(editorSessionQueryKey, editorSession);
   const tree = (projectId: string) => (
     <StrictMode>
       <UserSettingsProvider>
@@ -177,12 +176,12 @@ it("toggles desktop chat with blocked storage and keeps the editor permission ga
     </ThemeProvider>
   );
   try {
-    canEdit = true;
+    client.setQueryData(editorSessionQueryKey, editorSession);
     const view = render(tree);
     fireEvent.click(screen.getByRole("button", { name: "Hide chat" }));
     fireEvent.click(screen.getByRole("button", { name: "Show chat" }));
     expect(screen.getByRole("button", { name: "Hide chat" })).toBeTruthy();
-    canEdit = false;
+    act(() => client.setQueryData(editorSessionQueryKey, null));
     view.rerender(<StrictMode>{tree}</StrictMode>);
     expect(screen.queryByRole("button", { name: /chat/i })).toBeNull();
     await act(async () => {});

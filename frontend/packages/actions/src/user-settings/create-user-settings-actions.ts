@@ -2,6 +2,7 @@ import {
   getEditorSettings,
   updateEditorSettings,
 } from "@camera-path/api/client/generated/client";
+import type { EditorSettingsAuth } from "@camera-path/api/identity/create-editor-settings-auth";
 import { EDITOR_SETTINGS_SESSION_HEADER } from "@camera-path/api/identity/editor-settings-session";
 import {
   DEFAULT_ACCENT_COLOR,
@@ -17,7 +18,8 @@ const CHAT_VISIBILITY_KEY = "camera-path-desktop-chat-visible";
 const REFRAME_COMMENTS_KEY = "camera-path-always-reframe-desktop-comments";
 type Field = keyof EditorSettingsUpdate;
 interface SessionScope {
-  id: string | null;
+  auth: EditorSettingsAuth;
+  bootstrapEdits: EditorSettingsUpdate;
   read: symbol | null;
   edits: Partial<Record<Field, number>>;
   pending: number;
@@ -28,13 +30,14 @@ interface SessionScope {
 /** Persistence, mutation status and renderer reloads belong to actions, not selectors. */
 export function createUserSettingsActions(store: UserSettingsStoreApi) {
   // Compare the scope instance, not the ID: A → B → A must retire the first A.
-  let scope: SessionScope = newScope(null);
+  let scope = newScope({ kind: "unconfirmed" });
   let editVersion = 0;
   let reloading = false;
 
-  function newScope(id: string | null): SessionScope {
+  function newScope(auth: EditorSettingsAuth): SessionScope {
     return {
-      id,
+      auth,
+      bootstrapEdits: {},
       read: null,
       edits: {},
       pending: 0,
@@ -100,20 +103,23 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     reloading = true;
     window.location.reload();
   }
-  async function load() {
+  async function load(bootstrapEdits: EditorSettingsUpdate = {}) {
     const owner = scope;
-    if (!owner.id) return;
+    if (owner.auth.kind !== "editor" || reloading) return;
     const read = (owner.read = Symbol());
     const edits = { ...owner.edits };
     patch({ loading: true });
     try {
       const { data } = await getEditorSettings({
-        headers: { [EDITOR_SETTINGS_SESSION_HEADER]: owner.id },
+        headers: { [EDITOR_SETTINGS_SESSION_HEADER]: owner.auth.sessionId },
       });
       if (scope !== owner || owner.read !== read || reloading) return;
       const valid = validateEditorSettings(data);
       for (const field of Object.keys(valid) as Field[]) {
-        if (edits[field] !== owner.edits[field]) delete valid[field];
+        // The first GET may have captured the profile before the matching
+        // bootstrap edits were sent, even though they predate this GET.
+        if (field in bootstrapEdits || edits[field] !== owner.edits[field])
+          delete valid[field];
       }
       const { webgpu_tile_renderer, ...other } = valid;
       cache(other);
@@ -141,13 +147,25 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     cache(other);
     apply(other);
     patch({ error: null });
-    const session = owner.id;
-    if (!session) {
-      if (webgpu_tile_renderer !== undefined)
-        owner.renderer = webgpu_tile_renderer;
+    if (owner.auth.kind === "bootstrap") {
+      // Only authored fields, in memory, for this exact initial attempt.
+      Object.assign(owner.bootstrapEdits, valid);
+    } else if (owner.auth.kind === "guest") {
+      owner.renderer = webgpu_tile_renderer;
       reloadRenderer(owner);
-      return;
+    } else if (owner.auth.kind === "editor") {
+      return persist(owner, owner.auth.sessionId, valid);
     }
+  }
+  async function persist(
+    owner: SessionScope,
+    sessionId: string,
+    valid: EditorSettingsUpdate,
+  ) {
+    if (owner !== scope || reloading) return;
+    const fields = Object.keys(valid) as Field[];
+    const versions = { ...owner.edits };
+    const { webgpu_tile_renderer } = valid;
     // Keep rapid edits (especially the color input) ordered on the server. An edit
     // queued by a retired session is never sent with a replacement session cookie.
     owner.pending++;
@@ -156,19 +174,19 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       if (owner !== scope || reloading) return;
       try {
         await updateEditorSettings(valid, {
-          headers: { [EDITOR_SETTINGS_SESSION_HEADER]: session },
+          headers: { [EDITOR_SETTINGS_SESSION_HEADER]: sessionId },
         });
         if (
           owner === scope &&
           webgpu_tile_renderer !== undefined &&
-          owner.edits.webgpu_tile_renderer === version
+          owner.edits.webgpu_tile_renderer === versions.webgpu_tile_renderer
         ) {
           owner.renderer = webgpu_tile_renderer;
         }
       } catch (error) {
         if (
           owner === scope &&
-          fields.some((field) => owner.edits[field] === version)
+          fields.some((field) => owner.edits[field] === versions[field])
         )
           patch({
             error:
@@ -188,7 +206,7 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     reloadRenderer(owner);
   }
   return {
-    retry: load,
+    retry: () => load(),
     save,
     restore() {
       if (store.getState().userSettings.ready) return;
@@ -252,14 +270,31 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
         // The current application session still uses the selected preference.
       }
     },
-    setSession(id: string | null) {
-      if (id === scope.id) return;
-      scope = newScope(id);
+    setAuth(auth: EditorSettingsAuth) {
+      if (auth === scope.auth) return;
+      const previous = scope;
+      const owner = (scope = newScope(auth));
       patch({ error: null, loading: false, saving: false });
-      return load();
+      if (auth.kind !== "editor" && auth.kind !== "guest") return;
+      const matchesBootstrap =
+        previous.auth.kind === "bootstrap" &&
+        previous.auth.attempt === auth.attempt;
+      const adopted = matchesBootstrap ? previous.bootstrapEdits : {};
+      if (auth.kind === "guest") {
+        // Do not reload before resolving the bootstrap: that would abandon its
+        // pending intents. A confirmed guest may now switch renderer locally.
+        owner.renderer = adopted.webgpu_tile_renderer;
+        reloadRenderer(owner);
+        return;
+      }
+      if (matchesBootstrap) owner.edits = previous.edits;
+      const reading = load(adopted);
+      if (Object.keys(adopted).length)
+        void persist(owner, auth.sessionId, adopted);
+      return reading;
     },
     cancel() {
-      scope = newScope(null);
+      scope = newScope({ kind: "unconfirmed" });
     },
   };
 }

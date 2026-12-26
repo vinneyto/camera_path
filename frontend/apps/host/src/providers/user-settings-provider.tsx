@@ -3,7 +3,7 @@ import {
   createUserSettingsActions,
   UserSettingsActionsProvider,
 } from "@camera-path/actions";
-import { useEditorSessionCache } from "@camera-path/api/identity/use-editor-session-cache";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
 import {
   createUserSettingsStore,
   UserSettingsStoreProvider,
@@ -15,7 +15,7 @@ import { getAppAccentContrastColor } from "./get-app-accent-contrast-color";
 export function UserSettingsProvider({ children }: { children: ReactNode }) {
   const [store] = useState(createUserSettingsStore);
   const [actions] = useState(() => createUserSettingsActions(store));
-  const session = useEditorSessionCache();
+  const { editorSettingsAuth } = useAuth();
   useLayoutEffect(() => {
     actions.restoreAlwaysReframeDesktopComments();
     actions.restoreDesktopChatVisibility();
@@ -41,15 +41,13 @@ export function UserSettingsProvider({ children }: { children: ReactNode }) {
     };
   }, [actions, store]);
   useLayoutEffect(() => {
-    // Observe authority changes even when React batches consecutive session updates.
-    const sync = () => actions.setSession(session.read()?.session_id ?? null);
-    const unsubscribe = session.subscribe(sync);
-    sync();
+    const unsubscribe = editorSettingsAuth.subscribe(actions.setAuth);
+    void actions.setAuth(editorSettingsAuth.read());
     return () => {
       unsubscribe();
       actions.cancel();
     };
-  }, [actions, session]);
+  }, [actions, editorSettingsAuth]);
   return (
     <UserSettingsStoreProvider store={store}>
       <UserSettingsActionsProvider actions={actions}>
