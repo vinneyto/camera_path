@@ -1,6 +1,7 @@
 """Opt-in Chromium acceptance for the ordinary public project route.
 
-Build frontend/ first; run with CP_TEST_PUBLIC_COMMENT_BROWSER=1.
+Build frontend/ first; run with CP_TEST_PUBLIC_COMMENT_BROWSER=1 using the
+backend test environment (which includes Pillow for the image fixtures).
 """
 
 import hashlib
@@ -19,7 +20,6 @@ import pytest
 import test_approved_local_agent
 import test_comment_annotations
 from conftest import ROOT
-from PIL import Image, ImageDraw
 from test_approved_local_agent import as_key
 from test_comment_files import upload as attachment
 from test_comment_threads import CREATE, note, pin_thread
@@ -72,6 +72,9 @@ def preview_model(color=(0.01, 1, 0.02, 1)):
 
 
 def synthetic_images():
+    # The ordinary HTTP contract suite also collects this opt-in module.
+    from PIL import Image, ImageDraw
+
     source = Image.new("RGB", (784, 448), "#162335")
     draw = ImageDraw.Draw(source)
     draw.polygon([(84, 321), (330, 122), (688, 191), (437, 387)], fill="#495d6e")
@@ -95,6 +98,8 @@ def synthetic_images():
     reason="requires a production Next build and Chromium",
 )
 def test_public_project_route_desktop_and_touch(editor, capture, provision):
+    from PIL import Image
+
     frontend = ROOT / "frontend"
     build_id = (frontend / ".next/BUILD_ID").read_text().strip()
     p = editor.project("Public workshop — synthetic QA")
