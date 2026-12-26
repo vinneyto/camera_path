@@ -91,6 +91,44 @@ def _bin_tail(data):
     return data[20 + json_size :]
 
 
+def _sparse_fixture(index_type=5123):
+    index_format = {5121: "B", 5123: "H", 5125: "I"}[index_type]
+    indices = struct.pack(f"<3{index_format}", 0, 1, 2)
+    values = struct.pack("<7f", 0, 1, 0, 0, 0, 1, 0)
+    values_start = len(indices) + (-len(indices) % 4)
+    binary = indices.ljust(values_start, b"\x00") + values + b"\x00" * 4
+    document = {
+        "asset": {"version": "2.0"},
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [{"mesh": 0}, {"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "buffers": [{"byteLength": len(binary)}],
+        "bufferViews": [
+            {"buffer": 0, "byteLength": len(indices)},
+            {"buffer": 0, "byteOffset": values_start, "byteLength": len(values)},
+        ],
+        "accessors": [
+            {
+                "type": "VEC3",
+                "componentType": 5126,
+                "count": 3,
+                "min": [0, 0, 0],
+                "max": [1, 1, 0],
+                "sparse": {
+                    "count": 2,
+                    "indices": {
+                        "bufferView": 0,
+                        "byteOffset": len(indices) // 3,
+                        "componentType": index_type,
+                    },
+                    "values": {"bufferView": 1, "byteOffset": 4},
+                },
+            }
+        ],
+    }
+    return document, binary
+
+
 def _matrix(values):
     return np.array(values).reshape(4, 4, order="F")
 
@@ -279,6 +317,114 @@ def test_source_default_scene_and_static_gpu_instancing_with_data_uris():
     assert result.scene_index == 1
     assert _validate(result.parts[0].glb_bytes)["nodes"] == [nodes[1]]
     _assert_partition(source, result)
+
+
+@pytest.mark.parametrize("index_type", [5121, 5123, 5125])
+def test_splits_tightly_packed_sparse_positions(index_type):
+    document, binary = _sparse_fixture(index_type)
+    if index_type == 5121:
+        # Offsets omitted: skip the leading bytes in the views themselves instead.
+        sparse = document["accessors"][0]["sparse"]
+        for region, view in zip(
+            (sparse["indices"], sparse["values"]), document["bufferViews"], strict=True
+        ):
+            prefix = region.pop("byteOffset")
+            view["byteOffset"] = view.get("byteOffset", 0) + prefix
+            view["byteLength"] -= prefix
+    source = _glb(document, binary)
+    result = _decomposer().decompose_glb(source)
+    assert len(result.parts) == 2
+    _assert_partition(source, result)
+
+
+@pytest.mark.parametrize(
+    ("region", "field", "value", "detail"),
+    [
+        ("sparse", "count", 0, "count"),
+        ("sparse", "count", True, "count"),
+        ("sparse", "count", 2.0, "count"),
+        ("sparse", "count", 4, "count"),
+        ("indices", "componentType", 5122, "indices.*component type"),
+        ("indices", "componentType", 5123.0, "indices.*component type"),
+        ("indices", "byteOffset", -2, "indices.*offset"),
+        ("values", "byteOffset", False, "values.*offset"),
+        ("indices", "byteOffset", 8, "indices.*beyond"),
+        ("values", "byteOffset", 32, "values.*beyond"),
+        ("indices-view", "byteLength", 5, "indices.*beyond"),
+        ("values-view", "byteLength", 27, "values.*beyond"),
+        ("indices", "byteOffset", 1, "indices.*alignment"),
+        ("values", "byteOffset", 2, "values.*alignment"),
+        ("indices-view", "byteOffset", 1, "indices.*alignment"),
+        ("values-view", "byteOffset", 9, "values.*alignment"),
+        ("indices-view", "byteStride", 4, "indices.*byteStride"),
+        ("values-view", "byteStride", 12, "values.*byteStride"),
+        ("indices-view", "target", 34963, "indices.*target"),
+        ("values-view", "target", 34962, "values.*target"),
+    ],
+)
+def test_rejects_malformed_sparse_storage_before_emitting(
+    monkeypatch, region, field, value, detail
+):
+    document, binary = _sparse_fixture()
+    sparse = document["accessors"][0]["sparse"]
+    indices_view, values_view = document["bufferViews"]
+    targets = {"sparse": sparse, **sparse, "indices-view": indices_view, "values-view": values_view}
+    targets[region][field] = value
+    source = _glb(document, binary)
+    assert _validate(source) == document  # Ordinary two-argument Library validation is unchanged.
+
+    converter = _decomposer()
+
+    def no_emit(*args, **kwargs):
+        pytest.fail("must reject before emitting any part")
+
+    monkeypatch.setattr(converter, "_encode_glb", no_emit)
+    with pytest.raises(converter.GlbDecompositionError, match=detail) as caught:
+        converter.decompose_glb(source)
+    assert caught.value.code == "invalid_glb"
+
+
+@pytest.mark.parametrize(
+    ("shape", "component_type", "values", "offset", "code", "detail"),
+    [
+        ("MAT2", 5123, struct.pack("<4H", 1, 2, 3, 4), 4, None, None),
+        ("MAT2", 5123, struct.pack("<4H", 1, 2, 3, 4), 2, "invalid_glb", "alignment"),
+        ("MAT2", 5121, b"\x01\x02\x00\x00\x03\x04", 0, "unsupported_feature", "matrix"),
+        ("MAT3", 5126, struct.pack("<9f", *range(9)), 0, "unsupported_feature", "matrix"),
+        ("MAT4", 5126, struct.pack("<16f", *range(16)), 0, "unsupported_feature", "matrix"),
+    ],
+)
+def test_sparse_matrix_storage_matches_renderer_support(
+    shape, component_type, values, offset, code, detail
+):
+    document, binary = _sparse_fixture()
+    document["bufferViews"].append(
+        {"buffer": 0, "byteOffset": len(binary), "byteLength": offset + len(values)}
+    )
+    document["accessors"].append(
+        {
+            "type": shape,
+            "componentType": component_type,
+            "count": 3,
+            "sparse": {
+                "count": 1,
+                "indices": {"bufferView": 0, "componentType": 5123},
+                "values": {"bufferView": 2, "byteOffset": offset},
+            },
+        }
+    )
+    document["meshes"][0]["primitives"][0]["attributes"]["_MATRIX"] = 1
+    binary += bytes(offset) + values
+    document["buffers"][0]["byteLength"] = len(binary)
+    source = _glb(document, binary)
+    assert _validate(source) == document
+    converter = _decomposer()
+    if code is None:
+        _assert_partition(source, converter.decompose_glb(source))
+    else:
+        with pytest.raises(converter.GlbDecompositionError, match=detail) as caught:
+            converter.decompose_glb(source)
+        assert caught.value.code == code
 
 
 @pytest.mark.parametrize(

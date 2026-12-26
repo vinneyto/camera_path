@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Literal
 
-from .glb import validate_glb
+from .glb import ACCESSOR_COMPONENTS, COMPONENT_BYTES, validate_glb
 
 MAX_SOURCE_BYTES = 128 * 1024**2
 MAX_DECOMPOSITION_JSON_BYTES = 8 * 1024**2
@@ -176,6 +176,54 @@ def _check_static_document(document: dict) -> None:
     visit(document, 0)
 
 
+def _check_sparse_region(
+    region: dict, views: list[dict], kind: str, span: int, alignment: int
+) -> None:
+    field = f"sparse accessor {kind}"
+    view = views[_index(region.get("bufferView"), len(views), f"{field} buffer view")]
+    for property_name in ("byteStride", "target"):
+        if property_name in view:
+            raise GlbDecompositionError(
+                "invalid_glb", f"GLB {field} buffer view must not define {property_name}"
+            )
+    offset = region.get("byteOffset", 0)
+    if type(offset) is not int or offset < 0:
+        raise GlbDecompositionError("invalid_glb", f"Invalid GLB {field} byte offset")
+    if offset % alignment or (view.get("byteOffset", 0) + offset) % alignment:
+        raise GlbDecompositionError("invalid_glb", f"Invalid GLB {field} byte alignment")
+    if offset + span > view["byteLength"]:
+        raise GlbDecompositionError("invalid_glb", f"GLB {field} extends beyond its buffer view")
+
+
+def _check_sparse_accessor(accessor: dict, views: list[dict]) -> None:
+    sparse = _object(accessor["sparse"], "sparse accessor")
+    count = sparse.get("count")
+    if type(count) is not int or not 1 <= count <= accessor["count"]:
+        raise GlbDecompositionError("invalid_glb", "Invalid GLB sparse accessor count")
+
+    indices = _object(sparse.get("indices"), "sparse accessor indices")
+    index_type = indices.get("componentType")
+    if type(index_type) is not int or index_type not in (5121, 5123, 5125):
+        raise GlbDecompositionError(
+            "invalid_glb", "Invalid GLB sparse accessor indices component type"
+        )
+    index_bytes = COMPONENT_BYTES[index_type]
+    _check_sparse_region(indices, views, "indices", count * index_bytes, index_bytes)
+
+    values = _object(sparse.get("values"), "sparse accessor values")
+    shape = accessor["type"]
+    component_bytes = COMPONENT_BYTES[accessor["componentType"]]
+    alignment = component_bytes
+    if shape.startswith("MAT"):
+        # Three.js 0.185.1 GLTFLoader copies at most four sparse components
+        # and reads them contiguously, so it cannot load MAT3/4 or padded MAT2.
+        if shape != "MAT2" or component_bytes == 1:
+            raise _unsupported("GLB sparse matrix layout is not supported by the renderer")
+        alignment = 4  # Each column must begin on a four-byte boundary (glTF §3.6.2.4).
+    span = count * ACCESSOR_COMPONENTS[shape] * component_bytes
+    _check_sparse_region(values, views, "values", span, alignment)
+
+
 def _check_resource_references(document: dict) -> None:
     """Check references not covered by the Library validator; preserve their tables verbatim."""
     materials = _objects(document, "materials")
@@ -185,10 +233,7 @@ def _check_resource_references(document: dict) -> None:
     views = _objects(document, "bufferViews")
     for accessor in document.get("accessors", []):
         if "sparse" in accessor:
-            sparse = _object(accessor["sparse"], "sparse accessor")
-            for key in ("indices", "values"):
-                region = _object(sparse.get(key), f"sparse accessor {key}")
-                _index(region.get("bufferView"), len(views), "sparse accessor buffer view")
+            _check_sparse_accessor(accessor, views)
     for mesh in document.get("meshes", []):
         if "weights" in mesh:
             raise _unsupported("GLB morph weights are not supported for static decomposition")
