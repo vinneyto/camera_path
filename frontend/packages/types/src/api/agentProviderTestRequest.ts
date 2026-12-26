@@ -5,12 +5,14 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { AgentProviderTestRequestModel } from './agentProviderTestRequestModel';
 
-export type AgentProviderSettingsResponseModel = typeof AgentProviderSettingsResponseModel[keyof typeof AgentProviderSettingsResponseModel];
-
-
-export const AgentProviderSettingsResponseModel = {
-  'gpt-62-sol': 'gpt-6.2-sol',
-  'gpt-61-terra': 'gpt-6.1-terra',
-  'gpt-6-luna': 'gpt-6-luna',
-} as const;
+export interface AgentProviderTestRequest {
+  /**
+     * Omit to test with the saved key.
+     * @minLength 1
+     * @maxLength 4096
+     */
+  api_key?: string;
+  model: AgentProviderTestRequestModel;
+}

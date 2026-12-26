@@ -6,10 +6,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type AgentProviderConnectionResponseStatus = typeof AgentProviderConnectionResponseStatus[keyof typeof AgentProviderConnectionResponseStatus];
+export type AgentProviderTestResultStatus = typeof AgentProviderTestResultStatus[keyof typeof AgentProviderTestResultStatus];
 
 
-export const AgentProviderConnectionResponseStatus = {
+export const AgentProviderTestResultStatus = {
   connected: 'connected',
   missing_key: 'missing_key',
   connection_failed: 'connection_failed',

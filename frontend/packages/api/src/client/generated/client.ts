@@ -25,8 +25,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
-  AgentProviderConnectionResponse,
-  AgentProviderSettingsResponse,
+  AgentProviderSettings,
+  AgentProviderTestRequest,
+  AgentProviderTestResult,
+  AgentProviderUpdate,
   AimTimeline,
   Anchor,
   AnchorAssetReplacement,
@@ -155,11 +157,9 @@ import type {
   TelegramLinkResponse,
   TelegramLinkStatus,
   TelegramPasswordRequest,
-  TestAgentProviderConnectionRequest,
   TokenResponse,
   Trajectory,
   TransportStatus,
-  UpdateAgentProviderSettingsRequest,
   UploadRequest,
   UploadResponse,
   UserSettings,
@@ -189,6 +189,275 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type getAgentProviderSettingsResponse200 = {
+  data: AgentProviderSettings
+  status: 200
+}
+
+export type getAgentProviderSettingsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getAgentProviderSettingsResponse503 = {
+  data: ErrorResponse
+  status: 503
+}
+
+export type getAgentProviderSettingsResponseSuccess = (getAgentProviderSettingsResponse200) & {
+  headers: Headers;
+};
+export type getAgentProviderSettingsResponseError = (getAgentProviderSettingsResponse401 | getAgentProviderSettingsResponse503) & {
+  headers: Headers;
+};
+
+export type getAgentProviderSettingsResponse = (getAgentProviderSettingsResponseSuccess | getAgentProviderSettingsResponseError)
+
+export const getGetAgentProviderSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/agent-provider`
+}
+
+/**
+ * Read installation-wide model settings and whether a managed API key is saved. The key is never returned.
+ * @summary Read comment agent provider settings
+ */
+export const getAgentProviderSettings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getAgentProviderSettingsResponse> => {
+
+  return orvalFetch<getAgentProviderSettingsResponse>(getGetAgentProviderSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAgentProviderSettingsQueryKey = () => {
+    return [
+    `/api/v1/admin/agent-provider`
+    ] as const;
+    }
+
+
+export const getGetAgentProviderSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = void | ErrorResponse>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentProviderSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentProviderSettings>>> = ({ signal }) => getAgentProviderSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAgentProviderSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentProviderSettings>>>
+export type GetAgentProviderSettingsQueryError = void | ErrorResponse
+
+
+export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = void | ErrorResponse>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentProviderSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentProviderSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = void | ErrorResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentProviderSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentProviderSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = void | ErrorResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read comment agent provider settings
+ */
+
+export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = void | ErrorResponse>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAgentProviderSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export type updateAgentProviderSettingsResponse200 = {
+  data: AgentProviderSettings
+  status: 200
+}
+
+export type updateAgentProviderSettingsResponse401 = {
+  data: void
+  status: 401
+}
+
+export type updateAgentProviderSettingsResponse413 = {
+  data: ErrorResponse
+  status: 413
+}
+
+export type updateAgentProviderSettingsResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type updateAgentProviderSettingsResponse503 = {
+  data: ErrorResponse
+  status: 503
+}
+
+export type updateAgentProviderSettingsResponseSuccess = (updateAgentProviderSettingsResponse200) & {
+  headers: Headers;
+};
+export type updateAgentProviderSettingsResponseError = (updateAgentProviderSettingsResponse401 | updateAgentProviderSettingsResponse413 | updateAgentProviderSettingsResponse422 | updateAgentProviderSettingsResponse503) & {
+  headers: Headers;
+};
+
+export type updateAgentProviderSettingsResponse = (updateAgentProviderSettingsResponseSuccess | updateAgentProviderSettingsResponseError)
+
+export const getUpdateAgentProviderSettingsUrl = () => {
+
+
+
+
+  return `/api/v1/admin/agent-provider`
+}
+
+/**
+ * Choose the OpenAI model for future comment turns. Omit the API key to keep the saved key, send null to remove it, or send a string to replace it. Reasoning effort is medium.
+ * @summary Save comment agent provider settings
+ */
+export const updateAgentProviderSettings = async (agentProviderUpdate: AgentProviderUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateAgentProviderSettingsResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<updateAgentProviderSettingsResponse>(getUpdateAgentProviderSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(agentProviderUpdate)
+  }
+);}
+
+
+
+
+export type testAgentProviderConnectionResponse200 = {
+  data: AgentProviderTestResult
+  status: 200
+}
+
+export type testAgentProviderConnectionResponse401 = {
+  data: void
+  status: 401
+}
+
+export type testAgentProviderConnectionResponse413 = {
+  data: ErrorResponse
+  status: 413
+}
+
+export type testAgentProviderConnectionResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type testAgentProviderConnectionResponseSuccess = (testAgentProviderConnectionResponse200) & {
+  headers: Headers;
+};
+export type testAgentProviderConnectionResponseError = (testAgentProviderConnectionResponse401 | testAgentProviderConnectionResponse413 | testAgentProviderConnectionResponse422) & {
+  headers: Headers;
+};
+
+export type testAgentProviderConnectionResponse = (testAgentProviderConnectionResponseSuccess | testAgentProviderConnectionResponseError)
+
+export const getTestAgentProviderConnectionUrl = () => {
+
+
+
+
+  return `/api/v1/admin/agent-provider/test`
+}
+
+/**
+ * Run a bounded synthetic request through the isolated Hermes runtime without tools or project data. Use a candidate key without saving it, or omit it to use the saved key.
+ * @summary Test the comment agent provider connection
+ */
+export const testAgentProviderConnection = async (agentProviderTestRequest: AgentProviderTestRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<testAgentProviderConnectionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<testAgentProviderConnectionResponse>(getTestAgentProviderConnectionUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(agentProviderTestRequest)
+  }
+);}
+
+
+
 
 export type listApiKeysResponse200 = {
   data: ApiKeySummary[]
@@ -19729,221 +19998,3 @@ export function useGetCompiledTrajectory<TData = Awaited<ReturnType<typeof getCo
 
   return withQueryKey(query, queryOptions.queryKey);
 }
-
-
-
-
-
-
-
-export type getAgentProviderSettingsResponse200 = {
-  data: AgentProviderSettingsResponse
-  status: 200
-}
-
-export type getAgentProviderSettingsResponseSuccess = (getAgentProviderSettingsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type getAgentProviderSettingsResponse = (getAgentProviderSettingsResponseSuccess)
-
-export const getGetAgentProviderSettingsUrl = () => {
-
-
-
-
-  return `/api/v1/admin/agent-provider`
-}
-
-/**
- * @summary Read agent provider settings
- */
-export const getAgentProviderSettings = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getAgentProviderSettingsResponse> => {
-
-  return orvalFetch<getAgentProviderSettingsResponse>(getGetAgentProviderSettingsUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
-
-
-export const getGetAgentProviderSettingsQueryKey = () => {
-    return [
-    `/api/v1/admin/agent-provider`
-    ] as const;
-    }
-
-
-export const getGetAgentProviderSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetAgentProviderSettingsQueryKey();
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentProviderSettings>>> = ({ signal }) => getAgentProviderSettings({ signal, ...requestOptions });
-
-
-
-
-
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetAgentProviderSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentProviderSettings>>>
-export type GetAgentProviderSettingsQueryError = unknown
-
-
-export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = unknown>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAgentProviderSettings>>,
-          TError,
-          Awaited<ReturnType<typeof getAgentProviderSettings>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getAgentProviderSettings>>,
-          TError,
-          Awaited<ReturnType<typeof getAgentProviderSettings>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Read agent provider settings
- */
-
-export function useGetAgentProviderSettings<TData = Awaited<ReturnType<typeof getAgentProviderSettings>>, TError = unknown>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentProviderSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetAgentProviderSettingsQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-
-export type updateAgentProviderSettingsResponse200 = {
-  data: AgentProviderSettingsResponse
-  status: 200
-}
-
-export type updateAgentProviderSettingsResponseSuccess = (updateAgentProviderSettingsResponse200) & {
-  headers: Headers;
-};
-;
-
-export type updateAgentProviderSettingsResponse = (updateAgentProviderSettingsResponseSuccess)
-
-export const getUpdateAgentProviderSettingsUrl = () => {
-
-
-
-
-  return `/api/v1/admin/agent-provider`
-}
-
-/**
- * @summary Update agent provider settings
- */
-export const updateAgentProviderSettings = async (updateAgentProviderSettingsRequest: UpdateAgentProviderSettingsRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<updateAgentProviderSettingsResponse> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalFetch<updateAgentProviderSettingsResponse>(getUpdateAgentProviderSettingsUrl(),
-  {
-    ...options,
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(updateAgentProviderSettingsRequest)
-  }
-);}
-
-
-
-
-export type testAgentProviderConnectionResponse200 = {
-  data: AgentProviderConnectionResponse
-  status: 200
-}
-
-export type testAgentProviderConnectionResponseSuccess = (testAgentProviderConnectionResponse200) & {
-  headers: Headers;
-};
-;
-
-export type testAgentProviderConnectionResponse = (testAgentProviderConnectionResponseSuccess)
-
-export const getTestAgentProviderConnectionUrl = () => {
-
-
-
-
-  return `/api/v1/admin/agent-provider/test`
-}
-
-/**
- * @summary Test the agent provider connection
- */
-export const testAgentProviderConnection = async (testAgentProviderConnectionRequest: TestAgentProviderConnectionRequest, options?: Parameters<typeof orvalFetch>[1]): Promise<testAgentProviderConnectionResponse> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalFetch<testAgentProviderConnectionResponse>(getTestAgentProviderConnectionUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(testAgentProviderConnectionRequest)
-  }
-);}

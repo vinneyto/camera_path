@@ -70,7 +70,17 @@ export function useAgentProviderSettings() {
       headers: { [AGENT_PROVIDER_SESSION_HEADER]: session.sessionId },
       signal: controller.signal,
     }).then(
-      ({ data }) => accept({ kind: "ready", settings: data }),
+      (response) => {
+        if (response.status === 200) {
+          accept({ kind: "ready", settings: response.data });
+        } else {
+          accept({
+            kind:
+              failure(agentProviderRequestError(response.status)) ??
+              "loadFailed",
+          });
+        }
+      },
       (error: unknown) => accept({ kind: failure(error) ?? "loadFailed" }),
     );
     return () => {
@@ -119,26 +129,35 @@ export function useAgentProviderSettings() {
     const pending: Promise<Ready> =
       request.kind === "test"
         ? testAgentProviderConnection(request.body, options).then(
-            ({ data }) => ({
-              kind: "ready",
-              settings,
-              feedback: {
-                message: agentProviderTestStatuses[data.status],
-                error: data.status !== "connected",
-              },
-            }),
+            (response) => {
+              if (response.status !== 200)
+                throw agentProviderRequestError(response.status);
+              const { data } = response;
+              return {
+                kind: "ready",
+                settings,
+                feedback: {
+                  message: agentProviderTestStatuses[data.status],
+                  error: data.status !== "connected",
+                },
+              };
+            },
           )
         : updateAgentProviderSettings(request.body, options).then(
-            ({ data }) => ({
-              kind: "ready",
-              settings: data,
-              feedback: {
-                message:
-                  operation === "remove"
-                    ? "API key removed."
-                    : "Settings saved.",
-              },
-            }),
+            (response) => {
+              if (response.status !== 200)
+                throw agentProviderRequestError(response.status);
+              return {
+                kind: "ready",
+                settings: response.data,
+                feedback: {
+                  message:
+                    operation === "remove"
+                      ? "API key removed."
+                      : "Settings saved.",
+                },
+              };
+            },
           );
     void pending.then(accept, (error: unknown) => {
       const blocked = failure(error);
@@ -180,4 +199,8 @@ export function useAgentProviderSettings() {
     clearFeedback,
     retry: () => setAttempt((value) => value + 1),
   };
+}
+
+function agentProviderRequestError(status: number): ApiError {
+  return new ApiError("Agent provider request failed.", status);
 }

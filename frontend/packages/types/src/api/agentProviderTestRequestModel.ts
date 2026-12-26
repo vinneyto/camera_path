@@ -6,10 +6,10 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type TestAgentProviderConnectionRequestModel = typeof TestAgentProviderConnectionRequestModel[keyof typeof TestAgentProviderConnectionRequestModel];
+export type AgentProviderTestRequestModel = typeof AgentProviderTestRequestModel[keyof typeof AgentProviderTestRequestModel];
 
 
-export const TestAgentProviderConnectionRequestModel = {
+export const AgentProviderTestRequestModel = {
   'gpt-62-sol': 'gpt-6.2-sol',
   'gpt-61-terra': 'gpt-6.1-terra',
   'gpt-6-luna': 'gpt-6-luna',

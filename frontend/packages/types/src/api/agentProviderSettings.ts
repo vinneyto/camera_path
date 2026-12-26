@@ -5,8 +5,11 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
-import type { AgentProviderConnectionResponseStatus } from './agentProviderConnectionResponseStatus';
+import type { AgentProviderSettingsModel } from './agentProviderSettingsModel';
 
-export interface AgentProviderConnectionResponse {
-  status: AgentProviderConnectionResponseStatus;
+export interface AgentProviderSettings {
+  has_api_key: boolean;
+  model: AgentProviderSettingsModel;
+  provider: 'openai';
+  reasoning_effort: 'medium';
 }
