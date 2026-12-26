@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     comment_event_browser_origins: str = ""
     hermes_comment_enabled: bool = False
+    hermes_comment_settings_key: SecretStr | None = None
     hermes_comment_integration_dir: Path | None = None
     hermes_comment_runtime_dir: Path | None = None
     hermes_comment_python: Path | None = None

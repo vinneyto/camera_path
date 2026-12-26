@@ -27,6 +27,23 @@ FILESYSTEM = (1 << 15) - 1
 CONNECT_TCP = 1 << 1
 
 
+def freeze_worker_files() -> None:
+    """Deny new writes (including Hermes API-error dumps) after agent construction."""
+    libc = c.CDLL(None, use_errno=True)
+    # Handle only mutation rights; preserve the first layer's read and egress policy.
+    rules = Ruleset(FILESYSTEM & ~(1 | READ_FILE | READ_DIR), 0)
+    ruleset = libc.syscall(444, c.byref(rules), c.sizeof(rules), 0)
+    if ruleset == -1:
+        raise OSError(c.get_errno(), "Comment worker filesystem freeze is unavailable")
+    try:
+        if libc.syscall(446, ruleset, 0) == -1:
+            raise OSError(
+                c.get_errno(), "Comment worker filesystem freeze is unavailable"
+            )
+    finally:
+        os.close(ruleset)
+
+
 def contain(runtime: Path, folder: Path, integration: Path, provider_port: int) -> None:
     if sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}:
         raise RuntimeError(
