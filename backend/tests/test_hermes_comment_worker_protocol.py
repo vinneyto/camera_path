@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -231,36 +232,75 @@ worker(Path(runtime), int(fd), time.monotonic_ns() + 10_000_000_000, Path(integr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux worker guardian")
-def test_launcher_never_boots_worker_if_owner_is_already_dead(tmp_path):
+@pytest.mark.parametrize("owner_alive", [True, False], ids=["live-owner", "dead-owner"])
+def test_launcher_bootstraps_worker_only_if_owner_is_alive(tmp_path, owner_alive):
+    python = sys.executable
+    if not hasattr(os, "pidfd_open"):
+        # Some backend Python builds omit pidfd_open. The hermetic bootstrap
+        # only needs the standard library, so try the system interpreter.
+        python = shutil.which("python3", path=os.defpath)
+        if (
+            not python
+            or subprocess.run(
+                [python, "-IB", "-c", "from os import pidfd_open"],
+                env={},
+                timeout=3,
+                capture_output=True,
+            ).returncode
+        ):
+            pytest.skip("Linux guardian requires a Python build with os.pidfd_open")
     runtime = tmp_path / "runtime"
     runtime.mkdir()
     home = tmp_path / "home"
+    # Run the real launcher and guardian. Witness bootstrap after provider
+    # validation and state setup, then stop before Landlock or any Hermes import.
+    script = """
+import os, runpy, sys
+from types import SimpleNamespace
+
+launcher = sys.argv.pop(1)
+
+def witness(*args):
+    os.write(1, b'worker bootstrapped\\n')
+    os._exit(0)
+
+sys.modules['containment'] = SimpleNamespace(contain=witness)
+raise SystemExit(runpy.run_path(launcher)['main']())
+"""
     read_fd, write_fd = os.pipe()
-    os.close(write_fd)
     peer, child = socket.socketpair()
-    try:
-        with peer, child:
-            process = subprocess.run(
-                [
-                    sys.executable,
-                    "-IB",
-                    str(INTEGRATION / "launch.py"),
-                    str(runtime),
-                    str(child.fileno()),
-                    str(read_fd),
-                    str(time.monotonic_ns() + 10_000_000_000),
-                ],
-                cwd=tmp_path,
-                env={
-                    "HERMES_HOME": str(home),
-                    "HERMES_INSTALL_STATE_DIR": str(tmp_path / "install"),
-                },
-                pass_fds=(read_fd, child.fileno()),
-                start_new_session=True,
-                timeout=3,
-                capture_output=True,
-            )
-        assert process.returncode == 1 and not process.stderr
-        assert not home.exists()  # The worker must not reach even the home/bootstrap step.
-    finally:
-        os.close(read_fd)
+    with os.fdopen(read_fd, "rb") as lifetime, os.fdopen(write_fd, "wb") as owner, peer, child:
+        if not owner_alive:
+            owner.close()  # EOF is already present before starting the guardian.
+        process = subprocess.run(
+            [
+                python,
+                "-IB",
+                "-c",
+                script,
+                str(INTEGRATION / "launch.py"),
+                str(runtime),
+                str(child.fileno()),
+                str(lifetime.fileno()),
+                str(time.monotonic_ns() + 10_000_000_000),
+            ],
+            cwd=tmp_path,
+            env={
+                **PROVIDER_ENV,
+                "HERMES_HOME": str(home),
+                "HERMES_INSTALL_STATE_DIR": str(tmp_path / "install"),
+            },
+            pass_fds=(lifetime.fileno(), child.fileno()),
+            start_new_session=True,
+            timeout=3,
+            capture_output=True,
+        )
+    assert process.stderr == b""
+    if owner_alive:
+        assert process.stdout == b"worker bootstrapped\n"
+        assert (home / "config.yaml").is_file()
+        assert process.returncode == 0
+    else:
+        assert process.stdout == b"", "Worker bootstrapped after owner death"
+        assert not home.exists(), "Worker started state setup after owner death"
+        assert process.returncode == 1
