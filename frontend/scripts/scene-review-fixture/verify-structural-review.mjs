@@ -12,7 +12,7 @@ export async function verifyStructuralReview({
   const {
     project,
     backend,
-    case: lane,
+    structuralCase: lane,
     capture,
     title,
     source,
@@ -72,6 +72,8 @@ export async function verifyStructuralReview({
       )
         return route.abort("blockedbyclient");
     } else if (draining) return route.abort();
+    // The existing host can read the legacy Library index; a guest must not
+    // fall back to per-asset Library metadata/content for the proposed parts.
     if (
       guest &&
       method === "GET" &&
@@ -149,14 +151,13 @@ export async function verifyStructuralReview({
             frame.visibleModels.some(
               ({ id, meshCount }) => id === independent && meshCount > 0,
             ) &&
-            parts.every(
-              ({ point, id }) =>
-                window.placementSample?.(point)?.ids[0] ===
-                (active ? id : source),
-            ) &&
-            frame.visibleModels.some(
-              ({ id, meshCount }) => id === source && meshCount > 0,
-            ) === !active &&
+            parts.every(({ point, id }) => {
+              const ids = window.placementSample?.(point)?.ids;
+              return (
+                ids?.[0] === (active ? id : source) &&
+                (!active || !ids.includes(source))
+              );
+            }) &&
             parts.every(
               ({ id }) =>
                 frame.visibleModels.filter(
@@ -273,6 +274,7 @@ export async function verifyStructuralReview({
     if (guest) {
       assert.equal(await apply.count(), 0);
       assert.equal(await page.locator("textarea:visible").count(), 0);
+      assert.equal(reads.get("/api/v1/auth/session")?.status, 401);
       assert.equal(reads.get(scoped)?.status, 200);
     } else if (lane === "after") {
       await after.click();

@@ -125,7 +125,7 @@ def test_structural_proposal_browser(editor, case):
     config = {
         "project": project.id,
         "backend": editor.url,
-        "case": case,
+        "structuralCase": case,
         "capture": capture,
         "title": title,
         "source": source["id"],
@@ -179,9 +179,10 @@ def test_structural_proposal_browser(editor, case):
     expected = {row["id"]: without_download(row) for row in scene.json()}
     del expected[container]
     expected.update(rows)
-    assert [without_download(row) for row in after.json()] == sorted(
-        expected.values(), key=lambda row: row["sort_order"]
-    )
+    # Compare serialized numeric fields exactly and ignore only transport URLs.
+    assert json.dumps(
+        [without_download(row) for row in after.json()], sort_keys=True
+    ) == json.dumps(sorted(expected.values(), key=lambda row: row["sort_order"]), sort_keys=True)
     receipt = {
         "revision": revision,
         "reviewed_scene_revision": int(etag.strip('"')),

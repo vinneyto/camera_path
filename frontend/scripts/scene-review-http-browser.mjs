@@ -7,9 +7,14 @@ import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-const structural = process.env.CP_TEST_STRUCTURAL_PREVIEW === "1";
-assert.ok(structural || process.env.CP_TEST_REVIEW_HTTP === "1");
 const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
+const structural = config.structuralCase !== undefined;
+assert.equal(
+  process.env[
+    structural ? "CP_TEST_STRUCTURAL_PREVIEW" : "CP_TEST_REVIEW_HTTP"
+  ],
+  "1",
+);
 const {
   project,
   nextProject,
