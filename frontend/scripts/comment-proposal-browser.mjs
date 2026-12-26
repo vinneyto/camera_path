@@ -384,7 +384,7 @@ try {
     .locator('[data-tool-state="failed"]')
     .getByText("Proposal was not published")
     .waitFor();
-  const reading = await tool("begin", { tool: "read_scene" });
+  const reading = await tool("begin", { tool: "query_scene_objects" });
   await page
     .locator('[data-tool-state="started"]')
     .getByText("Inspecting scene")

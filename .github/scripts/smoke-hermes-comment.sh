@@ -30,6 +30,8 @@ for mode in default enabled; do
   opt_in=()
   if [[ "$mode" == enabled ]]; then
     opt_in=(-e CAMERA_PATH_HERMES_COMMENT_ENABLED=true
+            -e CAMERA_PATH_HERMES_COMMENT_PROVIDER=custom
+            -e CAMERA_PATH_HERMES_COMMENT_API_MODE=chat_completions
             -e CAMERA_PATH_HERMES_COMMENT_MODEL=cp-image-smoke
             -e CAMERA_PATH_HERMES_COMMENT_BASE_URL=http://127.0.0.1:8081/v1
             -e CAMERA_PATH_HERMES_COMMENT_API_KEY=disposable-provider-key)

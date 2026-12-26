@@ -20,13 +20,22 @@ import test_approved_local_agent
 from conftest import ROOT
 from test_approved_local_agent import as_key
 from test_comment_threads import CREATE, note, pin_thread
+from test_hermes_comment_worker_transports import (
+    CHAT,
+    NAMES,
+    PATHS,
+    PROPOSE,
+    QUERY,
+    RESPONSES,
+    page,
+    responses_reply,
+)
 from test_library import gaussian_ply, upload
+from test_marker_conversions import CONVERT, conversion
 from websockets.sync.client import connect
 
 provision = test_approved_local_agent.provision
-NAMES = {"read_scene", "create_proposal"}
 PROVIDER_KEY = "hermes-comment-loopback-only"
-GRAPH_LIMIT_ERROR = "The complete scene graph exceeds the agent context limit; no graph was sent"
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
 WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
 TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
@@ -76,6 +85,8 @@ def test_pinned_comment_startup_rejects_malformed_provider_before_intake(editor)
     editor.env.update(
         CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
         CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
+        CAMERA_PATH_HERMES_COMMENT_PROVIDER="custom",
+        CAMERA_PATH_HERMES_COMMENT_API_MODE=CHAT,
         CAMERA_PATH_HERMES_COMMENT_MODEL=model,
         CAMERA_PATH_HERMES_COMMENT_BASE_URL=base_url,
         CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
@@ -85,7 +96,7 @@ def test_pinned_comment_startup_rejects_malformed_provider_before_intake(editor)
     with pytest.raises(RuntimeError, match="Backend exited"):
         editor.start()
     log = (editor.directory / "backend.log").read_text()
-    assert "Set the comment agent's explicit model, provider URL and API key" in log
+    assert "Invalid comment agent provider, API mode, model, base URL or API key" in log
     assert all(value not in log for value in (base_url, model, PROVIDER_KEY))
     assert intake(editor) == ([message_id], [])
 
@@ -125,7 +136,7 @@ async def main():
     engine = create_async_engine(url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     # This fixture stands in for intake admission only; the worker-owned lease,
-    # graph read, typed publication, and exact commit verification are real.
+    # scoped read, typed publication, and exact commit verification are real.
     async with sessions.begin() as session:
         await session.execute(update(CommentMessageRecord).where(
             CommentMessageRecord.id == owner,
@@ -133,9 +144,11 @@ async def main():
     work = HermesCommentWork(sessions, CommentEventHub())
     bound = await work.claim_next()
     assert bound.message_id == owner
-    graph = await work.read_scene(bound)
+    inspection = work.scene_inspection(bound)
+    page = await work.query_scene_objects(bound, inspection, {'ids': [target], 'fields': ['kind']})
+    inspection.remember(page)
     marker = await work.begin_tool(bound, 'create_proposal')
-    proposal = await work.publish(bound, marker, graph, {
+    proposal = await work.publish(bound, marker, inspection, {
         'summary': 'Prepare removal', 'operations': [{'op':'delete_model', 'object_id':target}],
     })
     assert proposal['version_id'] == marker
@@ -174,20 +187,50 @@ asyncio.run(main())
 
 
 class LoopbackModel(ThreadingHTTPServer):
-    def __init__(self, model_name):
+    def __init__(self, model_name, mode):
         super().__init__(("127.0.0.1", 0), ModelHandler)
         self.model_name = model_name
+        self.mode = mode
         self.started = Event()
         self.release_start = Event()
         self.gates = {}
         self.proposals = {}
         self.proposal_gates = {}
+        self.outcome_gates = {}
         self.answers = {}
         self.seen = []
         self.errors = []
-        self.graph = None
+        self.inspections = {}
+        self.proposal_errors = {}
+        self.paths = []
         self.held_connection = None
         self.disconnected = Event()
+
+
+def provider_messages(mode, request):
+    if mode == CHAT:
+        return request["messages"]
+    messages = []
+    for row in request["input"]:
+        if row.get("type") == "function_call_output":
+            messages.append({"role": "tool", "content": row["output"]})
+        elif row.get("role"):
+            content = row["content"]
+            if isinstance(content, list):
+                content = "".join(block["text"] for block in content)
+            messages.append({"role": row["role"], "content": content})
+    return messages
+
+
+def operation_query(operations):
+    return {
+        "ids": list(dict.fromkeys(op["object_id"] for op in operations)),
+        "fields": sorted({field for op in operations for field in op.get("changes", {"kind"})}),
+    }
+
+
+def placement_row(placement, *fields):
+    return {key: placement[key] for key in ("id", "name", "parent_id", *fields)}
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -204,12 +247,18 @@ class ModelHandler(BaseHTTPRequestHandler):
                 assert payload == {"name": server.model_name}
                 self.send_error(404)
                 return
-            assert self.path == "/v1/chat/completions"
+            assert self.path == PATHS[server.mode]
             assert self.headers["Authorization"] == f"Bearer {PROVIDER_KEY}"
             assert payload["model"] == server.model_name
-            assert len(payload["tools"]) == len(NAMES)
-            assert {item["function"]["name"] for item in payload["tools"]} == NAMES
+            tools = payload["tools"]
+            if server.mode == CHAT:
+                tools = [item["function"] for item in tools]
+            else:
+                assert payload["stream"] is True and payload["store"] is False
+            assert len(tools) == len(NAMES)
+            assert {item["name"] for item in tools} == NAMES
             assert "image_url" not in json.dumps(payload)
+            server.paths.append(self.path)
             server.seen.append(payload)
             if server.held_connection is not None:
                 # Observe EOF on the real HTTP transport, without handing the
@@ -219,7 +268,13 @@ class ModelHandler(BaseHTTPRequestHandler):
                     assert self.connection.recv(1, socket.MSG_PEEK) == b""
                     server.disconnected.set()
                 return
-            final, tool, args = self.respond(payload["messages"])
+            final, tool, args = self.respond(provider_messages(server.mode, payload))
+            if server.mode == RESPONSES:
+                body = responses_reply(
+                    len(server.seen), text=final, tool=tool, args=args, model=server.model_name
+                )
+                self.send_body(body, "text/event-stream")
+                return
             message = {"role": "assistant", "content": final}
             if final is not None:
                 message["reasoning_content"] = "Fixture reasoning: never append to a thread."
@@ -266,6 +321,9 @@ class ModelHandler(BaseHTTPRequestHandler):
             server.errors.append(repr(error))
             self.send_error(500)
             return
+        self.send_body(body, content_type)
+
+    def send_body(self, body, content_type):
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -281,7 +339,7 @@ class ModelHandler(BaseHTTPRequestHandler):
             ready, release = self.server.gates[current]
             ready.set()
             assert release.wait(25)
-        tools = [m for m in messages if m["role"] == "tool"]
+        tools = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
         if current == "Propose without scene input":
             if not tools:
                 return (
@@ -293,9 +351,9 @@ class ModelHandler(BaseHTTPRequestHandler):
                     },
                 )
             (outcome,) = tools
-            assert json.loads(outcome["content"]) == {
+            assert outcome == {
                 "ok": False,
-                "error": "Read the complete scene before preparing a proposal",
+                "error": "Query the target placements before proposing changes",
             }
             return "No proposal was saved.", None, None
         if current in self.server.proposals:
@@ -309,42 +367,72 @@ class ModelHandler(BaseHTTPRequestHandler):
                 ]
                 refs, _ = json.JSONDecoder().raw_decode(context)
                 assert refs[-1] == prior
-            if not tools:
-                return None, "read_scene", {}
-            graph = json.loads(tools[0]["content"])
-            assert graph["ok"] and "graph_receipt" not in graph
-            assert "download_url" not in tools[0]["content"]
-            if len(tools) == 1:
+            inspections = self.server.inspections.get(current, [(operation_query(ops), None)])
+            for output, (_, expected) in zip(tools, inspections, strict=False):
+                if expected is not None:
+                    assert output == expected
+                else:
+                    assert output["ok"] and set(output["result"]) == {
+                        "objects",
+                        "has_more",
+                        "next_cursor",
+                    }
+                    assert all(
+                        set(row) <= {"id", "name", "parent_id", *operation_query(ops)["fields"]}
+                        for row in output["result"]["objects"]
+                    )
+                assert "download_url" not in json.dumps(output)
+            if len(tools) < len(inspections):
+                return None, QUERY, inspections[len(tools)][0]
+            if len(tools) == len(inspections):
                 if current in self.server.proposal_gates:
                     ready, release = self.server.proposal_gates[current]
                     ready.set()
                     assert release.wait(25)
                 return (
                     None,
-                    "create_proposal",
+                    PROPOSE,
                     {
                         "summary": "Private fixture argument, never an audit label",
                         "operations": ops,
                     },
                 )
-            assert len(tools) == 2
-            outcome = json.loads(tools[-1]["content"])
+            assert len(tools) == len(inspections) + 1
+            outcome = tools[-1]
             assert outcome["ok"] is success
+            if current in self.server.proposal_errors:
+                assert outcome == {"ok": False, "error": self.server.proposal_errors[current]}
+            if current in self.server.outcome_gates:
+                ready, release = self.server.outcome_gates[current]
+                ready.set()
+                assert release.wait(25)
             if success:
                 assert set(outcome["result"]) == {"version_id", "number", "summary"}
                 return "The proposal is ready to review.", None, None
             return "No proposal was saved.", None, None
         if current.startswith("Inspect"):
+            if current == "Inspect duplicate crates in a large scene":
+                first, second = self.server.inspections[current]
+                if not tools:
+                    return None, QUERY, first[0]
+                cursor = tools[0]["result"]["next_cursor"]
+                assert isinstance(cursor, str) and cursor
+                assert tools[0] == {
+                    **first[1],
+                    "result": {
+                        **first[1]["result"],
+                        "has_more": True,
+                        "next_cursor": cursor,
+                    },
+                }
+                if len(tools) == 1:
+                    return None, QUERY, {**second[0], "cursor": cursor}
+                assert tools[1:] == [second[1]]
+                return "I found both duplicate crates on separate pages.", None, None
+            ((query, expected),) = self.server.inspections[current]
             if not tools:
-                return None, "read_scene", {}
-            (output,) = [m["content"].strip() for m in tools]
-            if current == "Inspect oversized graph":
-                assert output == json.dumps(
-                    {"ok": False, "error": GRAPH_LIMIT_ERROR}, separators=(",", ":")
-                )
-                return "The complete graph is too large to inspect.", None, None
-            assert json.loads(output) == {"ok": True, "result": self.server.graph}
-            assert "graph_receipt" not in output and "download_url" not in output
+                return None, QUERY, query
+            assert tools == [expected]
             return "I found the crate, separate from the pin's placement.", None, None
         assert not tools
         if current == "CHAT-A: Which shade?":
@@ -384,11 +472,11 @@ def wait_for(check, observe, timeout=WORKER_START_TIMEOUT):
 
 
 @contextmanager
-def enabled_fixture_model(editor, *, timeout=None, model_name="cp-loopback"):
+def enabled_fixture_model(editor, *, timeout=None, model_name="cp-loopback", mode=CHAT):
     runtime = os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME")
     if not runtime:
         pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
-    with LoopbackModel(model_name) as model:
+    with LoopbackModel(model_name, mode) as model:
         model.release_start.set()
         serving = Thread(target=model.serve_forever, daemon=True)
         serving.start()
@@ -397,6 +485,8 @@ def enabled_fixture_model(editor, *, timeout=None, model_name="cp-loopback"):
             editor.env.update(
                 CAMERA_PATH_HERMES_COMMENT_ENABLED="true",
                 CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=runtime,
+                CAMERA_PATH_HERMES_COMMENT_PROVIDER="custom",
+                CAMERA_PATH_HERMES_COMMENT_API_MODE=mode,
                 CAMERA_PATH_HERMES_COMMENT_MODEL=model_name,
                 CAMERA_PATH_HERMES_COMMENT_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
                 CAMERA_PATH_HERMES_COMMENT_API_KEY=PROVIDER_KEY,
@@ -457,9 +547,13 @@ async def main():
             ).values(hermes_pending=True))
         bound = await work.claim_next()
         assert bound.message_id == owner
-        graph = await work.read_scene(bound)
+        inspection = work.scene_inspection(bound)
+        page = await work.query_scene_objects(bound, inspection, {
+            'ids': [target], 'fields': ['position', 'quaternion', 'scale', 'visible'],
+        })
+        inspection.remember(page)
         marker = await work.begin_tool(bound, 'create_proposal')
-        proposal = await work.publish(bound, marker, graph, {
+        proposal = await work.publish(bound, marker, inspection, {
             'summary': f'Version {index}',
             'operations': [{
                 'op': 'update_model', 'object_id': target,
@@ -835,27 +929,10 @@ def test_pinned_worker_can_read_only_the_bound_scene(editor):
     crate = cube(project, "Crate", parent_id=rack["id"])
     foreign_cube = cube(foreign, "Foreign crate")
     scene = project.get("/scene-objects").json()
-    expected = [
-        {
-            "id": row["id"],
-            "name": name,
-            "parent_id": parent,
-            "kind": "model",
-            "visible": True,
-            "sort_order": index,
-            "position": [0, 0, 0],
-            "quaternion": [0, 0, 0, 1],
-            "scale": [1, 1, 1],
-            "primitive": {"type": "cube", "color": "#60a5fa"},
-            "light": None,
-            "asset": None,
-        }
-        for index, (row, name, parent) in enumerate(
-            [(rack, "Rack", None), (crate, "Crate", rack["id"])]
-        )
-    ]
     with enabled_fixture_model(editor) as model:
-        model.graph = {"placements": expected}
+        model.inspections["Inspect the crate"] = [
+            ({"name": "cRate", "parent_id": rack["id"]}, page(placement_row(crate)))
+        ]
         project.mutate(
             "POST",
             CREATE,
@@ -884,7 +961,7 @@ def test_pinned_worker_can_read_only_the_bound_scene(editor):
         assert project.get("/scene-objects").json() == scene
 
 
-def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
+def test_pinned_provider_finds_both_duplicates_without_sending_the_large_scene(editor):
     if not os.environ.get("CP_TEST_HERMES_COMMENT_RUNTIME"):
         pytest.skip("Set CP_TEST_HERMES_COMMENT_RUNTIME to the pinned clean runtime")
     project = editor.project("Oversized scene")
@@ -907,25 +984,28 @@ def test_pinned_provider_rejects_oversized_graph_with_hidden_duplicate(editor):
     original = project.get("/scene-objects").json()
     assert [row["id"] for row in original if row["name"] == "Duplicate Crate"] == targets
     with enabled_fixture_model(editor) as model:
-        item = project.mutate(
-            "POST", CREATE, 201, json=note("Inspect oversized graph", position=[0, 0, 0])
-        ).json()
+        text = "Inspect duplicate crates in a large scene"
+        query = {"name": "duplicate crate", "limit": 1}
+        rows = [placement_row(row) for row in original if row["id"] in targets]
+        model.inspections[text] = [
+            (query, page(row)) for row in sorted(rows, key=lambda r: r["id"])
+        ]
+        item = project.mutate("POST", CREATE, 201, json=note(text, position=[0, 0, 0])).json()
         path = pin_thread(item["pin"]["id"])
         saved = wait_for(
-            lambda result: len(result["messages"]) == 3, lambda: project.get(path).json()
+            lambda result: len(result["messages"]) == 4, lambda: project.get(path).json()
         )
-        assert saved["messages"][-1]["text"] == "The complete graph is too large to inspect."
-        assert saved["messages"][1]["tool_activity"]["state"] == "failed"
-        assert len(model.seen) == 2 and not model.errors
-        outputs = [m["content"] for m in model.seen[1]["messages"] if m["role"] == "tool"]
-        assert len(outputs) == 1 and all(target not in outputs[0] for target in targets)
+        assert saved["messages"][-1]["text"] == "I found both duplicate crates on separate pages."
+        assert [m["tool_activity"]["state"] for m in saved["messages"][1:3]] == ["succeeded"] * 2
+        assert len(model.seen) == 3 and not model.errors
+        assert all(oid not in json.dumps(model.seen) for oid in ids[1:-1])
         assert project.get(path + "/scene-diff").json()["state"] == "none"
         assert not any(m["is_solution"] for m in saved["messages"])
         assert project.get("/scene-objects").json() == original
 
 
-def test_pinned_proposal_without_scene_delivery_cannot_publish(editor):
-    project = editor.project("No scene delivery")
+def test_pinned_proposal_without_selective_inspection_cannot_publish(editor):
+    project = editor.project("No scene inspection")
     cube = project.mutate(
         "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
     ).json()
@@ -940,8 +1020,11 @@ def test_pinned_proposal_without_scene_delivery_cannot_publish(editor):
         item = project.mutate("POST", CREATE, 201, json=note(text, position=[0, 0, 0])).json()
         path = pin_thread(item["pin"]["id"])
         wait_for(lambda state: state == ([], []), lambda: intake(editor))
-        owner, reply = project.get(path).json()["messages"]
+        owner, failed, reply = project.get(path).json()["messages"]
         assert owner == item["message"]
+        assert failed["tool_activity"]["tool"] == PROPOSE
+        assert failed["tool_activity"]["state"] == "failed"
+        assert failed["tool_activity"]["proposal_version_id"] is None
         assert reply["author_kind"] == "local_agent" and reply["text"] == "No proposal was saved."
         assert len(model.seen) == 2 and not model.errors
         assert project.get(path + "/scene-proposals").json()["versions"] == []
@@ -1000,6 +1083,21 @@ def test_pinned_conversation_publishes_and_applies_exact_historical_version(edit
             False,
             None,
         )
+        crate_row = next(row for row in original if row["id"] == crate)
+        model.inspections[foreign_text] = [
+            (
+                {"ids": [crate], "fields": ["kind"]},
+                page({**placement_row(crate_row), "kind": "model"}),
+            ),
+            (
+                {"ids": [crate, foreign_id]},
+                {
+                    "ok": False,
+                    "error": "One or more requested IDs are not in the authorized scene",
+                },
+            ),
+        ]
+        model.proposal_errors[foreign_text] = "A proposal target was not returned by a scene query"
         socket_url = editor.url.replace("http:", "ws:", 1) + project.path + "/comment-events"
 
         def reconnect():
@@ -1144,7 +1242,8 @@ def test_pinned_conversation_publishes_and_applies_exact_historical_version(edit
         assert conflict["state"] == "conflict" and conflict["operations"] == ops_2
         assert project.get("/scene-objects").json() == before_conflict
         project.mutate("POST", thread, 201, json=note(foreign_text))
-        failed = wait_for(lambda result: len(result["messages"]) == 12, healthy_thread)
+        failed = wait_for(lambda result: len(result["messages"]) == 13, healthy_thread)
+        assert failed["messages"][-3]["tool_activity"]["state"] == "failed"
         assert failed["messages"][-2]["tool_activity"] == {
             "tool": "create_proposal",
             "state": "failed",
@@ -1153,10 +1252,10 @@ def test_pinned_conversation_publishes_and_applies_exact_historical_version(edit
         }
         assert foreign_id not in json.dumps(failed)
         assert len(project.get(versions).json()["versions"]) == 2
-        assert len(model.seen) == 9 and not model.errors
+        assert len(model.seen) == 10 and not model.errors
 
 
-def test_pinned_publication_fences_owner_edit_and_manual_draft_after_graph(editor):
+def test_pinned_publication_fences_owner_edit_and_manual_draft_after_inspection(editor):
     project = editor.project("Publication fences")
     target = project.mutate(
         "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
@@ -1206,6 +1305,176 @@ def test_pinned_publication_fences_owner_edit_and_manual_draft_after_graph(edito
                 # receives publication authority or even a publication activity row.
                 assert len(saved) == 2 and saved[0]["text"] == "The owner withdraws this request."
         assert len(model.seen) == 6 and not model.errors
+
+
+@pytest.mark.parametrize("mode", [CHAT, RESPONSES])
+def test_pinned_http_selective_proposal_and_explicit_apply_on_both_transports(editor, mode):
+    project = editor.project("Selective scene change")
+
+    def cube(name):
+        obj = project.mutate(
+            "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube"}'}
+        ).json()
+        return project.mutate("PATCH", f"/scene-objects/{obj['id']}", json={"name": name}).json()
+
+    target, unrelated = cube("Review crate"), cube("Unrelated prop")
+    scene_path = "/scene-objects"
+    target_path = f"{scene_path}/{target['id']}"
+    operations = [
+        {
+            "op": "update_model",
+            "object_id": target["id"],
+            "changes": {"position": [7, 0, 0], "visible": False},
+        }
+    ]
+
+    def submit(text):
+        res = project.mutate("POST", CREATE, 201, json=note(text, position=[0, 0, 0])).json()
+        pin_id = res["pin"]["id"]
+        return pin_id, pin_thread(pin_id), res["message"]
+
+    with enabled_fixture_model(editor, mode=mode) as model:
+        question = "Which shade would you suggest?"
+        model.answers[question] = "Would you prefer warm or neutral?"
+        _, thread, owner = submit(question)
+        wait_for(lambda state: state == ([], []), lambda: intake(editor))
+        first, reply = project.get(thread).json()["messages"]
+        assert first == owner and reply["text"] == model.answers[question]
+        assert reply["author_kind"] == "local_agent" and reply["author_id"] == owner["author_id"]
+        assert not reply.get("tool_activity") and not reply["is_solution"]
+        assert project.get(thread + "/scene-proposals").json()["versions"] == []
+        assert model.paths == [PATHS[mode]] and not model.errors
+
+        for action, error in (
+            ("drift", "A queried placement field changed after it was inspected"),
+            ("edit", "The triggering message was changed or removed"),
+            ("convert", "The bound thread or turn is no longer active"),
+            ("review", None),
+        ):
+            text = f"Move and hide the review crate ({action})."
+            ready, release = Event(), Event()
+            outcome, finish_reply = Event(), Event()
+            model.proposal_gates[text] = (ready, release)
+            model.outcome_gates[text] = (outcome, finish_reply)
+            model.proposals[text] = (operations, error is None, None)
+            if error is not None:
+                model.proposal_errors[text] = error
+            model.inspections[text] = [
+                (
+                    {"name": "review crate", "fields": ["position"], "limit": 1},
+                    page(placement_row(target, "position")),
+                ),
+                (
+                    {"ids": [target["id"]], "parent_id": None, "fields": ["visible"]},
+                    page(placement_row(target, "visible")),
+                ),
+            ]
+            start = len(model.seen)
+            pin_id, thread, owner = submit(text)
+            versions = thread + "/scene-proposals"
+            try:
+                assert ready.wait(WORKER_START_TIMEOUT), model.errors
+                assert project.get(versions).json()["versions"] == []
+                first, *reads = project.get(thread).json()["messages"]
+                assert first == owner
+                assert [
+                    (m["tool_activity"]["tool"], m["tool_activity"]["state"]) for m in reads
+                ] == [
+                    ("read_scene", "succeeded"),
+                    ("read_scene", "succeeded"),
+                ]
+                before = project.get(scene_path)
+                if action == "drift":
+                    target = project.mutate(
+                        "PATCH", target_path, json={"position": [2, 0, 0]}
+                    ).json()
+                    assert target["position"] == [2, 0, 0]
+                elif action == "edit":
+                    owner = project.mutate(
+                        "PATCH",
+                        thread + f"/messages/{owner['id']}",
+                        json={"text": "Withdraw this request."},
+                    ).json()["message"]
+                elif action == "convert":
+                    project.mutate("POST", CONVERT, json=conversion(pin_id, lift=0.75))
+                    editor.request("GET", project.path + versions, 404)
+                else:
+                    project.mutate(
+                        "PATCH", f"{scene_path}/{unrelated['id']}", json={"position": [1, 0, 0]}
+                    )
+                baseline = project.get(scene_path)
+                assert baseline.headers["etag"] != before.headers["etag"]
+                if action in {"drift", "review"}:
+                    assert baseline.content != before.content
+                else:
+                    assert baseline.content == before.content
+            finally:
+                release.set()
+            try:
+                assert outcome.wait(WORKER_START_TIMEOUT), model.errors
+                # The ordinary final comment advances the shared project ETag.
+                # Hold it separately: reads and publication must not do so, and
+                # the exact pending version can already be reviewed and applied.
+                after = project.get(scene_path)
+                assert (after.content, after.headers["etag"]) == (
+                    baseline.content,
+                    baseline.headers["etag"],
+                )
+                assert unrelated["id"] not in json.dumps(model.seen[start:])
+                if error is None:
+                    *_, activity = project.get(thread).json()["messages"]
+                    (version,) = project.get(versions).json()["versions"]
+                    assert version["state"] == "pending" and version["operations"] == operations
+                    assert (
+                        version["version_id"]
+                        == activity["id"]
+                        == activity["tool_activity"]["proposal_version_id"]
+                    )
+                    exact = versions + "/" + version["version_id"]
+                    assert project.get(exact).json()["version"] == version
+                    apply = project.path + exact + "/apply"
+                    body = {"review_token": version["review_token"]}
+                    editor.request("POST", apply, 401, auth=False, json=body)
+                    still = project.get(scene_path)
+                    assert (still.content, still.headers["etag"]) == (
+                        baseline.content,
+                        baseline.headers["etag"],
+                    )
+                    receipt = editor.request("POST", apply, 200, json=body).json()
+                    assert receipt["version_id"] == version["version_id"]
+                    after = project.get(scene_path)
+                    assert after.headers["etag"] != baseline.headers["etag"]
+                    assert {r["id"]: r for r in after.json()} == {
+                        target["id"]: {**target, "position": [7, 0, 0], "visible": False},
+                        unrelated["id"]: {**unrelated, "position": [1, 0, 0]},
+                    }
+                    applied = project.get(exact).json()["version"]
+                    assert applied["state"] == "applied" and applied["receipt"] == receipt
+            finally:
+                finish_reply.set()
+
+            wait_for(
+                bool, lambda: not descendants(editor.process.pid) and intake(editor) == ([], [])
+            )
+            assert project.get(scene_path).content == after.content
+            if action == "convert":
+                project.mutate("POST", CONVERT, json=conversion(pin_id))
+            saved = project.get(thread).json()["messages"]
+            if action in {"edit", "convert"}:
+                assert saved == [owner, *reads]
+            else:
+                assert saved[:3] == [owner, *reads]
+                activity, reply = saved[3:]
+                assert activity["tool_activity"]["tool"] == PROPOSE
+                assert activity["tool_activity"]["state"] == ("failed" if error else "succeeded")
+                assert reply["author_kind"] == "local_agent" and not reply["is_solution"]
+                assert reply["text"] == (
+                    "No proposal was saved." if error else "The proposal is ready to review."
+                )
+            if error:
+                assert project.get(versions).json()["versions"] == []
+            assert len(model.seen) == start + 4
+        assert model.paths == [PATHS[mode]] * 17 and not model.errors
 
 
 def descendants(pid):

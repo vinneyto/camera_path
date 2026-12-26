@@ -82,7 +82,7 @@ def chat_reply(index, *, text=None, tool=None, args=None):
     }
 
 
-def responses_reply(index, *, text=None, tool=None, args=None):
+def responses_reply(index, *, text=None, tool=None, args=None, model=MODEL):
     if tool is not None:
         item = {
             "type": "function_call",
@@ -104,7 +104,7 @@ def responses_reply(index, *, text=None, tool=None, args=None):
         "id": f"resp_{index}",
         "object": "response",
         "status": "completed",
-        "model": MODEL,
+        "model": model,
         "created_at": 1,
         "output": [item],
         "parallel_tool_calls": False,

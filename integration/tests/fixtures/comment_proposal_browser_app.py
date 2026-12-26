@@ -42,9 +42,15 @@ async def fixture_tool(step: str, request: Request, x_test_driver: str = Header(
     elif step == "end":
         await work.finish_tool(turn, marker, success=payload["success"])
     elif step == "publish":
-        graph = await work.read_scene(turn)
+        inspection = work.scene_inspection(turn)
+        for operation in payload["operations"]:
+            fields = list(operation["changes"]) if "changes" in operation else ["kind"]
+            page = await work.query_scene_objects(
+                turn, inspection, {"ids": [operation["object_id"]], "fields": fields}
+            )
+            inspection.remember(page)
         version_id = await work.begin_tool(turn, "create_proposal")
-        return await work.publish(turn, version_id, graph, payload)
+        return await work.publish(turn, version_id, inspection, payload)
     elif step == "finish":
         await work.finish(turn, payload.get("reply"))
         turn = None

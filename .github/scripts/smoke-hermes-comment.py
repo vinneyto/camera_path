@@ -19,7 +19,7 @@ COMMENT = "What color do you suggest?"
 REPLY = "What mood do you want?"
 FOLLOW = "Something warm."
 CONTINUATION = "Try warm white."
-TOOLS = {"create_proposal", "read_scene"}
+TOOLS = {"create_proposal", "query_scene_objects"}
 BASE = "http://127.0.0.1:8000"
 
 
@@ -29,7 +29,9 @@ def api(path, *, body=None, token=None, etag=None, expected=200):
         headers["Authorization"] = f"Bearer {token}"
     if etag:
         headers["If-Match"] = etag
-    request = Request(BASE + path, json.dumps(body).encode() if body is not None else None, headers)
+    request = Request(
+        BASE + path, json.dumps(body).encode() if body is not None else None, headers
+    )
     with urlopen(request, timeout=5) as response:
         assert response.status == expected
         return response.headers, json.load(response)
@@ -38,7 +40,9 @@ def api(path, *, body=None, token=None, etag=None, expected=200):
 def intake():
     with closing(sqlite3.connect("/data/camera_path.sqlite3")) as db:
         assert (
-            db.execute("SELECT 1 FROM sqlite_schema WHERE name='hermes_comment_jobs'").fetchone()
+            db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='hermes_comment_jobs'"
+            ).fetchone()
             is None
         )
         assert db.execute(
@@ -60,9 +64,12 @@ class ModelHandler(BaseHTTPRequestHandler):
             assert self.path == "/v1/chat/completions" and request["model"] == MODEL
             assert self.headers["Authorization"] == "Bearer disposable-provider-key"
             assert {tool["function"]["name"] for tool in request["tools"]} == TOOLS
+            assert len(request["tools"]) == len(TOOLS)
             assert not any(m["role"] == "tool" for m in request["messages"])
             messages = [
-                (m["role"], m["content"]) for m in request["messages"] if m["role"] != "system"
+                (m["role"], m["content"])
+                for m in request["messages"]
+                if m["role"] != "system"
             ]
             if messages == [("user", COMMENT)]:
                 reply = REPLY
@@ -86,14 +93,18 @@ class ModelHandler(BaseHTTPRequestHandler):
                     "choices": [choice],
                 }
             )
-            body = (f"data: {response}\n\ndata: [DONE]\n\n" if stream else response).encode()
+            body = (
+                f"data: {response}\n\ndata: [DONE]\n\n" if stream else response
+            ).encode()
             self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
+            self.send_header(
+                "Content-Type", "text/event-stream" if stream else "application/json"
+            )
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
             self.server.replies.append(reply)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Surface fixture failures to the smoke driver.
             self.server.errors.append(repr(error))
             self.send_error(500)
 
@@ -111,9 +122,11 @@ def main(mode):
         assert path.exists() and not os.access(path, os.W_OK), path
     for path in (runtime / ".env", Path.home() / ".hermes", Path.cwd() / ".env"):
         assert not path.exists() and not path.is_symlink(), path
-    version = subprocess.check_output([runtime / ".venv/bin/python", "-V"], text=True).strip()
+    version = subprocess.check_output(
+        [runtime / ".venv/bin/python", "-V"], text=True
+    ).strip()
     assert version == "Python 3.14.9", version
-    # The enabled application attests a cold, root-owned Hermes checkout first.
+    # The enabled application verifies a cold, root-owned Hermes checkout first.
     readiness_deadline = time.monotonic() + 90
     while time.monotonic() < readiness_deadline:
         try:
@@ -132,7 +145,9 @@ def main(mode):
 
     def mutate(suffix, body):
         revision = api(path, token=token)[0]["ETag"]
-        return api(path + suffix, body=body, token=token, etag=revision, expected=201)[1]
+        return api(path + suffix, body=body, token=token, etag=revision, expected=201)[
+            1
+        ]
 
     def submit():
         return mutate(
@@ -173,7 +188,9 @@ def main(mode):
                     time.sleep(0.1)
                 assert saved["pin"]["status"] == "not_in_progress"
                 reply = saved["messages"][-1]
-                assert reply["author_kind"] == "local_agent" and not reply["is_solution"]
+                assert (
+                    reply["author_kind"] == "local_agent" and not reply["is_solution"]
+                )
                 assert reply["author_id"] == item["message"]["author_id"]
                 return [m["text"] for m in saved["messages"]]
 
