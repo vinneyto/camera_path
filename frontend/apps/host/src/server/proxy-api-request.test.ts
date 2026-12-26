@@ -422,6 +422,23 @@ it("keeps logout and ordinary unauthorized cookie cleanup, but makes session rea
   ).toContain("Max-Age=0");
 });
 
+it.each([
+  ["HEAD", "/scene-proposals/old-version"],
+  ["GET", "/scene-proposals/old-version/apply"],
+  ["GET", "/scene-diff"],
+])("keeps ordinary cookie cleanup for %s %s", async (method, suffix) => {
+  fetchMock.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+  const response = await proxyApiRequest(
+    new NextRequest(`${origin}${threadPath}${suffix}`, {
+      method,
+      headers: { cookie: "camera-path-session=token" },
+    }),
+  );
+  expect(response.status).toBe(401);
+  expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
 it("accepts loopback browser Origin even when NextURL normalizes 127.0.0.1 to localhost", async () => {
   fetchMock.mockResolvedValue(
     new Response(null, {

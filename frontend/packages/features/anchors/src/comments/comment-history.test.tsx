@@ -119,7 +119,7 @@ it("distinguishes actual tool outcomes from agent dialogue and links only the co
   expect(screen.queryByText("Waiting for an agent.")).toBeNull();
   const publicThread: PublicCommentThread = {
     pin: thread.pin,
-    messages: thread.messages.map(
+    messages: plain.messages.map(
       ({ id, text, is_solution, created_at, edited_at, author_kind }) => ({
         id,
         text,
@@ -141,10 +141,50 @@ it("distinguishes actual tool outcomes from agent dialogue and links only the co
       renderProposal={renderPublicProposal}
     />,
   );
-  expect(screen.getByText("Published proposal")).toBeTruthy();
+  expect(screen.queryByText("Published proposal")).toBeNull();
+  expect(screen.getByText("Which cube?").closest("li")?.textContent).toBe(
+    "AgentWhich cube?",
+  );
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
   expect(document.querySelector("[data-tool-state]")).toBeNull();
   expect(screen.queryByText("v1:published")).toBeNull();
   expect(renderPublicProposal).not.toHaveBeenCalled();
+});
+
+it("keeps public workflow status and treats unattributed legacy replies as ordinary notes", () => {
+  const thread: PublicCommentThread = {
+    pin: {
+      id: "pin",
+      text: "Note",
+      status: "not_in_progress",
+      scene_object_id: null,
+      position: [0, 0, 0],
+    },
+    messages: [
+      {
+        id: "pin",
+        text: "Note",
+        author_kind: null,
+        created_at: null,
+        edited_at: null,
+        is_solution: false,
+        attachments: [],
+        file_attachments: [],
+        linked_project: null,
+      },
+    ],
+  };
+  const { rerender } = render(
+    <CommentHistory thread={thread} publicProjectId="project" />,
+  );
+  expect(screen.getByText("Waiting for an agent.")).toBeTruthy();
+  Object.assign(thread.pin, { status: "in_progress" });
+  rerender(<CommentHistory thread={thread} publicProjectId="project" />);
+  expect(screen.getByText("An agent is working on this.")).toBeTruthy();
+  Object.assign(thread.pin, { status: "done" });
+  rerender(<CommentHistory thread={thread} publicProjectId="project" />);
+  expect(screen.queryByText("An agent is working on this.")).toBeNull();
+  expect(screen.queryByText("Waiting for an agent.")).toBeNull();
 });
 
 it("keeps originals beside the screenshot, with only authorized raster thumbnails", () => {

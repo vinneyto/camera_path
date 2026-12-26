@@ -7,6 +7,7 @@ import {
   type ListCommentProposalVersionsQueryResult,
 } from "../client/generated/client";
 import type { ApiError } from "../client/orval-fetch";
+import { REVIEWED_COMMENT_SESSION_HEADER } from "../identity/reviewed-comment-session";
 
 export function useCommentProposalVersions(
   pinId: string,
@@ -28,6 +29,9 @@ export function useCommentProposalVersions(
       refetchOnMount: "always",
       retry: false,
     },
-    request: { cache: "no-store" },
+    request: {
+      cache: "no-store",
+      headers: { [REVIEWED_COMMENT_SESSION_HEADER]: sessionId },
+    },
   });
 }

@@ -3,6 +3,7 @@ import {
   EDITOR_SETTINGS_PATH,
   EDITOR_SETTINGS_SESSION_HEADER,
 } from "@camera-path/api/identity/editor-settings-session";
+import { isCommentProposalVersionRead } from "@camera-path/api/identity/is-comment-proposal-version-read";
 import {
   REVIEWED_COMMENT_SESSION_HEADER,
   REVIEWED_COMMENT_SESSION_UNVERIFIED,
@@ -20,6 +21,10 @@ export async function proxyApiRequest(
     process.env.CAMERA_PATH_BACKEND_URL ?? "http://127.0.0.1:8000";
   const path = request.nextUrl.pathname;
   const editorSettings = path === EDITOR_SETTINGS_PATH;
+  const proposalVersionRead = isCommentProposalVersionRead(
+    request.method,
+    path,
+  );
   const writing = !["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.headers.get("origin");
   let sameOrigin = false;
@@ -104,6 +109,23 @@ export async function proxyApiRequest(
       ))
     )
       return sessionUnverified();
+  }
+  // A stale query key or preview must not read under a replacement cookie.
+  // Bind browser-owned history reads to the same bearer the backend will check.
+  if (
+    proposalVersionRead &&
+    expectedCommentSession !== null &&
+    !(await verifyReviewedCommentSession(
+      backend,
+      token,
+      expectedCommentSession,
+      request.signal,
+    ))
+  ) {
+    return NextResponse.json(
+      { detail: "Could not verify the editor session for this proposal." },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
   }
   const target = new URL(
     (reviewedComment ? canonicalPath : path) + request.nextUrl.search,
@@ -242,10 +264,11 @@ export async function proxyApiRequest(
     });
   }
   if (
-    // A settings or session read may belong to a prior cookie. Let the client
-    // accept or discard the result without clearing a replacement cookie.
+    // These reads may belong to a prior cookie. Return the failure without
+    // clearing a replacement cookie installed while the request was in flight.
     (upstream.status === 401 &&
       !editorSettings &&
+      !proposalVersionRead &&
       path !== "/api/v1/auth/session") ||
     (path === "/api/v1/auth/logout" && upstream.ok)
   ) {

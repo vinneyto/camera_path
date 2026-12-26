@@ -54,7 +54,12 @@ export function CommentProposalHistory({
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
   const { playing } = usePlaybackState();
-  const data = query.data?.status === 200 ? query.data.data : undefined;
+  // A failed refetch may still have cached versions. Do not display them when
+  // this session no longer has authorized history, or use them to keep a preview.
+  const data =
+    query.error?.status !== 401 && query.data?.status === 200
+      ? query.data.data
+      : undefined;
   const links = new Map(
     thread.messages.flatMap(({ id, tool_activity: activity }) =>
       activity?.tool === "create_proposal" && activity.state === "succeeded"

@@ -40,6 +40,14 @@ CP_TEST_AUTH_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pypro
   integration/tests/test_telegram_auth.py -k test_password_setup_through_next_proxy
 ```
 
+After `npm run build` in `frontend/`, run the proposal read/session race against
+production Next and a disposable backend:
+
+```sh
+CP_TEST_PROPOSAL_PROXY=1 integration/.venv/bin/python -m pytest -c integration/pyproject.toml \
+  integration/tests/test_comment_proposal_proxy.py
+```
+
 For a focused run, omit `--require-api-coverage` and select a test or module normally.
 On a contended host, `CP_TEST_STARTUP_TIMEOUT=90` extends disposable backend and bootstrap
 startup deadlines without changing application or authentication timeouts.

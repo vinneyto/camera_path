@@ -33,12 +33,12 @@ export function CommentHistory({
       : thread.pin.status === "in_progress"
         ? "An agent is working on this."
         : lastMessage.is_solution ||
+            lastMessage.author_kind === "local_agent" ||
             (publicProjectId === undefined &&
-              (lastMessage.author_kind === "local_agent" ||
-                thread.messages.some(
-                  (message) =>
-                    "tool_activity" in message && message.tool_activity,
-                )))
+              thread.messages.some(
+                (message) =>
+                  "tool_activity" in message && message.tool_activity,
+              ))
           ? null
           : "Waiting for an agent.";
 

@@ -32,7 +32,7 @@ export function useCommentProposalSceneReview() {
   const client = useQueryClient();
   const projectId = useProjectId();
   const review = useSceneReview();
-  const { canEdit, userId } = useAuth();
+  const { canEdit, userId, sessionId: renderedSessionId } = useAuth();
 
   function editorAccess() {
     const access = actions.getSceneReviewEditor(projectId);
@@ -51,7 +51,14 @@ export function useCommentProposalSceneReview() {
     proposal: CommentProposalVersion,
   ) {
     const access = editorAccess();
-    if (!access || proposal.state !== "pending" || !proposal.review_token)
+    const sessionId = access?.sessionId;
+    if (
+      !access ||
+      !sessionId ||
+      sessionId !== renderedSessionId ||
+      proposal.state !== "pending" ||
+      !proposal.review_token
+    )
       return;
     const { version_id: versionId } = proposal;
     const reviewToken = proposal.review_token;
@@ -65,10 +72,10 @@ export function useCommentProposalSceneReview() {
     if (!intent) return;
     const signal = AbortSignal.any([intent.signal, access.signal]);
     const permission = () => !signal.aborted && access.isCurrent();
-    void load(intent);
+    void load(intent, sessionId);
     return () => actions.endSceneReview(intent);
 
-    async function load(intent: SceneReviewIntent) {
+    async function load(intent: SceneReviewIntent, sessionId: string) {
       try {
         const discover = () =>
           listPendingCommentSceneDiffs(projectId, { signal });
@@ -78,7 +85,10 @@ export function useCommentProposalSceneReview() {
             permission,
             readThread: false,
           }),
-          getCommentProposalVersion(projectId, pinId, versionId, { signal }),
+          getCommentProposalVersion(projectId, pinId, versionId, {
+            signal,
+            headers: { [REVIEWED_COMMENT_SESSION_HEADER]: sessionId },
+          }),
           discover(),
         ]);
         if (!permission()) return;
@@ -206,19 +216,30 @@ export function useCommentProposalSceneReview() {
           throw new Error("Could not verify the exact Apply receipt.");
         return response.data;
       },
-      async (pair, acknowledged, { isCurrent: permission, signal }) => {
+      async (
+        pair,
+        acknowledged,
+        { isCurrent: permission, signal, sessionId: readSessionId },
+      ) => {
         // A validated POST receipt is definitive, even when deleting the pin
         // later cascades the version away. Without it, only the exact stored
         // receipt can prove success: a missing version cannot distinguish a
         // lost commit acknowledgement from a write that never ran.
-        const exact = acknowledged
-          ? undefined
-          : await getCommentProposalVersion(
-              pair.projectId,
-              pair.pinId,
-              pair.versionId,
-              { signal },
-            );
+        // Same-editor recovery may run under a newly confirmed session. Bind
+        // only its GET to that authority; never reuse it to resend the POST.
+        let exact;
+        if (!acknowledged) {
+          if (!readSessionId) return "uncertain";
+          exact = await getCommentProposalVersion(
+            pair.projectId,
+            pair.pinId,
+            pair.versionId,
+            {
+              signal,
+              headers: { [REVIEWED_COMMENT_SESSION_HEADER]: readSessionId },
+            },
+          );
+        }
         if (!permission() || (exact && exact.status !== 200))
           return "uncertain";
         const canonical = await readSceneReviewCanonical(

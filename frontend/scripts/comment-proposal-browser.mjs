@@ -122,13 +122,24 @@ let socket;
 let connected = 0;
 let allowReconnect;
 let denyReceipt = false;
-let failHistory = false;
+let historyFailure;
 let failSceneBeforeApply = false;
 let independentVersion;
 let browser;
 let closing = false;
 
 try {
+  const sessions = new Map(
+    await Promise.all(
+      [token, restoredToken].map(async (bearer) => {
+        const response = await call("/api/v1/auth/session", {
+          headers: { Authorization: `Bearer ${bearer}` },
+        });
+        assert.equal(response.status, 200);
+        return [bearer, (await response.json()).session_id];
+      }),
+    ),
+  );
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({
@@ -185,9 +196,18 @@ try {
       ? { Authorization: `Bearer ${editorToken}` }
       : {};
     if (method === "GET") {
-      if (failHistory && path === versionsPath)
+      if (
+        /(?:^|\/)thread\/scene-proposals(?:\/[^/]+)?$/.test(path) &&
+        editorToken
+      )
+        assert.equal(
+          request.headers()["x-camera-path-comment-session"],
+          sessions.get(editorToken),
+          `version GET is scoped to the initiating editor: ${path}`,
+        );
+      if (historyFailure && path === versionsPath)
         return route.fulfill({
-          status: 503,
+          status: historyFailure,
           json: { detail: "Fixture interrupted proposal history" },
         });
       if (denyReceipt && path === attempts[0]?.path.slice(0, -"/apply".length))
@@ -458,7 +478,7 @@ try {
     const beforeRetry = await scene();
     const history = await call(versionsPath);
     assert.equal(history.status, 200);
-    failHistory = true;
+    historyFailure = 503;
     await socket.close({ code: 1012 });
     await waitText("Could not refresh proposal history.");
     await frame(0, v2.version_id, true);
@@ -478,7 +498,7 @@ try {
       await button(`Select v${expected.number}`).getAttribute("aria-pressed"),
       "true",
     );
-    failHistory = false;
+    historyFailure = undefined;
     const retryResponse = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === versionsPath &&
@@ -499,6 +519,20 @@ try {
       await click("Select v1");
       await frame(-1, v1.version_id, true);
     }
+
+    // Unlike a transient refresh failure, 401 hides cached version cards and
+    // retires their preview. It must not sign this editor out or dispatch Apply.
+    historyFailure = 401;
+    await socket.close({ code: 1012 });
+    await waitText("Could not refresh proposal history.");
+    await frame(0);
+    assert.equal(await button("Select v1").count(), 0);
+    assert.equal(await button("Apply v1").count(), 0);
+    historyFailure = undefined;
+    await click("Retry");
+    await frame(-1, v1.version_id, true);
+    assert.deepEqual(attempts, []);
+    assert.deepEqual(await scene(), beforeRetry);
 
     allowReconnect = Promise.withResolvers();
     const lastConnection = connected;
@@ -789,9 +823,32 @@ try {
       receipt.version.receipt.applied_scene_revision,
       Number(beforeApply.etag.slice(1, -1)) + 1,
     );
+    // The parked readback belongs to this editor, not the credential that
+    // dispatched the POST. On a replacement session it remains GET-only.
+    editorToken = undefined;
+    await page.context().clearCookies();
+    await page.evaluate(() => window.refreshReviewSession());
+    assert.equal(await button("Retry refresh").count(), 0);
+    editorToken = token;
+    await page.context().addCookies([
+      {
+        name: "camera-path-session",
+        value: token,
+        url: origin,
+        httpOnly: true,
+      },
+    ]);
+    await page.evaluate(() => window.refreshReviewSession());
     denyReceipt = false;
+    await button("Retry refresh").waitFor();
     await click("Retry refresh");
     await waitText("Scene proposal applied.");
+    if (!(await button("Select v1").count())) {
+      const close = button(mobile ? "Close" : "Close comment");
+      if (await close.count()) await click(mobile ? "Close" : "Close comment");
+      await click(open);
+    }
+    await click("Select v1");
     await waitText("v1 was applied.");
     assert.equal(attempts.length, 1);
 

@@ -19,6 +19,8 @@ import pytest
 import test_approved_local_agent
 from conftest import ROOT
 from test_approved_local_agent import as_key
+from test_comment_files import PDF
+from test_comment_files import upload as attachment
 from test_comment_threads import CREATE, note, pin_thread
 from test_hermes_comment_worker_transports import (
     CHAT,
@@ -36,6 +38,7 @@ from websockets.sync.client import connect
 
 provision = test_approved_local_agent.provision
 PROVIDER_KEY = "hermes-comment-loopback-only"
+PROPOSAL_REPLY = "I prepared the removal for review."
 # Share the HTTP harness's opt-in allowance for cold starts on a slower host.
 WORKER_START_TIMEOUT = float(os.environ.get("CP_TEST_STARTUP_TIMEOUT", "") or 15)
 TRUNCATION_NOTICE = "\n\n[Reply truncated to fit this comment.]"
@@ -101,7 +104,8 @@ def test_pinned_comment_startup_rejects_malformed_provider_before_intake(editor)
     assert intake(editor) == ([message_id], [])
 
 
-def test_exact_proposal_http_contract_without_optional_runtime(editor):
+@pytest.fixture
+def published_proposal(editor):
     # The standard HTTP contract job does not install pinned Hermes. Seed through
     # the real storage service in a separate Python process, not a fake HTTP reply.
     project = editor.project("Exact Apply contract")
@@ -113,9 +117,15 @@ def test_exact_proposal_http_contract_without_optional_runtime(editor):
         201,
         json={"library_asset_id": asset["id"]},
     ).json()
-    first = project.mutate("POST", CREATE, 201, json=note("Remove it", position=[0, 0, 0])).json()
+    first = project.mutate(
+        "POST",
+        CREATE,
+        201,
+        json=note(
+            "Remove it", position=[0, 0, 0], file_attachments=[attachment("Reference.pdf", PDF)]
+        ),
+    ).json()
     owner = first["message"]["id"]
-    original_revision = project.get("/scene-objects").headers["etag"]
     seeded = subprocess.run(
         [
             str(ROOT / "backend/.venv/bin/python"),
@@ -132,7 +142,7 @@ from camera_path.services.comment_events import CommentEventHub
 from camera_path.services.hermes_comment_work import HermesCommentWork
 
 async def main():
-    url, owner, target = sys.argv[1:]
+    url, owner, target, reply = sys.argv[1:]
     engine = create_async_engine(url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     # This fixture stands in for intake admission only; the worker-owned lease,
@@ -145,14 +155,16 @@ async def main():
     bound = await work.claim_next()
     assert bound.message_id == owner
     inspection = work.scene_inspection(bound)
+    read_marker = await work.begin_tool(bound, 'query_scene_objects')
     page = await work.query_scene_objects(bound, inspection, {'ids': [target], 'fields': ['kind']})
     inspection.remember(page)
+    await work.finish_tool(bound, read_marker, success=True)
     marker = await work.begin_tool(bound, 'create_proposal')
     proposal = await work.publish(bound, marker, inspection, {
         'summary': 'Prepare removal', 'operations': [{'op':'delete_model', 'object_id':target}],
     })
     assert proposal['version_id'] == marker
-    await work.finish(bound, None)
+    assert await work.finish(bound, reply) is not None
     await engine.dispose()
 
 asyncio.run(main())
@@ -160,6 +172,7 @@ asyncio.run(main())
             editor.env["CAMERA_PATH_DATABASE_URL"],
             owner,
             placement["id"],
+            PROPOSAL_REPLY,
         ],
         cwd=editor.directory,
         env={"PATH": os.defpath, "LANG": "C.UTF-8"},
@@ -167,20 +180,50 @@ asyncio.run(main())
         timeout=WORKER_START_TIMEOUT,
     )
     assert seeded.returncode == 0, seeded.stderr.decode()
-    path = pin_thread(first["pin"]["id"]) + "/scene-proposals"
+    return project, first, placement, asset, raw
+
+
+def test_exact_proposal_http_contract_without_optional_runtime(editor, published_proposal):
+    project, first, placement, asset, raw = published_proposal
+    original_revision = project.get("/scene-objects").headers["etag"]
+    thread = pin_thread(first["pin"]["id"])
+    path = thread + "/scene-proposals"
     (version,) = project.get(path).json()["versions"]
     assert version["asset_files"] == [
         {"asset_id": asset["id"], "file_id": placement["library_asset_file_id"]},
     ]
     exact = path + "/" + version["version_id"]
     public = project.path + f"/comment-pins/{first['pin']['id']}/public-thread"
-    shown = editor.request("GET", public, auth=False).json()
+    editor_thread = project.get(thread).json()
+    human, read, activity, reply = editor_thread["messages"]
+    assert human == first["message"]
+    assert read["tool_activity"]["tool"] == "read_scene"
+    assert read["tool_activity"]["state"] == "succeeded"
+    assert activity["id"] == version["message_id"] == version["version_id"]
+    assert activity["tool_activity"]["proposal_version_id"] == version["version_id"]
+    assert activity["tool_activity"]["state"] == "succeeded"
+    assert reply["text"] == PROPOSAL_REPLY and reply["author_kind"] == "local_agent"
+    guest = editor.request("GET", public, auth=False)
+    assert version["version_id"] not in guest.text
+    assert read["id"] not in guest.text
+    shown = guest.json()
     assert shown == editor.request("GET", public).json()
-    assert shown["messages"][0]["text"] == first["message"]["text"]
+    assert shown["pin"] == editor_thread["pin"]
+    assert [(m["id"], m["text"], m["author_kind"]) for m in shown["messages"]] == [
+        (human["id"], human["text"], None),
+        (reply["id"], PROPOSAL_REPLY, "local_agent"),
+    ]
     assert all(
         {"author_id", "annotation", "scene_view", "tool_activity"}.isdisjoint(message)
         for message in shown["messages"]
     )
+    (file,) = shown["messages"][0]["file_attachments"]
+    scoped = f"{public}/messages/{human['id']}/files"
+    asset_file = f"{file['library_asset_id']}/{file['library_file_id']}"
+    assert file["download_url"] == f"{scoped}/{asset_file}"
+    assert editor.request("GET", file["download_url"], auth=False).content == PDF
+    editor.request("GET", human["file_attachments"][0]["download_url"], 401, auth=False)
+    editor.request("GET", f"{public}/messages/{reply['id']}/files/{asset_file}", 404, auth=False)
     discovery = editor.request("GET", project.path + "/public-comment-scene-diffs", auth=False)
     assert discovery.json()["proposals"] == []
     for suffix in (path, exact):
