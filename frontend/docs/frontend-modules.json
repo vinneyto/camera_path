@@ -163,20 +163,44 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 163,
+            "line": 180,
             "column": 13
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 160,
+              "line": 177,
               "column": 45,
               "expression": "abort"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 174,
+              "line": 191,
               "column": 40,
+              "expression": "abort"
+            }
+          ]
+        },
+        {
+          "name": "abort",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/public-preview-files.ts",
+            "line": 216,
+            "column": 11
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 217,
+              "column": 38,
+              "expression": "abort"
+            },
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 224,
+              "column": 43,
               "expression": "abort"
             }
           ]
@@ -187,7 +211,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 95,
+            "line": 96,
             "column": 3
           },
           "usages": [
@@ -199,7 +223,7 @@
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 63,
+              "line": 64,
               "column": 21,
               "expression": "this.acquire"
             }
@@ -637,7 +661,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 68,
+            "line": 69,
             "column": 3
           },
           "usages": [
@@ -913,7 +937,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 50,
+            "line": 51,
             "column": 3
           },
           "usages": [
@@ -1933,15 +1957,39 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 191,
+            "line": 228,
+            "column": 3
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 149,
+              "column": 13,
+              "expression": "this.download"
+            },
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 220,
+              "column": 7,
+              "expression": "this.download"
+            }
+          ]
+        },
+        {
+          "name": "downloadPanorama",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/public-preview-files.ts",
+            "line": 208,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
               "line": 136,
-              "column": 18,
-              "expression": "this.download"
+              "column": 13,
+              "expression": "this.downloadPanorama"
             }
           ]
         },
@@ -2066,12 +2114,30 @@
           ]
         },
         {
+          "name": "expire",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/public-preview-files.ts",
+            "line": 211,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 218,
+              "column": 30,
+              "expression": "expire"
+            }
+          ]
+        },
+        {
           "name": "fail",
           "kind": "action",
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 84,
+            "line": 85,
             "column": 3
           },
           "usages": [
@@ -2083,7 +2149,13 @@
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 147,
+              "line": 141,
+              "column": 15,
+              "expression": "this.fail"
+            },
+            {
+              "file": "packages/actions/src/public-preview-files.ts",
+              "line": 164,
               "column": 15,
               "expression": "this.fail"
             }
@@ -2233,25 +2305,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 159,
+            "line": 176,
             "column": 13
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 164,
+              "line": 181,
               "column": 9,
               "expression": "finish"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 178,
+              "line": 195,
               "column": 11,
               "expression": "finish"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 183,
+              "line": 200,
               "column": 11,
               "expression": "finish"
             }
@@ -2479,37 +2551,37 @@
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 51,
+              "line": 52,
               "column": 42,
               "expression": "identity"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 57,
+              "line": 58,
               "column": 19,
               "expression": "identity"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 70,
+              "line": 71,
               "column": 38,
               "expression": "identity"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 81,
+              "line": 82,
               "column": 29,
               "expression": "identity"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 85,
+              "line": 86,
               "column": 36,
               "expression": "identity"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 96,
+              "line": 97,
               "column": 36,
               "expression": "identity"
             }
@@ -2665,7 +2737,7 @@
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 98,
+              "line": 99,
               "column": 10,
               "expression": "this.access.isCurrent"
             },
@@ -3703,25 +3775,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 109,
+            "line": 110,
             "column": 11
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 120,
+              "line": 121,
               "column": 9,
               "expression": "ready"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 123,
+              "line": 124,
               "column": 62,
               "expression": "ready"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 188,
+              "line": 205,
               "column": 31,
               "expression": "ready"
             }
@@ -3991,19 +4063,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 158,
+            "line": 175,
             "column": 49
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 165,
+              "line": 182,
               "column": 9,
               "expression": "reject"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 184,
+              "line": 201,
               "column": 11,
               "expression": "reject"
             }
@@ -4117,13 +4189,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 158,
+            "line": 175,
             "column": 40
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 179,
+              "line": 196,
               "column": 11,
               "expression": "resolve"
             }
@@ -4207,19 +4279,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/public-preview-files.ts",
-            "line": 38,
+            "line": 39,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 35,
+              "line": 36,
               "column": 46,
               "expression": "this.retire"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 53,
+              "line": 54,
               "column": 33,
               "expression": "this.retire"
             }
@@ -5125,25 +5197,25 @@
           "usages": [
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 100,
+              "line": 101,
               "column": 39,
               "expression": "unavailable"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 118,
+              "line": 119,
               "column": 56,
               "expression": "unavailable"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 197,
+              "line": 234,
               "column": 29,
               "expression": "unavailable"
             },
             {
               "file": "packages/actions/src/public-preview-files.ts",
-              "line": 202,
+              "line": 239,
               "column": 45,
               "expression": "unavailable"
             }

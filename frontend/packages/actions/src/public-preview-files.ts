@@ -21,6 +21,7 @@ type Entry = {
 const identity = (file: PublicScenePreviewAsset) =>
   JSON.stringify([file.download_url, file.asset_id, file.file_id, file.format]);
 const unavailable = () => new Error("Public preview file is unavailable.");
+const panoramaDeadlineMs = 10_000;
 
 export class PublicPreviewFiles {
   private readonly entries = new Map<string, Entry>();
@@ -130,10 +131,26 @@ export class PublicPreviewFiles {
         authorization.signal,
         this.access.signal,
       ]);
+      const download =
+        file.format === "png"
+          ? this.downloadPanorama(file, transport, () => {
+              if (transport.aborted) return;
+              // Spend this attempt before aborting it. Retirement alone
+              // must not be mistaken for a timeout or transport failure.
+              entry.transfer = undefined;
+              this.fail(file);
+              controller.abort(
+                new DOMException(
+                  "Public preview panorama timed out.",
+                  "TimeoutError",
+                ),
+              );
+            })
+          : this.download(file, transport);
       const transfer: Transfer = {
         controller,
         consumers: 0,
-        promise: this.download(file, transport).then(
+        promise: download.then(
           (blob) => {
             transport.throwIfAborted();
             entry.transfer = undefined;
@@ -186,6 +203,26 @@ export class PublicPreviewFiles {
       );
     });
     return { promise, signal, ready };
+  }
+
+  private downloadPanorama(
+    file: PublicScenePreviewAsset,
+    signal: AbortSignal,
+    expire: () => void,
+  ) {
+    // One deadline per shared attempt, not per discovery waiter. Race the
+    // whole download and validation: a browser decode need not honor abort.
+    const canceled = Promise.withResolvers<never>();
+    const abort = () => canceled.reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    const timer = setTimeout(expire, panoramaDeadlineMs);
+    return Promise.race([
+      this.download(file, signal),
+      canceled.promise,
+    ]).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+    });
   }
 
   private async download(file: PublicScenePreviewAsset, signal: AbortSignal) {

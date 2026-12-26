@@ -255,6 +255,41 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
     sky_initial = sky.get("/scene-objects")
     sky_reader = editor.request("GET", sky.path + "/public-comment-scene-diffs", auth=False).json()
     [sky_file] = sky_reader["preview_assets"]
+
+    stalled = editor.project("Stalled panorama — synthetic QA")
+    for text, position, operation in (
+        (
+            "Review the stalled panorama",
+            [0.8, 0.5, 0.7],
+            {"op": "set_skybox", "asset": {"asset_id": sky_asset["id"], "file_id": "main"}},
+        ),
+        (
+            "Review the independent sculpture",
+            [-0.8, 0.5, 0.7],
+            {
+                "op": "create_model",
+                "data": {
+                    "name": "Independent green sculpture",
+                    "asset": {"asset_id": asset["id"], "file_id": "main"},
+                    "position": [-0.65, 0, 0],
+                    "scale": [0.48, 0.48, 0.48],
+                },
+            },
+        ),
+    ):
+        target = stalled.mutate("POST", CREATE, 201, json=note(text, position=position)).json()
+        editor.request(
+            "PUT",
+            stalled.path + pin_thread(target["pin"]["id"]) + "/scene-diff",
+            json={"revision": 0, "operations": [{**operation, "object_id": str(uuid4())}]},
+        )
+    stalled_initial = stalled.get("/scene-objects")
+    stalled_reader = editor.request(
+        "GET", stalled.path + "/public-comment-scene-diffs", auth=False
+    ).json()
+    stalled_urls = {
+        file["format"]: file["download_url"] for file in stalled_reader["preview_assets"]
+    }
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -282,6 +317,12 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
                 "panorama": {
                     "project": sky.id,
                     "url": sky_file["download_url"],
+                    "hash": hashlib.sha256(png).hexdigest(),
+                },
+                "stalledPanorama": {
+                    "project": stalled.id,
+                    "url": stalled_urls["png"],
+                    "siblingUrl": stalled_urls["glb"],
                     "hash": hashlib.sha256(png).hexdigest(),
                 },
             }
@@ -333,3 +374,6 @@ def test_public_project_route_desktop_and_touch(editor, capture, provision):
     sky_final = sky.get("/scene-objects")
     assert sky_final.content == sky_initial.content
     assert sky_final.headers["etag"] == sky_initial.headers["etag"]
+    stalled_final = stalled.get("/scene-objects")
+    assert stalled_final.content == stalled_initial.content
+    assert stalled_final.headers["etag"] == stalled_initial.headers["etag"]

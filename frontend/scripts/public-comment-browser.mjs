@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { chromium } from "playwright";
 
@@ -655,12 +657,250 @@ async function verifyPanorama(mode) {
   }
 }
 
+async function verifyStalledPanorama() {
+  const { project, url, siblingUrl, hash } = cfg.stalledPanorama;
+  const source = await fetch(`${cfg.origin}${url}`);
+  assert.equal(source.status, 200);
+  const bytes = Buffer.from(await source.arrayBuffer());
+  assert.equal(bytesHash(bytes), hash);
+  const prefix = bytes.subarray(0, 40);
+  assert.ok(prefix.length < bytes.length);
+  const streamClosed = Promise.withResolvers();
+  let pngGets = 0;
+  const proxy = createServer((incoming, outgoing) => {
+    if (incoming.url === url && incoming.method === "GET") {
+      outgoing.writeHead(200, {
+        "Cache-Control": "no-store",
+        "Content-Type": "image/png",
+        "Content-Length": bytes.length,
+      });
+      if (++pngGets === 1) {
+        // Send real headers and a partial PNG over HTTP. Never release the
+        // rest: the browser's fetch must cancel while consuming the body.
+        const start = performance.now();
+        outgoing.on("close", () =>
+          streamClosed.resolve({
+            elapsedMs: Math.round(performance.now() - start),
+            complete: outgoing.writableFinished,
+          }),
+        );
+        outgoing.write(prefix);
+      } else outgoing.end(bytes);
+      return;
+    }
+    const upstream = request(
+      cfg.origin,
+      {
+        path: incoming.url,
+        method: incoming.method,
+        headers: { ...incoming.headers, host: new URL(cfg.origin).host },
+      },
+      (response) => {
+        outgoing.writeHead(response.statusCode, response.headers);
+        response.pipe(outgoing);
+      },
+    );
+    outgoing.on("close", () => upstream.destroy());
+    upstream.on("error", () => outgoing.destroy());
+    incoming.pipe(upstream);
+  });
+  const listening = once(proxy, "listening");
+  proxy.listen(0, "127.0.0.1");
+  await listening;
+  const context = await browser.newContext({
+    viewport: { width: 1180, height: 800 },
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    const discoveries = `/api/v1/projects/${project}/public-comment-scene-diffs`;
+    let discovers = 0;
+    let siblingGets = 0;
+    const writes = [];
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === discoveries && response.ok())
+        discovers++;
+    });
+    page.on("request", (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path === siblingUrl) siblingGets++;
+      if (path.startsWith("/api/v1/") && request.method() !== "GET")
+        writes.push([request.method(), path]);
+    });
+    // Let Chrome really decode the entire second PNG, but hold completion
+    // of that validation past abort. Close must still run when released.
+    await page.addInitScript(
+      ({ size, path }) => {
+        const realDecode = window.createImageBitmap.bind(window);
+        const held = Promise.withResolvers();
+        const witness = {
+          decoded: 0,
+          closed: 0,
+          expired: [],
+          release: held.resolve,
+        };
+        window.stalledPanoramaDecode = witness;
+        const realFetch = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+          if (input === path && init?.signal) {
+            const start = performance.now();
+            init.signal.addEventListener(
+              "abort",
+              () =>
+                witness.expired.push({
+                  elapsedMs: Math.round(performance.now() - start),
+                  reason: init.signal.reason.name,
+                }),
+              { once: true },
+            );
+          }
+          return realFetch(input, init);
+        };
+        window.createImageBitmap = async (...args) => {
+          const bitmap = await realDecode(...args);
+          const [source] = args;
+          if (
+            source instanceof Blob &&
+            source.type === "image/png" &&
+            source.size === size
+          ) {
+            const close = bitmap.close.bind(bitmap);
+            bitmap.close = () => {
+              close();
+              witness.closed++;
+            };
+            witness.decoded++;
+            await held.promise;
+          }
+          return bitmap;
+        };
+      },
+      { size: bytes.length, path: url },
+    );
+    const refresh = async (event) => {
+      const target = discovers + 2;
+      await page.evaluate(
+        (event) => window.dispatchEvent(new Event(event)),
+        event,
+      );
+      const end = Date.now() + 15000;
+      while (discovers < target && Date.now() < end)
+        await page.waitForTimeout(70);
+      assert.ok(
+        discovers >= target,
+        `Expected ${target} public discoveries, got ${discovers}`,
+      );
+    };
+    const [headers] = await Promise.all([
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === url,
+      ),
+      page.goto(`http://127.0.0.1:${proxy.address().port}/projects/${project}`),
+    ]);
+    assert.equal(headers.status(), 200);
+    assert.equal(headers.headers()["content-length"], String(bytes.length));
+    assert.equal(headers.request().resourceType(), "fetch");
+    await page
+      .getByRole("button", {
+        name: "Open comment: Review the stalled panorama",
+        exact: true,
+      })
+      .click();
+    const conflict = page.getByText("Conflict:", { exact: true });
+    const after = page.getByRole("button", { name: "After", exact: true });
+    const initialPixels = await greenPixels(page, false);
+    await refresh("focus");
+    assert.equal(pngGets, 1);
+    assert.equal(siblingGets, 0);
+    await conflict.waitFor();
+    const canceled = await streamClosed.promise;
+    assert.equal(canceled.complete, false);
+    assert.ok(
+      canceled.elapsedMs >= 9000 && canceled.elapsedMs < 18000,
+      JSON.stringify(canceled),
+    );
+    assert.equal(await after.isEnabled(), false);
+    const siblingPixels = await greenPixels(page, true, 1);
+    assert.equal(pngGets, 1);
+    assert.equal(siblingGets, 1);
+    await page.mouse.move(520, 180);
+    await record(page, "desktop-stalled-panorama-sibling");
+
+    await refresh("online");
+    await page.waitForFunction(
+      () => window.stalledPanoramaDecode.decoded === 1,
+    );
+    assert.equal(pngGets, 2);
+    assert.equal(
+      await page.evaluate(() => window.stalledPanoramaDecode.closed),
+      0,
+    );
+    await refresh("focus");
+    assert.equal(pngGets, 2);
+    await refresh("online");
+    await page.waitForFunction(
+      () => window.stalledPanoramaDecode.expired.length === 2,
+    );
+    const expired = await page.evaluate(
+      () => window.stalledPanoramaDecode.expired,
+    );
+    assert.ok(
+      expired.every(
+        ({ elapsedMs, reason }) =>
+          elapsedMs >= 9900 && elapsedMs < 18000 && reason === "TimeoutError",
+      ),
+      JSON.stringify(expired),
+    );
+    assert.equal(
+      await page.evaluate(() => window.stalledPanoramaDecode.closed),
+      0,
+    );
+    await refresh("focus");
+    await page.evaluate(() => window.stalledPanoramaDecode.release());
+    await page.waitForFunction(() => window.stalledPanoramaDecode.closed === 1);
+    await refresh("online");
+    assert.equal(pngGets, 2);
+    assert.equal(siblingGets, 1);
+    assert.equal(await after.isEnabled(), false);
+    await conflict.waitFor();
+    const exhaustedPixels = await greenPixels(page, true, 1);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(await context.cookies(), []);
+    return {
+      discovers,
+      pngGets,
+      siblingGets,
+      hash,
+      status: headers.status(),
+      prefixBytes: prefix.length,
+      expired,
+      totalBytes: bytes.length,
+      canceled,
+      initialPixels,
+      siblingPixels,
+      exhaustedPixels,
+      bitmapClosedAfterRelease: await page.evaluate(
+        () => window.stalledPanoramaDecode.closed,
+      ),
+      writes,
+    };
+  } finally {
+    await context.close();
+    proxy.closeAllConnections();
+    await new Promise((resolve) => proxy.close(resolve));
+  }
+}
+
 try {
   await mkdir(cfg.output, { recursive: true });
   const interrupted = await verifyInterruptedRetry();
   const panoramas = [];
   for (const mode of ["valid", "recovering", "malformed"])
     panoramas.push(await verifyPanorama(mode));
+  const stalledPanorama = await verifyStalledPanorama();
   const runs = [];
   for (const [mobile, editor] of [
     [false, false],
@@ -679,13 +919,20 @@ try {
         runs,
         interrupted,
         panoramas,
+        stalledPanorama,
       },
       null,
       2,
     ) + "\n",
   );
   console.log(
-    JSON.stringify({ runs, interrupted, panoramas, captures: evidence.length }),
+    JSON.stringify({
+      runs,
+      interrupted,
+      panoramas,
+      stalledPanorama,
+      captures: evidence.length,
+    }),
   );
 } finally {
   await browser.close();

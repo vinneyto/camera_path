@@ -34,10 +34,11 @@ vi.mock("./read-pending-scene-assets", async (original) => ({
 afterEach(() => {
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 const objectId = "202cd23f-b039-44c8-beed-f77bd7faf846";
 
-function setup(publicPreview = false, panorama = false) {
+function setup(publicPreview = false, panorama = false, sibling = false) {
   const client = new QueryClient();
   const pinKey = getListCommentPinsQueryKey("project");
   client.setQueryData(pinKey, []);
@@ -100,6 +101,23 @@ function setup(publicPreview = false, panorama = false) {
                 },
               ],
         },
+        ...(sibling
+          ? [
+              {
+                pin_id: "sibling",
+                revision: 1,
+                state: "draft" as const,
+                receipt: null,
+                operations: [
+                  {
+                    op: "update_model" as const,
+                    object_id: saved.id,
+                    changes: { visible: false },
+                  },
+                ],
+              },
+            ]
+          : []),
       ],
     } satisfies PendingCommentSceneDiffs,
   }));
@@ -411,9 +429,11 @@ it("keeps both public GLB placements in one exact retry transport", async () => 
 it.each([200, 503])(
   "does not redownload a public panorama after failing twice with HTTP %s",
   async (status) => {
+    vi.useFakeTimers();
     const fetch = vi.fn(async () => new Response("not a PNG", { status }));
     vi.stubGlobal("fetch", fetch);
     const h = setup(true, true);
+    const unrelatedTimers = vi.getTimerCount();
     try {
       await vi.waitFor(() =>
         expect(h.preview()?.status.get("pin")?.state).toBe(
@@ -421,6 +441,7 @@ it.each([200, 503])(
         ),
       );
       expect(fetch).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(unrelatedTimers);
       for (const [event, discoveries] of [
         ["online", 6],
         ["focus", 8],
@@ -474,7 +495,7 @@ it("keeps a held panorama retry shared until changed discovery retires it", asyn
   }
 });
 
-it("keeps a valid acquired PNG across identical discovery and renderer remount", async () => {
+function panoramaBytes() {
   // The actual decoder is exercised by the mounted browser fixture.
   const png = new Uint8Array(33);
   const view = new DataView(png.buffer);
@@ -485,11 +506,140 @@ it("keeps a valid acquired PNG across identical discovery and renderer remount",
   view.setUint32(16, 2);
   view.setUint32(20, 1);
   view.setUint8(25, 2);
+  return png;
+}
+
+it("bounds a held PNG body without renewing the deadline or stalling a sibling past it", async () => {
+  vi.useFakeTimers();
+  const body = Promise.withResolvers<Uint8Array>();
+  const pull = vi.fn(
+    async (stream: ReadableStreamDefaultController<Uint8Array>) => {
+      stream.enqueue(await body.promise);
+      stream.close();
+    },
+  );
+  const headers = new Response(new ReadableStream({ pull }), {
+    headers: { "Content-Type": "image/png" },
+  });
+  const readBody = vi.spyOn(headers, "blob");
+  const retryHeaders = Promise.withResolvers<Response>();
+  const fetch = vi
+    .fn<(url: string, init: RequestInit) => Promise<Response>>()
+    .mockResolvedValueOnce(headers)
+    .mockReturnValueOnce(retryHeaders.promise);
+  vi.stubGlobal("fetch", fetch);
+  const decode = vi.fn().mockResolvedValue({ close: vi.fn() });
+  vi.stubGlobal("createImageBitmap", decode);
+  const h = setup(true, true, true);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readBody).toHaveBeenCalledOnce();
+    expect(pull).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    const first = fetch.mock.calls[0][1].signal!;
+    expect(h.preview()).toBeNull();
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.publicDiscovery).toHaveBeenCalledTimes(6);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(first.aborted).toBe(false);
+    expect(h.preview()).toBeNull();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.aborted).toBe(true);
+    expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict");
+    expect(h.preview().status.get("sibling")?.state).toBe("included");
+    expect(
+      h.preview().presentation.objects.find(({ id }) => id === "mesh")?.visible,
+    ).toBe(false);
+    expect(h.publish).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce(); // The post-acquisition fence does not admit a retry.
+
+    await h.invalidate();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toBe(fetch.mock.calls[0][0]);
+    const second = fetch.mock.calls[1][1].signal!;
+    // The old body ignores abort and completes during the retry. It cannot
+    // start validation or seed a Blob for the new attempt.
+    body.resolve(panoramaBytes());
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(second.aborted).toBe(false);
+    expect(decode).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(second.aborted).toBe(true);
+    const exhausted = h.preview();
+    retryHeaders.reject(new Error("late transport failure"));
+    await vi.advanceTimersByTimeAsync(20_000); // Includes periodic refresh.
+    window.dispatchEvent(new Event("online"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.preview()).toBe(exhausted);
+    expect(exhausted.status.get("pin")?.state).toBe("canonical-conflict");
+    expect(exhausted.status.get("sibling")?.state).toBe("included");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    h.stop();
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each(["deadline", "revocation"])(
+  "releases a held browser decode at %s and fences its late bitmap",
+  async (end) => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<{ close: () => void }>();
+    const decode = vi.fn(() => held.promise);
+    vi.stubGlobal("createImageBitmap", decode);
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+      async () => new Response(panoramaBytes()),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const h = setup(true, true, true);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(decode).toHaveBeenCalledOnce();
+      expect(h.preview()).toBeNull();
+      const activeTimers = vi.getTimerCount();
+      if (end === "revocation") {
+        h.revokeFile();
+        await h.invalidate();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(activeTimers - 1);
+      } else await vi.advanceTimersByTimeAsync(10_000);
+      expect(fetch.mock.calls[0][1].signal?.aborted).toBe(true);
+      expect(h.preview()?.status.get("pin")?.state).toBe("canonical-conflict");
+      expect(h.preview().status.get("sibling")?.state).toBe("included");
+      const published = h.preview();
+      const close = vi.fn();
+      held.resolve({ close });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(close).toHaveBeenCalledOnce();
+      expect(h.preview()).toBe(published);
+      expect(published.presentation.objects.some(({ skybox }) => skybox)).toBe(
+        false,
+      );
+    } finally {
+      h.stop();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  },
+);
+
+it("keeps a valid acquired PNG across identical discovery and renderer remount", async () => {
+  vi.useFakeTimers();
+  const png = panoramaBytes();
   const close = vi.fn();
   vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({ close }));
   const fetch = vi.fn(async () => new Response(png));
   vi.stubGlobal("fetch", fetch);
   const h = setup(true, true);
+  const unrelatedTimers = vi.getTimerCount();
   try {
     await vi.waitFor(() =>
       expect(h.preview()?.status.get("pin")?.state).toBe("included"),
@@ -510,6 +660,7 @@ it("keeps a valid acquired PNG across identical discovery and renderer remount",
     expect(await read().promise).toBe(result);
     expect(fetch).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(unrelatedTimers);
   } finally {
     h.stop();
   }
