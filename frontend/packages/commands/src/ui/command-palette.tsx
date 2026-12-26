@@ -1,7 +1,14 @@
 "use client";
 import type { CommandPaletteCommand } from "../types";
 import { ArrowLeft, Check, Search, X } from "lucide-react";
-import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useCommandPaletteViewport } from "./use-command-palette-viewport";
 import { useMobileCommandLayout } from "./use-mobile-command-layout";
@@ -12,6 +19,8 @@ interface CommandPaletteProps {
   floatingOnMobile?: boolean;
 }
 
+const firstOption = { index: 0, reveal: false };
+
 export function CommandPalette({
   commands,
   disabled = false,
@@ -21,11 +30,18 @@ export function CommandPalette({
   const [open, setOpen] = useState(false);
   const [commandId, setCommandId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [active, setActive] = useState(firstOption);
+  const activeIndex = active.index;
   const rootRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const activeOptionRef = useRef<HTMLButtonElement>(null);
+  const listPointer = useRef<{
+    x: number;
+    y: number;
+    keyboardScrolled: boolean;
+  } | null>(null);
   const listId = useId();
   useCommandPaletteViewport(mobile && open, rootRef, listRef);
   const command = commands.find((item) => item.id === commandId);
@@ -38,11 +54,39 @@ export function CommandPalette({
   const loading = command && "items" in command && command.loading;
   const error = command && "items" in command && command.error;
 
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const option = activeOptionRef.current;
+    if (!active.reveal || !list || !option) return;
+
+    // Measure the scrollport inside its border without scrolling any ancestor.
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    const row = option.getBoundingClientRect();
+    const delta =
+      row.top < top
+        ? Math.floor(row.top - top)
+        : Math.max(0, Math.ceil(row.bottom - bottom));
+    if (!delta) return;
+
+    // Scrolling can send mouseenter to a new row under a stationary pointer.
+    if (listPointer.current) listPointer.current.keyboardScrolled = true;
+    list.scrollTop += delta;
+  }, [active]);
+
   function reset() {
+    if (listPointer.current) listPointer.current.keyboardScrolled = false;
     setOpen(false);
     setCommandId(null);
     setQuery("");
-    setActiveIndex(0);
+    setActive(firstOption);
+  }
+
+  function trackPointer(x: number, y: number) {
+    const pointer = listPointer.current;
+    if (pointer?.x !== x || pointer.y !== y) {
+      listPointer.current = { x, y, keyboardScrolled: false };
+    }
   }
 
   const dismissOutside = useEffectEvent((event: PointerEvent) => {
@@ -80,7 +124,7 @@ export function CommandPalette({
       if ("items" in selected) {
         setCommandId(selected.id);
         setQuery("");
-        setActiveIndex(0);
+        setActive(firstOption);
         inputRef.current?.focus();
       } else {
         selected.onSelect();
@@ -93,7 +137,7 @@ export function CommandPalette({
   function goBack() {
     setCommandId(null);
     setQuery("");
-    setActiveIndex(0);
+    setActive(firstOption);
     inputRef.current?.focus();
   }
 
@@ -138,6 +182,13 @@ export function CommandPalette({
           event.preventDefault();
         }
       }}
+      onMouseLeave={() => {
+        listPointer.current = null;
+      }}
+      onMouseMove={({ clientX, clientY }) => trackPointer(clientX, clientY)}
+      onMouseOverCapture={({ clientX, clientY }) =>
+        trackPointer(clientX, clientY)
+      }
       onKeyDown={(event) => {
         if (mobile && open && event.key === "Escape") {
           event.preventDefault();
@@ -167,10 +218,10 @@ export function CommandPalette({
           disabled={disabled}
           onChange={(event) => {
             setQuery(event.target.value);
-            setActiveIndex(0);
+            setActive(firstOption);
           }}
           onFocus={() => {
-            setActiveIndex(0);
+            setActive(firstOption);
             setOpen(true);
           }}
           onKeyDown={(event) => {
@@ -183,23 +234,24 @@ export function CommandPalette({
                 setQuery("");
                 inputRef.current?.blur();
               }
-            } else if (event.key === "ArrowDown" && filtered.length) {
+            } else if (
+              (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+              filtered.length
+            ) {
               event.preventDefault();
-              setActiveIndex((index) =>
-                open ? (index + 1) % filtered.length : 0,
-              );
-              setOpen(true);
-            } else if (event.key === "ArrowUp" && filtered.length) {
-              event.preventDefault();
-              setActiveIndex((index) =>
-                open ? (index - 1 + filtered.length) % filtered.length : 0,
-              );
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setActive(({ index }) => ({
+                index: open
+                  ? (index + step + filtered.length) % filtered.length
+                  : 0,
+                reveal: true,
+              }));
               setOpen(true);
             } else if (event.key === "Enter") {
               event.preventDefault();
               if (open) choose(activeIndex);
               else {
-                setActiveIndex(0);
+                setActive(firstOption);
                 setOpen(true);
               }
             }
@@ -226,6 +278,9 @@ export function CommandPalette({
         <div
           className={`absolute left-0 right-0 top-full z-30 mt-1 overflow-y-auto rounded-lg border bg-background p-1 shadow-lg ${mobile ? "max-h-[min(16rem,var(--command-palette-list-height,16rem))] overscroll-contain" : "max-h-64"}`}
           id={listId}
+          onWheel={({ clientX: x, clientY: y }) => {
+            listPointer.current = { x, y, keyboardScrolled: false };
+          }}
           ref={listRef}
           role="listbox"
         >
@@ -248,7 +303,19 @@ export function CommandPalette({
                 disabled={disabled || command?.disabled || item.disabled}
                 key={item.id}
                 onClick={() => choose(index)}
-                onMouseEnter={() => setActiveIndex(index)}
+                onMouseEnter={({ clientX: x, clientY: y }) => {
+                  const pointer = listPointer.current;
+                  if (
+                    active.reveal &&
+                    pointer?.keyboardScrolled &&
+                    pointer.x === x &&
+                    pointer.y === y
+                  ) {
+                    return;
+                  }
+                  setActive({ index, reveal: false });
+                }}
+                ref={activeIndex === index ? activeOptionRef : undefined}
                 role="option"
                 type="button"
               >
