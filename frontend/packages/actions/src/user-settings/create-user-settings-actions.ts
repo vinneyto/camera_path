@@ -150,7 +150,9 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
     if (owner.auth.kind === "bootstrap") {
       // Only authored fields, in memory, for this exact initial attempt.
       Object.assign(owner.bootstrapEdits, valid);
-    } else if (owner.auth.kind === "guest") {
+      if (webgpu_tile_renderer !== undefined)
+        patch({ pendingBootstrapRenderer: webgpu_tile_renderer });
+    } else if (owner.auth.kind === "guest" || owner.auth.kind === "failed") {
       owner.renderer = webgpu_tile_renderer;
       reloadRenderer(owner);
     } else if (owner.auth.kind === "editor") {
@@ -274,15 +276,25 @@ export function createUserSettingsActions(store: UserSettingsStoreApi) {
       if (auth === scope.auth) return;
       const previous = scope;
       const owner = (scope = newScope(auth));
-      patch({ error: null, loading: false, saving: false });
-      if (auth.kind !== "editor" && auth.kind !== "guest") return;
+      patch({
+        error: null,
+        loading: false,
+        saving: false,
+        pendingBootstrapRenderer: undefined,
+      });
+      if (
+        owner !== scope ||
+        auth.kind === "bootstrap" ||
+        auth.kind === "unconfirmed"
+      )
+        return;
       const matchesBootstrap =
         previous.auth.kind === "bootstrap" &&
         previous.auth.attempt === auth.attempt;
       const adopted = matchesBootstrap ? previous.bootstrapEdits : {};
-      if (auth.kind === "guest") {
-        // Do not reload before resolving the bootstrap: that would abandon its
-        // pending intents. A confirmed guest may now switch renderer locally.
+      if (auth.kind !== "editor") {
+        // A confirmed guest or a matching failed check may now switch locally.
+        // The consumed choice is cached, never queued for a later account.
         owner.renderer = adopted.webgpu_tile_renderer;
         reloadRenderer(owner);
         return;

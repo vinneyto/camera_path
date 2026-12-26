@@ -11,7 +11,11 @@ import { EDITOR_SETTINGS_SESSION_HEADER } from "@camera-path/api/identity/editor
 import { AccentColorSettings } from "@camera-path/feature-appearance/ui/accent-color-settings";
 import { RendererSettings } from "@camera-path/feature-renderer-preferences/ui/renderer-settings";
 import { GridSettings } from "@camera-path/feature-scene-grid/ui/grid-settings";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -46,6 +50,7 @@ const ok = <T,>(data: T) => ({
   status: 200 as const,
   headers: new Headers(),
 });
+const CACHE = "camera-path-editor-settings";
 let client: QueryClient;
 
 beforeEach(() => {
@@ -157,10 +162,10 @@ it("keeps the active renderer until a pending-auth edit can be saved to the conf
     .mockImplementation(() => {});
   const { renderer } = mount();
   fireEvent.click(renderer);
-  expect(renderer.checked).toBe(false);
   expect(reload).not.toHaveBeenCalled();
   expect(updateEditorSettings).not.toHaveBeenCalled();
   await act(async () => session.resolve(ok(a)));
+  expect(renderer.checked).toBe(false);
   expect(updateEditorSettings).toHaveBeenCalledExactlyOnceWith(
     { webgpu_tile_renderer: true },
     { headers: { [EDITOR_SETTINGS_SESSION_HEADER]: a.session_id } },
@@ -192,16 +197,129 @@ it("keeps a renderer edit local when the initiating check confirms a guest", asy
   expect(updateEditorSettings).not.toHaveBeenCalled();
 });
 
+it.each(["while checking", "after failure"])(
+  "switches renderer locally when picked %s, without carrying a write across the reload",
+  async (timing) => {
+    const session = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+    vi.mocked(getEditorSession).mockReturnValueOnce(session.promise);
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {});
+    const { renderer } = mount();
+    if (timing === "while checking") fireEvent.click(renderer);
+    expect(reload).not.toHaveBeenCalled();
+    expect(localStorage.getItem(CACHE)).toBeNull();
+    await act(async () => session.reject(new ApiError("Unavailable", 503)));
+    await screen.findByText("Unavailable");
+    if (timing === "after failure") fireEvent.click(renderer);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":true}');
+    expect(getEditorSettings).not.toHaveBeenCalled();
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+
+    // A replacement document restores only the preference, not the failed
+    // attempt's write intent; later confirmation can read the profile normally.
+    cleanup();
+    client.clear();
+    vi.mocked(getEditorSession).mockRejectedValueOnce(
+      new ApiError("Unavailable", 503),
+    );
+    const afterReload = mount();
+    await screen.findByText("Unavailable");
+    expect(afterReload.renderer.checked).toBe(true);
+    vi.mocked(getEditorSession).mockResolvedValueOnce(ok(b));
+    await act(async () =>
+      client.refetchQueries({ queryKey: editorSessionQueryKey }),
+    );
+    await screen.findByText(b.username);
+    expect(getEditorSettings).toHaveBeenCalledExactlyOnceWith({
+      headers: { [EDITOR_SETTINGS_SESSION_HEADER]: b.session_id },
+    });
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps only the latest pending renderer pick, including returning to the active renderer", async () => {
+  const session = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
+  vi.mocked(getEditorSession).mockReturnValueOnce(session.promise);
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { renderer } = mount();
+  fireEvent.click(renderer);
+  expect(renderer.checked).toBe(true);
+  fireEvent.click(renderer);
+  expect(renderer.checked).toBe(false);
+  await act(async () => session.reject(new ApiError("Unavailable", 503)));
+  await screen.findByText("Unavailable");
+  expect(localStorage.getItem(CACHE)).toBe('{"webgpu_tile_renderer":false}');
+  expect(reload).not.toHaveBeenCalled();
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+  fireEvent.click(renderer);
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it("reports unreadable storage after failure and reconciles a later confirmed profile without adopting the pick", async () => {
+  vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+    throw new Error("Unavailable storage");
+  });
+  vi.mocked(getEditorSession).mockRejectedValueOnce(
+    new ApiError("Unavailable", 503),
+  );
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  const { color, renderer } = mount();
+  await screen.findByText("Unavailable");
+  fireEvent.click(renderer);
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Browser storage is required to switch renderers.",
+  );
+  expect(renderer.checked).toBe(false);
+  vi.mocked(getEditorSession).mockResolvedValueOnce(ok(b));
+  await act(async () =>
+    client.refetchQueries({ queryKey: editorSessionQueryKey }),
+  );
+  await waitFor(() => expect(color.value).toBe("#654321"));
+  expect(updateEditorSettings).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it("keeps renderer changes local when startup is offline instead of waiting for reconnect", async () => {
+  onlineManager.setOnline(false);
+  vi.mocked(getEditorSession).mockRejectedValueOnce(
+    new TypeError("Network unavailable"),
+  );
+  const reload = vi
+    .spyOn(window.location, "reload")
+    .mockImplementation(() => {});
+  try {
+    const { renderer } = mount();
+    await screen.findByText("Network unavailable");
+    fireEvent.click(renderer);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(updateEditorSettings).not.toHaveBeenCalled();
+    expect(getEditorSettings).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    onlineManager.setOnline(true);
+  }
+});
+
 it.each([
   "401",
   "503",
   "sign-in",
   "sign-out",
   "invalidate",
+  "invalidate then fail",
   "cancel and refetch",
+  "cancel without revert",
+  "replace with guest",
   "expire",
 ])(
-  "does not transfer pending color to a later session after %s",
+  "does not transfer pending edits to a later session after %s",
   async (transition) => {
     const old = Promise.withResolvers<ReturnType<typeof ok<typeof a>>>();
     const attempt = vi
@@ -219,7 +337,11 @@ it.each([
         throw new Error(`Unexpected request: ${url}`);
       }),
     );
-    const { color, reset } = mount();
+    const reload = vi
+      .spyOn(window.location, "reload")
+      .mockImplementation(() => {});
+    const { color, renderer, reset } = mount();
+    if (transition !== "401" && transition !== "503") fireEvent.click(renderer);
     reset();
     expect(color.value).toBe("#c57642");
     if (transition === "sign-in") {
@@ -227,7 +349,10 @@ it.each([
     } else if (transition === "sign-out") {
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await screen.findByText("Guest");
-    } else if (transition === "invalidate") {
+    } else if (
+      transition === "invalidate" ||
+      transition === "invalidate then fail"
+    ) {
       act(() => {
         void client.invalidateQueries({ queryKey: editorSessionQueryKey });
       });
@@ -236,6 +361,15 @@ it.each([
         await client.cancelQueries({ queryKey: editorSessionQueryKey });
         await client.refetchQueries({ queryKey: editorSessionQueryKey });
       });
+    } else if (transition === "cancel without revert") {
+      await act(async () =>
+        client.cancelQueries(
+          { queryKey: editorSessionQueryKey },
+          { revert: false },
+        ),
+      );
+    } else if (transition === "replace with guest") {
+      act(() => client.setQueryData(editorSessionQueryKey, null));
     } else if (transition === "expire") {
       act(() => window.dispatchEvent(new Event("camera-path-auth-expired")));
       await screen.findByText("Guest");
@@ -252,13 +386,30 @@ it.each([
         fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
       }
     }
-    await act(async () => old.resolve(ok(a)));
+    if (
+      [
+        "invalidate then fail",
+        "replace with guest",
+        "cancel without revert",
+      ].includes(transition)
+    ) {
+      await act(async () => old.reject(new ApiError("Retired response", 503)));
+    } else {
+      await act(async () => old.resolve(ok(a)));
+    }
     if (transition === "invalidate") await screen.findByText(a.username);
+    if (
+      transition === "invalidate then fail" ||
+      transition === "replace with guest"
+    )
+      await screen.findByText("Retired response");
     if (!["sign-in", "401", "cancel and refetch"].includes(transition)) {
       act(() => client.setQueryData(editorSessionQueryKey, b));
     }
     await screen.findByText(b.username);
     await waitFor(() => expect(color.value).toBe("#654321"));
     expect(updateEditorSettings).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(localStorage.getItem(CACHE)).toBeNull();
   },
 );

@@ -59,6 +59,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     },
     retry: false,
+    // Let an offline check fail locally instead of leaving startup edits queued
+    // behind a paused fetch. Reconnection can still confirm a session later.
+    networkMode: "always",
+    refetchOnReconnect: true,
     refetchOnWindowFocus: true,
     refetchInterval: 60_000,
   });

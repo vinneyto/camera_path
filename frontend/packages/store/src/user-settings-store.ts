@@ -8,6 +8,7 @@ export interface UserSettingsState {
     alwaysReframeDesktopComments: boolean;
     accentColor: string;
     webGpuTileRenderer: boolean;
+    pendingBootstrapRenderer?: boolean;
     showGrid: boolean;
     gaussianDpr: "1x" | "system";
     loading: boolean;

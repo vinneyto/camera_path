@@ -6,11 +6,14 @@ import { GaussianDprSelect } from "./gaussian-dpr-select";
 export function RendererSettings() {
   const settings = useUserSettings();
   const actions = useUserSettingsActions();
+  const choice =
+    settings.pendingBootstrapRenderer ?? settings.webGpuTileRenderer;
+  const switchAfterCheck = choice !== settings.webGpuTileRenderer;
   return (
     <>
       <label className="flex items-center gap-2 text-xs">
         <input
-          checked={settings.webGpuTileRenderer}
+          checked={choice}
           disabled={!settings.ready || settings.saving}
           className="accent-primary"
           onChange={(event) =>
@@ -21,9 +24,13 @@ export function RendererSettings() {
         Use WebGPU renderer (off: WebGL)
       </label>
       <GaussianDprSelect />
-      {(settings.loading || settings.saving) && (
+      {(settings.loading || settings.saving || switchAfterCheck) && (
         <p className="mt-3 text-xs text-muted-foreground" role="status">
-          {settings.loading ? "Loading settings…" : "Saving…"}
+          {switchAfterCheck
+            ? "Checking session before switching renderer…"
+            : settings.loading
+              ? "Loading settings…"
+              : "Saving…"}
         </p>
       )}
       {settings.error && (
