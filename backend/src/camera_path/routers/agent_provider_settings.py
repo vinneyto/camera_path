@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -124,15 +125,30 @@ async def update_agent_provider_settings(
     description="Run a bounded synthetic request through the isolated Hermes runtime without "
     "tools or project data. Use a candidate key without saving it, "
     "or omit it to use the saved key.",
+    response_model=AgentProviderTestResult,
     responses=BODY_ERRORS,
 )
 @authenticated
 async def test_agent_provider_connection(
     data: AgentProviderTestRequest, store: Store, request: Request
-) -> AgentProviderTestResult:
+) -> AgentProviderTestResult | Response:
     try:
         snapshot = await store.snapshot_for_test(data)
     except (ProviderSettingsUnavailable, SQLAlchemyError):
         return AgentProviderTestResult(status="runtime_unavailable")
-    status = await request.app.state.probe_agent_provider(snapshot)
-    return AgentProviderTestResult(status=status)
+
+    # FastAPI has consumed the complete body. This is now the only ASGI receiver.
+    async def wait_for_disconnect() -> None:
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    async with asyncio.TaskGroup() as tasks:
+        disconnect = tasks.create_task(wait_for_disconnect())
+        probe = tasks.create_task(request.app.state.probe_agent_provider(snapshot))
+        done, pending = await asyncio.wait((disconnect, probe), return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        # Exiting the group joins both tasks, including worker cleanup on cancellation.
+    if disconnect in done:
+        return Response(status_code=499)  # The peer is gone; Uvicorn won't send a response.
+    return AgentProviderTestResult(status=probe.result())

@@ -4,11 +4,15 @@ import base64
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import ssl
 import subprocess
+import sys
 from contextlib import closing, contextmanager
+from http.client import HTTPConnection, parse_headers
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid4
 
@@ -166,6 +170,132 @@ def test_provider_settings_missing_master_is_sanitized(editor):
     assert editor.request("POST", PATH + "/test", json={"model": TERRA}).json() == {
         "status": "runtime_unavailable"
     }
+
+
+@pytest.fixture(scope="module")
+def probe_python():
+    if sys.platform != "linux":
+        pytest.skip("Linux worker guardian")
+    if hasattr(os, "pidfd_open"):
+        return sys.executable
+    # Some uv-managed interpreters omit pidfd_open; the synthetic worker needs only stdlib.
+    python = shutil.which("python3", path=os.defpath)
+    if (
+        not python
+        or subprocess.run(
+            [python, "-IB", "-c", "from os import pidfd_open"],
+            env={},
+            capture_output=True,
+            timeout=3,
+        ).returncode
+    ):
+        pytest.skip("Linux worker guardian requires os.pidfd_open")
+    return str(Path(python).resolve())
+
+
+def configure_synthetic_probe(backend, python, provider_port, stage):
+    # Keep real runtime attestation and the guardian; replace only the launcher workload.
+    runtime = backend.directory / "synthetic-runtime"
+    integration = backend.directory / "synthetic-integration"
+    integration.mkdir()
+    origin = "https://example.invalid/synthetic-runtime"
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", *args],
+            cwd=backend.directory,
+            env={**backend.env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull},
+            text=True,
+            timeout=5,
+        ).strip()
+
+    git("init", "--quiet", "--template=", str(runtime))
+    git("-C", str(runtime), "commit", "--quiet", "--allow-empty", "-m", "Synthetic runtime")
+    git("-C", str(runtime), "remote", "add", "origin", origin)
+    revision = git("-C", str(runtime), "rev-parse", "HEAD")
+    (integration / "runtime.lock").write_text(f"{origin}\n{revision}\n")
+    started = backend.directory / "worker-started.json"
+    (integration / "launch.py").write_text(f"""
+import http.client, json, os, runpy, signal, socket, sys
+from pathlib import Path
+
+supervise = runpy.run_path({str(INTEGRATION / "worker_lifetime.py")!r})['supervise']
+fd, lifetime, deadline = map(int, sys.argv[2:5])
+assert sys.argv[5:] == ['--probe-provider']
+
+def run():
+    with socket.socket(fileno=fd) as peer, peer.makefile('rwb') as ipc:
+        snapshot = json.loads(ipc.readline())
+        started = Path({str(started)!r})
+        marker = started.with_suffix('.tmp')
+        marker.write_text(json.dumps([os.getppid(), os.getpid(), str(Path.cwd())]))
+        marker.replace(started)
+        if {stage == "startup"!r}:
+            signal.pause()  # Hold startup before emitting readiness or dialing the provider.
+        ipc.write(b'{{"ready":true}}\\n')
+        ipc.flush()
+        connection = http.client.HTTPConnection('127.0.0.1', {provider_port})
+        connection.request('POST', '/probe', body=snapshot['model'])
+        assert connection.getresponse().status == 200
+        ipc.write(b'{{"connected":true}}\\n')
+        ipc.flush()
+
+raise SystemExit(supervise(lifetime, fd, deadline, run))
+""")
+    backend.stop()
+    backend.env.update(
+        CAMERA_PATH_HERMES_COMMENT_RUNTIME_DIR=str(runtime),
+        CAMERA_PATH_HERMES_COMMENT_PYTHON=python,
+        CAMERA_PATH_HERMES_COMMENT_INTEGRATION_DIR=str(integration),
+    )
+    backend.start()
+    return started
+
+
+@pytest.mark.parametrize("stage", ["startup", "provider", "connected"])
+def test_provider_connection_probe_lifetime(probe_python, managed, stage):
+    with socket.create_server(("127.0.0.1", 0)) as provider:
+        provider.settimeout(8)
+        started = configure_synthetic_probe(managed, probe_python, provider.getsockname()[1], stage)
+        body = json.dumps({"model": TERRA, "api_key": CANDIDATE})
+        with closing(HTTPConnection("127.0.0.1", managed.port, timeout=8)) as client:
+            client.request(
+                "POST",
+                PATH + "/test",
+                body=body,
+                headers={
+                    "Authorization": f"Bearer {managed.token}",
+                    "Content-Type": "application/json",
+                },
+            )
+            wait_for(bool, started.is_file, timeout=15)
+            guardian_pid, worker_pid, job = json.loads(started.read_text())
+            resources = (Path(f"/proc/{guardian_pid}"), Path(f"/proc/{worker_pid}"), Path(job))
+            assert all(p.exists() for p in resources)
+
+            if stage == "startup":
+                client.close()
+            else:
+                peer, _ = provider.accept()
+                with peer, peer.makefile("rb") as request:
+                    peer.settimeout(8)
+                    assert request.readline() == b"POST /probe HTTP/1.1\r\n"
+                    assert request.read(int(parse_headers(request)["Content-Length"])) == (
+                        TERRA.encode()
+                    )
+                    if stage == "connected":
+                        peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                        response = client.getresponse()
+                        assert response.status == 200
+                        assert response.headers["Cache-Control"] == "private, no-store"
+                        assert json.loads(response.read()) == {"status": "connected"}
+                    else:
+                        client.close()
+                        # The provider must not need to release its held response.
+                        assert request.read(1) == b""
+
+            wait_for(bool, lambda: not any(p.exists() for p in resources), timeout=5)
+        assert managed.request("GET", PATH).json() == expected()
 
 
 FIRST_TURN = "First turn held by the local fixture."
