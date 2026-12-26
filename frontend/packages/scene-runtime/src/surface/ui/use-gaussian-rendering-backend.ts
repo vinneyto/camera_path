@@ -56,6 +56,7 @@ export function useGaussianRenderingBackend(
   useFrame(() => {
     if (backend instanceof TileGaussianRenderingBackend) {
       backend.syncResolutionScale(dprMode);
+      backend.syncGroupFocus();
     }
   });
 

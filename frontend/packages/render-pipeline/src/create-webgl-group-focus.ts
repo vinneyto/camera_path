@@ -1,16 +1,14 @@
 import {
   Color,
-  DepthTexture,
   Mesh,
-  PlaneGeometry,
-  ShaderMaterial,
-  Vector2,
-  WebGLRenderTarget,
-  type Camera,
+  MeshBasicMaterial,
+  MeshLambertMaterial,
+  MeshPhongMaterial,
+  MeshStandardMaterial,
+  type Material,
   type Scene,
   type WebGLRenderer,
 } from "three";
-import { RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER } from "./render-pipeline-scene-layers";
 import {
   GROUP_FOCUS_FOG_COLOR,
   GROUP_FOCUS_FOG_STRENGTH,
@@ -18,89 +16,95 @@ import {
 } from "./group-focus-layer";
 
 export function createWebGlGroupFocus(renderer: WebGLRenderer, scene: Scene) {
-  const size = new Vector2();
-  const mask = new WebGLRenderTarget(1, 1, {
-    depthTexture: new DepthTexture(),
-  });
-  const inverseSize = new Vector2();
-  const material = new ShaderMaterial({
-    transparent: true,
-    depthTest: true,
-    depthWrite: false,
-    toneMapped: false,
-    uniforms: {
-      maskColor: { value: mask.texture },
-      maskDepth: { value: mask.depthTexture },
-      inverseSize: { value: inverseSize },
-      fogColor: { value: new Color(GROUP_FOCUS_FOG_COLOR) },
-      fogStrength: { value: GROUP_FOCUS_FOG_STRENGTH },
-    },
-    vertexShader: `void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D maskColor, maskDepth;
-      uniform vec2 inverseSize;
-      uniform vec3 fogColor;
-      uniform float fogStrength;
-      void main() {
-        vec2 uv = gl_FragCoord.xy * inverseSize;
-        float depth = texture2D(maskDepth, uv).r;
-        float coverage = texture2D(maskColor, uv).a;
-        if (coverage <= 0.0 || depth >= 1.0) discard;
-        // Depth determines which surface owns a pixel, never how strongly it is fogged.
-        gl_FragDepth = depth;
-        gl_FragColor = vec4(fogColor, coverage * fogStrength);
-        #include <colorspace_fragment>
+  const render = renderer.render;
+  const variants = new Map<Material, { material: Material; version: number }>();
+  const fogColor = { value: new Color(GROUP_FOCUS_FOG_COLOR) };
+  const fogStrength = { value: GROUP_FOCUS_FOG_STRENGTH };
+  let rendering = false;
+
+  function variant(source: Material) {
+    // These are the native mesh shaders used for GLB surfaces and primitives.
+    if (!(
+      source instanceof MeshBasicMaterial ||
+      source instanceof MeshStandardMaterial ||
+      source instanceof MeshLambertMaterial ||
+      source instanceof MeshPhongMaterial
+    ))
+      return source;
+    const existing = variants.get(source);
+    if (existing) {
+      existing.material.copy(source);
+      if (existing.version !== source.version) {
+        existing.version = source.version;
+        existing.material.needsUpdate = true;
       }
-    `,
-  });
-  const quad = new Mesh(new PlaneGeometry(2, 2), material);
-  quad.name = "Group focus fog";
-  quad.layers.set(RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER);
-  quad.frustumCulled = false;
-  quad.raycast = () => undefined;
-  // Before selection, Spark and the editing widgets.
-  quad.renderOrder = -1.6;
-  scene.add(quad);
-  const clearColor = new Color();
+      return existing.material;
+    }
+    const material = source.clone();
+    material.onBeforeCompile = function (shader, gl) {
+      source.onBeforeCompile.call(this, shader, gl);
+      if (
+        !shader.fragmentShader.includes(
+          "#include <premultiplied_alpha_fragment>",
+        )
+      )
+        return;
+      shader.uniforms.groupFocusFogColor = fogColor;
+      shader.uniforms.groupFocusFogStrength = fogStrength;
+      shader.fragmentShader = `uniform vec3 groupFocusFogColor;
+uniform float groupFocusFogStrength;
+${shader.fragmentShader.replace(
+  "#include <premultiplied_alpha_fragment>",
+  /* glsl */ `
+        gl_FragColor.rgb = mix(gl_FragColor.rgb,
+          linearToOutputTexel(vec4(groupFocusFogColor, 1.0)).rgb, groupFocusFogStrength);
+        #include <premultiplied_alpha_fragment>
+      `,
+)}`;
+    };
+    material.customProgramCacheKey = () =>
+      `${source.customProgramCacheKey()}|group-focus`;
+    variants.set(source, { material, version: source.version });
+    return material;
+  }
+
+  // Use the ordinary draw's native depth, sort and blending. An independent
+  // mask cannot encode fragments that blend without writing depth or respect
+  // their relative ordering. Leave auxiliary scene/depth renders untouched.
+  const draw: WebGLRenderer["render"] = (root, camera) => {
+    if (root !== scene || rendering || renderer.getRenderTarget() !== null) {
+      return render.call(renderer, root, camera);
+    }
+    const originals: [Mesh, Material | Material[]][] = [];
+    rendering = true;
+    try {
+      scene.traverseVisible((object) => {
+        if (
+          !(object instanceof Mesh) ||
+          !camera.layers.test(object.layers) ||
+          !object.layers.isEnabled(GROUP_FOCUS_OUTSIDE_LAYER)
+        )
+          return;
+        const source = object.material;
+        const drawMaterial = Array.isArray(source)
+          ? source.map(variant)
+          : variant(source);
+        if (drawMaterial === source) return;
+        originals.push([object, source]);
+        object.material = drawMaterial;
+      });
+      render.call(renderer, root, camera);
+    } finally {
+      for (const [object, material] of originals) object.material = material;
+      rendering = false;
+    }
+  };
+  renderer.render = draw;
   return {
-    draw(camera: Camera) {
-      renderer.getDrawingBufferSize(size);
-      if (size.x <= 0 || size.y <= 0) return;
-      mask.setSize(size.x, size.y);
-      inverseSize.set(1 / size.x, 1 / size.y);
-      const previousLayers = camera.layers.mask;
-      const previousTarget = renderer.getRenderTarget();
-      const face = renderer.getActiveCubeFace();
-      const mip = renderer.getActiveMipmapLevel();
-      const background = scene.background;
-      const autoClear = renderer.autoClear;
-      renderer.getClearColor(clearColor);
-      const clearAlpha = renderer.getClearAlpha();
-      const { autoUpdate, needsUpdate } = renderer.shadowMap;
-      try {
-        camera.layers.set(GROUP_FOCUS_OUTSIDE_LAYER);
-        scene.background = null;
-        renderer.autoClear = false;
-        renderer.shadowMap.autoUpdate = renderer.shadowMap.needsUpdate = false;
-        renderer.setRenderTarget(mask);
-        renderer.setClearColor(0, 0);
-        renderer.clear(true, true, false);
-        renderer.render(scene, camera);
-      } finally {
-        camera.layers.mask = previousLayers;
-        scene.background = background;
-        renderer.autoClear = autoClear;
-        renderer.shadowMap.autoUpdate = autoUpdate;
-        renderer.shadowMap.needsUpdate = needsUpdate;
-        renderer.setClearColor(clearColor, clearAlpha);
-        renderer.setRenderTarget(previousTarget, face, mip);
-      }
-    },
     dispose() {
-      quad.removeFromParent();
-      quad.geometry.dispose();
-      material.dispose();
-      mask.dispose();
+      if (renderer.render === draw) renderer.render = render;
+      for (const { material } of variants.values()) material.dispose();
+      variants.clear();
     },
   };
 }

@@ -31,6 +31,7 @@ import { installWebGpuDrawDiagnostics } from "@camera-path/scene-runtime/surface
 import { LoggingGaussianBackend } from "@camera-path/scene-runtime/surface/adapters/3dgs-tile-webgpu/logging-gaussian-backend";
 import { TileGaussianCloudInstance } from "@camera-path/scene-runtime/surface/adapters/3dgs-tile-webgpu/tile-gaussian-cloud-instance";
 import { createCloudInteractionColorNode } from "./create-cloud-interaction-color-node";
+import { TileGroupFocus } from "./tile-group-focus";
 import { TileGaussianHighlightVolume } from "@camera-path/scene-runtime/surface/adapters/3dgs-tile-webgpu/tile-gaussian-highlight-volume";
 import { enableAdditionalObjectLayers } from "@camera-path/scene-runtime/surface/model/enable-additional-object-layers";
 import type {
@@ -52,6 +53,7 @@ export class TileGaussianRenderingBackend implements GaussianRenderingBackend {
   private readonly depthSources = new Map<GaussianCloud, TileDepthSource>();
   private readonly loads = new Set<AbortController>();
   private readonly clouds = new Set<TileGaussianCloudInstance>();
+  private readonly groupFocus = new TileGroupFocus();
   private depthEnabled = false;
   private disposed = false;
   private highlightVolume: TileGaussianHighlightVolume | null = null;
@@ -283,6 +285,7 @@ export class TileGaussianRenderingBackend implements GaussianRenderingBackend {
     this.highlightVolume?.dispose();
     for (const cloud of [...this.clouds]) cloud.dispose();
     this.disposePass();
+    this.groupFocus.dispose();
     this.store.dispose();
   }
 
@@ -298,6 +301,17 @@ export class TileGaussianRenderingBackend implements GaussianRenderingBackend {
       this.pass.setResolutionScale(resolutionScale);
     }
     this.highlightVolume?.prepareFrame();
+  }
+
+  syncGroupFocus(): void {
+    if (this.pass === null) return;
+    if (
+      this.groupFocus.sync(
+        this.depthSources.keys(),
+        this.pipeline.isGroupFocusEnabled?.() ?? false,
+      )
+    )
+      this.pass.invalidate();
   }
 
   private disposePass(): void {
@@ -327,12 +341,15 @@ export class TileGaussianRenderingBackend implements GaussianRenderingBackend {
     });
     // The identity predicate keeps overlapping clouds independent. Volume
     // highlights compose over this node and restore it when they are removed.
-    pass.gaussianColorNode = createCloudInteractionColorNode(
-      pass.gaussianColorNode,
-      this.hoveredObjectId,
-      this.hoverGain,
-      this.selectedObjectId,
-      this.selectedGain,
+    pass.gaussianColorNode = this.groupFocus.colorNode(
+      createCloudInteractionColorNode(
+        pass.gaussianColorNode,
+        this.hoveredObjectId,
+        this.hoverGain,
+        this.selectedObjectId,
+        this.selectedGain,
+      ),
+      pass.colorSpace,
     );
     const depthNodes = createTileRasterDepthNodes(
       getOpaqueViewDepth(rasterScreenUV),

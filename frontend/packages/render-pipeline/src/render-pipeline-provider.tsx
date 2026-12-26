@@ -25,6 +25,7 @@ import { compositePreSplatAreas } from "./composite-pre-splat-areas";
 import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
 import { createSceneToneMappingContext } from "./create-scene-tone-mapping-context";
+import { createTransparentSceneOutput } from "./create-transparent-scene-output";
 import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
 import {
   GROUP_FOCUS_FOG_COLOR,
@@ -83,6 +84,10 @@ export function RenderPipelineProvider({
   const resourcesRef = useRef<PipelineResources | null>(null);
   const areaMeasurementCount = useRef(0);
   const groupFocusCount = useRef(0);
+  const isGroupFocusEnabled = useCallback(
+    () => groupFocusCount.current > 0,
+    [],
+  );
   const selectionOutlineCount = useRef(0);
   const enableSelectionOutline = useCallback(() => {
     selectionOutlineCount.current++;
@@ -145,12 +150,7 @@ export function RenderPipelineProvider({
       output = compositePremultipliedOver(output, layer.node);
       if (layer.depth !== undefined) sceneDepth = min(sceneDepth, layer.depth);
     }
-    let withEffects = compositeDepthTestedPremultipliedOver(
-      output,
-      resources.transparent,
-      resources.opaque.getViewZNode(),
-      resources.transparent.getViewZNode(),
-    );
+    let withEffects = compositePremultipliedOver(output, resources.transparent);
     sceneDepth = min(
       sceneDepth,
       resources.transparent.getTextureNode("depth").r,
@@ -281,6 +281,7 @@ export function RenderPipelineProvider({
   // A provider rerender is not a new renderer, camera or pipeline lease.
   const value = useMemo<RenderPipelineContextValue>(
     () => ({
+      isGroupFocusEnabled,
       camera,
       enableAreaMeasurements,
       enableGroupFocus,
@@ -294,6 +295,7 @@ export function RenderPipelineProvider({
       renderer,
     }),
     [
+      isGroupFocusEnabled,
       camera,
       enableAreaMeasurements,
       enableGroupFocus,
@@ -351,11 +353,12 @@ export function RenderPipelineProvider({
         sceneToneMapping,
         opaque.renderTarget,
       );
-      transparent.contextNode = createSceneToneMappingContext(
-        sceneToneMapping,
-        transparent.renderTarget,
-      );
     }
+    transparent.contextNode = createSceneToneMappingContext(
+      sceneToneMapping,
+      transparent.renderTarget,
+      createTransparentSceneOutput(getOpaqueViewDepth, isGroupFocusEnabled),
+    );
 
     const overlay = scenePass(scene, camera);
     overlay.opaque = false;
@@ -400,7 +403,15 @@ export function RenderPipelineProvider({
       transparent.dispose();
       overlay.dispose();
     };
-  }, [camera, rebuildOutput, renderer, scene, sceneToneMapping]);
+  }, [
+    camera,
+    getOpaqueViewDepth,
+    isGroupFocusEnabled,
+    rebuildOutput,
+    renderer,
+    scene,
+    sceneToneMapping,
+  ]);
 
   useFrame(() => {
     if (resourcesRef.current) {
