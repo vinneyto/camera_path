@@ -5,7 +5,11 @@ export type SlotComponents = readonly ComponentType[];
 /** The complete list of host containers. Every section and every slot is optional. */
 export interface FeatureSlots {
   readonly pages?: readonly FeaturePage[];
-  readonly settings?: { readonly content?: SlotComponents };
+  readonly settings?: {
+    readonly appearance?: SlotComponents;
+    readonly graphics?: SlotComponents;
+    readonly editor?: SlotComponents;
+  };
   readonly dashboard?: { readonly content?: SlotComponents };
   readonly library?: {
     readonly content?: SlotComponents;

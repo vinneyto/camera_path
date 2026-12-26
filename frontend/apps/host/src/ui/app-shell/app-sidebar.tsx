@@ -3,11 +3,18 @@ import { Slot } from "@camera-path/slots";
 import { TooltipProvider } from "@camera-path/ui-kit";
 import Link from "next/link";
 import { Camera } from "lucide-react";
+import type { RefObject } from "react";
 import { InferenceWorkerIndicator } from "./inference-worker-indicator";
 import { NavigationLinks } from "./navigation-links";
 import { ProfileMenu } from "./profile-menu";
 
-export function AppSidebar() {
+export function AppSidebar({
+  profileTriggerRef,
+  mobileNavigationTriggerRef,
+}: {
+  profileTriggerRef?: RefObject<HTMLButtonElement | null>;
+  mobileNavigationTriggerRef?: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <TooltipProvider>
       <aside
@@ -31,7 +38,10 @@ export function AppSidebar() {
         <NavigationLinks />
         <div className="mt-auto flex flex-col items-center gap-1 pt-6 [&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4">
           <Slot name="navigation.controls" />
-          <ProfileMenu />
+          <ProfileMenu
+            triggerRef={profileTriggerRef}
+            fallbackFocusRef={mobileNavigationTriggerRef}
+          />
         </div>
       </aside>
     </TooltipProvider>

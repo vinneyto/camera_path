@@ -83,14 +83,14 @@ it("does not offer the retired SIFT Lab in desktop navigation", () => {
   ).not.toContain("/sift");
 });
 
-it("opens account and settings contributions together from the persistent sidebar", async () => {
+it("opens Profile and switches to Editor from the persistent sidebar", async () => {
   render(
     <SlotProvider
       features={[
         {
           profile: { account: [() => <p>Current account</p>] },
           settings: {
-            content: [
+            editor: [
               () => (
                 <label>
                   Show grid
@@ -109,7 +109,10 @@ it("opens account and settings contributions together from the persistent sideba
   expect(
     await screen.findByRole("dialog", { name: "Profile & settings" }),
   ).toBeTruthy();
-  expect(screen.getByText("Current account")).toBeTruthy();
+  expect(screen.getByRole("tabpanel", { name: "Profile" })).toBeTruthy();
+  expect(screen.queryByRole("checkbox", { name: "Show grid" })).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Editor" }));
+  expect(screen.queryByRole("tabpanel", { name: "Profile" })).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Show grid" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
   expect(screen.queryByRole("dialog")).toBeNull();

@@ -60,7 +60,7 @@ function fixture(featureFiles = {}) {
       import { Panel as First } from "./panels";
       import * as UI from "./panels";
       const views = [First] as const;
-      const base = { settings: { content: views } };
+      const base = { settings: { graphics: views } };
       const scene = { scene: [...views, UI.Second] };
       export const slots = { ...base, project: { ...scene, commands: [UI.Second] } } as const satisfies Record<string, unknown>;
     `,
@@ -102,7 +102,7 @@ it("keeps the nested slot tree, spreads, array order and actual aliased componen
     "Panel",
     "Second",
   ]);
-  expect(feature.slots.settings.content[0]).toMatchObject({
+  expect(feature.slots.settings.graphics[0]).toMatchObject({
     name: "Panel",
     file: "packages/features/demo/src/panels.tsx",
     line: 1,
@@ -118,14 +118,14 @@ it("maps standalone pages and icons without executing feature entrypoints", () =
       import { Panel, Second } from "./panels";
       const page = { path: "/tools/demo", label: "Demo", component: Panel, icon: Second };
       const pages = [page];
-      export const slots = { settings: { content: [Panel] }, pages: [...pages] };
+      export const slots = { settings: { editor: [Panel] }, pages: [...pages] };
     `,
     }),
   );
   const feature = report.modules.find((m) => m.kind === "feature");
   expect(feature.slots.pages["/tools/demo"].component[0].name).toBe("Panel");
   expect(feature.slots.pages["/tools/demo"].icon[0].name).toBe("Second");
-  expect(feature.slots.settings.content[0].name).toBe("Panel");
+  expect(feature.slots.settings.editor[0].name).toBe("Panel");
   expect(report.diagnostics).toEqual([]);
 });
 

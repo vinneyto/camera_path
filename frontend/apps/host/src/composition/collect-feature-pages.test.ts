@@ -17,7 +17,7 @@ const second: FeaturePage = {
 it("collects pages in catalog order alongside native slot contributions", () => {
   expect(
     collectFeaturePages([
-      { settings: { content: [() => null] } },
+      { settings: { appearance: [() => null] } },
       { pages: [first] },
       {},
       { pages: [second] },
