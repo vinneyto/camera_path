@@ -19,11 +19,13 @@ export function connectPendingScenePreview(
   {
     providePendingScenePreview,
     clearPendingScenePreview,
+    recordPendingSceneProposalPins,
     renewPendingSceneAssets,
   }: Pick<
     ReturnType<typeof createPendingScenePreviewActions>,
     | "providePendingScenePreview"
     | "clearPendingScenePreview"
+    | "recordPendingSceneProposalPins"
     | "renewPendingSceneAssets"
   >,
 ) {
@@ -81,6 +83,9 @@ export function connectPendingScenePreview(
       if (signal.aborted || !access.isCurrent()) return;
       const identity = JSON.stringify(discovery);
       retireIfChanged(identity);
+      // Presence is independent of the canonical scene and asset readiness.
+      // A failed read can retire a preview, but isn't evidence of deletion.
+      recordPendingSceneProposalPins(discovery, access);
       let base = readBase();
       if (!base || base.etag !== `"${discovery.scene_revision}"`) {
         await client.invalidateQueries({ queryKey: key, exact: true });
@@ -96,11 +101,14 @@ export function connectPendingScenePreview(
       // Proposal updates do not advance the scene revision. A held asset read
       // must not publish the earlier proposal revision after a replacement.
       const confirmed = discovery.proposals.length
-        ? JSON.stringify(await discover())
-        : identity;
+        ? await discover()
+        : discovery;
       if (signal.aborted || !access.isCurrent()) return;
-      if (confirmed !== identity) {
-        retireIfChanged(confirmed);
+      const confirmedIdentity =
+        confirmed === discovery ? identity : JSON.stringify(confirmed);
+      if (confirmedIdentity !== identity) {
+        retireIfChanged(confirmedIdentity);
+        recordPendingSceneProposalPins(confirmed, access);
         refresh();
         return;
       }
