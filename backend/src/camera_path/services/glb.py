@@ -110,7 +110,7 @@ def _validate_resources(document: dict, binary_length: int) -> None:
             raise ValueError("GLB files must have supported embedded textures")
 
 
-def _validate_scene(document: dict) -> None:
+def _validate_scene(document: dict, scene_index: int | None, require_mesh: bool) -> None:
     meshes = _objects(document, "meshes")
     accessors = _objects(document, "accessors")
     views = _objects(document, "bufferViews")
@@ -147,7 +147,9 @@ def _validate_scene(document: dict) -> None:
                 _item(accessors, primitive["indices"], "index accessor")
 
     nodes = _objects(document, "nodes")
-    scene = _item(_objects(document, "scenes"), document.get("scene", 0), "scene")
+    if scene_index is None:
+        scene_index = document.get("scene", 0)
+    scene = _item(_objects(document, "scenes"), scene_index, "scene")
     roots = scene.get("nodes", [])
     if not isinstance(roots, list):
         raise ValueError("Invalid GLB scene nodes")
@@ -168,11 +170,14 @@ def _validate_scene(document: dict) -> None:
         if not isinstance(children, list):
             raise ValueError("Invalid GLB child nodes")
         pending.extend(children)
-    if not has_mesh:
+    if require_mesh and not has_mesh:
         raise ValueError("GLB default scene must contain a mesh")
 
 
-def validate_glb(stream: BinaryIO, size: int) -> dict:
+def validate_glb(
+    stream: BinaryIO, size: int, *, scene_index: int | None = None, require_mesh: bool = True
+) -> dict:
+    """Validate the default publishable scene, or inspect a specific scene for decomposition."""
     signature, version, total = struct.unpack("<4sII", _read(stream, 12))
     if signature != b"glTF" or version != 2 or total != size:
         raise ValueError("Expected a complete glTF 2.0 binary file")
@@ -198,5 +203,5 @@ def validate_glb(stream: BinaryIO, size: int) -> dict:
         if kind != b"BIN\x00" or binary_length % 4 or size != 28 + length + binary_length:
             raise ValueError("Invalid GLB binary chunk")
     _validate_resources(document, binary_length)
-    _validate_scene(document)
+    _validate_scene(document, scene_index, require_mesh)
     return document
