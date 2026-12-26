@@ -16,6 +16,8 @@ BASE_ENV = {"PATH": os.defpath, "LANG": "C.UTF-8"}
 # Startup-only inputs owned by launch.py. Forward these verbatim, not the backend
 # environment, and leave validation, credentials and egress selection to the worker.
 WORKER_INPUTS = (
+    "CAMERA_PATH_HERMES_COMMENT_PROVIDER",
+    "CAMERA_PATH_HERMES_COMMENT_API_MODE",
     "CAMERA_PATH_HERMES_COMMENT_BASE_URL",
     "CAMERA_PATH_HERMES_COMMENT_MODEL",
     "CAMERA_PATH_HERMES_COMMENT_API_KEY",
@@ -86,7 +88,7 @@ class HermesCommentWorkerSetup:
             )
             is None
         ):
-            raise ValueError("Set the comment agent's explicit model, provider URL and API key")
+            raise ValueError("Invalid comment agent provider, API mode, model, base URL or API key")
 
     async def _git(self, *args: str) -> str | None:
         return await self._probe(

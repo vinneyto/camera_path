@@ -8,18 +8,21 @@ import subprocess
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", type=Path)
     parser.add_argument(
-        "fixture", type=Path, help="JSON with conversation input and read_scene data"
+        "fixture", type=Path, help="JSON with conversation input and scripted scene queries"
     )
     parser.add_argument("--python", type=Path)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--model", required=True)
+    parser.add_argument("--provider", choices=("custom", "openai-api"), default="custom")
+    parser.add_argument(
+        "--api-mode", choices=("chat_completions", "codex_responses"), required=True
+    )
     args = parser.parse_args()
     runtime = args.runtime.resolve(strict=True)
     integration = Path(__file__).resolve().parent
@@ -27,6 +30,8 @@ def main():
     fixture = json.loads(args.fixture.read_text())
     key = os.environ["CP_COMMENT_DEBUG_PROVIDER_KEY"]
     provider_env = {
+        "CAMERA_PATH_HERMES_COMMENT_PROVIDER": args.provider,
+        "CAMERA_PATH_HERMES_COMMENT_API_MODE": args.api_mode,
         "CAMERA_PATH_HERMES_COMMENT_BASE_URL": args.base_url,
         "CAMERA_PATH_HERMES_COMMENT_MODEL": args.model,
         "CAMERA_PATH_HERMES_COMMENT_API_KEY": key,
@@ -79,25 +84,20 @@ def main():
                         final = None
                         for line in stream:
                             frame = json.loads(line)
-                            visible = (
-                                {"tool": frame["tool"]} if "tool" in frame else frame
-                            )
+                            visible = {"tool": frame["tool"]} if "tool" in frame else frame
                             print(json.dumps(visible), flush=True)
                             if "done" in frame:
                                 final = frame["done"]
                                 break
-                            name = frame.get("tool")
-                            if name == "read_scene" and frame.get("args") == {}:
-                                reply = {
-                                    "ok": True,
-                                    "result": fixture[name],
-                                    "graph_receipt": uuid4().hex,
-                                }
-                            else:
-                                reply = {
-                                    "ok": False,
-                                    "error": "This debug tool or arguments are not allowed",
-                                }
+                            reply = {
+                                "ok": False,
+                                "error": "This debug tool or arguments are not allowed",
+                            }
+                            if frame.get("tool") == "query_scene_objects":
+                                for query in fixture.get("queries", []):
+                                    if frame.get("args") == query["args"]:
+                                        reply = {"ok": True, "result": query["result"]}
+                                        break
                             stream.write((json.dumps(reply) + "\n").encode())
                             stream.flush()
                     status = worker.wait(timeout=5)
