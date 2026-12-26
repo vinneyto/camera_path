@@ -7,7 +7,14 @@ import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
-assert.equal(process.env.CP_TEST_REVIEW_HTTP, "1");
+const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
+const structural = config.structuralCase !== undefined;
+assert.equal(
+  process.env[
+    structural ? "CP_TEST_STRUCTURAL_PREVIEW" : "CP_TEST_REVIEW_HTTP"
+  ],
+  "1",
+);
 const {
   project,
   nextProject,
@@ -37,7 +44,7 @@ const {
   revision,
   layout,
   side,
-} = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
+} = config;
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 const token = process.env.CP_REVIEW_HTTP_TOKEN;
 assert.ok(token);
@@ -192,6 +199,11 @@ async function run() {
       "--enable-features=Vulkan",
     ],
   });
+  if (structural) {
+    const { verifyStructuralReview } =
+      await import("./scene-review-fixture/verify-structural-review.mjs");
+    return verifyStructuralReview({ browser, origin, renderer, token, config });
+  }
   const page = await browser.newPage({
     viewport: mobile
       ? { width: 393, height: 852 }
