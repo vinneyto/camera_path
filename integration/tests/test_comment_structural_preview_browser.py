@@ -6,13 +6,12 @@ import struct
 import subprocess
 from hashlib import sha256
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 import pytest
 from conftest import ROOT
 from test_comment_placement_preview_browser import triangle
 from test_comment_scene_decomposition import command, place, unpack_glb, without_download
-from test_comment_scene_diff import add_model, replace
+from test_comment_scene_diff import replace
 from test_comment_scene_groups import PRIVATE, PUBLIC, SCENE, assert_scene_unchanged, ungroup
 from test_comment_threads import CREATE, PINS, note, pin_thread
 from test_library import upload
@@ -56,6 +55,7 @@ def test_structural_proposal_browser(editor, case):
 
     peer = cube([0, -1.5, 0])
     unchanged = cube([0, 2.8, 0])
+    independent_model = cube([-3.6, -1.1, 0])
     container = project.mutate(
         "POST", SCENE + "/group", 201, json={"object_ids": [source["id"], peer]}
     ).json()["id"]
@@ -82,6 +82,7 @@ def test_structural_proposal_browser(editor, case):
     rows = {row["id"]: row for row in projection["upserts"]}
     assert rows[source["id"]]["group"] and rows[source["id"]]["parent_id"] is None
     assert rows[peer]["parent_id"] is None
+    assert independent_model not in rows
     parts = {
         row["library_asset_file_id"]: row
         for row in rows.values()
@@ -91,9 +92,14 @@ def test_structural_proposal_browser(editor, case):
     (derived,) = {row["library_asset_id"] for row in parts.values()}
     assert derived != asset["id"]
     metadata = editor.request("GET", f"/api/v1/library/{derived}").json()
-    independent_model = str(uuid4())
-    independent = add_model(independent_model)
-    independent["data"].update(position=[-3.6, -1.1, 0])
+    # Appending a new object shares the structural delta's sort slot. Move a
+    # separate saved root in place so the control is genuinely disjoint.
+    independent_position = [-3.6, 1.15, 0]
+    independent = {
+        "op": "update_model",
+        "object_id": independent_model,
+        "changes": {"position": independent_position},
+    }
     other_draft = replace(editor, project, other_path, independent)
     public = editor.request("GET", project.path + PUBLIC, auth=False).json()
     assert {item["pin_id"] for item in public["proposals"]} == {pin, other}
@@ -133,6 +139,7 @@ def test_structural_proposal_browser(editor, case):
         "sourceHash": sha256(raw_glb).hexdigest(),
         "unchanged": unchanged,
         "independent": independent_model,
+        "independentPosition": independent_position,
         "parts": sorted(
             [
                 {

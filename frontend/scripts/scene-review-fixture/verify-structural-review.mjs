@@ -20,6 +20,7 @@ export async function verifyStructuralReview({
     sourceHash,
     unchanged,
     independent,
+    independentPosition,
     parts,
     applyPath,
     etag,
@@ -128,6 +129,7 @@ export async function verifyStructuralReview({
     renderer,
     placement: "1",
     handoff: "1",
+    structural: "1",
   });
   const canvas = page.locator("canvas");
   const sample = (point) =>
@@ -139,18 +141,35 @@ export async function verifyStructuralReview({
           parts,
           source,
           independent,
+          independentPosition,
           active,
           renderer,
           committedRevision,
         }) => {
           const frame = window.reviewFrames?.at(-1);
+          if (!frame) return false;
+          const ownsMeshes = (id, count) => {
+            const owners = frame.visibleModels.filter(
+              (model) => model.id === id && model.meshCount > 0,
+            );
+            return count
+              ? owners.length === 1 && owners[0].meshCount === count
+              : owners.length === 0;
+          };
           return (
-            frame?.backend === renderer &&
+            frame.backend === renderer &&
+            (!active || frame.acknowledgedAfter) &&
             (!committedRevision ||
               (frame.revision === committedRevision && !frame.held)) &&
             frame.visibleModels.some(
-              ({ id, meshCount }) => id === independent && meshCount > 0,
+              ({ id, meshCount, position }) =>
+                id === independent &&
+                meshCount === 1 &&
+                position?.every(
+                  (value, i) => Math.abs(value - independentPosition[i]) < 1e-6,
+                ),
             ) &&
+            ownsMeshes(source, active ? 0 : 2) &&
             parts.every(({ point, id }) => {
               const ids = window.placementSample?.(point)?.ids;
               return (
@@ -158,38 +177,42 @@ export async function verifyStructuralReview({
                 (!active || !ids.includes(source))
               );
             }) &&
-            parts.every(
-              ({ id }) =>
-                frame.visibleModels.filter(
-                  (model) => model.id === id && model.meshCount > 0,
-                ).length === (active ? 1 : 0),
-            )
+            parts.every(({ id }) => ownsMeshes(id, active ? 1 : 0))
           );
         },
-        { parts, source, independent, active, renderer, committedRevision },
+        {
+          parts,
+          source,
+          independent,
+          independentPosition,
+          active,
+          renderer,
+          committedRevision,
+        },
       );
     } catch (error) {
-      const observed = await page.evaluate(
-        (points) => ({
-          frame: window.reviewFrames?.at(-1),
-          hits: points.map((point) => window.placementSample?.(point)),
-          controls: Array.from(
-            document.querySelectorAll('[aria-label="Scene comparison"] button'),
-            (el) => [
-              el.textContent,
-              el.disabled,
-              el.getAttribute("aria-pressed"),
-            ],
-          ),
-        }),
-        parts.map(({ point }) => point),
-      );
-      throw new Error(
-        `${label}: ${JSON.stringify({ observed, reads: [...reads], errors })}`,
-        { cause: error },
-      );
+      throw new Error(label, { cause: error });
     }
     if (!committedRevision) await marker.waitFor();
+  }
+  async function diagnostic() {
+    return page.evaluate(
+      (points) => ({
+        frame: window.reviewFrames?.at(-1),
+        hits: points.map((point) => window.placementSample?.(point)),
+        controls: Array.from(
+          document.querySelectorAll('[aria-label="Scene comparison"] button'),
+          (el) => [
+            el.textContent,
+            el.disabled,
+            el.getAttribute("aria-pressed"),
+          ],
+        ),
+        conflict: document.body.innerText.match(/Conflict:[^\n]*/g) ?? [],
+        tool: window.readPlacementTool?.(),
+      }),
+      parts.map(({ point }) => point),
+    );
   }
   async function unchangedBeforeApply() {
     assert.deepEqual(
@@ -375,6 +398,22 @@ export async function verifyStructuralReview({
         writes: writes.length,
       }),
     );
+  } catch (error) {
+    const observed = await diagnostic().catch(() => null);
+    console.error(
+      JSON.stringify({
+        lane,
+        source,
+        independent,
+        independentPosition,
+        parts,
+        observed,
+        reads: [...reads],
+        writes,
+        errors,
+      }),
+    );
+    throw error;
   } finally {
     draining = true;
     await Promise.allSettled([...pending]);

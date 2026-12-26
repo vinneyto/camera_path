@@ -36,6 +36,7 @@ const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
+const traceStructural = params.has("structural");
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -57,6 +58,11 @@ Object.assign(window, {
       exact: true,
     }),
 });
+
+function owningPlacement(mesh: Object3D) {
+  for (let owner = mesh.parent; owner; owner = owner.parent)
+    if (typeof owner.userData.sceneObjectID === "string") return owner;
+}
 
 function FrameProbe() {
   const activeProject = useProjectId();
@@ -105,12 +111,8 @@ function FrameProbe() {
         const owners = new Map<Object3D, string>();
         scene.traverseVisible((object) => {
           if (object.type !== "Mesh") return;
-          for (let owner = object.parent; owner; owner = owner.parent) {
-            if (typeof owner.userData.sceneObjectID === "string") {
-              owners.set(object, owner.userData.sceneObjectID);
-              break;
-            }
-          }
+          const owner = owningPlacement(object);
+          if (owner) owners.set(object, owner.userData.sceneObjectID);
         });
         const hits = ray.intersectObjects([...owners.keys()], false);
         return {
@@ -142,7 +144,8 @@ function FrameProbe() {
         if (object.userData.sceneObjectID === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
           object.traverseVisible((child) => {
-            if (child.type === "Mesh") meshReady = true;
+            if (child.type === "Mesh" && owningPlacement(child) === object)
+              meshReady = true;
           });
         }
       });
@@ -150,6 +153,7 @@ function FrameProbe() {
         id: string;
         owner: string;
         meshCount: number;
+        position?: number[];
         gaussianOwner?: string;
       }[] = [];
       if (traceHandoff)
@@ -159,7 +163,8 @@ function FrameProbe() {
           let meshCount = 0;
           let gaussianOwner: string | undefined;
           object.traverseVisible((child) => {
-            if (child.type === "Mesh") meshCount++;
+            if (child.type === "Mesh" && owningPlacement(child) === object)
+              meshCount++;
             if (child !== object && child.name === id)
               gaussianOwner = child.uuid;
           });
@@ -167,6 +172,9 @@ function FrameProbe() {
             id,
             owner: object.uuid,
             meshCount,
+            ...(traceStructural && {
+              position: object.matrixWorld.elements.slice(12, 15),
+            }),
             gaussianOwner,
           });
         });
