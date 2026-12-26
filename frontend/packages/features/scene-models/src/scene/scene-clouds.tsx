@@ -20,6 +20,7 @@ interface SceneCloudsProps {
   canonicalGeometry?: (id: string) => boolean;
   occludeCommentPlacement?: boolean;
   boundsSource?: object;
+  meshBoundsBeforeFrame?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
   transformEditable?: boolean;
   clouds: SceneObject[];
@@ -61,6 +62,7 @@ export function SceneClouds({
   canonicalGeometry,
   occludeCommentPlacement = false,
   boundsSource,
+  meshBoundsBeforeFrame,
   transformInteraction,
   transformEditable = false,
   preview,
@@ -205,6 +207,9 @@ export function SceneClouds({
           hoverable={live && !readOnly}
           selectable={live && !readOnly}
           boundsSource={forIncoming?.boundsSource ?? boundsSource}
+          {...(Component !== CloudSceneObject && {
+            meshBoundsBeforeFrame: !preview && !hidden && meshBoundsBeforeFrame,
+          })}
           resourceKey={key}
           retry={forIncoming?.retry}
           raycastable={live && shown && interactive}
