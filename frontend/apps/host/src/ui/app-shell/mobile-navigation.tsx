@@ -9,7 +9,8 @@ import { InferenceWorkerIndicator } from "./inference-worker-indicator";
 import { NavigationLinks } from "./navigation-links";
 import { ProfileMenu } from "./profile-menu";
 
-const desktopQuery = "(min-width: 768px)";
+// Match Tailwind's md breakpoint, including the browser's default font size.
+const desktopQuery = "(min-width: 48rem)";
 
 export function MobileNavigation({
   triggerRef,
