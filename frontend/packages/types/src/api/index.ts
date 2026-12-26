@@ -6,6 +6,14 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './agentProviderSettings';
+export * from './agentProviderSettingsModel';
+export * from './agentProviderTestRequest';
+export * from './agentProviderTestRequestModel';
+export * from './agentProviderTestResult';
+export * from './agentProviderTestResultStatus';
+export * from './agentProviderUpdate';
+export * from './agentProviderUpdateModel';
 export * from './aimTimeline';
 export * from './aimTimelineKeyframes';
 export * from './ambientSceneLight';

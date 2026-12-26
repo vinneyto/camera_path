@@ -1,6 +1,123 @@
 {
   "components": {
     "schemas": {
+      "AgentProviderSettings": {
+        "properties": {
+          "has_api_key": {
+            "title": "Has Api Key",
+            "type": "boolean"
+          },
+          "model": {
+            "enum": [
+              "gpt-6.2-sol",
+              "gpt-6.1-terra",
+              "gpt-6-luna"
+            ],
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "const": "openai",
+            "title": "Provider",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "const": "medium",
+            "title": "Reasoning Effort",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "model",
+          "reasoning_effort",
+          "has_api_key"
+        ],
+        "title": "AgentProviderSettings",
+        "type": "object"
+      },
+      "AgentProviderTestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "description": "Omit to test with the saved key.",
+            "format": "password",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Api Key",
+            "type": "string",
+            "writeOnly": true
+          },
+          "model": {
+            "enum": [
+              "gpt-6.2-sol",
+              "gpt-6.1-terra",
+              "gpt-6-luna"
+            ],
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "AgentProviderTestRequest",
+        "type": "object"
+      },
+      "AgentProviderTestResult": {
+        "properties": {
+          "status": {
+            "enum": [
+              "connected",
+              "missing_key",
+              "connection_failed",
+              "runtime_unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AgentProviderTestResult",
+        "type": "object"
+      },
+      "AgentProviderUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Omit to keep the saved key; null removes it.",
+            "title": "Api Key"
+          },
+          "model": {
+            "enum": [
+              "gpt-6.2-sol",
+              "gpt-6.1-terra",
+              "gpt-6-luna"
+            ],
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "title": "AgentProviderUpdate",
+        "type": "object"
+      },
       "AimTimeline": {
         "properties": {
           "default_aim": {
@@ -9020,6 +9137,174 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/admin/agent-provider": {
+      "get": {
+        "description": "Read installation-wide model settings and whether a managed API key is saved. The key is never returned.",
+        "operationId": "getAgentProviderSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProviderSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Managed comment agent provider settings are unavailable."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read comment agent provider settings",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "description": "Choose the OpenAI model for future comment turns. Omit the API key to keep the saved key, send null to remove it, or send a string to replace it. Reasoning effort is medium.",
+        "operationId": "updateAgentProviderSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProviderSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Provider settings request is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid provider settings request."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Managed comment agent provider settings are unavailable."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save comment agent provider settings",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/agent-provider/test": {
+      "post": {
+        "description": "Run a bounded synthetic request through the isolated Hermes runtime without tools or project data. Use a candidate key without saving it, or omit it to use the saved key.",
+        "operationId": "testAgentProviderConnection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentProviderTestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentProviderTestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Valid editor JWT required."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Provider settings request is too large."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid provider settings request."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Test the comment agent provider connection",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
     "/api/v1/auth/api-keys": {
       "get": {
         "description": "List API key metadata for the current editor.",
@@ -21479,6 +21764,10 @@
     {
       "description": "Settings of the current user.",
       "name": "Profile"
+    },
+    {
+      "description": "Installation-wide settings for the editor.",
+      "name": "Admin"
     },
     {
       "description": "Issue and revoke agent and worker keys.",

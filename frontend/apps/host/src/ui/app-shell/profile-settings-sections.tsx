@@ -1,23 +1,35 @@
 "use client";
 
+import { useConfirmedEditorSession } from "@camera-path/api";
 import { Slot, type SlotName } from "@camera-path/slots";
 import { Button } from "@camera-path/ui-kit";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 
-const sections = [
+const commonSections = [
   { label: "Profile", slot: "profile.account" },
   { label: "Appearance", slot: "settings.appearance" },
   { label: "Graphics", slot: "settings.graphics" },
   { label: "Editor", slot: "settings.editor" },
 ] as const satisfies readonly { label: string; slot: SlotName }[];
+const agentProvider = {
+  label: "Agent provider",
+  slot: "settings.agentProvider",
+} as const;
 
 const wideQuery = "(min-width: 40rem)"; // Tailwind's sm breakpoint.
 
-export function ProfileSettingsSections() {
+export function ProfileSettingsSections({ open }: { open: boolean }) {
   const id = useId();
-  const [active, setActive] = useState(0);
-  const [drilledIn, setDrilledIn] = useState(false);
+  const editorSession = useConfirmedEditorSession();
+  const sections = editorSession
+    ? [...commonSections, agentProvider]
+    : commonSections;
+  const [selection, setSelection] = useState<{
+    index: number;
+    session?: typeof editorSession;
+  }>({ index: 0 });
+  const [showDetail, setDrilledIn] = useState(false);
   const [wide, setWide] = useState(
     () => typeof window !== "undefined" && window.matchMedia(wideQuery).matches,
   );
@@ -26,10 +38,20 @@ export function ProfileSettingsSections() {
   const back = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const portaledFocus = useRef<HTMLElement | null>(null);
+  const selectionAvailable =
+    selection.index < commonSections.length ||
+    (editorSession !== null && selection.session === editorSession);
+  const active = selectionAvailable ? selection.index : 0;
+  const drilledIn = showDetail && selectionAvailable;
   const mobileDetail = !wide && drilledIn;
   const tabId = (index: number) => `${id}-tab-${index}`;
   const panelId = (index: number) => `${id}-panel-${index}`;
   const detailTitleId = `${id}-detail-title`;
+  const select = (index: number) =>
+    setSelection({
+      index,
+      session: index === commonSections.length ? editorSession : undefined,
+    });
 
   useLayoutEffect(() => {
     const media = window.matchMedia(wideQuery);
@@ -98,13 +120,13 @@ export function ProfileSettingsSections() {
                 : "h-12 flex-none justify-between text-sm hover:bg-accent motion-reduce:transition-none forced-colors:focus-visible:outline"
             }
             onClick={() => {
-              setActive(index);
+              select(index);
               if (!wide) {
                 restoreFocus.current = true;
                 setDrilledIn(true);
               }
             }}
-            onFocus={() => setActive(index)}
+            onFocus={() => select(index)}
             onKeyDown={
               wide
                 ? (event) => {
@@ -170,7 +192,11 @@ export function ProfileSettingsSections() {
           className="min-w-0 space-y-3 overflow-y-auto rounded-md p-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:pl-5"
         >
           {wide && <h3 className="text-sm font-semibold">{label}</h3>}
-          <Slot name={slot} />
+          {/* Retire the credential field and its requests when leaving this section. */}
+          {slot !== agentProvider.slot ||
+          (open && active === index && (wide || mobileDetail)) ? (
+            <Slot name={slot} />
+          ) : null}
         </section>
       ))}
     </div>

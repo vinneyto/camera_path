@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from camera_path.agent.trajectory_agent import TrajectoryAgent
 from camera_path.chat_agent import ChatAgent
 from camera_path.composition import API_PREFIX, with_infrastructure
 from camera_path.config import Settings
-from camera_path.hermes_comment_worker_setup import HermesCommentWorkerSetup
+from camera_path.hermes_comment_worker_setup import HermesCommentWorkerSetup, probe_managed_provider
 from camera_path.persistence.records import EditorSettingsRecord, UserSettingsRecord
 from camera_path.repositories import (
     ProjectNotFoundError,
@@ -40,6 +41,7 @@ from camera_path.repositories.library import LibraryRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.user_settings import UserSettingsRepository
 from camera_path.request_logging import RequestFailureLogging, log_request_failure
+from camera_path.routers.agent_provider_settings import router as agent_provider_settings_router
 from camera_path.routers.api import router as business_router
 from camera_path.routers.api_keys import router as api_key_router
 from camera_path.routers.area_measurements import router as area_measurement_router
@@ -68,6 +70,7 @@ from camera_path.services import (
     TimelineService,
     TrajectoryService,
 )
+from camera_path.services.agent_provider_settings import AgentProviderStore
 from camera_path.services.api_keys import ApiKeyService
 from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.area_measurements import AreaMeasurementService
@@ -216,12 +219,16 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     )
     image_jobs = ImageJobs(job_service, dependencies.image_generate)
     comment_scene_diffs = CommentSceneDiffs(scene_object_service)
+    agent_provider_store = AgentProviderStore(
+        project_repository.session_factory, configured.hermes_comment_settings_key
+    )
     hermes_comments = (
         HermesCommentDispatcher(
             HermesCommentWork(project_repository.session_factory, comment_event_hub),
             database_url=configured.database_url,
             timeout_seconds=configured.hermes_comment_timeout_seconds,
-            worker=HermesCommentWorkerSetup(configured),
+            worker=HermesCommentWorkerSetup(configured, agent_provider_store),
+            provider_store=agent_provider_store,
         )
         if configured.hermes_comment_enabled
         else None
@@ -262,6 +269,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             initialize = getattr(project_repository, "initialize", None)
             if initialize is not None:
                 await initialize()
+            await agent_provider_store.record_managed_mode()
             await inference.activate()
             if hermes_comments is not None:
                 await cleanup.enter_async_context(hermes_comments.activate())
@@ -317,6 +325,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
             {"name": "Scene objects", "description": "Project scene graph and local transforms."},
             {"name": "Distance measurements", "description": "Saved world-space distances."},
             {"name": "Profile", "description": "Settings of the current user."},
+            {"name": "Admin", "description": "Installation-wide settings for the editor."},
             {"name": "API keys", "description": "Issue and revoke agent and worker keys."},
         ],
     )
@@ -326,6 +335,8 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.comment_event_hub = comment_event_hub
     application.state.marker_conversions = MarkerConversions(project_repository, comment_event_hub)
     application.state.image_jobs = image_jobs
+    application.state.agent_provider_store = agent_provider_store
+    application.state.probe_agent_provider = partial(probe_managed_provider, configured)
 
     @application.exception_handler(LibraryError)
     async def library_error(request: Request, error: LibraryError) -> JSONResponse:
@@ -546,6 +557,7 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
         prefix=API_PREFIX,
     )
     application.include_router(profile_router, prefix=API_PREFIX)
+    application.include_router(agent_provider_settings_router, prefix=API_PREFIX)
     application.include_router(business_router, include_in_schema=False)
 
     def versioned_openapi() -> dict[str, Any]:

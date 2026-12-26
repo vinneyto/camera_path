@@ -46,7 +46,7 @@ export function ProfileMenu({
         </Button>
       }
     >
-      <ProfileSettingsSections />
+      <ProfileSettingsSections open={open} />
     </Modal>
   );
   return showLabel ? (
