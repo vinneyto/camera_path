@@ -24,6 +24,8 @@ export async function verifyAnchorReview({
     model,
   } = config;
   const guest = anchorCase === "guest";
+  const onlyBefore = anchorCase === "only-before";
+  const fromBefore = anchorCase === "before" || onlyBefore;
   const viewport = { width: 1100, height: 680 };
   const page = await browser.newPage({
     viewport,
@@ -47,6 +49,8 @@ export async function verifyAnchorReview({
   const appliedTag = `"${Number(etag.slice(1, -1)) + 1}"`;
   let stop = false;
   let allowApply = false;
+  let earlyAnchorRefresh = false;
+  let earlyAnchorTag;
   let discovery = false;
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", (response) => {
@@ -98,7 +102,7 @@ export async function verifyAnchorReview({
     if (pathname === anchorsPath) {
       const tag = response.headers().etag;
       anchorReads.push({ status: response.status(), tag });
-      if (allowApply && tag === appliedTag) {
+      if (allowApply && tag === appliedTag && !earlyAnchorRefresh) {
         savedRead.resolve(true);
         await releaseSavedRead.promise;
       }
@@ -123,8 +127,9 @@ export async function verifyAnchorReview({
   const before = button("Before");
   const after = button("After");
   const apply = button("Apply changes");
-  const all = [...saved, ...selected, independent];
-  const withoutSelected = [...saved, independent];
+  const proposed = independent ? [...selected, independent] : selected;
+  const all = [...saved, ...proposed];
+  const withoutSelected = independent ? [...saved, independent] : saved;
   const query = new URLSearchParams({
     project,
     model,
@@ -218,7 +223,7 @@ export async function verifyAnchorReview({
     await after.click();
     await expectMarkers(all);
     assert.deepEqual(await fixedCamera(), fixed);
-    for (const anchor of [...selected, independent]) {
+    for (const anchor of proposed) {
       assert.equal(await button(`Anchor: ${anchor.label}`).count(), 0);
       const { x, y } = await position(anchor);
       assert.equal(
@@ -239,7 +244,7 @@ export async function verifyAnchorReview({
       const { handles, referenceText } = await readInteraction();
       assert.equal(handles, interaction.handles);
       // The hit can pass through to the saved mesh, but must never reference a draft anchor.
-      for (const draft of [...selected, independent])
+      for (const draft of proposed)
         assert.ok(!referenceText.includes(draft.label));
     }
     if (!guest) {
@@ -269,10 +274,15 @@ export async function verifyAnchorReview({
     await assertUnchanged();
     assert.ok(discovery);
     assert.deepEqual(privateReads, []);
+    assert.ok(
+      anchorReads.some(({ status, tag }) => status === 200 && tag === etag),
+    );
 
     if (!guest && !capture) {
       if (!(await apply.isVisible())) await marker.click();
-      if (anchorCase === "before") await before.click();
+      if (fromBefore) await before.click();
+      const reviewedMarkers = fromBefore ? withoutSelected : all;
+      await expectMarkers(reviewedMarkers);
       allowApply = true;
       await apply.click();
       const { status, receipt } = await Promise.race([
@@ -286,7 +296,37 @@ export async function verifyAnchorReview({
       assert.deepEqual(writes, [
         { path: applyPath, method: "POST", etag, body: { revision } },
       ]);
-      await expectMarkers(anchorCase === "before" ? withoutSelected : all);
+      if (onlyBefore) {
+        // A normal anchor-list refresh can win the race with the POST response.
+        const applying = page.getByText("Applying scene proposal…", {
+          exact: true,
+        });
+        await applying.waitFor();
+        earlyAnchorRefresh = true;
+        earlyAnchorTag = await page.evaluate(() =>
+          window.refreshReviewAnchors(),
+        );
+        earlyAnchorRefresh = false;
+        assert.equal(earlyAnchorTag, appliedTag);
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        for (const anchor of selected)
+          assert.equal(
+            await button(`Anchor: ${anchor.label}`).count(),
+            0,
+            "A committed marker leaked into Before while Apply was pending",
+          );
+        assert.equal(
+          await page.evaluate(() => window.readReviewFrame().held),
+          true,
+        );
+        assert.ok(await applying.isVisible());
+      }
+      await expectMarkers(reviewedMarkers);
       release.resolve();
       await Promise.race([
         savedRead.promise,
@@ -296,7 +336,7 @@ export async function verifyAnchorReview({
             assert.fail("No saved-anchor read at the committed revision"),
           ),
       ]);
-      await expectMarkers(anchorCase === "before" ? withoutSelected : all);
+      await expectMarkers(reviewedMarkers);
       for (const anchor of selected)
         assert.equal(await button(`Anchor: ${anchor.label}`).count(), 0);
       releaseSavedRead.resolve();
@@ -306,7 +346,12 @@ export async function verifyAnchorReview({
       await expectMarkers(all);
       for (const anchor of selected)
         await button(`Anchor: ${anchor.label}`).waitFor();
-      assert.equal(await button(`Anchor: ${independent.label}`).count(), 0);
+      if (independent)
+        assert.equal(await button(`Anchor: ${independent.label}`).count(), 0);
+      if (onlyBefore)
+        await page.waitForFunction(
+          () => window.readReviewFrame?.()?.held === false,
+        );
       assert.ok(
         anchorReads.some(
           ({ status, tag }) =>
@@ -330,6 +375,7 @@ export async function verifyAnchorReview({
         viewport,
         before: withoutSelected,
         after: all,
+        earlyAnchorTag,
         writes: writes.length,
       }),
     );

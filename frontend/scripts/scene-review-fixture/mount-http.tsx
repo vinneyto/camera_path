@@ -11,8 +11,10 @@ import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
+  getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -59,6 +61,13 @@ Object.assign(window, {
       queryKey: getListSceneObjectsQueryKey(projectId),
       exact: true,
     }),
+  refreshReviewAnchors: async () => {
+    const queryKey = getListAnchorsQueryKey(projectId);
+    await client.invalidateQueries({ queryKey, exact: true });
+    return client
+      .getQueryData<listAnchorsResponse>(queryKey)
+      ?.headers.get("ETag");
+  },
 });
 
 function owningPlacement(mesh: Object3D) {

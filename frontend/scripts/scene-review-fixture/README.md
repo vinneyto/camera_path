@@ -162,8 +162,8 @@ results from this mounted fixture are not full Next-route or device acceptance.
 
 ## Scene anchor proposals (#451)
 
-With the same dependencies, run the signed-out, editor Before and editor After
-lanes from the repository root:
+With the same dependencies, run the signed-out, editor Before, editor After and
+single-proposal Before lanes from the repository root:
 
 ```bash
 CP_TEST_ANCHOR_PREVIEW=1 integration/.venv/bin/pytest -x -s -q \
@@ -172,11 +172,14 @@ CP_TEST_ANCHOR_PREVIEW=1 integration/.venv/bin/pytest -x -s -q \
 
 Set `CP_REVIEW_RENDERER=webgpu` for a separate WebGPU run. Each lane mounts
 the actual viewport over a disposable FastAPI/SQLite project with a fixed
-orbit camera, saved spline and anchors, two selected additions and an
-independent addition. It checks projected marker positions, live hit targets,
+orbit camera, saved spline and anchors, two selected additions and (except in
+`only-before`) an independent addition. It checks projected marker positions, live hit targets,
 and the saved API before/after. The editor lanes hold the real Apply response
 and the committed anchor list separately, then require saved markers at the
-reviewed positions after reload and exactly one POST. Set `CP_ANCHOR_CAPTURE_DIR`
+reviewed positions after reload and exactly one POST. `only-before` also lets
+an ordinary anchor refresh install the committed list while the POST response
+is held, then checks that the viewport still shows only the saved baseline.
+Set `CP_ANCHOR_CAPTURE_DIR`
 to an existing private directory and select `test_anchor_proposal_browser[after]`
 to capture read-only After and Before screenshots; that mode blocks every write.
 This verifies the mounted desktop fixture, not a deployed Next route or hardware GPU.

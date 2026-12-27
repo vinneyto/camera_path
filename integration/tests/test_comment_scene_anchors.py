@@ -231,7 +231,7 @@ def test_structural_publication_never_inserts_anchors(editor):
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_ANCHOR_PREVIEW") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("case", ["guest", "before", "after"])
+@pytest.mark.parametrize("case", ["guest", "before", "after", "only-before"])
 def test_anchor_proposal_browser(editor, case):
     p = editor.project(f"Anchor proposal comparison: {case}")
     saved = [
@@ -257,10 +257,10 @@ def test_anchor_proposal_browser(editor, case):
     title = "Review two lookout anchors"
     pin = p.mutate("POST", CREATE, 201, json=note(title, position=[0, 0, 1.9])).json()["pin"]["id"]
     diff = pin_thread(pin) + "/scene-diff"
-    other = new_diff(p)
+    other = new_diff(p) if case != "only-before" else None
     anchors, scene, pins = p.get(ANCHORS), p.get(SCENE), p.get(PINS)
     draft = replace(editor, p, diff, create_anchor(west), create_anchor(east))
-    other_draft = replace(editor, p, other, create_anchor(independent))
+    other_draft = replace(editor, p, other, create_anchor(independent)) if other else None
     assert_unchanged(p, anchors, scene, draft, diff)
 
     capture = os.environ.get("CP_ANCHOR_CAPTURE_DIR")
@@ -279,7 +279,7 @@ def test_anchor_proposal_browser(editor, case):
             {"label": west["label"], "world": [0.6, 1.125, -0.5]},
             {"label": east["label"], "world": [2.4, 1.125, 0.75]},
         ],
-        "independent": {"label": independent["label"], "world": [4.1, 0, 0.25]},
+        "independent": {"label": independent["label"], "world": [4.1, 0, 0.25]} if other else None,
         "applyPath": p.path + diff + "/apply",
         "etag": anchors.headers["etag"],
         "revision": draft.json()["revision"],
@@ -296,7 +296,8 @@ def test_anchor_proposal_browser(editor, case):
             "CP_REVIEW_HTTP_CONFIG": json.dumps(config),
         },
     )
-    assert p.get(other).content == other_draft.content
+    if other:
+        assert p.get(other).content == other_draft.content
     assert p.get("/trajectory").content == trajectory
     if capture or case == "guest":
         assert_unchanged(p, anchors, scene, draft, diff)
