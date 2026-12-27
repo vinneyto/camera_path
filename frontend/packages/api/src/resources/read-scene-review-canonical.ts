@@ -2,6 +2,7 @@ import {
   getCommentThread,
   getListSceneObjectsQueryKey,
   getProject,
+  listAnchors,
   listCommentPins,
   listSceneObjects,
 } from "../client/generated/client";
@@ -13,14 +14,20 @@ export async function readSceneReviewCanonical(
   client: QueryClient,
   projectId: string,
   pinId: string,
-  options: { signal?: AbortSignal; permission: () => boolean },
+  options: {
+    signal?: AbortSignal;
+    permission: () => boolean;
+    includeAnchors?: boolean;
+  },
 ) {
-  const { signal, permission } = options;
+  const { signal, permission, includeAnchors } = options;
   const sceneKey = getListSceneObjectsQueryKey(projectId);
   const pinKey = projectKeys.commentPins(projectId);
   const detailKey = projectKeys.detail(projectId);
   const threadKey = projectKeys.commentThread(projectId, pinId);
   const keys = [sceneKey, pinKey, detailKey, threadKey];
+  const anchorKey = projectKeys.anchors(projectId);
+  if (includeAnchors) keys.push(anchorKey);
   const cancel = () =>
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
@@ -32,11 +39,12 @@ export async function readSceneReviewCanonical(
   assertPermission();
   await cancel();
   assertPermission();
-  const [scene, pins, detail, thread] = await Promise.all([
+  const [scene, pins, detail, thread, anchors] = await Promise.all([
     listSceneObjects(projectId, { signal }),
     listCommentPins(projectId, { signal }),
     getProject(projectId, { signal }),
     getCommentThread(projectId, pinId, { signal }),
+    includeAnchors ? listAnchors(projectId, { signal }) : undefined,
   ]);
   const etag = scene.headers.get("ETag");
   const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
@@ -51,6 +59,8 @@ export async function readSceneReviewCanonical(
     detail.data.id !== projectId ||
     thread.data.pin.id !== pinId ||
     scene.data.some((object) => object.project_id !== projectId) ||
+    (anchors &&
+      (anchors.status !== 200 || anchors.headers.get("ETag") !== etag)) ||
     [pins, detail, thread].some(
       (response) => response.headers.get("ETag") !== etag,
     )
@@ -88,6 +98,8 @@ export async function readSceneReviewCanonical(
         client.setQueryData(threadKey, thread);
       assertPermission();
       client.setQueryData(pinKey, pins);
+      assertPermission();
+      if (anchors) client.setQueryData(anchorKey, anchors);
       assertPermission();
       const current = client.getQueryData<typeof scene>(sceneKey);
       const canonical =

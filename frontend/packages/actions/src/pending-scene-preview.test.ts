@@ -416,7 +416,8 @@ it.each([
     const access = actions.getSceneReviewEditor("p")!;
     const selection = { kind: "comment", id: "a" } as const;
     const first = proposal("a");
-    const other = proposal("b", "b30c7871-dab0-480d-ab15-e462a2f9f3c7");
+    const otherId = "b30c7871-dab0-480d-ab15-e462a2f9f3c7";
+    const other = proposal("b", otherId);
     function publish(proposals: CommentSceneProposal[]) {
       expect(
         actions.providePendingScenePreview(
@@ -500,7 +501,7 @@ it.each([
       expect(current.objects.map(({ id }) => id)).toEqual([
         objectId,
         "mesh",
-        other.operations[0]!.object_id,
+        otherId,
       ]);
     } else if (ending.startsWith("asset ")) {
       expect(handoff()?.successor).toBe(unverified);

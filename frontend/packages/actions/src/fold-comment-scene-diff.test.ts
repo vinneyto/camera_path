@@ -212,6 +212,30 @@ describe("server-resolved structural proposals", () => {
     expect(result.afterPlacements.has(child.id)).toBe(false);
   });
 
+  it("keeps anchor additions atomic with a mixed structural projection", () => {
+    const data = {
+      label: "New anchor",
+      surface_position: [1, 2, 3] as [number, number, number],
+    };
+    const mixed: CommentSceneProposal = {
+      ...structure,
+      operations: [{ op: "create_anchor", data }, ...structure.operations],
+    };
+    const compose = (proposal: CommentSceneProposal, available = assets) =>
+      composeCommentSceneDiffs(
+        "project",
+        canonical,
+        [proposal],
+        available,
+        options,
+      );
+    const result = compose(mixed);
+    expect(result.afterAnchors).toEqual([{ key: '["a",1,0]', data }]);
+    expect(result.beforeAnchors).toEqual([]);
+    expect(compose({ ...mixed, projection: null }).afterAnchors).toEqual([]);
+    expect(compose(mixed, new Map()).afterAnchors).toEqual([]);
+  });
+
   it("rejects stale, mismatched and unavailable deltas without running mixed operations", () => {
     const mixed = {
       ...structure,
@@ -582,6 +606,35 @@ const create = (object_id: string): CommentSceneDiff["operations"][number] => ({
 });
 
 describe("combined pending comment scene diffs", () => {
+  it("only presents anchors of admitted drafts on the chosen side", () => {
+    const anchor = (label: string, x: number) => ({
+      op: "create_anchor" as const,
+      data: { label, surface_position: [x, 0, 0] as [number, number, number] },
+    });
+    const selected = draft("a", anchor("West", -2), anchor("East", 2));
+    const independent = draft("b", anchor("Independent", 3));
+    const conflicting = draft("c", anchor("Never display", 4), {
+      op: "delete_model",
+      object_id: newModel,
+    });
+    const result = composeCommentSceneDiffs(
+      "project",
+      [original],
+      [independent, selected, conflicting],
+      assets,
+      { beforePinId: "a" },
+    );
+    expect(result.afterAnchors.map(({ data }) => data)).toEqual([
+      ...selected.operations.map((op) => "data" in op && op.data),
+      ...independent.operations.map((op) => "data" in op && op.data),
+    ]);
+    expect(result.beforeAnchors).toEqual(result.afterAnchors.slice(2));
+    expect(result.status.get("c")?.state).toBe("canonical-conflict");
+    expect(result.before).toEqual([original]);
+    expect(result.after).toEqual([original]);
+    expect(result.afterPlacements.size).toBe(0);
+  });
+
   it("keeps a later independent write to the same panorama slot", () => {
     const set = {
       op: "set_skybox",

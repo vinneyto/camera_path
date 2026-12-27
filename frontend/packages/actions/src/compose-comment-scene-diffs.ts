@@ -1,9 +1,13 @@
 import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
+import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
-import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store";
+import type {
+  CommentSceneProposalStatus,
+  ProposedSceneAnchor,
+} from "@camera-path/store/editor-store";
 
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
@@ -12,6 +16,8 @@ export type CommentSceneComposition = {
   beforeRecreatedIds: ReadonlySet<string>;
   afterPlacements: ReadonlyMap<string, string>;
   beforePlacements: ReadonlyMap<string, string>;
+  afterAnchors: readonly ProposedSceneAnchor[];
+  beforeAnchors: readonly ProposedSceneAnchor[];
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   standalone: ReadonlyMap<string, Standalone>;
 };
@@ -103,7 +109,10 @@ export function composeCommentSceneDiffs(
     return {
       // Panorama operations address a singleton slot. The fold still checks
       // placement ID and validates every operation's type/field constraints.
-      object: op.op === "set_skybox" ? undefined : ids.get(op.object_id),
+      object:
+        op.op === "set_skybox" || op.op === "create_anchor"
+          ? undefined
+          : ids.get(op.object_id),
       parent: parent ? ids.get(parent) : undefined,
     };
   }
@@ -292,6 +301,10 @@ export function composeCommentSceneDiffs(
 
   let before = after;
   let beforeIds = afterIds;
+  const afterAnchors = accepted.flatMap(({ proposal }) =>
+    collectProposedAnchors(proposal.pin_id, proposal),
+  );
+  let beforeAnchors = afterAnchors;
   if (
     beforePinId !== undefined &&
     status.get(beforePinId)?.state === "included"
@@ -301,13 +314,20 @@ export function composeCommentSceneDiffs(
     // A structural draft is always replayed or omitted as one delta.
     before = canonical;
     beforeIds = new Map(originalIds);
+    beforeAnchors = [];
     for (const { proposal, trace, births, projected } of accepted) {
       if (proposal.pin_id === beforePinId) continue;
       if (projected) {
         const remaining = mergeProjection(before, beforeIds, projected);
-        if (typeof remaining !== "string") before = remaining;
+        if (typeof remaining !== "string") {
+          before = remaining;
+          beforeAnchors.push(
+            ...collectProposedAnchors(proposal.pin_id, proposal),
+          );
+        }
         continue;
       }
+      beforeAnchors.push(...collectProposedAnchors(proposal.pin_id, proposal));
       for (const [index, op] of proposal.operations.entries()) {
         const remaining = tryFold(before, [op], (_, __, object) => {
           assertSameTarget(trace[index]!, target(beforeIds, op, object));
@@ -342,6 +362,8 @@ export function composeCommentSceneDiffs(
     afterRecreatedIds: recreated(afterIds),
     beforePlacements: placements(beforeIds),
     afterPlacements: placements(afterIds),
+    beforeAnchors,
+    afterAnchors,
     status,
     standalone: standaloneByPin,
   };

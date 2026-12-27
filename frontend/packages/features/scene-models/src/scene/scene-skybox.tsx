@@ -29,7 +29,7 @@ export function SceneSkybox() {
     ...(incoming && !shared
       ? [{ panorama: incoming, visible: false, staged: true }]
       : []),
-  ].map(({ panorama: { object, owner }, visible, staged }) => (
+  ].map(({ panorama: { object, owner, isPreview }, visible, staged }) => (
     <PanoramaBackground
       key={owner}
       url={object.download_url}
@@ -52,7 +52,9 @@ export function SceneSkybox() {
         };
       }}
       onError={
-        visible && reviewAfter
+        // A saved panorama still reports readiness for the reviewed frame,
+        // but only a proposal-owned panorama routes failures to the draft.
+        visible && isPreview && reviewAfter
           ? (error) => failReview?.(reviewAfter, error, object)
           : undefined
       }

@@ -62,7 +62,7 @@ export function PanoramaBackground({
   const ready = useEffectEvent(() => onReady?.());
   const fail = useEffectEvent(() => {
     if (onError) onError(new Error(UNAVAILABLE));
-    else if (!onPreparingError) {
+    else if (visible) {
       setMessage(MESSAGE_ID, {
         text: "Skybox image unavailable. Showing the default background.",
         error: true,

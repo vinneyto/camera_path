@@ -18,6 +18,7 @@ import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
+import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
 
@@ -132,7 +133,13 @@ export function useCommentSceneReview() {
         assets,
         links,
       );
-      actions.provideSceneReview(intent, base, objects, proposal.revision);
+      actions.provideSceneReview(
+        intent,
+        base,
+        objects,
+        proposal.revision,
+        collectProposedAnchors(selection.id, proposal),
+      );
     } catch (error) {
       if (permission() && !signal.aborted)
         actions.setSceneReviewNotice(
@@ -237,7 +244,7 @@ export function useCommentSceneReview() {
         client,
         pair.projectId,
         pair.pinId,
-        { permission, signal },
+        { permission, signal, includeAnchors: pair.createsAnchors },
       );
       if (!permission()) return "uncertain";
       // A draft read before the canonical observation could miss an Apply

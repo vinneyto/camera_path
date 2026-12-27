@@ -85,8 +85,13 @@ export function SceneContents({
     (!activeTool || activeTool === "comment") &&
     !pixelRequest &&
     !!pending;
+  // An explicit Before still needs a frame receipt to hold this side at Apply,
+  // even when excluding the only draft leaves the canonical scene unchanged.
   const normalPreview =
-    canShowPending && pending.presentation.objects !== sceneObjects.data?.data
+    canShowPending &&
+    (pending.before ||
+      pending.presentation.draftAnchors?.length ||
+      pending.presentation.objects !== sceneObjects.data?.data)
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
@@ -266,6 +271,7 @@ export function SceneContents({
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
+                heldAnchors: showingSuccessor ? undefined : handoff.heldAnchors,
                 successor,
                 successorObjects: successor && replacementObjects,
                 successorPanorama,
