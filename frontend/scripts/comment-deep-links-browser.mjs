@@ -271,11 +271,14 @@ async function heldPinFlight(page, pin) {
   return async () => {
     await requested;
     const route = await held.promise;
-    assert.ok(matches(route.request()));
+    const request = route.request();
+    assert.ok(matches(request));
     const response = await route.fetch({ timeout: 25_000 });
     assert.equal(response.status(), 200);
     return async () => {
-      const delivered = page.waitForResponse((res) => matches(res.request()));
+      const delivered = page.waitForResponse(
+        (res) => res.request() === request,
+      );
       await route.fulfill({ response });
       const flight = await delivered;
       assert.equal(await flight.finished(), null);
@@ -309,6 +312,18 @@ async function sameUrlTraversalLane() {
       transcript: document.querySelector('[aria-label="Comment history"]')
         ?.innerText,
     }));
+  const navigationWitness = () =>
+    page.evaluate(() => {
+      const current = window.navigation.currentEntry;
+      return {
+        current: { index: current.index, key: current.key },
+        sequence: window.navigation.entries().map(({ index, key, url }) => ({
+          index,
+          key,
+          url,
+        })),
+      };
+    });
   try {
     await loadedSubject(qa);
     const before = qa.requests.length;
@@ -324,32 +339,94 @@ async function sameUrlTraversalLane() {
     const secondA = await entries();
     assert.equal(firstA.currentIndex, start.currentIndex + 1);
     assert.equal(secondA.currentIndex, firstA.currentIndex + 2);
+    const projectUrls = secondA.entries
+      .slice(start.currentIndex)
+      .map((entry) => entry.url);
     assert.deepEqual(
-      secondA.entries.slice(start.currentIndex).map((entry) => entry.url),
+      projectUrls,
       [base, comment(cfg.a.id), base, comment(cfg.a.id)].map(url),
     );
-    assert.notEqual(
-      secondA.entries[firstA.currentIndex].id,
-      secondA.entries[secondA.currentIndex].id,
-    );
+    const firstAEntryId = firstA.entries[firstA.currentIndex].id;
+    const secondAEntryId = secondA.entries[secondA.currentIndex].id;
+    assert.equal(secondA.entries[firstA.currentIndex].id, firstAEntryId);
+    assert.notEqual(firstAEntryId, secondAEntryId);
     const readFlight = await heldPinFlight(page, cfg.b);
     await marker(cfg.b).click();
     const release = await readFlight();
     await thread(cfg.b, comment(cfg.a.id));
     assert.deepEqual(await entries(), secondA);
     const beforePop = await liveSelection();
+    const heldNavigation = await navigationWitness();
+    // CDP may include entries (such as about:blank) before the project landing.
+    // Pair the full project sequence before looking up either A by position.
+    assert.deepEqual(
+      heldNavigation.sequence.map((entry) => entry.url),
+      projectUrls,
+    );
+    const target =
+      heldNavigation.sequence[firstA.currentIndex - start.currentIndex];
+    const outgoing =
+      heldNavigation.sequence[secondA.currentIndex - start.currentIndex];
+    assert.ok(target.key && outgoing.key);
+    assert.notEqual(target.key, outgoing.key);
+    assert.deepEqual(heldNavigation.current, {
+      index: outgoing.index,
+      key: outgoing.key,
+    });
 
     await page.evaluate(() => {
+      const pops = (window.commentLinkRacePops = []);
+      window.addEventListener(
+        "popstate",
+        (event) => {
+          const { index, key } = window.navigation.currentEntry;
+          pops.push({
+            url: window.location.href,
+            length: window.history.length,
+            index,
+            key,
+            nextAppRouterState: Boolean(event.state?.__NA),
+            trusted: event.isTrusted,
+          });
+        },
+        { capture: true },
+      );
       window.history.go(-2);
     });
     await page.waitForFunction(
-      (index) => window.navigation.currentEntry.index === index,
-      firstA.currentIndex,
+      ({ index, key }) =>
+        window.navigation.currentEntry.index === index &&
+        window.navigation.currentEntry.key === key &&
+        window.commentLinkRacePops.some((pop) => pop.key === key),
+      target,
     );
+    const expectedHistory = { ...secondA, currentIndex: firstA.currentIndex };
+    const readPops = () => page.evaluate(() => window.commentLinkRacePops);
+    const nativePops = await readPops();
+    assert.deepEqual(nativePops, [
+      {
+        url: target.url,
+        length: beforePop.length,
+        index: target.index,
+        key: target.key,
+        nextAppRouterState: true,
+        trusted: true,
+      },
+    ]);
+    assert.deepEqual(await entries(), expectedHistory);
+    const navigationWhileHeld = await navigationWitness();
+    assert.deepEqual(navigationWhileHeld, {
+      current: { index: target.index, key: target.key },
+      sequence: heldNavigation.sequence,
+    });
+    const afterTraversal = await liveSelection();
     const flightStatus = await release();
     await page.evaluate(() => window.editor.waitForFrame());
+    const owner = await retainedWorkspace(qa, before, first);
+    await thread(cfg.a);
     const afterPop = await liveSelection();
     const restored = await entries();
+    const navigationAfterRelease = await navigationWitness();
     console.log(
       JSON.stringify({
         buildId: cfg.buildId,
@@ -359,22 +436,23 @@ async function sameUrlTraversalLane() {
         to: { index: restored.currentIndex, ...afterPop },
       }),
     );
-    assert.deepEqual(restored, {
-      ...secondA,
-      currentIndex: firstA.currentIndex,
-    });
+    assert.deepEqual(restored, expectedHistory);
+    assert.deepEqual(navigationAfterRelease, navigationWhileHeld);
+    assert.deepEqual(await readPops(), nativePops);
     assert.equal(afterPop.url, url(comment(cfg.a.id)));
     assert.equal(afterPop.length, beforePop.length);
-    await thread(cfg.a);
-    const owner = await retainedWorkspace(qa, before, first);
-    assert.deepEqual(await entries(), restored);
     await screenshot(page, "desktop-same-url-restored-a.png");
     receipts.push({
       sameUrlTraversal: {
         afterHold: beforePop,
-        afterRelease: await liveSelection(),
-        firstAEntryId: restored.entries[firstA.currentIndex].id,
-        secondAEntryId: restored.entries[secondA.currentIndex].id,
+        afterTraversal,
+        afterRelease: afterPop,
+        firstAEntryId,
+        secondAEntryId,
+        cdpEntries: restored.entries,
+        nativePop: nativePops[0],
+        navigationWhileHeld,
+        navigationAfterRelease,
         fromIndex: secondA.currentIndex,
         toIndex: restored.currentIndex,
         entryCount: restored.entries.length,
