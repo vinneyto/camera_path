@@ -228,19 +228,24 @@ def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
         ("stale", "desktop"),
         ("split", "desktop"),
         ("superseded", "desktop"),
+        ("pipeline-lag", "desktop"),
+        ("draft-held", "desktop"),
         ("saved", "mobile"),
         ("empty", "mobile"),
     ],
 )
 def test_trajectory_proposal_browser(editor, case, layout):
     capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
-    if capture and case in {"split", "superseded"}:
+    pipeline_only = case == "pipeline-lag"
+    if capture and case == "draft-held":
+        pytest.skip("draft-held verifies a real Apply, not publication captures")
+    if capture and case in {"split", "superseded", "pipeline-lag"}:
         pytest.skip("held-response cases advance the disposable project outside the browser")
     project = editor.project("Synthetic camera route comparison")
-    route = trajectory(anchors(project))
+    routes = [] if pipeline_only else [trajectory(anchors(project))]
     title = "Review the camera route"
     job = pipeline(project.id, prompt="Proposed input for a blue camera scene")
-    if case != "empty":
+    if case not in {"empty", "draft-held"}:
         project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors(project, z=4)})
         previous_job = pipeline(project.id, prompt="Saved baseline input")
         baseline = editor.request(
@@ -278,8 +283,9 @@ def test_trajectory_proposal_browser(editor, case, layout):
     ).json()
     canonical = project.get("/scene-objects")
     before_route = project.get("/trajectory").content
+    before_compiled = project.get("/trajectory/compiled").json() if pipeline_only else None
     before_jobs = editor.request("GET", "/api/v1/jobs").json()
-    draft = replace(editor, project, diff, route, job).json()
+    draft = replace(editor, project, diff, *routes, job).json()
     reviewed = draft["camera_projection"]
     assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
     assert project.get("/trajectory").content == before_route
@@ -323,9 +329,11 @@ def test_trajectory_proposal_browser(editor, case, layout):
         assert_no_attempts(editor)
         return
     receipt = project.get(diff).json()["receipt"]
-    assert receipt["applied_scene_revision"] == reviewed["scene_revision"] + 1
+    assert receipt["applied_scene_revision"] == reviewed["scene_revision"] + 1 + pipeline_only
+    if pipeline_only:
+        assert project.get("/trajectory").content == before_route
     assert project.get("/trajectory/compiled").json() == {
-        **reviewed["trajectory"]["after"],
+        **(before_compiled if pipeline_only else reviewed["trajectory"]["after"]),
         "revision": receipt["applied_scene_revision"] + (case == "superseded"),
     }
     committed = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()

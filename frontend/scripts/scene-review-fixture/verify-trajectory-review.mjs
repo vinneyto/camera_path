@@ -22,10 +22,12 @@ export async function verifyTrajectoryReview({
     layout,
     nextProject,
   } = config;
-  const saved = trajectoryCase !== "empty";
+  const holdDraftRoute = trajectoryCase === "draft-held";
+  const saved = trajectoryCase !== "empty" && !holdDraftRoute;
   const stale = trajectoryCase === "stale";
   const split = trajectoryCase === "split";
   const superseded = trajectoryCase === "superseded" && !capture;
+  const pipelineLag = trajectoryCase === "pipeline-lag";
   const mobile = layout === "mobile";
   const label = mobile ? `touch-${trajectoryCase}` : trajectoryCase;
   const viewport = mobile
@@ -420,6 +422,116 @@ export async function verifyTrajectoryReview({
     frames.before = beforeProbe;
     frames.after = afterProbe;
 
+    if (pipelineLag) {
+      assert.equal(beforeProbe.trajectoryRevision, Number(etag.slice(1, -1)));
+      assert.equal(beforeProbe.poseZ, 4);
+      const path = projectPath + "/trajectory/compiled";
+      const reviewedTag = await advance(
+        etag,
+        "Rename without changing the route",
+      );
+      const lagging = holdGet(path, { etag: reviewedTag });
+      await page.evaluate(async () => {
+        void window.refreshReviewTrajectory();
+        await window.refreshReviewCanonical();
+      });
+      assert.equal(await lagging.arrived.promise, reviewedTag);
+      await page.waitForFunction(
+        (revision) => window.readReviewFrame().revision === revision,
+        Number(reviewedTag.slice(1, -1)),
+      );
+      // The exact reviewed If-Match is asserted below; the old route must
+      // still be drawn on that newer proposal presentation before Apply.
+      await apply.and(page.locator("button:enabled")).waitFor();
+      await page.evaluate(() => (window.reviewFrames.length = 0));
+      await page.waitForFunction(() => window.reviewFrames.length >= 2);
+      const prior = await frame();
+      assert.equal(prior.trajectoryRevision, beforeProbe.trajectoryRevision);
+      assert.ok(prior.ids.includes(routeId));
+      assert.equal(prior.poseZ, 4);
+      assert.deepEqual(writes, []);
+
+      await page.evaluate(() => (window.reviewFrames.length = 0));
+      allowApply = true;
+      await apply.click();
+      await applyResponse.promise;
+      const heldFrames = () =>
+        page.evaluate(() =>
+          window.reviewFrames.filter(({ frameKind }) => frameKind === "held"),
+        );
+      await page.waitForFunction(() =>
+        window.reviewFrames.some(({ frameKind }) => frameKind === "held"),
+      );
+      function assertHeld(observations) {
+        assert.ok(observations.length);
+        for (const observed of observations) {
+          assert.equal(
+            observed.trajectoryRevision,
+            prior.trajectoryRevision,
+            "held pipeline-only Apply must keep the last displayed route",
+          );
+          assert.ok(observed.visibleModels.some(({ id }) => id === routeId));
+          assert.equal(observed.poseZ, prior.poseZ);
+          assert.equal(observed.x, independentX);
+          assert.equal(observed.applyEnabled, false);
+          comparePose(observed, prior);
+        }
+      }
+      assertHeld(await heldFrames());
+
+      applyAcknowledgment.resolve();
+      await page
+        .getByText("Scene proposal applied.", { exact: true })
+        .waitFor();
+      await page.waitForFunction(
+        () => window.readReviewFrame().successorStaged,
+      );
+      lagging.finish();
+      const currentRoute = holdGet(path, { etag: appliedTag });
+      assert.equal(await currentRoute.arrived.promise, appliedTag);
+      assertHeld(await heldFrames());
+      assert.equal(
+        await page.evaluate(() =>
+          window.reviewFrames.some(
+            ({ frameKind }) => frameKind === "successor",
+          ),
+        ),
+        false,
+        "a completed stale compiled read cannot authorize successor pixels",
+      );
+      currentRoute.finish();
+      await page.waitForFunction(() => !window.readReviewFrame().held);
+      const successor = await page.evaluate(() =>
+        window.reviewFrames.find(({ frameKind }) => frameKind === "successor"),
+      );
+      assert.ok(successor?.visibleModels.some(({ id }) => id === routeId));
+      assert.equal(
+        successor.trajectoryRevision,
+        Number(appliedTag.slice(1, -1)),
+      );
+      assert.equal(successor.poseZ, prior.poseZ);
+      assert.equal(successor.x, independentX);
+      assert.deepEqual(writes, [
+        {
+          method: "POST",
+          path: applyPath,
+          etag: reviewedTag,
+          body: { revision: 1 },
+          status: 200,
+        },
+      ]);
+      frames.pipelineLag = {
+        reviewedTag,
+        appliedTag,
+        heldDraws: (await heldFrames()).length,
+        heldRouteRevision: prior.trajectoryRevision,
+        heldPoseZ: prior.poseZ,
+        successorRouteRevision: successor.trajectoryRevision,
+      };
+      await writeReceipt();
+      return;
+    }
+
     if (saved) {
       await toggle.click();
       await checkPose(4, -3.1, -2.9);
@@ -556,7 +668,8 @@ export async function verifyTrajectoryReview({
     assert.ok(reads.get("<project>/trajectory/compiled") >= 1);
     assert.ok(reads.get("<project>/comment-scene-diffs") >= 1);
     if (!capture) {
-      await waitRoute(saved);
+      if (holdDraftRoute) await button("After").click();
+      await waitRoute(saved || holdDraftRoute);
       await page.evaluate(() => (window.reviewFrames.length = 0));
       allowApply = true;
       await apply.click();
@@ -570,8 +683,15 @@ export async function verifyTrajectoryReview({
         await page.waitForFunction(() =>
           window.reviewFrames.some(({ frameKind }) => frameKind === "held"),
         );
-        assert.equal((await frame()).ids.includes(routeId), saved);
-        assert.equal((await frame()).poseZ, saved ? 4 : undefined);
+        const held = await frame();
+        assert.equal(held.ids.includes(routeId), saved || holdDraftRoute);
+        assert.equal(held.poseZ, holdDraftRoute ? 0 : saved ? 4 : undefined);
+        assert.equal(held.trajectoryRevision, Number(etag.slice(1, -1)));
+        frames.held = {
+          route: held.ids.includes(routeId),
+          poseZ: held.poseZ,
+          revision: held.trajectoryRevision,
+        };
         const discovery =
           superseded && holdGet(discoveryPath, { etag: appliedTag });
         applyAcknowledgment.resolve();

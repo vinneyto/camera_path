@@ -43,6 +43,8 @@ export type SceneReviewAfter = ScenePresentation &
 /** Display-only bridge; neither presentation is a reviewed Apply handle. */
 export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
+  /** Route sampled from the held draw, not from canonical revision evidence. */
+  heldTrajectory: CompiledTrajectory | null;
   base: SceneReviewBase;
   successor?: ScenePresentation;
   assetRecovery?: "refreshing" | "retry";

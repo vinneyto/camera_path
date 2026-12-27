@@ -64,7 +64,12 @@ export function createPendingScenePreviewActions(
     | undefined;
   let refreshingRoute:
     { basis: PreviewBasis; selection: SavedReviewSelection | null } | undefined;
-  let drawn: ScenePresentation | undefined;
+  let drawn:
+    | {
+        presentation: ScenePresentation;
+        trajectory: SceneApplyHandoff["heldTrajectory"];
+      }
+    | undefined;
   let handoff:
     | {
         pair: ReviewedScenePair;
@@ -687,14 +692,18 @@ export function createPendingScenePreviewActions(
       if (
         !draft ||
         draft.access !== access ||
-        drawn !== presentation ||
+        drawn?.presentation !== presentation ||
         store.getState().pendingScenePreview?.presentation !== presentation
       )
         return;
       const job = { pair, access };
       handoff = job;
       store.setState({
-        sceneApplyHandoff: { held: presentation, base: draft.base },
+        sceneApplyHandoff: {
+          held: presentation,
+          heldTrajectory: drawn.trajectory,
+          base: draft.base,
+        },
       });
       return {
         verified(base: SceneReviewBase) {
@@ -874,6 +883,7 @@ export function createPendingScenePreviewActions(
     recordPendingSceneFrame(
       presentation: ScenePresentation,
       assetsReady: boolean,
+      trajectory: SceneApplyHandoff["heldTrajectory"],
     ) {
       const state = store.getState();
       const preview = state.pendingScenePreview;
@@ -881,17 +891,22 @@ export function createPendingScenePreviewActions(
         !current() ||
         preview?.presentation !== presentation ||
         state.sceneReview ||
+        state.sceneApplyHandoff ||
         state.tool.activeTool !== null ||
         state.playback.playing ||
         state.camera.cameraMode !== "orbit"
       )
         return;
-      drawn = presentation;
+      if (
+        drawn?.presentation !== presentation ||
+        drawn.trajectory !== trajectory
+      )
+        drawn = { presentation, trajectory };
       if (!assetsReady || preview.before || preview.rendered) return;
       store.setState({ pendingScenePreview: { ...preview, rendered: true } });
     },
     invalidatePendingSceneFrame(presentation: ScenePresentation) {
-      if (drawn === presentation) drawn = undefined;
+      if (drawn?.presentation === presentation) drawn = undefined;
       const preview = store.getState().pendingScenePreview;
       if (preview?.presentation === presentation && preview.rendered)
         store.setState({

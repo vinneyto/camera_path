@@ -35,28 +35,14 @@ export function useCanonicalViewportFrame({
   const saved = savedTrajectory.data?.data;
   const { revision, scene, trajectory } = evidence;
   const etag = scene?.headers.get("ETag");
-  const [lastCamera, setLastCamera] = useState<{
-    etag: string;
-    trajectory: NonNullable<typeof trajectory>;
-  }>();
-  if (
-    !handoff &&
-    etag &&
-    trajectory &&
-    (lastCamera?.etag !== etag || lastCamera.trajectory !== trajectory)
-  )
-    setLastCamera({ etag, trajectory });
-
-  const heldTrajectory =
-    handoff?.held.trajectory ??
-    (handoff && lastCamera?.etag === handoff.base.etag
-      ? lastCamera.trajectory
-      : undefined);
+  const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
+  if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
+    setLastPairedCamera(trajectory);
   const successor = handoff?.successor;
   const successorHasCamera = !!(
     handoff?.held.trajectory ||
     successor?.trajectory ||
-    heldTrajectory?.position_segments.length ||
+    handoff?.heldTrajectory?.position_segments.length ||
     saved?.position_segments.length
   );
   const successorCurrent =
@@ -76,7 +62,7 @@ export function useCanonicalViewportFrame({
       !orbit ||
       !!pending?.presentation.trajectory ||
       !!saved?.position_segments.length ||
-      (!!lastCamera?.trajectory.position_segments.length && !trajectory));
+      (!!lastPairedCamera?.position_segments.length && !trajectory));
   if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
     setCameraRequest(captureHasCamera ? pixelRequest : undefined);
   const objects = scene?.data;
@@ -151,7 +137,6 @@ export function useCanonicalViewportFrame({
     capture,
     successorCurrent,
     evidenceCurrent,
-    heldTrajectory: heldTrajectory as CompiledTrajectory | undefined,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
   };
 }

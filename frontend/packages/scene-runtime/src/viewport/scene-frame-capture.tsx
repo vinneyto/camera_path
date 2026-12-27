@@ -15,6 +15,7 @@ import type { ScenePresentation } from "@camera-path/store/editor-store";
 
 export function SceneFrameCapture({
   after,
+  trajectory = null,
   readOnlyReview = false,
   pixelsReadyFor,
   canCopyPixels,
@@ -23,10 +24,14 @@ export function SceneFrameCapture({
   onHandoffFrame,
 }: {
   after?: ScenePresentation;
+  trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
   readOnlyReview?: boolean;
   pixelsReadyFor?: object;
   canCopyPixels?: (request: object) => boolean;
-  onReviewFrame?: (after: ScenePresentation) => void;
+  onReviewFrame?: (
+    after: ScenePresentation,
+    trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
+  ) => void;
   readyHandoff?: ScenePresentation;
   onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
 } = {}) {
@@ -38,12 +43,14 @@ export function SceneFrameCapture({
   const webGpuRenderer = pipeline?.renderer;
   const frame = useRef<{
     after?: ScenePresentation;
+    trajectory: typeof trajectory;
     readOnlyReview: boolean;
     pixelsReadyFor?: object;
     readyHandoff?: ScenePresentation;
   }>(undefined);
-  const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
-    onReviewFrame?.(stamp),
+  const reportReviewFrame = useEffectEvent(
+    (stamp: ScenePresentation, drawnTrajectory: typeof trajectory) =>
+      onReviewFrame?.(stamp, drawnTrajectory),
   );
   const canCopy = useEffectEvent(
     (request: object) => canCopyPixels?.(request) ?? true,
@@ -55,7 +62,13 @@ export function SceneFrameCapture({
   useFrame(() => {
     // Sample the committed render inputs, not merely the latest request or
     // a readiness report that might have arrived after this frame began.
-    frame.current = { after, readOnlyReview, pixelsReadyFor, readyHandoff };
+    frame.current = {
+      after,
+      trajectory,
+      readOnlyReview,
+      pixelsReadyFor,
+      readyHandoff,
+    };
   });
   useLayoutEffect(() => {
     if (pixelsReadyFor || readyHandoff) get().invalidate();
@@ -101,7 +114,8 @@ export function SceneFrameCapture({
       // The default preview uses the live camera. Pose/frame observers do
       // not need canonical pixels, while a historical review is isolated.
       if (!presented.readOnlyReview) frameCapture.recordView(view);
-      if (view && presented.after) reportReviewFrame(presented.after);
+      if (view && presented.after)
+        reportReviewFrame(presented.after, presented.trajectory);
       if (view && presented.readyHandoff)
         reportHandoffFrame(
           presented.readyHandoff,

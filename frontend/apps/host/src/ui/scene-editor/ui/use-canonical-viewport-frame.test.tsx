@@ -80,46 +80,49 @@ afterEach(() => {
 });
 
 it.each(["scene first", "route first"])(
-  "holds the painted Apply basis with %s",
+  "requires paired successor evidence with %s, even with a drawn lagging route",
   async (order) => {
     const { result, initialProps, rerender } = setup();
-    const oldScene = scene(8);
     const oldRoute = route(8);
-    const newScene = scene(9);
-    const newRoute = route(9, true);
+    const reviewedScene = scene(9);
+    const newScene = scene(10);
+    const newRoute = route(10, true);
     act(() => {
-      client.setQueryData(sceneKey, oldScene);
+      client.setQueryData(sceneKey, reviewedScene);
       client.setQueryData(routeKey, oldRoute);
     });
     await waitFor(() =>
-      expect(result.current.authoritativeTrajectory).toBe(oldRoute.data),
+      expect(result.current.savedTrajectory.data?.data).toBe(oldRoute.data),
     );
-    const held: ScenePresentation = { objects: oldScene.data };
+    expect(result.current.authoritativeTrajectory).toBeUndefined();
+    const held: ScenePresentation = { objects: reviewedScene.data };
     const successor: ScenePresentation = { objects: newScene.data };
     const pending: PendingScenePreview = {
       presentation: successor,
-      etag: '"9"',
+      etag: '"10"',
       status: new Map(),
       before: null,
       rendered: false,
     };
     const props = {
       ...initialProps,
+      pixelRequest: { requiresPresentation: true },
       handoff: {
-        base: { etag: '"8"', objects: oldScene.data },
+        base: { etag: '"9"', objects: reviewedScene.data },
         held,
+        heldTrajectory: oldRoute.data,
         successor,
       },
       pending,
     };
     const earlierFrame = result.current.evidenceCurrent;
-    rememberAnnouncedProjectRevision(projectId, 9);
+    rememberAnnouncedProjectRevision(projectId, 10);
     expect(earlierFrame()).toBe(false);
     if (order === "scene first") client.setQueryData(sceneKey, newScene);
     else client.setQueryData(routeKey, newRoute);
     rerender(props);
-    expect(result.current.heldTrajectory).toBe(oldRoute.data);
     expect(result.current.successorCurrent).toBe(false);
+    expect(result.current.capture).toBeUndefined();
     act(() => {
       if (order === "scene first") client.setQueryData(routeKey, newRoute);
       else client.setQueryData(sceneKey, newScene);
@@ -128,16 +131,34 @@ it.each(["scene first", "route first"])(
     expect(result.current.authoritativeTrajectory?.position_segments).toEqual(
       [],
     );
-    expect(result.current.heldTrajectory).toBe(oldRoute.data);
+    expect(result.current.capture).toBeUndefined();
     const successorFrame = result.current.evidenceCurrent;
-    rememberAnnouncedProjectRevision(projectId, 10);
+    act(() =>
+      client
+        .getQueryCache()
+        .find({ queryKey: routeKey })!
+        .setState({
+          status: "error",
+          error: new Error("Compiled refetch failed"),
+        }),
+    );
     expect(successorFrame()).toBe(false);
-    act(() => {
-      client.setQueryData(sceneKey, scene(10));
-      client.setQueryData(routeKey, route(10));
-    });
     await waitFor(() => expect(result.current.successorCurrent).toBe(false));
-    expect(result.current.heldTrajectory).toBe(oldRoute.data);
+    expect(result.current.capture).toBeUndefined();
+    rememberAnnouncedProjectRevision(projectId, 11);
+    const newerRoute = route(11);
+    act(() => {
+      client.setQueryData(sceneKey, scene(11));
+      client.setQueryData(routeKey, newerRoute);
+    });
+    await waitFor(() =>
+      expect(result.current.authoritativeTrajectory).toEqual(newerRoute.data),
+    );
+    expect(result.current.successorCurrent).toBe(false);
+    rerender({ ...props, handoff: null, pending: null });
+    expect(result.current.capture?.trajectory).toBe(
+      result.current.authoritativeTrajectory,
+    );
   },
 );
 
@@ -197,6 +218,7 @@ it("does not gate a geometry-only Apply or ordinary orbit annotation on an unava
     handoff: {
       base: { etag: '"7"', objects: [] },
       held: { objects: [] },
+      heldTrajectory: null,
       successor,
     },
     pending: {

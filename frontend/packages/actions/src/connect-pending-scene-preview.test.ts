@@ -745,7 +745,7 @@ it("does not reset confirmation for a signed URL refresh, including focus and in
   try {
     await vi.waitFor(() => expect(h.eligible()).toBe(1));
     const confirmed = h.preview().presentation;
-    h.actions.recordPendingSceneFrame(confirmed, true);
+    h.actions.recordPendingSceneFrame(confirmed, true, null);
     const reviewedPair = () =>
       h.actions.getPendingReviewedPair(confirmed, h.selection);
     expect(reviewedPair()).toMatchObject({ pinId: "pin", revision: 1 });
@@ -825,7 +825,7 @@ it.each(["polling", "pin invalidation"])(
       });
       expect(h.preview().rendered).toBe(false);
       const recovered = h.preview().presentation;
-      h.actions.recordPendingSceneFrame(recovered, true);
+      h.actions.recordPendingSceneFrame(recovered, true, null);
       await refresh(8);
       expect(h.preview().presentation).toBe(recovered);
       expect(h.preview().rendered).toBe(true);
@@ -1193,7 +1193,7 @@ it("retries a failed public file at its same scoped URL after fresh discovery", 
     )!;
     await complete.promise;
     complete.ready();
-    h.actions.recordPendingSceneFrame(recovered, true);
+    h.actions.recordPendingSceneFrame(recovered, true, null);
     await h.invalidate();
     await vi.waitFor(() => expect(h.publicDiscovery).toHaveBeenCalledTimes(6));
     expect(h.preview().presentation).toBe(recovered);

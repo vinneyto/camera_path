@@ -76,7 +76,6 @@ export function SceneContents({
     capture,
     successorCurrent,
     evidenceCurrent,
-    heldTrajectory,
     authoritativeTrajectory,
   } = useCanonicalViewportFrame({
     pixelRequest,
@@ -177,15 +176,14 @@ export function SceneContents({
   const presented = after ?? capture;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
-  const frameTrajectory =
-    (after?.trajectory as CompiledTrajectory | undefined) ??
-    (handoff
-      ? showingSuccessor
-        ? authoritativeTrajectory
-        : heldTrajectory
-      : capture
-        ? authoritativeTrajectory
-        : savedTrajectory.data?.data);
+  const frameTrajectory = (
+    handoff && !showingSuccessor
+      ? (handoff.heldTrajectory ?? undefined)
+      : (after?.trajectory ??
+        (showingSuccessor || capture
+          ? authoritativeTrajectory
+          : savedTrajectory.data?.data))
+  ) as CompiledTrajectory | undefined;
   const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,
@@ -362,6 +360,7 @@ export function SceneContents({
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
             after={after}
+            trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
             pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
             canCopyPixels={(request) =>
@@ -386,9 +385,9 @@ export function SceneContents({
                   panoramaOwner: successorPanorama?.owner,
                 });
             }}
-            onReviewFrame={(stamp) => {
+            onReviewFrame={(stamp, trajectory) => {
               if (!pixelRequest && !handoff && stamp === after)
-                recordSceneReviewFrame(stamp, assetsReady);
+                recordSceneReviewFrame(stamp, assetsReady, trajectory);
             }}
           />
           <SceneHoverEffect />
