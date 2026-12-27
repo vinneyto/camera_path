@@ -72,6 +72,7 @@ def _exercise_comparison(editor, layout, lane):
         },
     ).json()
     saved = project.get("/scene-objects")
+    original_thread = project.get(thread).json() if lane in {"apply", "retired"} else None
     counts = comment_counts(editor)
     capture = os.environ.get("CP_COMPARISON_SCREENSHOT_DIR") if lane != "apply" else None
     result = subprocess.run(
@@ -128,14 +129,23 @@ def _exercise_comparison(editor, layout, lane):
         assert objects[added]["library_asset_id"] == asset["id"]
         assert objects[added]["library_asset_file_id"] == asset["primary_file_id"]
         assert not project.get("/comment-pins").json()
-        assert len(project.get(thread).json()["messages"]) == 1
+        committed_thread = project.get(thread).json()
+        assert committed_thread["pin"]["id"] == pin["id"]
+        assert len(committed_thread["messages"]) == 1
+        assert committed_thread["messages"] == original_thread["messages"]
         assert comment_counts(editor) == counts
         assert editor.llm.requests == []
-        print(f"Independent HTTP readback: {expected}, exact moved and added placements")
+        print(
+            f"Independent HTTP readback: {expected}, exact moved and added placements, "
+            "unchanged original thread message"
+        )
         return
     assert current.json() == saved.json()
     assert project.get(path).json() == draft
-    replies = project.get(thread).json()["messages"][1:]
+    current_thread = project.get(thread).json()
+    if lane == "retired":
+        assert current_thread == original_thread
+    replies = current_thread["messages"][1:]
     expected = 2 if lane == "draw" and not capture else 0
     assert len(replies) == len(receipt["attachments"]) == expected
     assert comment_counts(editor) == (counts[0], counts[1] + expected, counts[2] + expected)

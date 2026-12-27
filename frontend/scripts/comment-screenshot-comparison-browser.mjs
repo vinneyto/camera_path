@@ -538,8 +538,12 @@ try {
       const blockedApplyPosts = applyAttempts;
       assert.equal(blockedApplyPosts, 0);
 
-      const { visibleModels: preview } = await page.evaluate(() =>
-        window.readReviewFrame(),
+      const { visibleModels: preview, nestedPlacementTag } =
+        await page.evaluate(() => window.readReviewFrame());
+      assert.equal(
+        nestedPlacementTag,
+        true,
+        "fixture GLB extras did not mount",
       );
       assert.deepEqual(
         preview.map(({ id }) => id).sort(),
@@ -601,6 +605,8 @@ try {
       assert.equal(applyAttempts, 1);
       handoffEvidence = {
         blockedApplyPosts,
+        nestedPlacementTag,
+        previewMeshCounts: preview.map(({ meshCount }) => meshCount),
         heldFrames: handoff.filter((frame) => frame.frameKind === "held")
           .length,
         successorRevision: successor.revision,
@@ -614,6 +620,8 @@ try {
       );
       await closeShot("After");
     } else {
+      assert.equal(await button("Before").isEnabled(), true);
+      assert.equal(await button("After").isEnabled(), true);
       if (mobile && capture) {
         assert.equal(await button("Apply changes").isDisabled(), true);
         await png("after-capture-pending");

@@ -287,22 +287,45 @@ function FrameProbe() {
     const unsubscribe = store.subscribe((state) => {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
+    function placementId(object: Object3D) {
+      // In the screenshot mount, SceneObjectInteractor puts each placement's
+      // world-matrix group directly under the scene. The loaded glTF subtree
+      // lives under its surface group and can carry arbitrary userData.
+      if (
+        screenshotReview &&
+        (object.parent !== scene ||
+          object.type !== "Group" ||
+          object.matrixAutoUpdate)
+      )
+        return;
+      const id: unknown = object.userData.sceneObjectID;
+      if (typeof id === "string") return id;
+    }
+    const belongsTo = (mesh: Object3D, root: Object3D) =>
+      // Screenshot placements are flat, so no other placement can be below root.
+      screenshotReview || owningPlacement(mesh) === root;
     const read = () => {
       let x: number | undefined;
       let meshReady = false;
+      let nestedPlacementTag = false;
       const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
       scene.traverse((object) => {
-        if (typeof object.userData.sceneObjectID === "string")
-          ids.add(object.userData.sceneObjectID);
-        if (object.userData.sceneObjectID === model)
-          x = object.matrixWorld.elements[12];
+        const id = placementId(object);
+        if (id !== undefined) ids.add(id);
+        if (id === model) x = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
-        if (object.userData.sceneObjectID === params.get("mesh")) {
+        if (id === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
+            if (child.type === "Mesh" && belongsTo(child, object))
               meshReady = true;
+            if (
+              screenshotReview &&
+              child !== object &&
+              typeof child.userData.sceneObjectID === "string"
+            )
+              nestedPlacementTag = true;
           });
         }
       });
@@ -332,13 +355,12 @@ function FrameProbe() {
         });
       if (traceHandoff)
         scene.traverseVisible((object) => {
-          const id = object.userData.sceneObjectID;
-          if (typeof id !== "string") return;
+          const id = placementId(object);
+          if (id === undefined) return;
           let meshCount = 0;
           let gaussianOwner: string | undefined;
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
-              meshCount++;
+            if (child.type === "Mesh" && belongsTo(child, object)) meshCount++;
             if (child !== object && child.name === id)
               gaussianOwner = child.uuid;
           });
@@ -377,6 +399,7 @@ function FrameProbe() {
         meshReady,
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
+        ...(screenshotReview && { nestedPlacementTag }),
         panorama:
           scene.background instanceof Texture &&
           scene.background.image instanceof HTMLImageElement
