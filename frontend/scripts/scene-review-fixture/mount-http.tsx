@@ -117,8 +117,14 @@ function FrameProbe() {
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
-  const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
-    useSceneServices();
+  const {
+    backend: surfaceBackend,
+    orbitTarget,
+    reviewAfter,
+    applyHandoff,
+    capturePresentation,
+  } = useSceneServices();
+  const placementParent = surfaceBackend.container ?? scene;
   const pose = useTrajectoryPose();
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const committedSuccessor =
@@ -288,12 +294,12 @@ function FrameProbe() {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
     function placementId(object: Object3D) {
-      // In the screenshot mount, SceneObjectInteractor puts each placement's
-      // world-matrix group directly under the scene. The loaded glTF subtree
-      // lives under its surface group and can carry arbitrary userData.
+      // SceneObjectInteractor mounts flat world-matrix groups under the
+      // surface provider's renderer container (or the bare scene). Loaded
+      // glTF descendants can carry arbitrary userData beneath these roots.
       if (
         screenshotReview &&
-        (object.parent !== scene ||
+        (object.parent !== placementParent ||
           object.type !== "Group" ||
           object.matrixAutoUpdate)
       )
@@ -524,6 +530,7 @@ function FrameProbe() {
     get,
     gl,
     pipeline,
+    placementParent,
   ]);
   return null;
 }
