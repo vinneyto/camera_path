@@ -12,18 +12,27 @@ export async function verifyTrajectoryReview({
     project,
     backend,
     title,
+    pin,
     applyPath,
     etag,
     trajectoryCase,
     independent,
     independentX,
     capture,
+    layout,
+    nextProject,
   } = config;
   const saved = trajectoryCase !== "empty";
   const stale = trajectoryCase === "stale";
-  const viewport = { width: 1100, height: 680 };
+  const mobile = layout === "mobile";
+  const label = mobile ? `touch-${trajectoryCase}` : trajectoryCase;
+  const viewport = mobile
+    ? { width: 393, height: 852 }
+    : { width: 1100, height: 680 };
   const page = await browser.newPage({
     viewport,
+    isMobile: mobile,
+    hasTouch: mobile,
     deviceScaleFactor: 1,
     serviceWorkers: "block",
   });
@@ -141,9 +150,30 @@ export async function verifyTrajectoryReview({
     if (!capture) return;
     await mkdir(capture, { recursive: true });
     await page.screenshot({
-      path: join(capture, `${trajectoryCase}-${label}.png`),
+      path: join(
+        capture,
+        `${mobile ? "touch-" : ""}${trajectoryCase}-${label}.png`,
+      ),
       animations: "disabled",
     });
+  }
+  async function writeReceipt() {
+    assert.deepEqual(errors, []);
+    const receipt = {
+      trajectoryCase,
+      viewport,
+      ...(mobile && { input: "touch" }),
+      frames,
+      reads: Object.fromEntries(reads),
+      writes,
+      errors,
+    };
+    if (capture)
+      await writeFile(
+        join(capture, `${label}-browser.json`),
+        JSON.stringify(receipt, null, 2),
+      );
+    console.log(JSON.stringify(receipt));
   }
   try {
     await page.addInitScript(() =>
@@ -156,6 +186,142 @@ export async function verifyTrajectoryReview({
     await page.waitForFunction(() => window.readReviewFrame, null, {
       timeout: 45000,
     });
+    if (mobile) {
+      assert.equal(
+        await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches),
+        true,
+      );
+      const sheet = page.locator(".mobile-point-sheet");
+      const scrub = page.getByRole("slider", { name: "Playback position" });
+      await waitRoute(true);
+      await page.evaluate(async () => {
+        await window.editor.ready();
+        window.editor.setCamera({
+          ...window.editor.getCamera(),
+          position: [0, 7, 18],
+          target: [0, -2, 1],
+        });
+      });
+      await page.waitForFunction(
+        () => window.readReviewFrame().camera[2] === 18,
+      );
+      await button(`Open comment: ${title}`).tap({ timeout: 45000 });
+      await sheet.waitFor();
+      await pressed("After").waitFor();
+      await waitRoute(true);
+      await inThread
+        .getByText("Proposed input for a blue camera scene")
+        .waitFor();
+      frames.after = await frame();
+      await screenshot("after");
+      const verifySelection = async () =>
+        assert.deepEqual(
+          await page.evaluate(() => window.readReviewMobilePoint()),
+          { kind: "comment", id: pin },
+        );
+      await button("Before").tap();
+      await pressed("Before").waitFor();
+      await inThread
+        .getByText(saved ? "Saved baseline input" : "No saved pipeline draft.")
+        .waitFor();
+      await waitRoute(saved);
+      await verifySelection();
+      frames.before = await frame();
+      await screenshot("before");
+      if (saved) {
+        // Start directly from the open sheet before entering Camera View.
+        await button("Play").tap();
+        await sheet.waitFor({ state: "hidden" });
+        await pressed("Before").waitFor();
+        await page.waitForFunction(() => {
+          const { playback } = window.readReviewFrame();
+          return playback.playing && playback.pathPosition > 0.02;
+        });
+        await verifySelection();
+        frames.beforeOrbitPlay = await frame();
+        await button("Pause").tap();
+        await sheet.waitFor();
+        await button("Restart").tap();
+        await toggle.tap();
+        await sheet.waitFor({ state: "hidden" });
+        await checkPose(4, -3.1, -2.9);
+        await verifySelection();
+        await scrub.tap();
+        await checkPose(4, -0.3, 0.3);
+        frames.beforeScrub = await frame();
+        await screenshot("camera-view");
+        await button("Play").tap();
+        await checkPose(4, 0.35, 2.8);
+        frames.beforeCameraPlay = await frame();
+        assert.equal(frames.beforeCameraPlay.playback.playing, true);
+        await button("After").tap();
+        await checkPose(0, -3.1, -2.9);
+        await verifySelection();
+        assert.equal((await frame()).playback.playing, false);
+      } else {
+        assert.equal(await toggle.isEnabled(), false);
+        assert.equal(await button("Play").count(), 0);
+        await button("After").tap();
+        await toggle.tap();
+        await checkPose(0, -3.1, -2.9);
+        await button("Play").tap();
+        await checkPose(0, -2.8, -0.2);
+        await button("Before").tap();
+        await sheet.waitFor();
+        await pressed("Before").waitFor();
+        await waitRoute(false);
+        assert.equal(await toggle.isEnabled(), false);
+        assert.equal(await button("Play").count(), 0);
+        frames.emptyFallback = await frame();
+        assert.equal(frames.emptyFallback.playback.playing, false);
+        await verifySelection();
+        await button("After").tap();
+        await waitRoute(true);
+        assert.equal((await frame()).cameraMode, "orbit");
+        assert.equal((await frame()).playback.playing, false);
+        await toggle.tap();
+        await checkPose(0, -3.1, -2.9);
+      }
+      await pressed("After").waitFor();
+      await button("Expand trajectory controls").tap();
+      await page.getByText("Read-only comparison", { exact: true }).waitFor();
+      assert.equal(await apply.count(), 0);
+      frames.afterCamera = await frame();
+      await screenshot("after-camera-view");
+      await button("Close review").tap();
+      await pressed("After").waitFor({ state: "hidden" });
+      assert.equal(
+        await page.evaluate(() => window.readReviewMobilePoint()),
+        null,
+      );
+      await orbit.tap();
+      await sheet.waitFor({ state: "hidden" });
+      if (saved) {
+        await button(`Open comment: ${title}`).tap();
+        await button("Before").tap();
+        await toggle.tap();
+        await checkPose(4, -3.1, -2.9);
+        await verifySelection();
+        await page.evaluate(
+          (id) => window.switchReviewProject(id),
+          nextProject,
+        );
+        await page.waitForFunction(
+          (id) => window.readReviewFrame?.().project === id,
+          nextProject,
+        );
+        await pressed("Before").waitFor({ state: "hidden" });
+        await sheet.waitFor({ state: "hidden" });
+        assert.equal(
+          await page.evaluate(() => window.readReviewMobilePoint()),
+          null,
+        );
+        assert.equal((await frame()).cameraMode, "orbit");
+      }
+      assert.deepEqual(writes, []);
+      await writeReceipt();
+      return;
+    }
     await button(`Open comment: ${title}`).click({ timeout: 45000 });
     await pressed("After").waitFor();
     await inThread
@@ -271,21 +437,7 @@ export async function verifyTrajectoryReview({
         },
       ]);
     }
-    assert.deepEqual(errors, []);
-    const receipt = {
-      trajectoryCase,
-      viewport,
-      frames,
-      reads: Object.fromEntries(reads),
-      writes,
-      errors,
-    };
-    if (capture)
-      await writeFile(
-        join(capture, `${trajectoryCase}-browser.json`),
-        JSON.stringify(receipt, null, 2),
-      );
-    console.log(JSON.stringify(receipt));
+    await writeReceipt();
   } catch (error) {
     console.error(
       JSON.stringify({

@@ -57,6 +57,8 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
+  /** The admitted pin supplying this side's trajectory comparison, if any. */
+  trajectoryPinId?: string;
   pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;

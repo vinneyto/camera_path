@@ -351,6 +351,15 @@ export function createPendingScenePreviewActions(
       draftPlacements:
         counterfactual?.beforePlacements ?? combined.afterPlacements,
     };
+    // Composition admits at most one trajectory proposal. An omitted
+    // counterfactual does not own the canonical trajectory shown in its place.
+    const trajectoryPinId = presentation.trajectory
+      ? discovery.proposals.find(
+          (proposal) =>
+            proposal.camera_projection?.trajectory &&
+            status.get(proposal.pin_id)?.state === "included",
+        )?.pin_id
+      : undefined;
     if ("preview_assets" in discovery)
       publicPresentations.set(
         presentation,
@@ -365,6 +374,7 @@ export function createPendingScenePreviewActions(
         etag: base.etag,
         presentation,
         status,
+        trajectoryPinId,
         pipelines: counterfactual?.beforePipelines ?? combined.afterPipelines,
         before: effectiveBefore,
         rendered: false,

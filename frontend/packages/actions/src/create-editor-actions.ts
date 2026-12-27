@@ -401,7 +401,11 @@ export function createEditorActions(store: EditorStoreApi) {
           camera: { cameraMode },
           tool: { activeTool: null, pendingCloud: null },
           mobilePointSelection:
-            preview && state.mobilePointSelection?.kind === "comment"
+            preview &&
+            state.tool.activeTool === null &&
+            state.mobilePointSelection?.kind === "comment" &&
+            state.mobilePointSelection.id ===
+              state.pendingScenePreview?.trajectoryPinId
               ? state.mobilePointSelection
               : null,
           desktopCommentDraft: null,
@@ -613,7 +617,11 @@ export function createEditorActions(store: EditorStoreApi) {
         return {
           playback,
           mobilePointSelection:
-            preview && state.mobilePointSelection?.kind === "comment"
+            preview &&
+            state.tool.activeTool === null &&
+            state.mobilePointSelection?.kind === "comment" &&
+            state.mobilePointSelection.id ===
+              state.pendingScenePreview?.trajectoryPinId
               ? state.mobilePointSelection
               : null,
           desktopCommentDraft: null,
