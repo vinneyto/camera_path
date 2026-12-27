@@ -131,7 +131,8 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
                     "SELECT * FROM scene_objects WHERE project_id=? ORDER BY id", (project.id,)
                 ).fetchall(),
                 connection.execute(
-                    "SELECT * FROM comment_scene_diffs WHERE pin_id=?", (pin["id"],)
+                    "SELECT * FROM scene_proposals WHERE project_id=? AND id=?",
+                    (project.id, draft["proposal_id"]),
                 ).fetchall(),
             )
 

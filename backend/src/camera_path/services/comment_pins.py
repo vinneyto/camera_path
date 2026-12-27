@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
 from camera_path.models import new_id
-from camera_path.persistence.comment_scene_diff import CommentSceneDiffRecord
+from camera_path.persistence.comment_scene_diff import SceneProposalRecord
 from camera_path.persistence.comment_threads import CommentMessageRecord
 from camera_path.persistence.enums import CommentThreadStatus
 from camera_path.persistence.records import (
@@ -180,10 +180,11 @@ class CommentPins:
                         CommentPinRecord,
                         (CommentPinRecord.project_id == ProjectRecord.id)
                         & CommentPinRecord.suspended_by_anchor_id.is_(None)
-                        & ~select(CommentSceneDiffRecord.pin_id)
+                        & ~select(SceneProposalRecord.id)
                         .where(
-                            CommentSceneDiffRecord.pin_id == CommentPinRecord.id,
-                            CommentSceneDiffRecord.applied_scene_revision.is_not(None),
+                            SceneProposalRecord.id == CommentPinRecord.proposal_id,
+                            SceneProposalRecord.project_id == CommentPinRecord.project_id,
+                            SceneProposalRecord.applied_scene_revision.is_not(None),
                         )
                         .exists(),
                     )

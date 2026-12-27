@@ -207,13 +207,25 @@ ID and preserves the pin and its thread; moving the instance does not move the w
 #### Reviewable scene diffs
 
 `GET` and `PUT /{pin_id}/thread/scene-diff` use the same private comment auth policy.
-`GET` returns `state`, `revision`, `operations`, and `receipt`. An untouched pin returns `none`
-with revision `0`; `PUT {revision, operations}` replaces the ordered draft using its current
-proposal revision, not the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
+`GET` returns `state`, `revision`, `operations`, `receipt`, and `proposal_id` when linked.
+An untouched pin returns `none` with revision `0`; `PUT {revision, operations}` creates a
+proposal at `0` or replaces the shared ordered draft using its current proposal revision, not
+the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
 it does not mutate the canonical scene or workflow. The operation variants are `create_model`,
 `update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, `set_skybox`,
 `group_objects`, `ungroup_objects`, and `decompose_glb`.
 See the generated OpenAPI components for their typed fields and exact file references.
+
+`POST /api/v1/projects/{project_id}/comment-scene-diffs` with `{pin_ids, operations}` uses the
+same editor or self-issued local comment-client permission. It returns `201` with the single
+draft at revision `1`. All 1–64 distinct pins must already be active, unlinked, and in the URL
+project. A missing, foreign, or suspended pin returns `404`; an existing link returns `409`.
+There is no partial linking, pin movement, change to a pin's `scene_object_id`, or revision
+advance. Each linked thread is a peer: its existing GET, PUT, and editor Apply resolve the
+same proposal. Private and public pending discovery list it once, with its stable `proposal_id`
+and the sorted active `pin_ids`. The singular `pin_id` field remains as a compatibility route
+selector, not an owner or a stable proposal identifier. Use the actual selected pin for thread
+operations. Authoring and Apply invalidate the affected active threads after commit.
 
 `group_objects` takes a fresh UUIDv4 as `object_id` and two or more distinct placement IDs
 as `object_ids`; `ungroup_objects` takes the group placement ID. Both use the same hierarchy
@@ -245,23 +257,36 @@ when file IDs and bytes match. Ordinary drafts omit `projection` and keep their 
 validation. Comments that do not alter the graph or its dependencies do not invalidate the
 projection, but the reviewed project revision for Apply must still match.
 
-Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
-strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,
-invalid dependency, or incompatible reference aborts the transaction. An `update_light` whose
-settings do not match the saved light subtype returns `409` at Apply; a malformed light payload
+Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{proposal_id, revision}`
+and the strong project `If-Match` from the exact canonical scene reviewed. Older clients may omit
+`proposal_id` and use the exact revision of the proposal linked to the requested pin. A stale
+proposal or scene, invalid dependency, or incompatible reference aborts the transaction. An
+`update_light` whose settings do not match the saved light subtype returns `409` at Apply; a malformed light payload
 still returns `422` when saving the draft. Apply commits the scene and receipt together.
 It returns `{revision, reviewed_scene_revision, applied_scene_revision}`
 and the applied revision as `ETag`. The identical reviewed pair replays that receipt without
 a write; refetch the current canonical scene instead of treating the receipt ETag as current.
 Apply cannot be undone through this API and no longer retains the draft operations. It hides
-only the ordinary scene-list marker; the exact authorized thread, workflow, and attachments
-remain available. Neither messages nor workflow updates run Apply.
+all linked pins from the ordinary marker list; their authorized threads, workflows, and
+attachments remain available. Deleting a pin never deletes its proposal; converting a pin to an
+anchor suspends that pin's proposal access until restored. Remaining active peers retain access
+to the draft or receipt. Project reset and deletion clear project proposal state. Neither
+messages nor workflow updates run Apply.
 
 `GET /api/v1/projects/{project_id}/public-comment-scene-diffs` exposes read-only
 discovery for a publicly readable project. It includes active drafts and only the
 ready, typed files they reference. Follow the returned same-origin preview URLs;
 each request checks the current project, pin, proposal revision and file. No
 detached storage URL is issued, and the preview GETs never edit the saved scene.
+
+**Upgrade and rollback:** stop old backend writers and back up SQLite before applying migration
+`20261227_0073`. It moves legacy draft and receipt rows with their exact revisions and JSON,
+using the legacy pin ID as the stable proposal ID and linking that pin. Do not start predecessor
+code on the upgraded schema; there is no writable mixed-backend window. A schema downgrade can
+restore the old table only if every proposal still has exactly one link with its own legacy pin
+ID. The downgrade fails before schema or data changes on shared, newly keyed, or orphaned
+proposals, including applied receipts. If fenced, keep the upgraded database and roll forward;
+restoring a pre-upgrade backup would discard intervening writes and is a separate recovery decision.
 
 #### Private desktop annotation (version 1)
 

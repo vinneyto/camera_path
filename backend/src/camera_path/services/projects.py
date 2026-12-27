@@ -11,6 +11,7 @@ from camera_path.models import (
     ProjectUpdate,
     new_id,
 )
+from camera_path.persistence.comment_scene_diff import SceneProposalRecord
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
@@ -98,6 +99,9 @@ class ProjectService(ServiceBase):
             await AreaMeasurementRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
+            )
+            await session.execute(
+                delete(SceneProposalRecord).where(SceneProposalRecord.project_id == project_id)
             )
             await CameraTrackRepository(session).set_aim(
                 project_id, draft.camera_track.default_aim, draft.camera_track.world_up
