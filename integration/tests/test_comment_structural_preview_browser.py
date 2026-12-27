@@ -197,6 +197,7 @@ def test_structural_proposal_browser(editor, case):
     }
     assert project.get(draft_path).json() == {
         "state": "applied",
+        "proposal_id": draft.json()["proposal_id"],
         "revision": revision,
         "operations": [],
         "receipt": receipt,
