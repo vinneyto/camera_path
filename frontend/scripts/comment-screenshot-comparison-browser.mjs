@@ -318,16 +318,30 @@ try {
       if (capture) {
         await closeShot(side);
       } else {
+        assert.equal(await field.inputValue(), text);
         const revisionBeforeSend = await page.evaluate(
           () => window.screenshotComparisonRevision().scene,
         );
-        const submitted = page.waitForRequest(
-          (req) =>
-            req.method() === "POST" && new URL(req.url()).pathname === thread,
-        );
         allowPost = true;
-        await interact(button("Send comment"));
-        const payload = (await submitted).postDataJSON();
+        const send = button("Send comment");
+        let payload;
+        try {
+          const [submitted] = await Promise.all([
+            page.waitForRequest(
+              (req) =>
+                req.method() === "POST" &&
+                new URL(req.url()).pathname === thread,
+            ),
+            mobile ? send.tap() : send.click(),
+          ]);
+          payload = submitted.postDataJSON();
+        } catch (error) {
+          const alerts = await page.getByRole("alert").allTextContents();
+          throw new Error(
+            `${layout} ${side} send did not reach the thread: ${JSON.stringify(alerts)}`,
+            { cause: error },
+          );
+        }
         const { png_base64: png, ...metadata } = payload.annotation;
         assert.equal(payload.text, text);
         assert.equal(metadata.strokes.length, 1);

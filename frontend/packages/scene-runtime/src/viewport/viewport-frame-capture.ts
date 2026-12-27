@@ -239,7 +239,8 @@ export class ViewportFrameCapture {
     read: (capture: Capture, frame?: PresentedSceneFrame) => T,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
-      if (!this.connection || this.error || signal.aborted || this.pending) {
+      const connection = this.connection;
+      if (!connection || this.error || signal.aborted || this.pending) {
         reject(
           new Error(this.error ?? "The scene frame is not ready to capture."),
         );
@@ -247,7 +248,6 @@ export class ViewportFrameCapture {
       }
       const abort = () => finish();
       const timer = setTimeout(abort, 4000);
-      let unsubscribe: (() => void) | undefined;
       const finish = (capture?: Capture, frame?: PresentedSceneFrame) => {
         if (this.pending !== request) return;
         const retired = target.comment && !target.comment.isCurrent();
@@ -268,12 +268,13 @@ export class ViewportFrameCapture {
       };
       const request = { ...target, finish };
       this.pending = request;
-      unsubscribe = target.comment?.subscribe(() => {
+      const unsubscribe = target.comment?.subscribe(() => {
         if (!target.comment?.isCurrent()) finish();
       });
-      this.captureObservers.forEach((notify) => notify());
       signal.addEventListener("abort", abort, { once: true });
-      this.connection.invalidate();
+      this.captureObservers.forEach((notify) => notify());
+      if (this.pending === request && this.connection === connection)
+        connection.invalidate();
     });
   }
 
