@@ -279,9 +279,9 @@ def test_timeline_proposal_browser(editor, guest):
     before = project.get("/trajectory/compiled")
     route = project.get("/trajectory").content
     scene = project.get("/scene-objects").content
-    ops = timeline_edits(remove)
+    lidar_id = lidar["lidar_keyframe"]["id"]
+    ops = [*timeline_edits(remove), remove_timeline("lidar", id=lidar_id)]
     draft = replace(editor, project, diff, *ops).json()
-    lidar_lane = [lidar["lidar_keyframe"]["id"]]
     capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if not guest else None
     config = {
         "project": project.id,
@@ -303,12 +303,11 @@ def test_timeline_proposal_browser(editor, guest):
                 "depth-of-field": [
                     key["id"] for key in before.json()["camera_track"]["depth_of_field_keyframes"]
                 ],
-                "lidar": lidar_lane,
+                "lidar": [lidar_id],
             },
             "after": {
                 "camera-aim": [keep],
                 "camera-orientation": [ops[0]["timeline"]["id"], ops[1]["keyframe"]["id"]],
-                "lidar": lidar_lane,
             },
         },
     }
@@ -326,15 +325,20 @@ def test_timeline_proposal_browser(editor, guest):
     assert project.get(other).json() == other_draft
     assert project.get("/trajectory").content == route
     assert project.get("/scene-objects").content == scene
-    assert project.get("/camera/lidar").json() == lidar
+    saved_lidar = project.get("/camera/lidar")
     if guest or capture:
+        assert saved_lidar.headers["ETag"] == before.headers["ETag"]
+        assert saved_lidar.json() == lidar
         assert project.get(diff).json() == draft
         assert project.get("/trajectory/compiled").content == before.content
     else:
         receipt = project.get(diff).json()["receipt"]
         assert receipt["applied_scene_revision"] == before.json()["revision"] + 1
         reviewed = draft["camera_projection"]["trajectory"]["after"]
-        assert project.get("/trajectory/compiled").json() == {
+        saved = project.get("/trajectory/compiled")
+        assert saved_lidar.headers["ETag"] == saved.headers["ETag"]
+        assert saved_lidar.json() == reviewed["lidar_timeline"] == {"lidar_keyframe": None}
+        assert saved.json() == {
             **{key: value for key, value in reviewed.items() if key != "lidar_timeline"},
             "revision": receipt["applied_scene_revision"],
         }
