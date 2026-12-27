@@ -28,8 +28,10 @@ export async function verifyTrajectoryReview({
   const saved = trajectoryCase !== "empty" && !holdDraftRoute;
   const stale = trajectoryCase === "stale";
   const split = trajectoryCase === "split";
-  const mixed = trajectoryCase === "mixed";
-  const superseded = (trajectoryCase === "superseded" || mixed) && !capture;
+  const mixedSubmission = trajectoryCase === "submission-mixed";
+  const mixed = trajectoryCase === "mixed" || mixedSubmission;
+  const superseded =
+    (trajectoryCase === "superseded" || trajectoryCase === "mixed") && !capture;
   const submission = trajectoryCase.startsWith("submission");
   const activeRenderer = submission ? renderer : "webgl";
   const pipelineLag = trajectoryCase === "pipeline-lag";
@@ -183,6 +185,34 @@ export async function verifyTrajectoryReview({
   const toggle = button("View from trajectory camera");
   const orbit = button("Return to orbit camera");
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
+  const anchorOverlay = () =>
+    page
+      .locator(
+        '[data-scene-marker]:has(> [data-marker-glyph="anchor"]) > span:not([role])',
+      )
+      .evaluateAll((labels) =>
+        labels
+          .map((label) => {
+            const rect = label.getBoundingClientRect();
+            const button = label.parentElement.querySelector("button");
+            const hitRect = button?.getBoundingClientRect();
+            return {
+              label: label.textContent,
+              position: [rect.x, rect.y],
+              button: button?.getAttribute("aria-label") ?? null,
+              hit:
+                !!hitRect &&
+                document.elementFromPoint(
+                  hitRect.x + hitRect.width / 2,
+                  hitRect.y + hitRect.height / 2,
+                ) === button,
+            };
+          })
+          .sort(
+            (a, b) =>
+              a.label.localeCompare(b.label) || a.position[1] - b.position[1],
+          ),
+      );
   const queueSplitCapture = () =>
     page.evaluate(() => {
       window.reviewFrames.length = 0;
@@ -463,6 +493,21 @@ export async function verifyTrajectoryReview({
         () => window.readReviewFrame().frameKind === "held",
       );
       await page.evaluate(() => window.setSubmissionLoop("never"));
+      const heldOverlay = mixedSubmission && (await anchorOverlay());
+      if (heldOverlay) {
+        assert.ok(
+          !heldOverlay.some(({ label }) => label === "Selected anchor"),
+        );
+        assert.ok(
+          heldOverlay.some(
+            ({ label, button }) => label === "Peer anchor" && !button,
+          ),
+        );
+        assert.ok(
+          heldOverlay.some(({ hit }) => hit),
+          "held overlay includes a real saved hit target",
+        );
+      }
       applyAcknowledgment.resolve();
       await page.waitForFunction(
         () => window.readReviewFrame().successorStaged,
@@ -479,6 +524,9 @@ export async function verifyTrajectoryReview({
       );
       const coherent = await canvas.screenshot({ animations: "disabled" });
       assert.equal((await frame()).committedSuccessor, true);
+      const committedOverlay = mixedSubmission && (await anchorOverlay());
+      const committedAnchorHandles =
+        mixedSubmission && (await frame()).anchorHandles;
       const swapped = trajectoryCase === "submission-owner";
       let nextTag = appliedTag;
       let retired;
@@ -532,16 +580,33 @@ export async function verifyTrajectoryReview({
         coherent.equals(await canvas.screenshot({ animations: "disabled" })),
         "the held pixels stay visible",
       );
+      if (heldOverlay) {
+        assert.deepEqual(
+          await anchorOverlay(),
+          heldOverlay,
+          "retiring the committed successor must not advance the held anchor labels or hit targets",
+        );
+        assert.deepEqual(
+          committedOverlay,
+          heldOverlay,
+          "React commit must not advance the anchor overlay before native acknowledgment",
+        );
+        assert.deepEqual(
+          committedAnchorHandles.filter(([x]) => x === 1),
+          [],
+        );
+      }
       if (projectReadBarrier) {
         releaseSubmissionBody();
         projectReadBarrier.resolve();
         await page.waitForFunction(() => window.submissionBodyRead);
-        await page.evaluate(async () => {
+        await page.evaluate(async (mixedSubmission) => {
           await Promise.all([
             window.refreshReviewCanonical(),
             window.refreshReviewTrajectory(),
+            ...(mixedSubmission ? [window.refreshReviewAnchors()] : []),
           ]);
-        });
+        }, mixedSubmission);
       }
       if (!swapped) {
         await page.evaluate(() => window.setSubmissionLoop("demand"));
@@ -554,6 +619,41 @@ export async function verifyTrajectoryReview({
         assert.equal(`"${successor?.trajectoryRevision}"`, nextTag);
         assert.equal(successor.poseZ, 0);
         assert.equal(successor.x, independentX);
+        if (mixedSubmission) {
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === 1),
+            [[1, 1, 0]],
+            "the very first native successor includes the saved 3D anchor at its authoritative position",
+          );
+          assert.deepEqual(
+            successor.anchorHandles.filter(([x]) => x === 1),
+            [],
+            "3D hit ownership is not available before acknowledgment either",
+          );
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === -1),
+            [[-1, 1, 0]],
+          );
+          const savedButton = button("Anchor: Selected anchor");
+          await savedButton.waitFor();
+          await marker("Peer anchor").waitFor();
+          assert.equal(await marker("Selected anchor").count(), 1);
+          assert.equal(await savedButton.count(), 1);
+          assert.equal(await button("Anchor: Peer anchor").count(), 0);
+          await savedButton.click();
+          assert.equal(
+            await page.evaluate(() => window.readReviewChatMessage()),
+            "@Selected anchor ",
+          );
+          frames.anchorSubmission = {
+            heldOverlay,
+            retiredOverlayUnchanged: true,
+            committedOverlayUnchanged: true,
+            firstNativeAnchorPosition: [1, 1, 0],
+            savedHandler: true,
+            peerStillDraft: true,
+          };
+        }
       }
       assert.deepEqual(writes, [
         {

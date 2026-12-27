@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import {
   Matrix4,
+  MeshBasicMaterial,
   Raycaster,
   Texture,
   Vector2,
@@ -249,6 +250,23 @@ function FrameProbe() {
         position?: number[];
         gaussianOwner?: string;
       }[] = [];
+      const anchorRings: number[][] = [];
+      const anchorHandles: number[][] = [];
+      if (submissionProbe)
+        scene.traverseVisible((object) => {
+          const position = () =>
+            object.getWorldPosition(new Vector3()).toArray();
+          if (object.name === "anchor-height-handle")
+            anchorHandles.push(position());
+          else if (
+            "material" in object &&
+            object.material instanceof MeshBasicMaterial &&
+            object.material.map?.image instanceof HTMLImageElement &&
+            new URL(object.material.map.image.src).pathname ===
+              "/anchor-target.png"
+          )
+            anchorRings.push(position());
+        });
       if (traceHandoff)
         scene.traverseVisible((object) => {
           const id = object.userData.sceneObjectID;
@@ -306,7 +324,11 @@ function FrameProbe() {
             : null,
         held: !!store.getState().sceneApplyHandoff,
         successorStaged: !!store.getState().sceneApplyHandoff?.successor,
-        ...(submissionProbe && { committedSuccessor }),
+        ...(submissionProbe && {
+          committedSuccessor,
+          anchorRings,
+          anchorHandles,
+        }),
         applyEnabled: Array.from(document.querySelectorAll("button")).some(
           (button) =>
             !button.disabled && button.textContent?.trim() === "Apply changes",
@@ -317,6 +339,7 @@ function FrameProbe() {
     };
     Object.assign(window, {
       readReviewFrame: read,
+      readReviewChatMessage: () => store.getState().chatComposer.message,
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });

@@ -304,7 +304,13 @@ export function SceneContents({
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
-                heldAnchors: showingSuccessor ? undefined : handoff.heldAnchors,
+                heldAnchorOverlay: handoff.heldAnchors
+                  ? {
+                      items: handoff.heldAnchors,
+                      etag: handoff.base.etag,
+                      draftAnchors: handoff.held.draftAnchors,
+                    }
+                  : undefined,
                 successorAnchors:
                   showingSuccessor && authoritativeAnchors && canonicalEtag
                     ? {

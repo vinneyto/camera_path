@@ -306,6 +306,7 @@ def test_camera_anchor_and_group_apply_commit_once_or_roll_back_together(editor)
         ("split", "desktop"),
         ("superseded", "desktop"),
         ("submission", "desktop"),
+        ("submission-mixed", "desktop"),
         ("submission-owner", "desktop"),
         ("submission-lease", "desktop"),
         ("pipeline-lag", "desktop"),
@@ -317,7 +318,7 @@ def test_camera_anchor_and_group_apply_commit_once_or_roll_back_together(editor)
 def test_trajectory_proposal_browser(editor, case, layout):
     capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
     pipeline_only = case == "pipeline-lag"
-    mixed = case == "mixed"
+    mixed = case in {"mixed", "submission-mixed"}
     if capture and case == "draft-held":
         pytest.skip("draft-held verifies a real Apply, not publication captures")
     if capture and (
@@ -428,7 +429,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
     assert project.get("/trajectory/compiled").json() == {
         **(before_compiled if pipeline_only else reviewed["trajectory"]["after"]),
         "revision": receipt["applied_scene_revision"]
-        + (case in {"superseded", "submission", "mixed"}),
+        + (case in {"superseded", "submission", "mixed", "submission-mixed"}),
     }
     if mixed:
         saved = project.get("/anchors").json()

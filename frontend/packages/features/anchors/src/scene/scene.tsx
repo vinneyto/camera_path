@@ -35,22 +35,26 @@ export function AnchorsScene() {
   const services = useSceneServices();
   const orbit = cameraMode === "orbit";
   const pins = useCommentPins(orbit && !playing).data;
-  const heldAnchors = services.applyHandoff?.heldAnchors;
+  const heldOverlay = services.applyHandoff?.heldAnchorOverlay;
   const successorAnchors = services.applyHandoff?.successorAnchors;
-  const items =
-    heldAnchors ?? successorAnchors?.items ?? query.data?.data ?? EMPTY;
-  const anchorRevision = heldAnchors
-    ? (services.applyHandoff?.heldBase?.etag ?? null)
-    : (successorAnchors?.etag ?? query.data?.headers.get("ETag") ?? null);
+  const items = heldOverlay?.items ?? query.data?.data ?? EMPTY;
+  const anchorRevision =
+    heldOverlay?.etag ?? query.data?.headers.get("ETag") ?? null;
+  const drafts = services.reviewAfter?.draftAnchors;
+  const overlayDrafts = heldOverlay ? heldOverlay.draftAnchors : drafts;
   const pinRevision = pins?.headers.get("ETag");
   // Lists are refreshed independently. If one response includes the other
   // marker type first, render only the newer representation of that ID.
-  const anchorsNewer =
-    Number(anchorRevision?.slice(1, -1) ?? -1) >=
-    Number(pinRevision?.slice(1, -1) ?? -1);
-  const hiddenPins = new Set(anchorsNewer ? items.map(({ id }) => id) : []);
-  const hiddenAnchors = new Set(
-    !anchorsNewer && pins?.status === 200 ? pins.data.map(({ id }) => id) : [],
+  function anchorsAreNewer(revision: string | null) {
+    return (
+      Number(revision?.slice(1, -1) ?? -1) >=
+      Number(pinRevision?.slice(1, -1) ?? -1)
+    );
+  }
+  // A later pin list cannot replace an anchor in the held overlay either.
+  const preferOverlayAnchors = !!heldOverlay || anchorsAreNewer(anchorRevision);
+  const hiddenPins = new Set(
+    preferOverlayAnchors ? items.map(({ id }) => id) : [],
   );
   const { canEdit, userId, pending: authPending } = useAuth();
   const { activeTool } = useEditorTool();
@@ -64,20 +68,36 @@ export function AnchorsScene() {
   // reconciliation) settles. Retain the source even if its own query finishes
   // before the destination list, and suppress the duplicate in the other list.
   if (pending?.kind === "comment") {
-    hiddenAnchors.add(pending.marker.id);
     hiddenPins.delete(pending.marker.id);
   } else if (pending?.kind === "anchor") {
     hiddenPins.add(pending.marker.id);
-    hiddenAnchors.delete(pending.marker.id);
   }
-  const displayedAnchors =
-    pending?.kind === "anchor"
-      ? [...items.filter(({ id }) => id !== pending.marker.id), pending.marker]
-      : items;
+  function visibleAnchors(anchors: readonly Anchor[], preferAnchors: boolean) {
+    const hidden = new Set(
+      !preferAnchors && pins?.status === 200
+        ? pins.data.map(({ id }) => id)
+        : [],
+    );
+    if (pending) hidden.add(pending.marker.id);
+    const displayed = anchors.filter(({ id }) => !hidden.has(id));
+    if (pending?.kind === "anchor") displayed.push(pending.marker);
+    return displayed;
+  }
+  const displayedAnchors = visibleAnchors(items, preferOverlayAnchors);
+  function markerPose(anchor: Anchor) {
+    const preview = drag.preview?.id === anchor.id ? drag.preview : null;
+    return {
+      anchor: preview
+        ? { ...anchor, lift_axis: "world_up" as const, lift: preview.lift }
+        : anchor,
+      dragging: preview !== null,
+      previewComment: preview?.icon === "comment",
+    };
+  }
   const error = deletion.error ?? query.error;
   useEffect(() => {
     services.backend.invalidate();
-  }, [items, services.backend, services.reviewAfter?.draftAnchors]);
+  }, [items, successorAnchors?.items, services.backend, drafts, overlayDrafts]);
   useEffect(() => {
     viewport.setMessage(
       "anchors.error",
@@ -105,21 +125,41 @@ export function AnchorsScene() {
         )}
       <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
       <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
+      {/* Only the guarded renderer sees the provisional successor. Drei Html
+          uses a separate DOM root and is not governed by the draw guard. */}
+      {orbit && successorAnchors && (
+        <>
+          {drafts?.map(({ key, data }) => (
+            <AnchorMarker key={key} anchor={data} presentation="geometry" />
+          ))}
+          {visibleAnchors(
+            successorAnchors.items,
+            anchorsAreNewer(successorAnchors.etag),
+          ).map((anchor) => (
+            <AnchorMarker
+              key={anchor.id}
+              {...markerPose(anchor)}
+              presentation="geometry"
+            />
+          ))}
+        </>
+      )}
       {orbit &&
-        services.reviewAfter?.draftAnchors?.map(({ key, data }) => (
+        overlayDrafts?.map(({ key, data }) => (
           // The ordinary appearance, without a pick owner, collider or action button.
-          <AnchorMarker key={key} anchor={data} />
+          <AnchorMarker
+            key={key}
+            anchor={data}
+            presentation={successorAnchors ? "overlay" : undefined}
+          />
         ))}
       {orbit &&
-        [...displayedAnchors]
+        displayedAnchors
           .sort((a, b) => a.id.localeCompare(b.id))
           .map((anchor) => {
-            if (hiddenAnchors.has(anchor.id)) return null;
             const id = anchorObjectId(anchor.id);
             const generationPending = generating.has(anchor.id);
             const converting = pending?.marker.id === anchor.id;
-            const preview =
-              drag.preview?.id === anchor.id ? drag.preview : null;
             function menu(x: number, y: number) {
               viewport.openMenu(
                 [
@@ -139,24 +179,17 @@ export function AnchorsScene() {
                 sceneObjectID={id}
                 hoverable={activeTool === null && !converting}
                 selectable={false}
-                clickable={activeTool === null && !converting}
+                clickable={
+                  !successorAnchors && activeTool === null && !converting
+                }
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
+                    {...markerPose(anchor)}
+                    presentation={successorAnchors ? "overlay" : undefined}
                     generationPending={generationPending}
-                    anchor={
-                      preview
-                        ? {
-                            ...anchor,
-                            lift_axis: "world_up",
-                            lift: preview.lift,
-                          }
-                        : anchor
-                    }
-                    previewComment={preview?.icon === "comment"}
                     hovered={hovered}
                     selectable={activeTool === null && !converting}
-                    dragging={preview !== null}
                     selected={selected}
                     markerButton={
                       canEdit && !converting
@@ -214,7 +247,7 @@ export function AnchorsScene() {
                         : undefined
                     }
                     onContextMenu={
-                      canEdit && !converting
+                      !successorAnchors && canEdit && !converting
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();
