@@ -121,6 +121,140 @@ it("folds a shared version once, omits it from either peer's Before, and keeps t
   expect(preview().presentation.draftPlacements).toEqual(placements);
 });
 
+function placementReview() {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor",
+    username: "editor",
+  });
+  actions.connectSceneReviewAuthority("p", client);
+  const access = actions.getSceneReviewEditor("p")!;
+  const ids = [
+    objectId,
+    "32862930-1ea7-4566-b611-c162675aa161",
+    "6d2d6d1f-6aec-42b8-a591-438e11ef152a",
+  ];
+  const selections = ["a", "b", "c"].map(
+    (id) => ({ kind: "comment", id }) as const,
+  );
+  const assets = new Map();
+  const objects = foldCommentSceneDiff(
+    "p",
+    [],
+    ids.flatMap((id, i) => proposal(selections[i].id, id).operations),
+    assets,
+  );
+  const base = { objects, etag: '"7"' };
+  actions.connectSceneReview("p", () => base);
+  actions.providePendingScenePreview(
+    base,
+    {
+      scene_revision: 7,
+      protected_object_ids: [],
+      proposals: selections.map(({ id }, i) => ({
+        ...proposal(id),
+        operations: [
+          {
+            op: "update_model",
+            object_id: ids[i],
+            changes: { position: [0, i + 1, 0] },
+          },
+        ],
+      })),
+    },
+    assets,
+    access,
+  );
+  return {
+    store,
+    actions,
+    ids,
+    selections,
+    presentation: () => store.getState().pendingScenePreview!.presentation,
+  };
+}
+
+it("keeps A's Before frame for the actual B placement draft, without adopting A or C", () => {
+  const {
+    store,
+    actions,
+    ids,
+    selections: [a, b, c],
+    presentation,
+  } = placementReview();
+  actions.selectDesktopComment(a);
+  actions.setPendingScenePreviewSide(a, "before");
+  actions.setActiveTool("comment");
+  const before = presentation();
+  actions.recordSceneReviewFrame(before);
+  const hit = actions.readCommentPreviewHit(before, ids[1])!;
+  expect(hit.surface).toEqual({ proposalId: b.id, revision: 1 });
+  expect(actions.readCommentPreviewHit(before, ids[0])).toBeUndefined();
+  expect(
+    actions.readCommentPreviewHit(before, ids[2])?.surface.proposalId,
+  ).toBe(c.id);
+  const draft = {
+    kind: "surface" as const,
+    hit: {
+      position: [0, 2, 0] as [number, number, number],
+      normal: null,
+      sceneObjectId: null,
+      preview: hit,
+    },
+  };
+  actions.selectDesktopComment(draft);
+  actions.setActiveTool(null);
+  expect(store.getState().desktopCommentDraft).toBe(draft);
+  expect(store.getState().sceneInteraction.selectedTarget).toBeNull();
+  expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+  expect(presentation()).toBe(before);
+  expect(actions.getPendingReviewedPair(before, a)).toBeNull();
+  actions.closeDesktopComment(draft);
+  expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+  expect(presentation().commentSurfaces?.get(ids[0])?.proposalId).toBe(a.id);
+});
+
+it.each(["invalidate", "incomplete", "tool", "selection", "renderer"] as const)(
+  "retires a captured comment lease on %s and never revives it on the same presentation",
+  (reason) => {
+    const {
+      actions,
+      ids,
+      selections: [a, b],
+      presentation,
+    } = placementReview();
+    actions.selectDesktopComment(a);
+    const same = presentation();
+    let usable = true;
+    const rendererCurrent = () => usable;
+    expect(actions.readCommentPreviewHit(same, ids[1])).toBeUndefined();
+    actions.recordSceneReviewFrame(same, true, null, rendererCurrent);
+    const old = actions.readCommentPreviewHit(same, ids[1])!;
+    expect(actions.isCommentPreviewHitCurrent(old)).toBe(true);
+    if (reason === "invalidate") actions.invalidateSceneReviewFrame(same);
+    if (reason === "incomplete") actions.recordSceneReviewFrame(same, false);
+    if (reason === "tool") {
+      actions.setActiveTool("object-transform");
+      actions.setActiveTool(null);
+    }
+    if (reason === "selection") {
+      actions.selectDesktopComment(b);
+      actions.selectDesktopComment(a);
+    }
+    if (reason === "renderer") usable = false;
+    expect(presentation()).toBe(same);
+    expect(actions.isCommentPreviewHitCurrent(old)).toBe(false);
+    expect(actions.readCommentPreviewHit(same, ids[1])).toBeUndefined();
+    usable = true;
+    actions.recordSceneReviewFrame(same, true, null, rendererCurrent);
+    const fresh = actions.readCommentPreviewHit(same, ids[1])!;
+    expect(actions.isCommentPreviewHitCurrent(fresh)).toBe(true);
+    expect(actions.isCommentPreviewHitCurrent(old)).toBe(false);
+  },
+);
+
 describe("proposal conflicts before Apply", () => {
   type Operation = CommentSceneProposal["operations"][number];
   type Case = readonly [string, SceneObject, Operation];

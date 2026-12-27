@@ -209,7 +209,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         if (intent && selected(state, intent.layout) !== intent.selection)
           endSceneReview(intent);
         if (state.pendingScenePreview === previous.pendingScenePreview)
-          pending.checkPendingScenePreview(state);
+          pending.checkPendingScenePreview(state, previous);
       });
       const lease = {
         projectId,
@@ -350,8 +350,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       trajectory: NonNullable<
         ScenePresentation["trajectory"]
       > | null = after.trajectory ?? null,
+      rendererCurrent?: () => boolean,
     ) {
-      pending.recordPendingSceneFrame(after, assetsReady, trajectory);
+      pending.recordPendingSceneFrame(
+        after,
+        assetsReady,
+        trajectory,
+        rendererCurrent,
+      );
       const review = store.getState().sceneReview;
       if (
         review?.after !== after ||

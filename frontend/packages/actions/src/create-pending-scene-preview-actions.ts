@@ -1,6 +1,10 @@
 import { readDesktopCommentSelection } from "@camera-path/store";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
-import type { CommentPreviewHit } from "@camera-path/types/editor-state";
+import type {
+  CommentPreviewHit,
+  DesktopCommentSelection,
+  MobilePointSelection,
+} from "@camera-path/types/editor-state";
 import type {
   EditorState,
   EditorStoreApi,
@@ -37,6 +41,14 @@ import type {
 import { sceneProposalAssetReferences } from "./scene-proposal-asset-references";
 
 type Discovery = PendingCommentSceneDiffs | PublicPendingScenePreviews;
+type PlacementDraft = Extract<
+  DesktopCommentSelection | MobilePointSelection,
+  { kind: "surface" }
+>;
+type CommentFrame = {
+  readonly presentation: ScenePresentation;
+  readonly rendererCurrent?: () => boolean;
+};
 type PreviewBasis = {
   base: SceneReviewBase;
   access: ScenePreviewAccess;
@@ -83,7 +95,9 @@ export function createPendingScenePreviewActions(
         trajectory: SceneApplyHandoff["heldTrajectory"];
       }
     | undefined;
-  let commentFrame: ScenePresentation | undefined;
+  let commentFrame: CommentFrame | undefined;
+  const commentHits = new WeakMap<CommentPreviewHit, CommentFrame>();
+  let beforePlacement: PlacementDraft | undefined;
   let handoff:
     | {
         pair: ReviewedScenePair;
@@ -301,6 +315,7 @@ export function createPendingScenePreviewActions(
     snapshot = undefined;
     drawn = undefined;
     commentFrame = undefined;
+    beforePlacement = undefined;
     const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
       state;
     if (
@@ -466,7 +481,25 @@ export function createPendingScenePreviewActions(
     return state.pendingScenePreview?.presentation;
   }
 
-  function isSelected(state: EditorState, selection: SavedReviewSelection) {
+  function liveCommentFrame() {
+    if (
+      commentFrame &&
+      (commentFrame.presentation !== currentCommentPresentation() ||
+        commentFrame.rendererCurrent?.() === false)
+    )
+      commentFrame = undefined;
+    return commentFrame;
+  }
+
+  function isCommentPreviewHitCurrent(hit: CommentPreviewHit) {
+    const frame = liveCommentFrame();
+    return !!frame && commentHits.get(hit) === frame;
+  }
+
+  function isSelected(
+    state: EditorState,
+    selection: SavedReviewSelection | PlacementDraft,
+  ) {
     return (
       state.mobilePointSelection === selection ||
       readDesktopCommentSelection(state) === selection
@@ -526,6 +559,8 @@ export function createPendingScenePreviewActions(
 
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
+    commentFrame = undefined;
+    beforePlacement = undefined;
     const { access, base, discovery, assets, combined, index } = snapshot;
     const status = combined.status;
     const effectiveBefore =
@@ -958,11 +993,36 @@ export function createPendingScenePreviewActions(
         draft.failedAssets,
       );
     },
-    checkPendingScenePreview(state = store.getState()) {
+    checkPendingScenePreview(state = store.getState(), previous?: EditorState) {
+      liveCommentFrame();
       if (refreshingBefore && !isSelected(state, refreshingBefore.selection))
         refreshingBefore = undefined;
       const preview = state.pendingScenePreview;
       if (!preview) return;
+      const desktop = readDesktopCommentSelection(state);
+      const mobile = state.mobilePointSelection;
+      if (previous) {
+        const oldDesktop = readDesktopCommentSelection(previous);
+        const oldMobile = previous.mobilePointSelection;
+        if (desktop !== oldDesktop || mobile !== oldMobile) {
+          const opened = desktop !== oldDesktop ? desktop : mobile;
+          const hit = opened?.kind === "surface" && opened.hit.preview;
+          if (
+            opened?.kind === "surface" &&
+            hit &&
+            isCommentPreviewHitCurrent(hit)
+          ) {
+            // Opening the normal placement composer closes the saved thread.
+            // Keep its exact comparison frame for this draft, not the thread
+            // selection or Apply authority. Do not transfer a hit to After.
+            if (preview.before && isSelected(previous, preview.before))
+              beforePlacement = opened;
+          } else {
+            commentFrame = undefined;
+            beforePlacement = undefined;
+          }
+        }
+      }
       if (!current()) {
         const held = refreshingRoute;
         if (
@@ -977,7 +1037,11 @@ export function createPendingScenePreviewActions(
           state.tool.activeTool !== null
         )
           clearPendingScenePreview();
-      } else if (preview.before && !isSelected(state, preview.before))
+      } else if (
+        preview.before &&
+        !isSelected(state, preview.before) &&
+        !(beforePlacement && isSelected(state, beforePlacement))
+      )
         publish(null);
       else if (
         state.sceneReview ||
@@ -1013,34 +1077,33 @@ export function createPendingScenePreviewActions(
       presentation: ScenePresentation,
       placementId: string,
     ): CommentPreviewHit | undefined {
-      if (
-        presentation !== commentFrame ||
-        presentation !== currentCommentPresentation()
-      )
-        return;
+      const frame = liveCommentFrame();
+      if (frame?.presentation !== presentation) return;
       const surface = presentation.commentSurfaces?.get(placementId);
-      if (surface) return { presentation, placementId, surface };
+      if (!surface) return;
+      const hit = { presentation, placementId, surface };
+      commentHits.set(hit, frame);
+      return hit;
     },
-    isCommentPreviewHitCurrent({
-      presentation,
-      placementId,
-      surface,
-    }: CommentPreviewHit) {
-      const current = currentCommentPresentation();
-      return (
-        current === presentation &&
-        current.commentSurfaces?.get(placementId) === surface
-      );
-    },
+    isCommentPreviewHitCurrent,
     recordPendingSceneFrame(
       presentation: ScenePresentation,
       assetsReady: boolean,
       trajectory: SceneApplyHandoff["heldTrajectory"],
+      rendererCurrent?: () => boolean,
     ) {
       const state = store.getState();
       const preview = state.pendingScenePreview;
-      if (presentation === currentCommentPresentation())
-        commentFrame = assetsReady ? presentation : undefined;
+      if (presentation === currentCommentPresentation()) {
+        // A new complete draw after retirement starts a new lease even when
+        // the composed presentation object itself has not changed.
+        if (!assetsReady) commentFrame = undefined;
+        else if (
+          commentFrame?.presentation !== presentation ||
+          commentFrame.rendererCurrent !== rendererCurrent
+        )
+          commentFrame = { presentation, rendererCurrent };
+      }
       if (
         !current() ||
         preview?.presentation !== presentation ||
@@ -1061,7 +1124,7 @@ export function createPendingScenePreviewActions(
     },
     invalidatePendingSceneFrame(presentation: ScenePresentation) {
       if (drawn?.presentation === presentation) drawn = undefined;
-      if (commentFrame === presentation) commentFrame = undefined;
+      if (commentFrame?.presentation === presentation) commentFrame = undefined;
       const preview = store.getState().pendingScenePreview;
       if (preview?.presentation === presentation && preview.rendered)
         store.setState({

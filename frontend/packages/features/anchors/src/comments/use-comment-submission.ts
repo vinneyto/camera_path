@@ -353,6 +353,8 @@ export function useCommentSubmission<T extends Target>(
       if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
+        if (preview && !isCommentPreviewHitCurrent(preview))
+          return "preview-unavailable";
         throw error;
       }
       if (error instanceof SceneWriteRetiredError) {

@@ -18,6 +18,7 @@ const {
   text,
   source,
   targets,
+  independent,
 } = JSON.parse(process.env.CP_PLACEMENT_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 assert.ok(process.env.CP_PLACEMENT_TOKEN);
@@ -56,6 +57,7 @@ const commentPath = `/api/v1/projects/${project}/comment-pins/thread`;
 const writes = [];
 const errors = [];
 const captures = [];
+const checks = [];
 let browser;
 let explicitSubmit;
 
@@ -208,8 +210,10 @@ try {
             target.proposal ? null : id,
           );
           assert.equal(draft.hit.preview?.surface.proposalId, target.proposal);
-          if (target.proposal)
+          if (target.proposal) {
             assert.equal(draft.hit.preview.placementId, target.id);
+            assert.equal(draft.hit.preview.surface.revision, 1);
+          }
           for (const [axis, value] of target.point.entries())
             assert.ok(
               Math.abs(value - draft.hit.position[axis]) < 0.06,
@@ -359,6 +363,39 @@ try {
       "comment",
     );
   }
+  const comparison = page.getByRole("group", { name: "Scene comparison" });
+  const before = comparison.getByRole("button", {
+    name: "Before",
+    exact: true,
+  });
+  const after = comparison.getByRole("button", { name: "After", exact: true });
+  const apply = page.getByRole("button", {
+    name: "Apply changes",
+    exact: true,
+  });
+  const sendButton = page.getByRole("button", {
+    name: "Send comment",
+    exact: true,
+  });
+  const staleNotice = page.getByText(
+    "This After preview has changed. Place a new comment on the current geometry.",
+    { exact: true },
+  );
+  async function checkForeignBefore() {
+    const edge = targets[2];
+    await page.waitForFunction(
+      ({ center, edge }) => {
+        const sample = window.placementSample;
+        return (
+          sample?.(center).ids[0] === edge.id &&
+          !sample(edge.point).ids.includes(edge.id)
+        );
+      },
+      { center: [2.4, -0.1, 2], edge },
+    );
+    await sample(targets[0], false);
+    await sample(independent, false);
+  }
   if (!capture) {
     if (!mobile) {
       const cursor = await sample(positive);
@@ -393,38 +430,60 @@ try {
     await closeThread();
 
     if (!mobile) {
-      // Real context loss must retire an already open preview draft even if
-      // the same stored proposal will still exist after the viewport reloads.
+      // Real context loss must retire an open draft even after a fresh frame
+      // of the same proposal, without discarding the retained draft text.
       await arm(targets[0]);
       await press(await sample(targets[0]), targets[0]);
       await page.keyboard.up("Control");
       const staleText = "Unsent draft from the lost viewport";
       await field.fill(staleText);
-      await page.evaluate(async () => {
+      await sendButton.evaluate(async (button) => {
         const canvas = document.querySelector("canvas");
         const context = canvas.getContext("webgl2");
         const lose = context.getExtension("WEBGL_lose_context");
         if (!lose)
           throw new Error("Context-loss fixture requires WEBGL_lose_context");
+        let lossDelivered = false;
         const lost = new Promise((resolve) =>
-          canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+          canvas.addEventListener(
+            "webglcontextlost",
+            () => {
+              lossDelivered = true;
+              resolve();
+            },
+            { once: true },
+          ),
         );
+        window.restorePlacementContext = () => {
+          const restored = new Promise((resolve) =>
+            canvas.addEventListener("webglcontextrestored", resolve, {
+              once: true,
+            }),
+          );
+          lose.restoreContext();
+          return restored;
+        };
         lose.loseContext();
+        if (!context.isContextLost() || lossDelivered)
+          throw new Error(
+            "Expected native loss before its event was delivered",
+          );
+        button.form.requestSubmit(button);
         await lost;
       });
-      await interact(
-        page.getByRole("button", { name: "Send comment", exact: true }),
-      );
-      await page
-        .getByText(
-          "This After preview has changed. Place a new comment on the current geometry.",
-          { exact: true },
-        )
-        .waitFor();
+      await staleNotice.waitFor();
       assert.equal(await field.inputValue(), staleText);
       assert.equal(writes.length, 1);
-      await page.reload({ waitUntil: "commit" });
+      await page.evaluate(() => window.restorePlacementContext());
       await ready();
+      const restoredText = `${staleText} (restored)`;
+      await field.fill(restoredText);
+      await interact(sendButton);
+      await staleNotice.waitFor();
+      assert.equal(await field.inputValue(), restoredText);
+      assert.equal(writes.length, 1);
+      await closeThread();
+      checks.push("context-restored-without-rebinding");
     }
 
     // The usual touch sheet owns its current selection until closed. Desktop
@@ -432,27 +491,28 @@ try {
     if (!mobile) {
       await interact(marker(source.text));
       await transcript(source.text).waitFor();
-      await frame();
+      await interact(before);
+      assert.equal(await before.getAttribute("aria-pressed"), "true");
+      await apply.waitFor();
+      await checkForeignBefore();
+      assert.equal(await apply.isEnabled(), true);
     }
     for (const target of targets) {
-      await waitForPreview();
+      const foreignBefore = !mobile && target === targets[0];
+      if (!foreignBefore) await waitForPreview();
       await arm(target);
       const position = await press(await sample(target), target);
       if (!mobile) await page.keyboard.up("Control");
+      if (foreignBefore) {
+        await frame();
+        assert.equal(await comparison.count(), 0);
+        await checkForeignBefore();
+      }
       await send(target, position);
+      if (foreignBefore) checks.push("foreign-before");
       await closeThread();
     }
   }
-  const comparison = page.getByRole("group", { name: "Scene comparison" });
-  const before = comparison.getByRole("button", {
-    name: "Before",
-    exact: true,
-  });
-  const after = comparison.getByRole("button", { name: "After", exact: true });
-  const apply = page.getByRole("button", {
-    name: "Apply changes",
-    exact: true,
-  });
   const primaryPeers = targets.filter(
     (target) => target.proposal === targets[2].proposal,
   );
@@ -510,6 +570,7 @@ try {
     deviceScaleFactor,
     frames: frames.length,
     captures,
+    checks,
     writes: writes.map(
       ({ payload: { text, position, preview_hit, scene_object_id } }) => ({
         text,

@@ -66,10 +66,14 @@ it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
 This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
-Placing a comment keeps the pending preview visible. A visible saved surface
-can receive the comment; a preview-only or changed surface blocks placement,
-including on saved geometry hidden behind it. Other geometry tools and comment
-screenshots keep their existing saved-scene behavior.
+Placing a comment keeps the pending preview visible. An unchanged saved surface
+accepts an ordinary pin; a supported After surface accepts a peer comment on the
+proposal that owns the actual hit, not the open thread. A preview surface blocks
+placement on saved geometry hidden behind it. Starting a preview comment from
+another proposal's Before side keeps that comparison for the placement draft.
+If the rendered hit is retired, Send preserves the text but requires a fresh
+placement. Other geometry tools and comment screenshots keep their existing
+saved-scene behavior.
 
 **Apply changes** in any linked thread saves the exact reviewed proposal. The
 other linked threads see the same saved result and retain their conversations

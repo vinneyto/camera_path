@@ -415,9 +415,14 @@ export function SceneContents({
                   panoramaOwner: successorPanorama?.owner,
                 });
             }}
-            onReviewFrame={(stamp, trajectory) => {
+            onReviewFrame={(stamp, trajectory, rendererCurrent) => {
               if (!pixelRequest && !handoff && stamp === after)
-                recordSceneReviewFrame(stamp, assetsReady, trajectory);
+                recordSceneReviewFrame(
+                  stamp,
+                  assetsReady,
+                  trajectory,
+                  rendererCurrent,
+                );
             }}
           />
           <SceneHoverEffect />

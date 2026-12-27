@@ -73,6 +73,7 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
     saved = model([0, 1.8, 0], "#4ecd85", scale=[1.5, 1.4, 1.0])
     parent = model([0.1, -3.4, 2], scale=[0.6, 0.6, 0.6])
     child = model([0, 0, 0], "#4aa3ff", parent_id=parent["id"], scale=[2, 2, 2])
+    independent = model([0, -6, 1], "#ff697d")
     original = upload(editor, triangle(0.35, [0.5, 0.5, 0.5, 1]), "glb")
     replacement = upload(editor, triangle(0.9, [0.56, 0.17, 0.73, 1]), "glb")
     swapped = project.mutate(
@@ -90,6 +91,9 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
         pin(project, "Other proposal source A", [-3.1, 0.95, 2], behind["id"]),
         pin(project, "Other proposal source B", [-3.1, -0.75, 2], child["id"]),
     ]
+    independent_source = pin(
+        project, "Independent proposal source", [0, -1.6, 1], independent["id"]
+    )
     added = str(uuid4())
 
     def proposal(pins, operations):
@@ -133,6 +137,16 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
                 "object_id": parent["id"],
                 "changes": {"position": [0.1, 0, 2]},
             },
+        ],
+    )
+    independent_draft = proposal(
+        [independent_source],
+        [
+            {
+                "op": "update_model",
+                "object_id": independent["id"],
+                "changes": {"position": [-0.9, -1.35, 1]},
+            }
         ],
     )
     capture = os.environ.get("CP_PLACEMENT_CAPTURE")
@@ -196,7 +210,7 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
             )
 
     rows = unchanged_rows()
-    assert rows[0] and len(rows[1]) == 2
+    assert rows[0] and len(rows[1]) == 3
     text = f"Synthetic note on the saved target ({layout})"
     config = {
         "backend": editor.url,
@@ -209,12 +223,13 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
         "text": text,
         "source": source,
         "targets": targets,
+        "independent": {"id": independent["id"], "point": [-0.9, -1.35, 1.5]},
     }
     subprocess.run(
         ["node", "scripts/comment-placement-preview-browser.mjs"],
         cwd=ROOT / "frontend",
         check=True,
-        timeout=150,
+        timeout=180,
         env={
             **os.environ,
             "CP_PLACEMENT_TOKEN": editor.token,
@@ -225,6 +240,7 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
     assert after.json() == canonical.json()
     assert project.get(diff(source["id"])).json() == draft
     assert all(project.get(diff(p["id"])).json() == neighbor for p in other_sources)
+    assert project.get(diff(independent_source["id"])).json() == independent_draft
     assert unchanged_rows() == rows
     added_count = 0 if capture else len(targets) + 1
     assert comment_counts(editor) == tuple(n + added_count for n in counts)
@@ -236,10 +252,12 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
     assert by_text[source["text"]] == source
     receipt = json.loads(Path(config["receipt"]).read_text())
     assert receipt["layout"] == layout
+    if not capture and layout == "desktop":
+        assert receipt["checks"] == ["context-restored-without-rebinding", "foreign-before"]
     assert len(receipt["writes"]) == added_count
     writes = {entry["text"]: entry for entry in receipt["writes"]}
     assert len(writes) == added_count
-    assert len(pins) == 3 + len(targets) + int(not capture)
+    assert len(pins) == 4 + len(targets) + int(not capture)
     for target in targets:
         saved_pin = by_text[target["text"]]
         assert saved_pin["scene_object_id"] == target["original"]
