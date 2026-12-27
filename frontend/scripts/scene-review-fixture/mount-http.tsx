@@ -72,6 +72,11 @@ let acknowledgedAfter = false;
 const placement = params.has("placement");
 const anchorReview = params.has("anchorReview");
 const appearanceLease = params.has("appearanceLease");
+const appearanceMeshPoint = new Vector3(
+  ...((params.get("appearanceLease")?.split(",").map(Number) ?? [
+    0, 0, 0,
+  ]) as Vec3),
+);
 const comparisonStamps = new WeakMap<object, number>();
 let lastComparisonStamp = 0;
 const client = new QueryClient({
@@ -127,6 +132,10 @@ function FrameProbe() {
     renderObjects,
   } = useSceneServices();
   const pose = useTrajectoryPose();
+  const appearancePresentation = appearanceLease ? reviewAfter : undefined;
+  const appearanceMeshUrl = appearanceLease
+    ? renderObjects?.find(({ id }) => id === params.get("mesh"))?.download_url
+    : undefined;
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const committedSuccessor =
     !!reviewAfter && reviewAfter === applyHandoff?.successor;
@@ -240,8 +249,11 @@ function FrameProbe() {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
     const read = () => {
-      if (appearanceLease && reviewAfter && !comparisonStamps.has(reviewAfter))
-        comparisonStamps.set(reviewAfter, ++lastComparisonStamp);
+      if (
+        appearancePresentation &&
+        !comparisonStamps.has(appearancePresentation)
+      )
+        comparisonStamps.set(appearancePresentation, ++lastComparisonStamp);
       let x: number | undefined;
       let meshReady = false;
       const meshOwnerIds: string[] = [];
@@ -332,9 +344,11 @@ function FrameProbe() {
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
         ...(appearanceLease && {
-          comparisonStamp: reviewAfter && comparisonStamps.get(reviewAfter),
-          meshUrl: renderObjects?.find(({ id }) => id === params.get("mesh"))
-            ?.download_url,
+          comparisonStamp:
+            appearancePresentation &&
+            comparisonStamps.get(appearancePresentation),
+          meshUrl: appearanceMeshUrl,
+          meshNdc: appearanceMeshPoint.clone().project(camera).toArray(),
         }),
         panorama:
           scene.background instanceof Texture &&
@@ -460,6 +474,8 @@ function FrameProbe() {
     get,
     gl,
     pipeline,
+    appearancePresentation,
+    appearanceMeshUrl,
   ]);
   return null;
 }

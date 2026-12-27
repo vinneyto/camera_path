@@ -123,7 +123,10 @@ export async function verifyViewportAppearance({
       project: item.project,
       model: item.model,
       renderer,
-      ...(conflict && { mesh: item.model, appearanceLease: "1" }),
+      ...(conflict && {
+        mesh: item.model,
+        appearanceLease: item.meshPoint.join(","),
+      }),
     });
     const url = `${origin}/scripts/scene-review-fixture/http.html?${query}`;
     const button = (name) => page.getByRole("button", { name, exact: true });
@@ -189,6 +192,7 @@ export async function verifyViewportAppearance({
                 1,
               ).data,
             ).slice(0, 3);
+          const mesh = window.readReviewFrame?.()?.meshNdc;
           return {
             width: image.width,
             height: image.height,
@@ -196,7 +200,9 @@ export async function verifyViewportAppearance({
             edge: pixel(0.975, 0.48),
             corner: pixel(0.975, 0.16),
             falloff: pixel(0.88, 0.48),
-            center: pixel(0.5, 0.48),
+            center: mesh
+              ? pixel((mesh[0] + 1) / 2, (1 - mesh[1]) / 2)
+              : pixel(0.5, 0.48),
           };
         },
         { box, png: png.toString("base64") },
@@ -272,9 +278,19 @@ export async function verifyViewportAppearance({
         );
       } else {
         assert.ok(close(shown.edge, item.skybox ? original.edge : override));
+        if (conflict) {
+          assert.ok(
+            !close(original.center, fallback),
+            "probe an actual GLB pixel",
+          );
+          assert.ok(
+            !close(shown.center, override),
+            "GLB pixel stays visible in After",
+          );
+        }
         assert.ok(
           close(shown.center, original.center, 2),
-          "saved object shading stays unchanged",
+          `saved object shading stays unchanged (${original.center} vs ${shown.center})`,
         );
       }
       assert.ok(reads.length);

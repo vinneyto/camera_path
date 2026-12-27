@@ -148,6 +148,8 @@ def test_viewport_appearance_conflict_and_lease_mounted_webgl(editor):
             "project": project.id,
             "model": model["id"],
             "meshPath": urlsplit(model["download_url"]).path,
+            # Centroid of glb_triangle() after its baked node transforms.
+            "meshPoint": [13 / 3, 5, 5],
             "file": asset["primary_file_id"],
             "pin": first,
             "title": title,
