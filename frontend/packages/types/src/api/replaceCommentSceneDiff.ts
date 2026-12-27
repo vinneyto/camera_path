@@ -15,6 +15,8 @@ import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
 import type { SceneDiffSetPipelineDraft } from './sceneDiffSetPipelineDraft';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
 import type { SceneDiffSetTrajectory } from './sceneDiffSetTrajectory';
+import type { SceneDiffSetViewportBackground } from './sceneDiffSetViewportBackground';
+import type { SceneDiffSetViewportVignette } from './sceneDiffSetViewportVignette';
 import type { SceneDiffUngroupObjects } from './sceneDiffUngroupObjects';
 import type { SceneDiffUpdateLight } from './sceneDiffUpdateLight';
 import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
@@ -24,7 +26,7 @@ export interface ReplaceCommentSceneDiff {
      * @minItems 1
      * @maxItems 64
      */
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffSetViewportBackground | SceneDiffSetViewportVignette | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
   /**
      * Expected proposal revision, or 0 to create the first draft.
      * @minimum 0

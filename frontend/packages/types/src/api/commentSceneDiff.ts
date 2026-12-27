@@ -19,6 +19,8 @@ import type { SceneDiffProjection } from './sceneDiffProjection';
 import type { SceneDiffSetPipelineDraft } from './sceneDiffSetPipelineDraft';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
 import type { SceneDiffSetTrajectory } from './sceneDiffSetTrajectory';
+import type { SceneDiffSetViewportBackground } from './sceneDiffSetViewportBackground';
+import type { SceneDiffSetViewportVignette } from './sceneDiffSetViewportVignette';
 import type { SceneDiffUngroupObjects } from './sceneDiffUngroupObjects';
 import type { SceneDiffUpdateLight } from './sceneDiffUpdateLight';
 import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
@@ -26,7 +28,7 @@ import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 export interface CommentSceneDiff {
   /** Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match. */
   camera_projection?: CameraProposalProjection | null;
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffSetViewportBackground | SceneDiffSetViewportVignette | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
   receipt: CommentSceneDiffReceipt | null;

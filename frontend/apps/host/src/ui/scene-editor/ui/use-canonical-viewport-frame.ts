@@ -1,4 +1,7 @@
-import { useListAnchors } from "@camera-path/api/client/generated/client";
+import {
+  useGetProject,
+  useListAnchors,
+} from "@camera-path/api/client/generated/client";
 import {
   useCompiledTrajectoryResource,
   useSceneModels,
@@ -32,6 +35,9 @@ export function useCanonicalViewportFrame({
   const savedTrajectory = useCompiledTrajectoryResource();
   const client = useQueryClient();
   const projectId = useProjectId();
+  const projectQuery = useGetProject(projectId, {
+    query: { notifyOnChangeProps: ["status", "data", "fetchStatus"] },
+  });
   const needsAnchors = handoff?.heldAnchors !== undefined;
   const anchorList = useListAnchors(projectId, {
     query: {
@@ -43,7 +49,7 @@ export function useCanonicalViewportFrame({
   });
   const evidence = readCanonicalViewportFrame(client, projectId, needsAnchors);
   const saved = savedTrajectory.data?.data;
-  const { revision, scene, trajectory, anchors } = evidence;
+  const { revision, scene, trajectory, anchors, project } = evidence;
   const etag = scene?.headers.get("ETag");
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
@@ -59,6 +65,7 @@ export function useCanonicalViewportFrame({
     !!successor &&
     pending?.presentation === successor &&
     etag === pending.etag &&
+    !!project &&
     (!needsAnchors || !!anchors) &&
     (!successorHasCamera || !!trajectory);
 
@@ -83,10 +90,23 @@ export function useCanonicalViewportFrame({
       !review &&
       !handoff &&
       scene &&
+      project &&
       (!captureHasCamera || trajectory)
-        ? { objects: scene.data, trajectory }
+        ? {
+            objects: scene.data,
+            trajectory,
+            appearance: project.data.viewport_appearance,
+          }
         : undefined,
-    [pixelRequest, review, handoff, scene, captureHasCamera, trajectory],
+    [
+      pixelRequest,
+      review,
+      handoff,
+      scene,
+      project,
+      captureHasCamera,
+      trajectory,
+    ],
   );
 
   const demand = !review && (handoff ? successor : pixelRequest);
@@ -94,6 +114,7 @@ export function useCanonicalViewportFrame({
   const { refetch: refetchScene, fetchStatus: sceneFetch } = sceneObjects;
   const { refetch: refetchRoute, fetchStatus: routeFetch } = savedTrajectory;
   const { refetch: refetchAnchors, fetchStatus: anchorFetch } = anchorList;
+  const { refetch: refetchProject, fetchStatus: projectFetch } = projectQuery;
   const attempts = useRef(
     new WeakMap<
       object,
@@ -102,6 +123,7 @@ export function useCanonicalViewportFrame({
         scene?: boolean;
         route?: boolean;
         anchors?: boolean;
+        project?: boolean;
       }
     >(),
   );
@@ -116,6 +138,10 @@ export function useCanonicalViewportFrame({
     if (!objects && sceneFetch === "idle" && !tried.scene) {
       tried.scene = true;
       void refetchScene({ cancelRefetch: false });
+    }
+    if (!project && projectFetch === "idle" && !tried.project) {
+      tried.project = true;
+      void refetchProject({ cancelRefetch: false });
     }
     if (
       needsTrajectory &&
@@ -140,6 +166,9 @@ export function useCanonicalViewportFrame({
     routeFetch,
     refetchScene,
     refetchRoute,
+    project,
+    projectFetch,
+    refetchProject,
     needsTrajectory,
     needsAnchors,
     anchorFetch,
@@ -152,12 +181,18 @@ export function useCanonicalViewportFrame({
     const current = readCanonicalViewportFrame(client, projectId, needsAnchors);
     return (
       current.scene === scene &&
+      current.project === project &&
       current.trajectory === trajectory &&
       current.anchors === anchors
     );
   }
   return {
     sceneObjects,
+    savedAppearance:
+      projectQuery.data?.status === 200 &&
+      projectQuery.data.data.id === projectId
+        ? projectQuery.data.data.viewport_appearance
+        : undefined,
     savedTrajectory,
     capture,
     successorCurrent,

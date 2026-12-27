@@ -72,6 +72,7 @@ export function SceneContents({
   const interactive = useCameraState().cameraMode === "orbit";
   const {
     sceneObjects,
+    savedAppearance,
     savedTrajectory,
     capture,
     successorCurrent,
@@ -179,6 +180,22 @@ export function SceneContents({
     capture?.objects ??
     sceneObjects.data?.data;
   const presented = after ?? capture;
+  const appearance = presented
+    ? presented.appearance
+    : review?.snapshot
+      ? review.snapshot.base.appearance
+      : savedAppearance;
+  const colorOverride = appearance?.background?.[dark ? "dark" : "light"];
+  // Spark clears to this sRGB solid; WebGPU leaves the fallback under the
+  // composite. Neither needs to change the scene, skybox or tone mapping.
+  const frameBackground: SceneSurfaceBackground = colorOverride
+    ? [
+        parseInt(colorOverride.slice(1, 3), 16) / 255,
+        parseInt(colorOverride.slice(3, 5), 16) / 255,
+        parseInt(colorOverride.slice(5, 7), 16) / 255,
+        1,
+      ]
+    : background;
   // Use the same committed presentation for the graph, line and camera pose.
   // The held store overlay is intentionally not advanced until the frame ack.
   const frameTrajectory = (
@@ -277,7 +294,7 @@ export function SceneContents({
       ),
   );
   const backend = useGaussianRenderingBackend(
-    background,
+    frameBackground,
     gaussianDpr,
     depthSupported && Object.values(depthRequests).some(Boolean),
     PICK_LAYERS,
@@ -391,6 +408,12 @@ export function SceneContents({
         <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
             after={after}
+            backgroundOverride={colorOverride ?? undefined}
+            fallbackBackground={`rgb(${background
+              .slice(0, 3)
+              .map((value) => Math.round(value * 255))
+              .join(" ")})`}
+            vignette={appearance?.vignette}
             trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
             pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}

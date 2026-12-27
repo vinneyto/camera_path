@@ -23,6 +23,7 @@ import type { Anchor } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
+import { readViewportProject } from "./read-viewport-project";
 
 export function useSceneReviewLifetime(
   canEdit: boolean,
@@ -71,14 +72,17 @@ export function useSceneReviewLifetime(
         projectKeys.anchors(projectId),
       );
       const etag = scene?.data?.headers.get("ETag");
+      const project = readViewportProject(client, projectId);
       return scene?.status === "success" &&
         scene.data?.status === 200 &&
         etag &&
+        project?.headers.get("ETag") === etag &&
         /^"\d+"$/.test(etag) &&
         Number(etag.slice(1, -1)) >= getLatestObservedProjectRevision(projectId)
         ? {
             objects: scene.data.data,
             etag,
+            appearance: project.data.viewport_appearance,
             anchors:
               anchors?.status === 200 ? (anchors.data as Anchor[]) : undefined,
           }
@@ -102,7 +106,11 @@ export function useSceneReviewLifetime(
         !etag ||
         !Number.isSafeInteger(Number(etag.slice(1, -1))) ||
         scene.data.some((object) => object.project_id !== projectId) ||
-        !sameSceneApplyHandoffBase(previous, { etag, objects: scene.data })
+        !sameSceneApplyHandoffBase(previous, {
+          etag,
+          objects: scene.data,
+          appearance: previous.appearance,
+        })
       )
         throw new Error("Could not refresh the saved scene assets.");
       await client.cancelQueries({ queryKey: key, exact: true });

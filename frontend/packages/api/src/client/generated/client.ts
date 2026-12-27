@@ -7256,7 +7256,7 @@ export const getGetProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Return project metadata including stored model bounds and its revision ETag.
+ * Return project metadata including model bounds, viewport appearance and revision ETag.
  * @summary Get project metadata
  */
 export const getProject = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getProjectResponse> => {
@@ -7397,8 +7397,8 @@ export const getUpdateProjectUrl = (projectId: string,) => {
 }
 
 /**
- * Rename a project and return the changed metadata resource.
- * @summary Rename a project
+ * Rename a project or patch its viewport appearance. Omitted fields stay unchanged; null clears an individual theme color or resets the vignette.
+ * @summary Update a project
  */
 export const updateProject = async (projectId: string,
     projectUpdate: ProjectUpdate, options?: Parameters<typeof orvalFetch>[1]): Promise<updateProjectResponse> => {
@@ -7465,7 +7465,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateProjectMutationVariables = {projectId: string;data: ProjectUpdate}
 
     /**
- * @summary Rename a project
+ * @summary Update a project
  */
 export const useUpdateProject = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateProject>>, TError,UpdateProjectMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}

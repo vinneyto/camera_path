@@ -23,6 +23,8 @@ import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
+import { sameViewportAppearance } from "@camera-path/types/same-viewport-appearance";
 
 export function useCommentSceneReview() {
   const client = useQueryClient();
@@ -149,6 +151,7 @@ export function useCommentSceneReview() {
         objects,
         proposal.revision,
         collectProposedAnchors(selection.id, proposal),
+        foldViewportAppearance(base.appearance, proposal.operations),
       );
     } catch (error) {
       if (permission() && !signal.aborted)
@@ -310,6 +313,8 @@ export function useCommentSceneReview() {
         pinVisible ||
         (canonical.revision === receipt.applied_scene_revision &&
           (!matchesReviewedScene(pair.objects, canonical.objects) ||
+            (pair.appearance !== undefined &&
+              !sameViewportAppearance(pair.appearance, canonical.appearance)) ||
             (pair.camera?.trajectory &&
               JSON.stringify(canonical.trajectory) !==
                 JSON.stringify({

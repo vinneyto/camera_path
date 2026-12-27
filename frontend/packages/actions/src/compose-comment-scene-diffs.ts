@@ -3,9 +3,11 @@ import type {
   CompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
+  ViewportAppearance,
 } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
@@ -19,6 +21,8 @@ export type CommentSceneComposition = {
   before: readonly SceneObject[];
   beforeTrajectory?: CompiledTrajectory;
   afterTrajectory?: CompiledTrajectory;
+  beforeAppearance?: ViewportAppearance;
+  afterAppearance?: ViewportAppearance;
   beforePipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterPipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterRecreatedIds: ReadonlySet<string>;
@@ -53,10 +57,12 @@ export function composeCommentSceneDiffs(
     beforePinId,
     pinLinks,
     sceneEtag,
+    appearance,
   }: {
     beforePinId?: string;
     pinLinks?: ReadonlySet<string>;
     sceneEtag?: string;
+    appearance?: ViewportAppearance;
   } = {},
 ): CommentSceneComposition {
   const pending = proposals
@@ -78,6 +84,7 @@ export function composeCommentSceneDiffs(
   let after = canonical;
   let afterIds = originalIds;
   let afterTrajectory: CompiledTrajectory | undefined;
+  let afterAppearance = appearance;
   const afterPipelines = new Map<string, ProjectedPipelineDraft | null>();
   const pipelineIds = new Set<string>();
 
@@ -342,6 +349,7 @@ export function composeCommentSceneDiffs(
     }
     after = combined;
     afterIds = combinedIds;
+    afterAppearance = foldViewportAppearance(afterAppearance, operations);
     if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
     if (pipeline && camera?.pipeline) {
       pipelineIds.add(pipeline.job_id);
@@ -359,6 +367,7 @@ export function composeCommentSceneDiffs(
   let before = after;
   let beforeIds = afterIds;
   let beforeTrajectory = afterTrajectory;
+  let beforeAppearance = afterAppearance;
   const beforePipelines = new Map(afterPipelines);
   const afterAnchors = accepted.flatMap(({ proposal }) =>
     collectProposedAnchors(proposal.pin_id, proposal),
@@ -374,6 +383,7 @@ export function composeCommentSceneDiffs(
     before = canonical;
     beforeIds = new Map(originalIds);
     beforeAnchors = [];
+    beforeAppearance = appearance;
     for (const { proposal, trace, births, projected } of accepted) {
       if (proposal.pin_id === beforePinId) {
         if (proposal.camera_projection?.trajectory)
@@ -389,6 +399,10 @@ export function composeCommentSceneDiffs(
         const remaining = mergeProjection(before, beforeIds, projected);
         if (typeof remaining !== "string") {
           before = remaining;
+          beforeAppearance = foldViewportAppearance(
+            beforeAppearance,
+            proposal.operations,
+          );
           beforeAnchors.push(
             ...collectProposedAnchors(proposal.pin_id, proposal),
           );
@@ -418,6 +432,10 @@ export function composeCommentSceneDiffs(
         } else {
           before = remaining;
           beforeIds = ids;
+          beforeAppearance = foldViewportAppearance(
+            beforeAppearance,
+            proposal.operations,
+          );
           beforeAnchors.push(
             ...collectProposedAnchors(proposal.pin_id, proposal),
           );
@@ -431,6 +449,7 @@ export function composeCommentSceneDiffs(
         });
         if (typeof remaining === "string") continue;
         before = remaining;
+        beforeAppearance = foldViewportAppearance(beforeAppearance, [op]);
         advance(beforeIds, op, births[index]!);
       }
     }
@@ -457,6 +476,8 @@ export function composeCommentSceneDiffs(
     after,
     beforeTrajectory,
     afterTrajectory,
+    beforeAppearance,
+    afterAppearance,
     beforePipelines,
     afterPipelines,
     beforeRecreatedIds: recreated(beforeIds),

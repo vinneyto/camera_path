@@ -7,6 +7,7 @@ import type {
   CommentSceneDiffReceipt,
   CameraProposalProjection,
   SceneObject,
+  ViewportAppearance,
 } from "@camera-path/types/api";
 import type { ScenePreviewAccess } from "./scene-preview-types";
 
@@ -19,6 +20,7 @@ export type ReviewedScenePair = Readonly<{
   camera?: CameraProposalProjection;
   createsAnchors?: true;
   objects: readonly SceneObject[];
+  appearance?: ViewportAppearance;
 }>;
 
 export type SceneApplyAccess = ScenePreviewAccess &
