@@ -1,5 +1,6 @@
 import { suppressExplodedPointerTail } from "./suppress-exploded-pointer-tail";
 
+/** Bind and release a pointer already captured by the handle. */
 export function bindExplodedPointer(
   handle: HTMLElement,
   start: PointerEvent,
@@ -77,10 +78,5 @@ export function bindExplodedPointer(
   view.addEventListener("blur", cancel, { signal: listeners.signal });
   view.addEventListener("resize", cancel, capture);
   doc.addEventListener("visibilitychange", cancel, capture);
-  try {
-    handle.setPointerCapture(pointerId);
-  } catch {
-    cancel();
-  }
   return cancel;
 }

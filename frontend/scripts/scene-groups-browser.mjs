@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { verifyExplodedGroup } from "./scene-groups-fixture/verify-exploded-group.mjs";
+import { verifyExplodedAutoframe } from "./scene-groups-fixture/verify-exploded-autoframe.mjs";
 import {
   verifyExplodedOutsideLight,
   verifyLateExplodedBounds,
@@ -16,74 +17,88 @@ const renderer = process.env.CP_GROUP_RENDERER ?? "webgl";
 const splats = process.env.CP_GROUP_SPLATS === "1";
 const exploded = process.env.CP_GROUP_EXPLODED === "1";
 const spec = process.env.CP_GROUP_SPEC;
-assert.ok(!spec || (exploded && ["late", "light"].includes(spec)));
+assert.ok(!spec || (exploded && ["autoframe", "late", "light"].includes(spec)));
 assert.ok(["webgpu", "webgl"].includes(renderer));
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
 );
 const release = Promise.withResolvers();
 const held = Promise.withResolvers();
-// One square GLB using embedded XYZ, normal and index bytes; no fixture download.
-const data = Buffer.alloc(108);
-[-0.45, -0.45, 0, 0.45, -0.45, 0, 0.45, 0.45, 0, -0.45, 0.45, 0].forEach(
-  (value, i) => data.writeFloatLE(value, i * 4),
+const framingParts = new Map(
+  ["passive", "interactive"].map((scenario) => [
+    `/framing-${scenario}.glb`,
+    { requested: Promise.withResolvers(), release: Promise.withResolvers() },
+  ]),
 );
-for (let i = 0; i < 4; i++) data.writeFloatLE(1, 48 + i * 12 + 8);
-[0, 1, 2, 0, 2, 3].forEach((value, i) => data.writeUInt16LE(value, 96 + i * 2));
-const json = JSON.stringify({
-  asset: { version: "2.0" },
-  scene: 0,
-  scenes: [{ nodes: [0] }],
-  nodes: [{ mesh: 0 }],
-  meshes: [
-    {
-      primitives: [
-        { attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 },
-      ],
-    },
-  ],
-  materials: [
-    {
-      pbrMetallicRoughness: {
-        baseColorFactor: [0.75, 0.08, 0.06, 1],
-        metallicFactor: 0,
-        roughnessFactor: 1,
+// One square GLB using embedded XYZ, normal and index bytes; no fixture download.
+function makePartGlb(maxX) {
+  const data = Buffer.alloc(108);
+  [-0.45, -0.45, 0, maxX, -0.45, 0, maxX, 0.45, 0, -0.45, 0.45, 0].forEach(
+    (value, i) => data.writeFloatLE(value, i * 4),
+  );
+  for (let i = 0; i < 4; i++) data.writeFloatLE(1, 48 + i * 12 + 8);
+  [0, 1, 2, 0, 2, 3].forEach((value, i) =>
+    data.writeUInt16LE(value, 96 + i * 2),
+  );
+  const json = JSON.stringify({
+    asset: { version: "2.0" },
+    scene: 0,
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    meshes: [
+      {
+        primitives: [
+          { attributes: { POSITION: 0, NORMAL: 1 }, indices: 2, material: 0 },
+        ],
       },
-    },
-  ],
-  buffers: [{ byteLength: data.length }],
-  bufferViews: [
-    { buffer: 0, byteLength: 48 },
-    { buffer: 0, byteOffset: 48, byteLength: 48 },
-    { buffer: 0, byteOffset: 96, byteLength: 12 },
-  ],
-  accessors: [
-    {
-      bufferView: 0,
-      componentType: 5126,
-      count: 4,
-      type: "VEC3",
-      min: [-0.45, -0.45, 0],
-      max: [0.45, 0.45, 0],
-    },
-    { bufferView: 1, componentType: 5126, count: 4, type: "VEC3" },
-    { bufferView: 2, componentType: 5123, count: 6, type: "SCALAR" },
-  ],
-});
-const src = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4, " "));
-const glb = Buffer.alloc(28 + src.length + data.length);
-for (const [offset, value] of [
-  [0, 0x46546c67],
-  [4, 2],
-  [8, glb.length],
-  [12, src.length],
-  [16, 0x4e4f534a],
-  [20 + src.length, data.length],
-  [24 + src.length, 0x004e4942],
-])
-  glb.writeUInt32LE(value, offset);
-src.copy(glb, 20);
-data.copy(glb, 28 + src.length);
+    ],
+    materials: [
+      {
+        pbrMetallicRoughness: {
+          baseColorFactor: [0.75, 0.08, 0.06, 1],
+          metallicFactor: 0,
+          roughnessFactor: 1,
+        },
+      },
+    ],
+    buffers: [{ byteLength: data.length }],
+    bufferViews: [
+      { buffer: 0, byteLength: 48 },
+      { buffer: 0, byteOffset: 48, byteLength: 48 },
+      { buffer: 0, byteOffset: 96, byteLength: 12 },
+    ],
+    accessors: [
+      {
+        bufferView: 0,
+        componentType: 5126,
+        count: 4,
+        type: "VEC3",
+        min: [-0.45, -0.45, 0],
+        max: [maxX, 0.45, 0],
+      },
+      { bufferView: 1, componentType: 5126, count: 4, type: "VEC3" },
+      { bufferView: 2, componentType: 5123, count: 6, type: "SCALAR" },
+    ],
+  });
+  const src = Buffer.from(json.padEnd(Math.ceil(json.length / 4) * 4, " "));
+  const glb = Buffer.alloc(28 + src.length + data.length);
+  for (const [offset, value] of [
+    [0, 0x46546c67],
+    [4, 2],
+    [8, glb.length],
+    [12, src.length],
+    [16, 0x4e4f534a],
+    [20 + src.length, data.length],
+    [24 + src.length, 0x004e4942],
+  ])
+    glb.writeUInt32LE(value, offset);
+  src.copy(glb, 20);
+  data.copy(glb, 28 + src.length);
+  return glb;
+}
+const glb = makePartGlb(0.45);
+// The last GLB's real vertices extend well beyond its pending framing box.
+const wideGlb = makePartGlb(8.45);
 const fields =
   "x y z f_dc_0 f_dc_1 f_dc_2 opacity scale_0 scale_1 scale_2 rot_0 rot_1 rot_2 rot_3".split(
     " ",
@@ -121,16 +136,21 @@ const server = await createServer({
             response.end(ply);
             return;
           }
-          if (!["/part-a.glb", "/part-b.glb"].includes(request.url))
+          const framing = framingParts.get(request.url);
+          if (!framing && !["/part-a.glb", "/part-b.glb"].includes(request.url))
             return next();
           reads.set(request.url, (reads.get(request.url) ?? 0) + 1);
           if (request.url === "/part-b.glb") held.resolve();
           const send = () => {
             response.setHeader("Content-Type", "model/gltf-binary");
             response.setHeader("Cache-Control", "no-store");
-            response.end(glb);
+            response.end(framing ? wideGlb : glb);
           };
-          if (request.url === "/part-b.glb") void release.promise.then(send);
+          if (framing) {
+            framing.requested.resolve();
+            void framing.release.promise.then(send);
+          } else if (request.url === "/part-b.glb")
+            void release.promise.then(send);
           else send();
         });
       },
@@ -138,7 +158,7 @@ const server = await createServer({
   ],
 });
 let browser;
-try {
+async function runFixture() {
   await server.listen();
   const { port } = server.httpServer.address();
   browser = await chromium.launch({
@@ -246,7 +266,9 @@ try {
       }));
     return route.fulfill({ status: 204, headers: { ETag: `"${revision}"` } });
   });
-  await page.goto(url, { waitUntil: "commit", timeout: 120000 });
+  const navigate = (url) =>
+    page.goto(url, { waitUntil: "commit", timeout: 120000 });
+  if (spec !== "autoframe") await navigate(url);
   const canvas = page.locator("#groups canvas");
   const state = () => page.evaluate(() => window.groupFixture.state());
   const frame = () => page.evaluate(() => window.groupFixture.frame());
@@ -292,6 +314,40 @@ try {
     pickAt,
     rootSelection,
   };
+  if (spec === "autoframe") {
+    const autoframe = await verifyExplodedAutoframe({
+      ...fixture,
+      button,
+      tree,
+      async load(scenario) {
+        const gate = framingParts.get(`/framing-${scenario}.glb`);
+        const urlWithCase = new URL(url);
+        urlWithCase.searchParams.set("autoframe", scenario);
+        await navigate(urlWithCase.href);
+        await Promise.race([
+          gate.requested.promise,
+          new Promise((_, reject) =>
+            setTimeout(
+              () =>
+                reject(new Error(`No held ${scenario} framing GLB requested`)),
+              110000,
+            ).unref(),
+          ),
+        ]);
+        return gate.release.resolve;
+      },
+    });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(mutationRequests, []);
+    console.log(
+      JSON.stringify(
+        { result: "pass", renderer, autoframe, mutationRequests },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
   await Promise.race([
     held.promise,
     new Promise((_, reject) =>
@@ -518,8 +574,12 @@ try {
       2,
     ),
   );
+}
+try {
+  await runFixture();
 } finally {
   release.resolve();
+  for (const gate of framingParts.values()) gate.release.resolve();
   await browser?.close();
   await server.close();
 }

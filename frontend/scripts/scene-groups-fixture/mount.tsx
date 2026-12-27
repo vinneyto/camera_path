@@ -116,6 +116,11 @@ const rows: SceneObject[] = [
 ];
 const headers = new Headers({ ETag: '"7"' });
 const params = new URLSearchParams(location.search);
+const framing = params.get("autoframe");
+if (framing === "passive" || framing === "interactive") {
+  rows.find(({ id }) => id === "part-b")!.download_url =
+    `/framing-${framing}.glb`;
+}
 if (params.has("exploded")) {
   rows.find(({ id }) => id === "inner")!.local_matrix = [
     1.08, 0.18, 0.05, 0, 0.24, 0.92, 0, 0, 0, 0.1, 0.8, 0, 0.8, 0.6, 0, 1,
@@ -157,7 +162,7 @@ function Probe() {
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const store = useEditorStoreApi();
   const { setActiveTool } = useEditorActions();
-  const { canvasSelection, events } = useViewportServices();
+  const { canvasSelection, events, orbitCamera } = useViewportServices();
   const { surfaceBounds, setOrbitTarget } = useSceneServices();
   useLayoutEffect(() => {
     function screen(point: Vector3) {
@@ -183,6 +188,7 @@ function Probe() {
       const widgets: string[] = [];
       let rings = 0;
       scene.updateMatrixWorld(true);
+      camera.updateWorldMatrix(true, false);
       scene.traverse((object) => {
         if (object.name.startsWith("widget:")) {
           widgets.push(object.name.slice(7));
@@ -213,6 +219,9 @@ function Probe() {
         widgets,
         rings,
         camera: [...camera.matrixWorld.elements],
+        cameraProjection: camera.projectionMatrix.toArray(),
+        cameraTarget: (controls as OrbitControls | null)?.target.toArray(),
+        manualCamera: orbitCamera.manuallyPositioned,
         orbitEnabled: (controls as OrbitControls | null)?.enabled ?? false,
         bounds: surfaceBounds,
         pointLight: point && {
@@ -293,6 +302,7 @@ function Probe() {
     backend,
     store,
     canvasSelection,
+    orbitCamera,
     surfaceBounds,
     setActiveTool,
     setOrbitTarget,

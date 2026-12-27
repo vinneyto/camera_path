@@ -8,6 +8,7 @@ import { bindExplodedPointer } from "./bind-exploded-pointer";
 import { createExplodedDrag } from "./create-exploded-drag";
 import { explodedHandlePoint } from "./exploded-handle-point";
 import styles from "./exploded-group-handle.module.css";
+import { suppressExplodedPointerTail } from "./suppress-exploded-pointer-tail";
 
 const REVEAL_RADIUS_PX = 44;
 
@@ -33,7 +34,7 @@ export function ExplodedGroupHandle({
 }) {
   const camera = useThree((state) => state.camera);
   const canvas = useThree((state) => state.gl.domElement);
-  const { events } = useViewportServices();
+  const { events, orbitCamera } = useViewportServices();
   const overlay = useRef<HTMLDivElement>(null);
   const handle = useRef<HTMLButtonElement>(null);
   const reset = useRef<HTMLButtonElement>(null);
@@ -88,6 +89,19 @@ export function ExplodedGroupHandle({
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
+      try {
+        knob.setPointerCapture(event.pointerId);
+      } catch {
+        // The pointer is no longer available. Leave automatic framing alone.
+      }
+      if (!knob.hasPointerCapture(event.pointerId)) {
+        suppressExplodedPointerTail(view, event.pointerId, false);
+        return;
+      }
+      // Initial asset framing shares this viewport-local owner with explicit
+      // camera positioning. Claim it before sampling the drag plane.
+      orbitCamera.takeOwnership();
+      events.emit("stopOrbitInertia", undefined);
       function ndc({ clientX, clientY }: PointerEvent) {
         return new Vector2(
           (2 * (clientX - rect.left)) / rect.width - 1,
@@ -96,7 +110,6 @@ export function ExplodedGroupHandle({
       }
       const previous = readPose();
       const initial = previous.offset ?? new Vector2();
-      events.emit("stopOrbitInertia", undefined);
       camera.updateWorldMatrix(true, false);
       const anchor = explodedHandlePoint(
         camera,
@@ -171,7 +184,7 @@ export function ExplodedGroupHandle({
       view.removeEventListener("pointermove", track, true);
       view.removeEventListener("blur", clear);
     };
-  }, [camera, canvas, events]);
+  }, [camera, canvas, events, orbitCamera]);
 
   useFrame(() => {
     if (!overlay.current || !handle.current || !reset.current) return;

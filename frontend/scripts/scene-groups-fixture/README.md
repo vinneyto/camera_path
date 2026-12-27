@@ -32,3 +32,11 @@ affects the fogged outside cube, then requires the exact outside pixel and
 shadow-camera projection to stay unchanged while spreading. Set
 `CP_GROUP_SPEC=late` or `CP_GROUP_SPEC=light` alongside `CP_GROUP_EXPLODED=1` to
 isolate one regression plus the unchanged group-focus checks.
+
+Set `CP_GROUP_SPEC=autoframe` alongside `CP_GROUP_EXPLODED=1` to exercise
+load-driven camera framing. It mounts two fresh viewports with the same held,
+wide GLB. The passive run must reframe when the GLB arrives. The interactive
+run enters the group from the object tree without orbit and compares the
+camera pose, projection, target and one-pixel drag slope across the same load.
+It also checks refused capture, release/cancel, camera reset, subsequent orbit,
+fresh viewport framing and no mutation requests.
