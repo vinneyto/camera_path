@@ -15,6 +15,7 @@ type SceneObjectInteractorProps = Omit<
 > & {
   model: SceneObjectTransform & { id: string };
   worldMatrix: Matrix4;
+  presentationMatrix?: Matrix4;
   parentMatrix: Matrix4;
   parentRotation: Quaternion;
   editable?: boolean;
@@ -24,6 +25,7 @@ type SceneObjectInteractorProps = Omit<
 export function SceneObjectInteractor({
   model,
   worldMatrix,
+  presentationMatrix,
   parentMatrix,
   parentRotation,
   editable = false,
@@ -36,7 +38,8 @@ export function SceneObjectInteractor({
     <SceneObject
       {...props}
       sceneObjectID={model.id}
-      matrix={worldMatrix}
+      // Rendering and existing raycasts traverse this same Three object.
+      matrix={presentationMatrix ?? worldMatrix}
       matrixAutoUpdate={false}
     >
       {(state) => (

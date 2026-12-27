@@ -19,6 +19,27 @@ providers, the full feature/slot map and review entrypoints.
 - `trajectory-math` contains pure geometry and motion functions; `scene-runtime` contains renderer
   adapters and neutral viewport services; `ui-kit` contains shared UI and theme.
 
+## Inspect an exploded group
+
+In desktop Orbit view, double-click a group to focus it, then move the pointer near
+its center and drag the four-arrow handle. Drag back to the center to reassemble
+the group, or release to keep inspecting at the current spread. Re-grab the
+displaced handle to continue, or hover near the center and choose **Reset exploded
+view**. Escape during a drag restores its starting spread without leaving the group.
+Entering a nested group, leaving the group, or reloading starts assembled again.
+
+The center is the midpoint of the union of the ready, visible members' assembled
+world-space geometry bounds, not a physical center of mass. The drag uses the
+unsigned metre distance from that center to the handle's ray hit on the fixed
+drag-start camera-facing plane. The drag preserves where within the handle you
+grabbed it. The dimensionless offset multiplier is
+`1 + distance / 1 metre`. Only world-space positions move: a nested group and all
+its descendants translate together, and no part changes shape or scale.
+
+Selection follows the displayed parts, and objects outside the focus keep their
+ordinary focus treatment. Authoring tools see the assembled geometry. Inspection
+does not save scene transforms or use undo history.
+
 ## Pending scene changes from comments
 
 Editors and signed-out viewers of public projects see **After** by default:

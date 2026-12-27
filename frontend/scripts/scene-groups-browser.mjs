@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
+import { verifyExplodedGroup } from "./scene-groups-fixture/verify-exploded-group.mjs";
 
 if (process.env.CP_TEST_SCENE_GROUPS !== "1")
   throw new Error("Opt in with CP_TEST_SCENE_GROUPS=1 (loopback fixture)");
 const root = new URL("../", import.meta.url);
 const renderer = process.env.CP_GROUP_RENDERER ?? "webgl";
 const splats = process.env.CP_GROUP_SPLATS === "1";
+const exploded = process.env.CP_GROUP_EXPLODED === "1";
 assert.ok(["webgpu", "webgl"].includes(renderer));
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -143,7 +145,7 @@ try {
       "--enable-features=Vulkan",
     ],
   });
-  const url = `http://127.0.0.1:${port}/scripts/scene-groups-fixture/?${renderer}${splats ? "&splats" : ""}`;
+  const url = `http://127.0.0.1:${port}/scripts/scene-groups-fixture/?${renderer}${splats ? "&splats" : ""}${exploded ? "&exploded" : ""}`;
   const page = await browser.newPage({
     viewport: { width: 1200, height: 680 },
   });
@@ -169,6 +171,11 @@ try {
   const sessionUrl = new URL("/api/v1/auth/session", url).href;
   const sessionReads = [];
   const writes = [];
+  const mutationRequests = [];
+  page.on("request", (request) => {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method()))
+      mutationRequests.push({ method: request.method(), url: request.url() });
+  });
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -405,6 +412,21 @@ try {
     "/part-b.glb": 1,
   });
   assert.equal(writes.length, 0);
+  const inspection =
+    exploded &&
+    (await verifyExplodedGroup({
+      page,
+      canvas,
+      renderer,
+      contents,
+      state,
+      wait,
+      focusPath,
+      selectAt,
+      pickAt,
+      rootSelection,
+    }));
+  assert.deepEqual(mutationRequests, []);
   scene = await page.evaluate(() => window.groupFixture.rows);
   const [refreshedSession] = await Promise.all([
     page.waitForResponse(
@@ -473,6 +495,9 @@ try {
         nested,
         restored,
         requests: Object.fromEntries(reads),
+        ...(inspection && {
+          inspection: { ...inspection, mutationRequests: 0 },
+        }),
         sessionReads,
         writes,
       },

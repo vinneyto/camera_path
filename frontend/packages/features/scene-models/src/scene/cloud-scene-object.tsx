@@ -21,6 +21,7 @@ export interface CloudSceneObjectProps extends Omit<
 > {
   cloud: SceneObject;
   worldMatrix: Matrix4;
+  presentationMatrix?: Matrix4;
   parentMatrix: Matrix4;
   parentRotation: Quaternion;
   transformInteraction?: SceneObjectTransformInteraction;
@@ -42,6 +43,7 @@ export interface CloudSceneObjectProps extends Omit<
 export function CloudSceneObject({
   cloud,
   worldMatrix,
+  presentationMatrix,
   parentMatrix,
   parentRotation,
   transformInteraction,
@@ -106,6 +108,7 @@ export function CloudSceneObject({
         model={cloud}
         selectionId={selectionId}
         worldMatrix={worldMatrix}
+        presentationMatrix={presentationMatrix}
         parentMatrix={parentMatrix}
         parentRotation={parentRotation}
         interaction={transformInteraction}

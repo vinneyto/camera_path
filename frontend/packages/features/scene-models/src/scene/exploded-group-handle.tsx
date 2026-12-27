@@ -1,0 +1,223 @@
+"use client";
+
+import { useFrame, useThree } from "@react-three/fiber";
+import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useEffectEvent, useLayoutEffect, useRef } from "react";
+import { Vector2, Vector3 } from "three";
+import { bindExplodedPointer } from "./bind-exploded-pointer";
+import { createExplodedDrag } from "./create-exploded-drag";
+import { explodedHandlePoint } from "./exploded-handle-point";
+import styles from "./exploded-group-handle.module.css";
+
+const REVEAL_RADIUS_PX = 44;
+
+export interface ExplodedGroupPose {
+  center: Vector3;
+  offset: Vector2;
+  dragging: boolean;
+}
+
+interface ExplodedPointerGesture {
+  drag: ReturnType<typeof createExplodedDrag>;
+  offset: Vector2;
+  cancel?: () => void;
+}
+
+export function ExplodedGroupHandle({
+  center,
+  offset,
+  onPose,
+}: {
+  center: Vector3;
+  offset: Vector2 | null;
+  onPose: (pose: ExplodedGroupPose | null) => void;
+}) {
+  const camera = useThree((state) => state.camera);
+  const canvas = useThree((state) => state.gl.domElement);
+  const { events } = useViewportServices();
+  const overlay = useRef<HTMLDivElement>(null);
+  const handle = useRef<HTMLButtonElement>(null);
+  const reset = useRef<HTMLButtonElement>(null);
+  const pointer = useRef<Vector2 | null>(null);
+  const gesture = useRef<ExplodedPointerGesture | null>(null);
+  const readPose = useEffectEvent(() => ({ center, offset, onPose }));
+
+  useLayoutEffect(() => {
+    const host = canvas.parentElement;
+    if (!host) return;
+    const doc = canvas.ownerDocument;
+    const view = doc.defaultView!;
+    // Keep HTML alongside the canvas, out of the renderer's input/raycast tree.
+    const layer = doc.createElement("div");
+    layer.className = styles.overlay;
+    const knob = doc.createElement("button");
+    knob.type = "button";
+    knob.className = styles.handle;
+    knob.title = "Drag to spread parts";
+    knob.setAttribute("aria-label", "Drag to explode group");
+    const collapse = doc.createElement("button");
+    collapse.type = "button";
+    collapse.className = styles.reset;
+    collapse.title = "Reset exploded view";
+    collapse.setAttribute("aria-label", collapse.title);
+    layer.append(collapse, knob);
+    host.append(layer);
+    overlay.current = layer;
+    handle.current = knob;
+    reset.current = collapse;
+    function track(event: PointerEvent) {
+      pointer.current =
+        event.pointerType === "touch"
+          ? null
+          : new Vector2(event.clientX, event.clientY);
+    }
+    function clear() {
+      pointer.current = null;
+    }
+    function stop(event: Event) {
+      event.stopPropagation();
+    }
+    function begin(event: PointerEvent) {
+      stop(event);
+      if (
+        event.pointerType === "touch" ||
+        event.button !== 0 ||
+        !event.isPrimary ||
+        gesture.current
+      )
+        return;
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      function ndc({ clientX, clientY }: PointerEvent) {
+        return new Vector2(
+          (2 * (clientX - rect.left)) / rect.width - 1,
+          1 - (2 * (clientY - rect.top)) / rect.height,
+        );
+      }
+      const previous = readPose();
+      const initial = previous.offset ?? new Vector2();
+      events.emit("stopOrbitInertia", undefined);
+      camera.updateWorldMatrix(true, false);
+      const anchor = explodedHandlePoint(
+        camera,
+        previous.center,
+        initial,
+        new Vector3(),
+      );
+      const drag = createExplodedDrag(
+        camera,
+        previous.center,
+        anchor,
+        ndc(event),
+      );
+      const current: ExplodedPointerGesture = { drag, offset: initial };
+      gesture.current = current;
+      layer.setAttribute("data-dragging", "true");
+      previous.onPose({
+        center: previous.center,
+        offset: initial,
+        dragging: true,
+      });
+      let x = event.clientX;
+      let y = event.clientY;
+      current.cancel = bindExplodedPointer(
+        knob,
+        event,
+        (next) => {
+          track(next);
+          if (next.clientX === x && next.clientY === y) return;
+          x = next.clientX;
+          y = next.clientY;
+          const sample = drag.sample(ndc(next));
+          if (!sample) return;
+          current.offset = sample;
+          previous.onPose({
+            center: previous.center,
+            offset: sample,
+            dragging: true,
+          });
+        },
+        (commit) => {
+          gesture.current = null;
+          layer.removeAttribute("data-dragging");
+          const sample = commit ? current.offset : initial;
+          previous.onPose(
+            sample.lengthSq() === 0
+              ? null
+              : { center: previous.center, offset: sample, dragging: false },
+          );
+        },
+      );
+    }
+    function collapseGroup(event: Event) {
+      stop(event);
+      readPose().onPose(null);
+    }
+    knob.addEventListener("pointerdown", begin);
+    collapse.addEventListener("pointerdown", stop);
+    collapse.addEventListener("click", collapseGroup);
+    for (const button of [knob, collapse]) {
+      button.addEventListener("click", stop);
+      button.addEventListener("dblclick", stop);
+      button.addEventListener("contextmenu", stop);
+    }
+    view.addEventListener("pointermove", track, true);
+    view.addEventListener("blur", clear);
+    return () => {
+      gesture.current?.cancel?.();
+      layer.remove();
+      overlay.current = null;
+      handle.current = null;
+      reset.current = null;
+      clear();
+      view.removeEventListener("pointermove", track, true);
+      view.removeEventListener("blur", clear);
+    };
+  }, [camera, canvas, events]);
+
+  useFrame(() => {
+    if (!overlay.current || !handle.current || !reset.current) return;
+    camera.updateWorldMatrix(true, false);
+    const rect = canvas.getBoundingClientRect();
+    const origin = overlay.current.getBoundingClientRect();
+    const active = gesture.current;
+    const world = active
+      ? active.drag.worldPoint(active.offset, new Vector3())
+      : explodedHandlePoint(camera, center, offset, new Vector3());
+    function position(button: HTMLButtonElement, point: Vector3) {
+      const inFront =
+        point.clone().applyMatrix4(camera.matrixWorldInverse).z < 0;
+      const projected = point.clone().project(camera);
+      const x = ((projected.x + 1) * rect.width) / 2 + rect.left;
+      const y = ((1 - projected.y) * rect.height) / 2 + rect.top;
+      if (!Number.isFinite(x) || !Number.isFinite(y))
+        return { visible: false, near: false };
+      button.style.left = `${x - origin.left}px`;
+      button.style.top = `${y - origin.top}px`;
+      return {
+        visible:
+          inFront && Math.abs(projected.x) <= 1 && Math.abs(projected.y) <= 1,
+        near:
+          !!pointer.current &&
+          Math.hypot(pointer.current.x - x, pointer.current.y - y) <=
+            REVEAL_RADIUS_PX,
+      };
+    }
+    const hotspot = position(handle.current, world);
+    const pivot = position(reset.current, center);
+    const expanded = !!offset?.lengthSq();
+    // Keep an expanded handle available for a continuous re-grab. If it is
+    // offscreen, the center still offers a way to collapse the presentation.
+    handle.current.style.visibility =
+      active || (hotspot.visible && (hotspot.near || expanded))
+        ? "visible"
+        : "hidden";
+    reset.current.style.visibility =
+      !active && expanded && pivot.visible && (pivot.near || !hotspot.visible)
+        ? "visible"
+        : "hidden";
+  });
+
+  return null;
+}

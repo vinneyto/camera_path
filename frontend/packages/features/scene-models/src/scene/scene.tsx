@@ -42,6 +42,8 @@ import { isCanonicalModelGeometry } from "./is-canonical-model-geometry";
 import { isCanonicalGroupSelection } from "./is-canonical-group-selection";
 import { sceneModelSourceKey } from "./scene-model-source-key";
 import { SceneLightsContent } from "./scene-lights-content";
+import { ExplodedGroupHandle } from "./exploded-group-handle";
+import { useExplodedGroup } from "./use-exploded-group";
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
@@ -131,6 +133,21 @@ export function SceneModels() {
     nativeSceneRevision === undefined ? -1 : Number(nativeSceneRevision),
   );
   const draft = transform.preview;
+  // Authoring (including coordinate-writing comment/placement tools) sees
+  // the assembled scene. Inspection never participates in saved transforms.
+  const exploded = useExplodedGroup(
+    displayed,
+    scope,
+    services.renderedSurfaceBounds ?? services.surfaceBounds,
+    services.interactive &&
+      !mobile &&
+      !playing &&
+      mode === "orbit" &&
+      tool.activeTool === null &&
+      !tool.pendingCloud &&
+      !draft &&
+      !transform.pending,
+  );
   const litObjects =
     draft && !capture && canonicalGeometry(draft.id)
       ? displayed.map((object) =>
@@ -304,6 +321,7 @@ export function SceneModels() {
       <SceneClouds
         clouds={displayedClouds}
         scope={scope ?? undefined}
+        explodedOffsets={exploded.offsets}
         selectedGroupId={additionalObjectIds.length ? null : selectedObjectId}
         transformGroupEditable={
           !!scope &&
@@ -351,6 +369,7 @@ export function SceneModels() {
         occludeCommentPlacement={canPickMobilePoint || canPickDesktopComment}
         transformInteraction={review || capture ? undefined : transform}
         transformEditable={
+          !exploded.inspecting &&
           canEdit &&
           mode === "orbit" &&
           (tool.activeTool === null || tool.activeTool === "object-transform")
@@ -423,7 +442,18 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
-      <SceneLightsContent objects={litObjects} />
+      <SceneLightsContent
+        objects={litObjects}
+        explodedOffsets={exploded.offsets}
+      />
+      {exploded.center && (
+        <ExplodedGroupHandle
+          key={exploded.generation}
+          center={exploded.center}
+          offset={exploded.offset}
+          onPose={exploded.setPose}
+        />
+      )}
       {!review &&
         !capture &&
         !handoff &&
