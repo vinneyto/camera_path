@@ -139,8 +139,8 @@ export async function verifyViewportAppearance({
             width: image.width,
             height: image.height,
             canvas: box,
-            edge: pixel(0.025, 0.48),
-            corner: pixel(0.025, 0.16),
+            edge: pixel(0.975, 0.48),
+            corner: pixel(0.975, 0.16),
             center: pixel(0.5, 0.48),
           };
         },
@@ -230,12 +230,12 @@ export async function verifyViewportAppearance({
         );
         const bounds = await sceneCanvas.boundingBox();
         await page.mouse.move(
-          bounds.x + bounds.width * 0.42,
+          bounds.x + bounds.width * 0.71,
           bounds.y + bounds.height * 0.45,
         );
         await page.mouse.down();
         await page.mouse.move(
-          bounds.x + bounds.width * 0.53,
+          bounds.x + bounds.width * 0.82,
           bounds.y + bounds.height * 0.48,
           { steps: 6 },
         );
@@ -289,20 +289,25 @@ export async function verifyViewportAppearance({
       );
       assert.equal(writes.length, 1);
     } finally {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
       await page.close();
+      if (errors.length) console.error({ pageErrors: errors });
       assert.deepEqual(errors, []);
     }
   }
-  await review(
-    appearanceCases.find(({ name }) => name === "both"),
-    true,
-  );
-  for (const item of appearanceCases) await review(item);
-  if (capture)
-    await writeFile(
-      join(capture, `${renderer}-pixels.json`),
-      `${JSON.stringify(evidence, null, 2)}\n`,
+  try {
+    await review(
+      appearanceCases.find(({ name }) => name === "both"),
+      true,
     );
+    for (const item of appearanceCases) await review(item);
+  } finally {
+    if (capture)
+      await writeFile(
+        join(capture, `${renderer}-pixels.json`),
+        `${JSON.stringify(evidence, null, 2)}\n`,
+      );
+  }
   console.log(
     JSON.stringify({
       renderer,
