@@ -12,6 +12,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { MobileNavigation } from "./mobile-navigation";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/library/cloud" }));
+vi.mock("@camera-path/api/identity/use-confirmed-editor-session", () => ({
+  useConfirmedEditorSession: () => null,
+}));
 vi.mock("./inference-worker-indicator", () => ({
   InferenceWorkerIndicator: () => null,
 }));

@@ -1,4 +1,8 @@
 import { API_URL } from "@camera-path/api/config";
+import {
+  AGENT_PROVIDER_PATH,
+  AGENT_PROVIDER_TEST_PATH,
+} from "@camera-path/api/identity/agent-provider-session";
 import { EDITOR_SETTINGS_PATH } from "@camera-path/api/identity/editor-settings-session";
 import { isCommentProposalVersionRead } from "@camera-path/api/identity/is-comment-proposal-version-read";
 import type { ErrorResponse } from "@camera-path/types/api";
@@ -105,6 +109,10 @@ async function fetchResource<T>(
     });
   }
   if (!response.ok) {
+    // Never consume an upstream error that may echo a write-only credential,
+    // or expire the current session on a denial for a previous one.
+    if (url === AGENT_PROVIDER_PATH || url === AGENT_PROVIDER_TEST_PATH)
+      throw new ApiError("Agent provider request failed.", response.status);
     if (
       response.status === 401 &&
       typeof window !== "undefined" &&

@@ -37,6 +37,9 @@
         "./packages/trajectory-math/src/index.ts"
       ],
       "@camera-path/trajectory-math/*": ["./packages/trajectory-math/src/*"],
+      "@camera-path/feature-agent-provider": [
+        "./packages/features/agent-provider/src/index.ts"
+      ],
       "@camera-path/feature-appearance": [
         "./packages/features/appearance/src/index.ts"
       ],

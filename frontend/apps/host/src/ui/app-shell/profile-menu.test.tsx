@@ -14,6 +14,8 @@ import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProfileMenu } from "./profile-menu";
 
+vi.mock("@camera-path/api", () => ({ useConfirmedEditorSession: () => null }));
+
 function openSettings(
   wide: boolean,
   Account = () => <input aria-label="Key draft" />,

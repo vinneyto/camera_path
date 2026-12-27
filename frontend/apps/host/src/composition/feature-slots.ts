@@ -1,3 +1,4 @@
+import { slots as agentProviderSlots } from "@camera-path/feature-agent-provider";
 import { slots as anchorsSlots } from "@camera-path/feature-anchors";
 import { slots as appearanceSlots } from "@camera-path/feature-appearance";
 import { slots as cameraAimSlots } from "@camera-path/feature-camera-aim";
@@ -25,6 +26,7 @@ export const featureSlots = [
   rendererPreferencesSlots,
   appearanceSlots,
   identitySlots,
+  agentProviderSlots,
   cameraViewSlots,
   sceneGridSlots,
   sceneModelsSlots,

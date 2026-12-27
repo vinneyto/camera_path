@@ -4,17 +4,20 @@ import asyncio
 import json
 import logging
 import os
-import socket
 import sqlite3
-import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Protocol
 
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
 
+from camera_path.hermes_comment_worker_setup import send_provider_snapshot
+from camera_path.services.agent_provider_settings import (
+    AgentProviderStore,
+    ProviderSettingsUnavailable,
+)
+from camera_path.services.hermes_comment_process import MAX_REQUEST, run_isolated_worker
 from camera_path.services.hermes_comment_protocol import (
     MAX_CONTEXT_BYTES,
     conversation_bytes,
@@ -32,7 +35,6 @@ from camera_path.services.hermes_scene_query import (
 from camera_path.services.io import finish_on_cancel
 
 logger = logging.getLogger(__name__)
-MAX_REQUEST = 128 * 1024
 MAX_CALLS = 24
 RETRY_INITIAL_SECONDS = 0.05
 RETRY_MAX_SECONDS = 1.0
@@ -44,7 +46,6 @@ SQLITE_TURN_ERRORS = {
     sqlite3.SQLITE_RANGE,
     sqlite3.SQLITE_TOOBIG,
 }
-WORKER_EXIT_GRACE_SECONDS = 3
 
 
 def _sqlite_code(error: Exception) -> int:
@@ -64,6 +65,10 @@ class WorkerSetup(Protocol):
         self, folder: Path, fd: int, lifetime: int, deadline: int
     ) -> tuple[tuple[str, ...], dict[str, str]]: ...
 
+    def prepare_managed(
+        self, folder: Path, fd: int, lifetime: int, deadline: int
+    ) -> tuple[tuple[str, ...], dict[str, str]]: ...
+
 
 class HermesCommentDispatcher:
     def __init__(
@@ -73,9 +78,11 @@ class HermesCommentDispatcher:
         database_url: str,
         timeout_seconds: int,
         worker: WorkerSetup,
+        provider_store: AgentProviderStore | None = None,
     ):
         self.work = work
         self.worker = worker
+        self.provider_store = provider_store
         self.timeout_seconds = timeout_seconds
         self.wake = asyncio.Event()
         self.health = "starting"
@@ -215,58 +222,27 @@ class HermesCommentDispatcher:
             self._drain_restarts = 0
 
     async def run_worker(self, bound: BoundTurn) -> str | None:
-        with TemporaryDirectory(prefix="cp-comment-") as temporary:
-            folder = Path(temporary)
-            parent, child = socket.socketpair()
-            # Only the backend owns the write end. EOF remains observable even
-            # if it dies before the guardian starts; no PPID lookup is needed.
-            lifetime_read, lifetime_write = os.pipe()
-            process = writer = None
-            try:
-                timeout = self.timeout_seconds
-                deadline = time.monotonic_ns() + timeout * 1_000_000_000
-                argv, env = self.worker.prepare(folder, child.fileno(), lifetime_read, deadline)
-
-                async def start():
-                    nonlocal process
-                    process = await asyncio.create_subprocess_exec(
-                        *argv,
-                        env=env,
-                        cwd=folder,
-                        pass_fds=(child.fileno(), lifetime_read),
-                        start_new_session=True,
-                        stdin=asyncio.subprocess.DEVNULL,
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                    )
-
-                async with asyncio.timeout(timeout):
-                    # Keep ownership even when cancellation lands during fork/exec.
-                    await finish_on_cancel(start())
-                    child.close()
-                    reader, writer = await asyncio.open_connection(sock=parent, limit=MAX_REQUEST)
-                    reply = await self.serve(bound, reader, writer)
-                    return reply if await process.wait() == 0 else None
-            finally:
-                os.close(lifetime_write)
-                os.close(lifetime_read)
-                child.close()
-                if writer is not None:
-                    writer.close()
-                else:
-                    parent.close()
-                if process is not None and process.returncode is None:
-                    await finish_on_cancel(self._join_guardian(process))
-
-    @staticmethod
-    async def _join_guardian(process) -> None:
+        # A claimed turn reads the installation settings once. The immutable
+        # snapshot stays with that worker even if the editor rotates/removes it.
         try:
-            await asyncio.wait_for(process.wait(), WORKER_EXIT_GRACE_SECONDS)
-        except TimeoutError:
-            # Only the exact child; its worker is separately bound to its death.
-            with suppress(ProcessLookupError):
-                process.kill()
-            await process.wait()
+            snapshot = (
+                await self.provider_store.snapshot_for_turn() if self.provider_store else None
+            )
+        except ProviderSettingsUnavailable:
+            return None
+        if snapshot is not None and snapshot.api_key is None:
+            return None
+
+        async def exchange(reader, writer):
+            if snapshot is not None:
+                await send_provider_snapshot(writer, snapshot)
+            return await self.serve(bound, reader, writer)
+
+        return await run_isolated_worker(
+            self.worker.prepare if snapshot is None else self.worker.prepare_managed,
+            self.timeout_seconds,
+            exchange,
+        )
 
     async def serve(self, bound, reader, writer) -> str | None:
         # Conversation context is delivered by the backend, not requested as a

@@ -99,6 +99,23 @@ class EditorSettingsRecord(Base):
     accent_color: Mapped[str | None] = mapped_column(Text)
 
 
+class HermesCommentProviderRecord(Base):
+    __tablename__ = "hermes_comment_provider_settings"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_hermes_comment_provider_singleton"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    model: Mapped[str] = mapped_column(Text)
+
+
+class HermesCommentProviderSecretRecord(Base):
+    __tablename__ = "hermes_comment_provider_secret"
+
+    id: Mapped[int] = mapped_column(
+        ForeignKey("hermes_comment_provider_settings.id", ondelete="CASCADE"), primary_key=True
+    )
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class ProjectRecord(Base):
     __tablename__ = "projects"
 

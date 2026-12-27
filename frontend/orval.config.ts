@@ -16,6 +16,13 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          updateAgentProviderSettings: {
+            // Write-only credentials must never enter TanStack's mutation cache.
+            query: { useMutation: false },
+          },
+          testAgentProviderConnection: {
+            query: { useMutation: false },
+          },
           applyCommentProposalVersion: {
             // The exact version's review token replaces cached project If-Match.
             mutator: {

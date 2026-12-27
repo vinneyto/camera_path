@@ -9,6 +9,7 @@ export interface FeatureSlots {
     readonly appearance?: SlotComponents;
     readonly graphics?: SlotComponents;
     readonly editor?: SlotComponents;
+    readonly agentProvider?: SlotComponents;
   };
   readonly dashboard?: { readonly content?: SlotComponents };
   readonly library?: {
