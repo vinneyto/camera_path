@@ -11,7 +11,9 @@ const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 const structural = config.structuralCase !== undefined;
 const trajectory = config.trajectoryCase !== undefined;
 const anchorReview = config.anchorCase !== undefined;
-const appearanceReview = config.appearanceCases !== undefined;
+const appearanceReview =
+  config.appearanceCases !== undefined ||
+  config.appearanceConflict !== undefined;
 assert.equal(
   process.env[
     trajectory

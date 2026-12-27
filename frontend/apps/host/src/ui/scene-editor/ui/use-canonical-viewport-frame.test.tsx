@@ -138,14 +138,21 @@ it.each(["scene first", "route first"])(
     else client.setQueryData(routeKey, newRoute);
     rerender(props);
     expect(result.current.successorCurrent).toBe(false);
+    expect(result.current.canonicalBase).toBeUndefined();
     expect(result.current.capture).toBeUndefined();
     act(() => {
       if (order === "scene first") client.setQueryData(routeKey, newRoute);
       else client.setQueryData(sceneKey, newScene);
     });
     expect(result.current.successorCurrent).toBe(false);
+    expect(result.current.canonicalBase).toBeUndefined();
     act(() => client.setQueryData(projectKey, metadata(10)));
     await waitFor(() => expect(result.current.successorCurrent).toBe(true));
+    expect(result.current.canonicalBase).toEqual({
+      etag: '"10"',
+      objects: newScene.data,
+      appearance: undefined,
+    });
     expect(result.current.authoritativeTrajectory?.position_segments).toEqual(
       [],
     );

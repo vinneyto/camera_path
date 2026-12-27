@@ -36,6 +36,7 @@ export type CommentSceneComposition = {
 };
 
 type Operation = CommentSceneProposal["operations"][number];
+type AppearanceSlot = "light" | "dark" | "vignette";
 type Identities = Map<string, symbol>;
 type Target = { object?: symbol; parent?: symbol };
 type Projected = { objects: readonly SceneObject[]; ids: Identities };
@@ -87,6 +88,7 @@ export function composeCommentSceneDiffs(
   let afterAppearance = appearance;
   const afterPipelines = new Map<string, ProjectedPipelineDraft | null>();
   const pipelineIds = new Set<string>();
+  const ownedAppearance = new Set<AppearanceSlot>();
 
   function tryFold(
     scene: readonly SceneObject[],
@@ -304,6 +306,26 @@ export function composeCommentSceneDiffs(
       });
       continue;
     }
+    const appearanceSlots = new Set<AppearanceSlot>();
+    for (const op of operations) {
+      if (op.op === "set_viewport_background") {
+        // Null clears the override; only omission leaves the theme unclaimed.
+        if (op.changes.light !== undefined) appearanceSlots.add("light");
+        if (op.changes.dark !== undefined) appearanceSlots.add("dark");
+      }
+      // Partial vignette patches read the other saved parameters, and a reset
+      // replaces all of them. Review the effect as one slot.
+      if (op.op === "set_viewport_vignette") appearanceSlots.add("vignette");
+    }
+    if ([...appearanceSlots].some((slot) => ownedAppearance.has(slot))) {
+      status.set(pin_id, {
+        state: "preview-conflict",
+        revision,
+        reason:
+          "Another proposal already changes this viewport appearance setting.",
+      });
+      continue;
+    }
     const projected = projection
       ? { objects: standalone, ids: standaloneIds }
       : undefined;
@@ -349,6 +371,7 @@ export function composeCommentSceneDiffs(
     }
     after = combined;
     afterIds = combinedIds;
+    for (const slot of appearanceSlots) ownedAppearance.add(slot);
     afterAppearance = foldViewportAppearance(afterAppearance, operations);
     if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
     if (pipeline && camera?.pipeline) {

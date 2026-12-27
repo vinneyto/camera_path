@@ -349,6 +349,167 @@ it("keeps public rendering and comparison separate from even an available editor
   disconnect();
 });
 
+it.each(["red", "blue"] as const)(
+  "compares only the admitted Light writer when %s sorts first",
+  async (first) => {
+    const store = createEditorStore();
+    const actions = createEditorActions(store);
+    const client = new QueryClient();
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: "editor",
+      username: "editor",
+    });
+    const disconnect = actions.connectSceneReviewAuthority("p", client);
+    const base: SceneReviewBase = {
+      objects: [],
+      etag: '"7"',
+      appearance: { background: { light: "#d8c8b7", dark: "#39302b" } },
+    };
+    const viewport = actions.connectSceneReview("p", () => base);
+    const access = actions.getSceneReviewEditor("p")!;
+    const red = "#ff0000";
+    const blue = "#0000ff";
+    const winner = first === "red" ? red : blue;
+    function mixed(
+      pin_id: string,
+      light: string,
+      id: string,
+    ): CommentSceneProposal {
+      return {
+        ...proposal(pin_id, id),
+        operations: [
+          ...proposal(pin_id, id).operations,
+          { op: "set_viewport_background", changes: { light } },
+        ],
+      };
+    }
+    const dark = {
+      ...proposal("c"),
+      operations: [
+        { op: "set_viewport_background", changes: { dark: "#114477" } },
+      ],
+    } satisfies CommentSceneProposal;
+    const vignette = {
+      ...proposal("d"),
+      operations: [{ op: "set_viewport_vignette", changes: { enabled: true } }],
+    } satisfies CommentSceneProposal;
+    const select = (id: string) => {
+      const selection = { kind: "comment", id } as const;
+      actions.selectMobilePoint(selection);
+      return selection;
+    };
+    const preview = () => store.getState().pendingScenePreview!;
+    const color = () => preview().presentation.appearance?.background;
+    const readback = vi.fn(async () => "applied" as const);
+    const send = vi.fn(async () => ({
+      revision: 1,
+      reviewed_scene_revision: 7,
+      applied_scene_revision: 8,
+    }));
+    try {
+      const admitted = select("a");
+      expect(
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: 7,
+            protected_object_ids: [],
+            proposals: [
+              mixed(
+                "b",
+                first === "red" ? blue : red,
+                "b30c7871-dab0-480d-ab15-e462a2f9f3c7",
+              ),
+              vignette,
+              mixed("a", winner, objectId),
+              dark,
+            ],
+          },
+          new Map(),
+          access,
+        ),
+      ).toBe(true);
+      const after = preview().presentation;
+      expect.soft(color()).toEqual({ light: winner, dark: "#114477" });
+      expect.soft(after.objects.map(({ name }) => name)).toEqual(["a"]);
+      expect(after.appearance?.vignette?.enabled).toBe(true);
+      actions.setPendingScenePreviewSide(admitted, "before");
+      expect.soft(color()).toEqual({ light: "#d8c8b7", dark: "#114477" });
+      expect.soft(preview().presentation.objects).toEqual([]);
+      expect(preview().presentation.appearance?.vignette?.enabled).toBe(true);
+      expect(
+        actions.getPendingReviewedPair(preview().presentation, admitted),
+      ).toMatchObject({
+        appearance: { background: { light: winner, dark: "#39302b" } },
+      });
+      actions.setPendingScenePreviewSide(admitted, "after");
+      expect.soft(color()?.light).toBe(winner);
+
+      const blocked = select("b");
+      expect.soft(preview().status.get("b")?.state).toBe("preview-conflict");
+      for (const side of ["before", "after"] as const) {
+        actions.setPendingScenePreviewSide(blocked, side);
+        expect.soft(preview().before).toBeNull();
+        expect.soft(color()).toEqual({ light: winner, dark: "#114477" });
+        expect
+          .soft(actions.getPendingReviewedPair(preview().presentation, blocked))
+          .toBeNull();
+      }
+      await actions.dispatchPendingSceneApply(
+        preview().presentation,
+        blocked,
+        send,
+        readback,
+        access,
+      );
+      expect.soft(send).not.toHaveBeenCalled();
+      expect.soft(readback).not.toHaveBeenCalled();
+      send.mockClear();
+      readback.mockClear();
+
+      const independent = select("c");
+      actions.setPendingScenePreviewSide(independent, "before");
+      expect(color()).toEqual({ light: winner, dark: "#39302b" });
+      expect(
+        actions.getPendingReviewedPair(preview().presentation, independent),
+      ).not.toBeNull();
+
+      const selectedAgain = select("a");
+      actions.setPendingScenePreviewSide(selectedAgain, "before");
+      const pair = actions.getPendingReviewedPair(
+        preview().presentation,
+        selectedAgain,
+      );
+      await actions.dispatchPendingSceneApply(
+        preview().presentation,
+        selectedAgain,
+        send,
+        readback,
+        access,
+      );
+      expect(send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          pinId: "a",
+          etag: '"7"',
+          revision: 1,
+          appearance: { background: { light: winner, dark: "#39302b" } },
+          objects: [expect.objectContaining({ id: objectId })],
+        }),
+      );
+      expect(readback).toHaveBeenCalledExactlyOnceWith(
+        pair,
+        { revision: 1, reviewed_scene_revision: 7, applied_scene_revision: 8 },
+        access,
+        undefined,
+      );
+    } finally {
+      viewport.disconnect();
+      disconnect();
+      client.clear();
+    }
+  },
+);
+
 it("keeps proposal presence across preview loss only within the same editor authority", () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);

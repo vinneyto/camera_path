@@ -72,6 +72,7 @@ export function SceneContents({
   const interactive = useCameraState().cameraMode === "orbit";
   const {
     sceneObjects,
+    canonicalBase,
     savedAppearance,
     savedTrajectory,
     capture,
@@ -121,19 +122,8 @@ export function SceneContents({
   const replacement = successor ?? normalPreview;
   const replacementObjects = useMemo(
     () =>
-      replacement &&
-      readPendingSceneRenderObjects(
-        replacement,
-        canonicalObjects && canonicalEtag
-          ? { objects: canonicalObjects, etag: canonicalEtag }
-          : undefined,
-      ),
-    [
-      replacement,
-      readPendingSceneRenderObjects,
-      canonicalObjects,
-      canonicalEtag,
-    ],
+      replacement && readPendingSceneRenderObjects(replacement, canonicalBase),
+    [replacement, readPendingSceneRenderObjects, canonicalBase],
   );
   // The held display and the hidden incoming owners have distinct receipts.
   const [assetBounds, setAssetBounds] = useState(

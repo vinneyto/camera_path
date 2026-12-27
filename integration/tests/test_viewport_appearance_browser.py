@@ -9,6 +9,7 @@ import pytest
 from conftest import ROOT
 from test_comment_threads import CREATE, note, pin_thread
 from test_library import upload
+from test_library_bounds import glb_triangle
 from test_scene_skybox import _png
 from test_viewport_appearance import (
     BACKGROUND,
@@ -102,3 +103,86 @@ def test_viewport_appearance_mounted_renderers(editor):
         exact = project.get(suffix).json()
         assert exact["state"] == "applied" and not exact["operations"]
         assert exact["receipt"]["applied_scene_revision"] == response.json()["revision"]
+
+
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_VIEWPORT_APPEARANCE") != "1", reason="requires Chromium"
+)
+def test_viewport_appearance_conflict_and_lease_mounted_webgl(editor):
+    project = editor.project("Synthetic appearance conflict and renewal")
+    saved = {**DEFAULT, "background": BACKGROUND}
+    project.mutate("PATCH", "", 200, json={KEY: {"background": BACKGROUND}})
+    asset = upload(editor, glb_triangle(), fmt="glb")
+    model = project.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={"library_asset_id": asset["id"], "library_asset_file_id": asset["primary_file_id"]},
+    ).json()
+    pins = []
+    for i, x in enumerate((-0.65, 0.65), start=1):
+        title = f"Appearance conflict thread {i}"
+        pin = project.mutate("POST", CREATE, 201, json=note(title, position=[x, 0.6, 0])).json()
+        pins.append((pin["pin"]["id"], title))
+    (first, title), (second, blocked_title) = sorted(pins)
+    allowed_path = pin_thread(first) + "/scene-diff"
+    blocked_path = pin_thread(second) + "/scene-diff"
+    blocked_ops = [
+        {"op": "update_model", "object_id": model["id"], "changes": {"name": "Do not save"}},
+        {"op": "set_viewport_background", "changes": {"light": "#0000ff"}},
+    ]
+    for suffix, operations in (
+        (allowed_path, [{"op": "set_viewport_background", "changes": {"light": "#ff0000"}}]),
+        (blocked_path, blocked_ops),
+    ):
+        response = editor.request(
+            "PUT", project.path + suffix, json={"revision": 0, "operations": operations}
+        )
+        assert response.status_code == 200, response.text
+
+    etag = project.get().headers["etag"]
+    config = {
+        "backend": editor.url,
+        "appearanceConflict": {
+            "name": "appearance-conflict-lease",
+            "project": project.id,
+            "model": model["id"],
+            "meshPath": urlsplit(model["download_url"]).path,
+            "file": asset["primary_file_id"],
+            "pin": first,
+            "title": title,
+            "blockedTitle": blocked_title,
+            "background": True,
+            "vignette": False,
+            "saved": saved,
+            "etag": etag,
+        },
+        "capture": os.environ.get("CP461_CONFLICT_CAPTURE_DIR"),
+    }
+    result = subprocess.run(
+        ["node", "scripts/scene-review-http-browser.mjs"],
+        cwd=ROOT / "frontend",
+        env={
+            **os.environ,
+            "CP_REVIEW_RENDERER": "webgl",
+            "CP_REVIEW_HTTP_CONFIG": json.dumps(config),
+            "CP_REVIEW_HTTP_TOKEN": editor.token,
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=230,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    print(result.stdout.strip())
+    metadata = editor.request("GET", project.path, auth=False).json()
+    assert metadata[KEY] == {**saved, "background": {**BACKGROUND, "light": "#ff0000"}}
+    assert metadata["revision"] == int(etag.strip('"')) + 1
+    exact = project.get(allowed_path).json()
+    assert exact["state"] == "applied" and not exact["operations"]
+    assert exact["receipt"]["applied_scene_revision"] == metadata["revision"]
+    blocked = project.get(blocked_path).json()
+    assert blocked == {"state": "draft", "revision": 1, "receipt": None, "operations": blocked_ops}
+    assert [{**obj, "download_url": None} for obj in project.get("/scene-objects").json()] == [
+        {**model, "download_url": None}
+    ]

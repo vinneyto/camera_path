@@ -10,17 +10,18 @@ export async function verifyViewportAppearance({
   token,
   config,
 }) {
-  const { backend, appearanceCases, capture } = config;
+  const { backend, appearanceCases, appearanceConflict, capture } = config;
   const evidence = [];
   const light = [235, 233, 229];
   const warm = [216, 200, 183];
   const close = (a, b, distance = 3) =>
     a.every((channel, i) => Math.abs(channel - b[i]) <= distance);
 
-  async function review(item, guest = false) {
+  async function review(item, { guest = false, captureOnly = false } = {}) {
     const dark = item.name === "background";
-    const fallback = dark ? [12, 16, 23] : light;
-    const override = dark ? [57, 48, 43] : warm;
+    const conflict = item.blockedTitle !== undefined;
+    const fallback = conflict ? warm : dark ? [12, 16, 23] : light;
+    const override = conflict ? [255, 0, 0] : dark ? [57, 48, 43] : warm;
     const page = await browser.newPage({
       viewport: { width: 900, height: 560 },
       deviceScaleFactor: 1,
@@ -31,6 +32,9 @@ export async function verifyViewportAppearance({
     const writes = [];
     const errors = [];
     const reads = [];
+    const leaseReads = [];
+    const downloads = [];
+    let lease = "old";
     let writeAllowed = false;
     await page.addInitScript(
       (theme) => localStorage.setItem("camera-path-theme", theme),
@@ -42,7 +46,8 @@ export async function verifyViewportAppearance({
       if (url.origin !== origin) return route.abort("blockedbyclient");
       if (
         !url.pathname.startsWith("/api/v1/") &&
-        url.pathname !== item.panoramaPath
+        url.pathname !== item.panoramaPath &&
+        url.pathname !== item.meshPath
       )
         return route.continue();
       if (request.method() !== "GET") {
@@ -62,8 +67,9 @@ export async function verifyViewportAppearance({
       }
       if (!guest && request.headers().authorization)
         throw new Error("Unexpected client credential");
+      const asset = url.pathname === item.meshPath;
       const response = await route.fetch({
-        url: `${backend}${url.pathname}${url.search}`,
+        url: `${backend}${url.pathname}${asset ? "" : url.search}`,
         headers: {
           ...request.headers(),
           ...(!guest && { Authorization: `Bearer ${token}` }),
@@ -72,6 +78,27 @@ export async function verifyViewportAppearance({
       });
       if (url.pathname === discovery && response.ok())
         reads.push(response.status());
+      if (asset)
+        downloads.push({
+          lease: url.searchParams.get("lease"),
+          status: response.status(),
+        });
+      if (
+        conflict &&
+        url.pathname === `${path}/scene-objects` &&
+        response.ok()
+      ) {
+        const objects = await response.json();
+        const mesh = objects.find(({ id }) => id === item.model);
+        assert.equal(new URL(mesh.download_url).pathname, item.meshPath);
+        leaseReads.push({
+          lease,
+          etag: response.headers().etag,
+          file: mesh.library_asset_file_id,
+        });
+        mesh.download_url = `${item.meshPath}?lease=${lease}`;
+        return route.fulfill({ response, json: objects });
+      }
       if (
         item.panoramaPath &&
         url.pathname === `${path}/scene-objects` &&
@@ -96,6 +123,7 @@ export async function verifyViewportAppearance({
       project: item.project,
       model: item.model,
       renderer,
+      ...(conflict && { mesh: item.model, appearanceLease: "1" }),
     });
     const url = `${origin}/scripts/scene-review-fixture/http.html?${query}`;
     const button = (name) => page.getByRole("button", { name, exact: true });
@@ -113,7 +141,9 @@ export async function verifyViewportAppearance({
           return (
             frame?.backend === renderer &&
             frame.ids.includes(model) &&
-            frame.viewMatrix
+            frame.viewMatrix &&
+            (!window.location.search.includes("appearanceLease") ||
+              frame.meshReady)
           );
         },
         { renderer, model: item.model },
@@ -172,12 +202,14 @@ export async function verifyViewportAppearance({
         { box, png: png.toString("base64") },
       );
       const name = `${renderer}-${item.name}${guest ? "-guest" : ""}-${label}.png`;
-      if (capture) await writeFile(join(capture, name), png);
-      evidence.push({
-        name,
-        sha256: createHash("sha256").update(png).digest("hex"),
-        ...record,
-      });
+      if (!conflict || !capture || captureOnly) {
+        if (capture) await writeFile(join(capture, name), png);
+        evidence.push({
+          name,
+          sha256: createHash("sha256").update(png).digest("hex"),
+          ...record,
+        });
+      }
       return record;
     }
     async function assertControls() {
@@ -193,6 +225,7 @@ export async function verifyViewportAppearance({
         "appearance must not cover the comparison controls",
       );
     }
+    const rgb = (color) => `rgb(${color.join(", ")})`;
     try {
       await page.goto(url, { waitUntil: "domcontentloaded" });
       await frame();
@@ -200,13 +233,13 @@ export async function verifyViewportAppearance({
       const before = button("Before");
       const after = button("After");
       const apply = button("Apply changes");
-      const color = item.background ? `rgb(${override.join(", ")})` : "";
+      const color = item.background ? rgb(override) : "";
       await after.waitFor();
       await page.waitForFunction(
         () => window.readReviewFrame?.()?.acknowledgedAfter,
       );
       await before.click();
-      await awaitAppearance("", false);
+      await awaitAppearance(conflict ? rgb(fallback) : "", false);
       await assertControls();
       const original = await sample("before");
       assert.equal(
@@ -249,6 +282,49 @@ export async function verifyViewportAppearance({
       assert.equal(saved.headers.get("etag"), item.etag);
       assert.deepEqual((await saved.json()).viewport_appearance, item.saved);
       assert.deepEqual(writes, []);
+      if (conflict) {
+        assert.equal(await apply.isEnabled(), true);
+        const canvas = await sceneCanvas.elementHandle();
+        const current = await page.evaluate(() => window.readReviewFrame());
+        assert.ok(current.comparisonStamp && current.meshReady);
+        assert.equal(current.meshUrl, `${item.meshPath}?lease=old`);
+        lease = "renewed";
+        await page.evaluate(() => window.refreshReviewCanonical());
+        await page.waitForFunction(
+          (url) => window.readReviewFrame?.()?.meshUrl === url,
+          `${item.meshPath}?lease=renewed`,
+        );
+        const renewed = await page.evaluate(() => window.readReviewFrame());
+        assert.equal(renewed.comparisonStamp, current.comparisonStamp);
+        assert.ok(renewed.meshReady);
+        assert.deepEqual(renewed.meshOwnerIds, current.meshOwnerIds);
+        assert.equal(await canvas.evaluate((node) => node.isConnected), true);
+        assert.deepEqual(
+          leaseReads.find((read) => read.lease === "renewed"),
+          {
+            lease: "renewed",
+            etag: item.etag,
+            file: item.file,
+          },
+        );
+        assert.deepEqual(downloads, [{ lease: "old", status: 200 }]);
+
+        await button(`Open comment: ${item.blockedTitle}`).click();
+        await page
+          .getByText(
+            "Another proposal already changes this viewport appearance setting.",
+          )
+          .waitFor();
+        assert.equal(await apply.isDisabled(), true);
+        await awaitAppearance(color, false);
+        const blocked = await sample("blocked");
+        assert.ok(close(blocked.edge, override));
+        assert.deepEqual(writes, []);
+        if (captureOnly) return;
+        await marker.click();
+        await before.click();
+        await awaitAppearance(rgb(fallback), false);
+      }
       if (guest) {
         assert.equal(await apply.count(), 0);
         return;
@@ -310,6 +386,21 @@ export async function verifyViewportAppearance({
         },
       ]);
       writeAllowed = false;
+      if (conflict) {
+        await page
+          .getByText("Scene proposal applied.", { exact: true })
+          .waitFor();
+        console.log(
+          JSON.stringify({
+            case: item.name,
+            writes: writes.length,
+            leaseReads,
+            downloads,
+            receipt,
+          }),
+        );
+        return;
+      }
       await page.reload({ waitUntil: "domcontentloaded" });
       await frame();
       await awaitAppearance(color, item.vignette);
@@ -326,12 +417,17 @@ export async function verifyViewportAppearance({
       assert.deepEqual(errors, []);
     }
   }
+  const cases = appearanceConflict ? [appearanceConflict] : appearanceCases;
   try {
-    await review(
-      appearanceCases.find(({ name }) => name === "both"),
-      true,
-    );
-    for (const item of appearanceCases) await review(item);
+    if (appearanceConflict) {
+      if (capture) await review(appearanceConflict, { captureOnly: true });
+    } else {
+      await review(
+        cases.find(({ name }) => name === "both"),
+        { guest: true },
+      );
+    }
+    for (const item of cases) await review(item);
   } finally {
     if (capture)
       await writeFile(
@@ -342,7 +438,7 @@ export async function verifyViewportAppearance({
   console.log(
     JSON.stringify({
       renderer,
-      cases: appearanceCases.map(({ name }) => name),
+      cases: cases.map(({ name }) => name),
       evidence,
     }),
   );

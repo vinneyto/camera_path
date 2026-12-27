@@ -71,6 +71,9 @@ const reviewFrames: { frameKind?: string }[] = [];
 let acknowledgedAfter = false;
 const placement = params.has("placement");
 const anchorReview = params.has("anchorReview");
+const appearanceLease = params.has("appearanceLease");
+const comparisonStamps = new WeakMap<object, number>();
+let lastComparisonStamp = 0;
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -116,8 +119,13 @@ function FrameProbe() {
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
-  const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
-    useSceneServices();
+  const {
+    orbitTarget,
+    reviewAfter,
+    applyHandoff,
+    capturePresentation,
+    renderObjects,
+  } = useSceneServices();
   const pose = useTrajectoryPose();
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const committedSuccessor =
@@ -232,6 +240,8 @@ function FrameProbe() {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
     const read = () => {
+      if (appearanceLease && reviewAfter && !comparisonStamps.has(reviewAfter))
+        comparisonStamps.set(reviewAfter, ++lastComparisonStamp);
       let x: number | undefined;
       let meshReady = false;
       const meshOwnerIds: string[] = [];
@@ -321,6 +331,11 @@ function FrameProbe() {
         meshReady,
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
+        ...(appearanceLease && {
+          comparisonStamp: reviewAfter && comparisonStamps.get(reviewAfter),
+          meshUrl: renderObjects?.find(({ id }) => id === params.get("mesh"))
+            ?.download_url,
+        }),
         panorama:
           scene.background instanceof Texture &&
           scene.background.image instanceof HTMLImageElement

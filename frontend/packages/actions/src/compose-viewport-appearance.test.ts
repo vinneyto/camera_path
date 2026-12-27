@@ -109,4 +109,85 @@ describe("project viewport appearance previews", () => {
       background: { light: null, dark: "#39302b" },
     });
   });
+
+  it("owns explicitly cleared Light but not omitted Dark even in a mixed structural proposal", () => {
+    const clear = {
+      ...background,
+      projection: {
+        scene_revision: 4,
+        required_files: [],
+        removed_object_ids: [],
+        upserts: [],
+      },
+    };
+    const mixed = proposal(
+      "b",
+      {
+        op: "set_viewport_background",
+        changes: { light: "#ff0000", dark: "#0000ff" },
+      },
+      ...vignette.operations,
+    );
+    const dark = proposal("c", {
+      op: "set_viewport_background",
+      changes: { dark: "#114477" },
+    });
+    const pair = composeCommentSceneDiffs(
+      "project",
+      [],
+      [dark, mixed, clear],
+      new Map(),
+      {
+        sceneEtag,
+        appearance,
+        beforePinId: "a",
+      },
+    );
+    expect(pair.status.get("a")?.state).toBe("included");
+    expect(pair.status.get("b")?.state).toBe("preview-conflict");
+    expect(pair.status.get("c")?.state).toBe("included");
+    expect(pair.beforeAppearance).toEqual({
+      ...appearance,
+      background: { ...appearance.background, dark: "#114477" },
+    });
+    expect(pair.afterAppearance).toEqual({
+      ...appearance,
+      background: { light: null, dark: "#114477" },
+    });
+  });
+
+  it.each([null, { enabled: false }] as const)(
+    "keeps vignette together when the first proposal patches %j",
+    (changes) => {
+      const saved = {
+        ...appearance,
+        vignette: { ...appearance.vignette, enabled: true, size: 0.8 },
+      };
+      const first = proposal("a", { op: "set_viewport_vignette", changes });
+      const next = proposal("b", {
+        op: "set_viewport_vignette",
+        changes: { size: 0.6 },
+      });
+      const pair = composeCommentSceneDiffs(
+        "project",
+        [],
+        [next, first],
+        new Map(),
+        {
+          sceneEtag,
+          appearance: saved,
+          beforePinId: "a",
+        },
+      );
+      expect(pair.status.get("b")?.state).toBe("preview-conflict");
+      expect(pair.beforeAppearance).toEqual(saved);
+      expect(pair.afterAppearance).toEqual({
+        ...appearance,
+        vignette: {
+          ...appearance.vignette,
+          size: changes === null ? 0.38 : 0.8,
+        },
+      });
+    },
+  );
 });

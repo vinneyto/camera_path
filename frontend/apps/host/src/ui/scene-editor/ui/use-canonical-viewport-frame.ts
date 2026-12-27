@@ -12,6 +12,7 @@ import type {
   SceneApplyHandoff,
   ScenePresentation,
   SceneReview,
+  SceneReviewBase,
 } from "@camera-path/store/editor-store";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useQueryClient } from "@tanstack/react-query";
@@ -84,6 +85,15 @@ export function useCanonicalViewportFrame({
   if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
     setCameraRequest(captureHasCamera ? pixelRequest : undefined);
   const objects = scene?.data;
+  // Pair the scene's renewable URLs with project metadata at the same
+  // revision. Keep this transport sample separate from frame presentations.
+  const canonicalBase = useMemo<SceneReviewBase | undefined>(
+    () =>
+      objects && etag && project
+        ? { objects, etag, appearance: project.data.viewport_appearance }
+        : undefined,
+    [objects, etag, project],
+  );
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest &&
@@ -188,6 +198,7 @@ export function useCanonicalViewportFrame({
   }
   return {
     sceneObjects,
+    canonicalBase,
     savedAppearance:
       projectQuery.data?.status === 200 &&
       projectQuery.data.data.id === projectId
