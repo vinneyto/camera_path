@@ -44,8 +44,15 @@ export function CameraViewScene() {
       stopOrbitControlsInertia(controls.current);
   });
   useEffect(() => {
-    if (cameraMode === "trajectory" && !available) setCameraMode("orbit");
-  }, [cameraMode, available, setCameraMode]);
+    // A canonical capture can temporarily have no route without removing
+    // the reviewed trajectory from the interactive viewport.
+    if (
+      cameraMode === "trajectory" &&
+      !available &&
+      !services.capturePresentation
+    )
+      setCameraMode("orbit");
+  }, [cameraMode, available, services.capturePresentation, setCameraMode]);
   return (
     <>
       <CameraViewOffset bottomInset={services.bottomInset} />

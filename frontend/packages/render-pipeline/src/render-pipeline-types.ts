@@ -38,6 +38,8 @@ export interface SceneRenderPipeline {
 }
 
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
+  /** Returning false skips this submission, including after-render callbacks. */
+  registerFrameGuard: (handler: () => boolean) => () => void;
   enableAreaMeasurements: () => () => void;
   enableGroupFocus: () => () => void;
   enableSelectionOutline: () => () => void;

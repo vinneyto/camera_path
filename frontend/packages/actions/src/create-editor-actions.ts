@@ -21,6 +21,29 @@ import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajector
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
+  function enteringTrajectorySelection(
+    state: ReturnType<EditorStoreApi["getState"]>,
+  ) {
+    const owner =
+      state.tool.activeTool === null &&
+      !state.sceneApplyHandoff &&
+      readPreviewTrajectory(state)
+        ? state.pendingScenePreview?.trajectoryPinId
+        : undefined;
+    const mobile = state.mobilePointSelection;
+    const desktop = state.sceneInteraction.selectedTarget;
+    return {
+      mobilePointSelection:
+        mobile?.kind === "comment" && mobile.id === owner ? mobile : null,
+      desktopCommentDraft: null,
+      sceneInteraction: {
+        ...state.sceneInteraction,
+        selectedTarget:
+          desktop?.kind !== "comment" || desktop.id === owner ? desktop : null,
+      },
+    };
+  }
+
   function selectSceneTarget({
     target,
     ifCurrentTarget,
@@ -396,25 +419,14 @@ export function createEditorActions(store: EditorStoreApi) {
         if (cameraMode === "orbit") return { camera: { cameraMode } };
         const preview = readPreviewTrajectory(state);
         if (preview && !preview.position_segments.length) return state;
-        const selected = state.sceneInteraction.selectedTarget;
+        const selection = enteringTrajectorySelection(state);
         return {
+          ...selection,
           camera: { cameraMode },
           tool: { activeTool: null, pendingCloud: null },
-          mobilePointSelection:
-            preview &&
-            state.tool.activeTool === null &&
-            state.mobilePointSelection?.kind === "comment" &&
-            state.mobilePointSelection.id ===
-              state.pendingScenePreview?.trajectoryPinId
-              ? state.mobilePointSelection
-              : null,
-          desktopCommentDraft: null,
           sceneInteraction: {
-            ...state.sceneInteraction,
+            ...selection.sceneInteraction,
             hoveredObjectId: null,
-            // The thread owns the Before choice and must stay open in Camera View.
-            selectedTarget:
-              !preview && selected?.kind === "comment" ? null : selected,
           },
         };
       }),
@@ -613,23 +625,9 @@ export function createEditorActions(store: EditorStoreApi) {
         if (!playing) return { playback };
         const preview = readPreviewTrajectory(state);
         if (preview && !preview.position_segments.length) return state;
-        const selected = state.sceneInteraction.selectedTarget;
         return {
+          ...enteringTrajectorySelection(state),
           playback,
-          mobilePointSelection:
-            preview &&
-            state.tool.activeTool === null &&
-            state.mobilePointSelection?.kind === "comment" &&
-            state.mobilePointSelection.id ===
-              state.pendingScenePreview?.trajectoryPinId
-              ? state.mobilePointSelection
-              : null,
-          desktopCommentDraft: null,
-          sceneInteraction: {
-            ...state.sceneInteraction,
-            selectedTarget:
-              !preview && selected?.kind === "comment" ? null : selected,
-          },
           ...(state.tool.activeTool === "comment"
             ? { tool: { ...state.tool, activeTool: null } }
             : {}),

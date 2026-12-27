@@ -43,6 +43,8 @@ export type SceneReviewAfter = ScenePresentation &
 /** Display-only bridge; neither presentation is a reviewed Apply handle. */
 export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
+  /** Trajectory and optional LiDAR projection sampled from the actual draw. */
+  heldTrajectory: ProjectedCompiledTrajectory | null;
   base: SceneReviewBase;
   successor?: ScenePresentation;
   assetRecovery?: "refreshing" | "retry";
