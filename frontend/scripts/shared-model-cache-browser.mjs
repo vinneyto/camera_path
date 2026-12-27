@@ -12,6 +12,9 @@ const {
   project,
   alternate,
   alternateId,
+  race,
+  raceFirst,
+  raceAssets,
   applyPath,
   peer,
   first,
@@ -27,10 +30,50 @@ const root = new URL("../", import.meta.url);
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
 );
+const expiredLease = Promise.withResolvers();
+const leaseRequests = [];
 const server = await createServer({
   configFile: false,
   root: fileURLToPath(root),
   css: { postcss: { plugins: [tailwind()] } },
+  plugins: [
+    {
+      name: "held-model-lease-fixture",
+      configureServer(server) {
+        server.middlewares.use("/lease-retry", async (req, res, next) => {
+          const url = new URL(req.url, backend);
+          const lease = url.searchParams.get("fixture_lease");
+          if (
+            req.method !== "GET" ||
+            !assetPaths.slice(0, 2).includes(url.pathname) ||
+            (lease !== "A" && lease !== "B")
+          )
+            return next();
+          const request = { path: url.pathname, lease, status: null };
+          leaseRequests.push(request);
+          try {
+            if (lease === "A") {
+              await expiredLease.promise;
+              res.statusCode = request.status = 403;
+              res.end("Fixture: expired download lease");
+            } else {
+              const upstream = await fetch(`${backend}${url.pathname}`);
+              const bytes = Buffer.from(await upstream.arrayBuffer());
+              res.statusCode = request.status = upstream.status;
+              res.setHeader(
+                "Content-Type",
+                upstream.headers.get("content-type"),
+              );
+              res.setHeader("Content-Length", bytes.length);
+              res.end(bytes);
+            }
+          } catch (error) {
+            next(error);
+          }
+        });
+      },
+    },
+  ],
   resolve: {
     alias: [
       {
@@ -139,6 +182,16 @@ try {
       headers: { ...request.headers(), ...credentials, connection: "close" },
       maxRetries: 0,
     });
+    if (response.ok() && url.pathname === scenePath(race)) {
+      const placements = await response.json();
+      for (const placement of placements) {
+        const binary = new URL(placement.download_url, backend);
+        assert.ok(assetPaths.slice(0, 2).includes(binary.pathname));
+        const label = raceFirst.includes(placement.id) ? "A" : "B";
+        placement.download_url = `${origin}/lease-retry${binary.pathname}?fixture_lease=${label}`;
+      }
+      return route.fulfill({ response, json: placements });
+    }
     if (
       response.ok() &&
       (url.pathname === scenePath(project) ||
@@ -417,6 +470,122 @@ try {
   await page.evaluate(() => window.refreshReviewSession());
   await expectPoll(() => counts()[0] === 4);
   await draw([alternateId], [], priorSession);
+
+  activeProject = race;
+  await page.evaluate((id) => window.switchReviewProject(id), race);
+  await page.waitForFunction(
+    (id) =>
+      window.readReviewFrame?.()?.project === id &&
+      window.frameCacheFixture?.(),
+    race,
+  );
+  await expectPoll(() => leaseRequests.length >= 2);
+  const expectedLeases = (lease, status) =>
+    assetPaths.slice(0, 2).map((path) => ({ path, lease, status }));
+  const sortedLeases = (requests) =>
+    [...requests].sort(
+      (a, b) => a.path.localeCompare(b.path) || a.lease.localeCompare(b.lease),
+    );
+  assert.deepEqual(
+    sortedLeases(leaseRequests),
+    sortedLeases(expectedLeases("A", null)),
+  );
+  const loadersBeforeRace = await loader();
+  const raceJoiners = [];
+  for (const [index, asset] of raceAssets.entries()) {
+    const current = await fetch(`${backend}/api/v1/projects/${race}`, {
+      headers: credentials,
+    });
+    assert.equal(current.status, 200);
+    const etag = current.headers.get("etag");
+    assert.ok(etag);
+    const created = await fetch(`${backend}${scenePath(race)}`, {
+      method: "POST",
+      headers: {
+        ...credentials,
+        "Content-Type": "application/json",
+        "If-Match": etag,
+      },
+      body: JSON.stringify({
+        library_asset_id: asset,
+        position: points[index + 2],
+      }),
+    });
+    assert.equal(created.status, 201);
+    raceJoiners.push((await created.json()).id);
+  }
+  await page.evaluate(() => window.refreshModelCacheScene());
+  await page.waitForFunction(
+    (paths) =>
+      paths.every((path) =>
+        window
+          .readFixtureLeaseAcquisitions()
+          .some((entry) => entry.path === path && entry.lease === "B"),
+      ),
+    assetPaths.slice(0, 2),
+  );
+  const overlap = await page.evaluate(() =>
+    window.readFixtureLeaseAcquisitions(),
+  );
+  const beforeRelease = structuredClone(leaseRequests);
+  assert.deepEqual(
+    sortedLeases(beforeRelease),
+    sortedLeases(expectedLeases("A", null)),
+    "B joined before A resolved, without starting a second GET",
+  );
+  assert.deepEqual(await loader(), loadersBeforeRace);
+  expiredLease.resolve();
+  const until = Date.now() + 10_000;
+  while (
+    leaseRequests.filter(
+      (request) => request.lease === "B" && request.status !== null,
+    ).length < 2 &&
+    Date.now() < until
+  )
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  const leaseReceipt = {
+    overlap,
+    beforeRelease,
+    requests: leaseRequests,
+    loadersBeforeRace,
+    loadersAfterRelease: await loader(),
+  };
+  console.log(JSON.stringify({ label: "held-lease-retry", ...leaseReceipt }));
+  if (captures)
+    await writeFile(
+      `${captures}/lease-http-receipt.json`,
+      JSON.stringify(leaseReceipt, null, 2),
+    );
+  const recoveredTransfers = sortedLeases([
+    ...expectedLeases("A", 403),
+    ...expectedLeases("B", 200),
+  ]);
+  assert.deepEqual(
+    sortedLeases(leaseRequests),
+    recoveredTransfers,
+    "one real expired A GET and one real renewed B GET per file",
+  );
+  const raceIds = [...raceFirst, ...raceJoiners];
+  await draw(raceIds);
+  const raceModels = ordered(raceIds, (await frame()).visibleModels);
+  assert.deepEqual(
+    raceModels.map((p) => p.position.map((x) => Number(x.toFixed(5)))),
+    points,
+  );
+  assert.equal(new Set(raceModels.map((p) => p.owner)).size, 4);
+  assert.notEqual(raceModels[1].gaussianOwner, raceModels[3].gaussianOwner);
+  assert.deepEqual(await loader(), {
+    glb: loadersBeforeRace.glb + 2,
+    splat: loadersBeforeRace.splat + 2,
+  });
+  await snap("renewed-lease-placements", [
+    [0, 0, true],
+    [1, 1, true],
+    [2, 0, true],
+    [3, 1, true],
+  ]);
+  assert.deepEqual(sortedLeases(leaseRequests), recoveredTransfers);
+
   assert.deepEqual(errors, []);
   console.log(
     JSON.stringify({
@@ -463,6 +632,7 @@ try {
   }
   throw error;
 } finally {
+  expiredLease.resolve();
   initial.resolve();
   held?.resolve();
   await browser.close();

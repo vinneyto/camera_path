@@ -10,6 +10,7 @@ type Entry = {
   validated: boolean;
   progress?: GaussianCloudLoadProgress;
   listeners: Set<ProgressListener>;
+  currentUrls: Set<() => string | null | undefined>;
   expires?: ReturnType<typeof setTimeout>;
 };
 
@@ -43,6 +44,7 @@ export class SceneModelSourceCache {
     url: string,
     consumer: AbortSignal,
     progress?: ProgressListener,
+    currentUrl = (): string | null | undefined => url,
   ) {
     const signal = AbortSignal.any([consumer, this.signal]);
     if (signal.aborted)
@@ -53,11 +55,14 @@ export class SceneModelSourceCache {
     const entry = this.entries.get(key) ?? this.start(key, url);
     this.unidle(key, entry);
     entry.users++;
+    const readUrl = () => (signal.aborted ? undefined : currentUrl());
+    if (entry.bytes === undefined) entry.currentUrls.add(readUrl);
     // Use a distinct subscription even when two callers pass the same callback.
     const notify: ProgressListener | undefined =
       progress && ((update) => progress(update));
     const promise = new Promise<ArrayBuffer>((resolve, reject) => {
       const abort = () => {
+        entry.currentUrls.delete(readUrl);
         if (notify) entry.listeners.delete(notify);
         reject(signal.reason);
         entry.users--;
@@ -96,23 +101,39 @@ export class SceneModelSourceCache {
 
   private start(key: string, url: string) {
     const controller = new AbortController();
-    const entry: Entry = {
-      controller,
-      users: 0,
-      validated: false,
-      listeners: new Set(),
-      promise: downloadSceneFile(
-        url,
+    const download = (leaseUrl: string) =>
+      downloadSceneFile(
+        leaseUrl,
         controller.signal,
         (progress) => {
           entry.progress = progress;
           for (const notify of entry.listeners) notify(progress);
         },
         (response) => `Could not download the model (${response.status})`,
-      )
+      );
+    const entry: Entry = {
+      controller,
+      users: 0,
+      validated: false,
+      listeners: new Set(),
+      currentUrls: new Set(),
+      promise: download(url)
+        .catch((error: unknown) => {
+          controller.signal.throwIfAborted();
+          // Compare against the URL actually fetched, not a joiner's initial URL.
+          // This is still one shared transfer, including its single retry.
+          for (const readUrl of [...entry.currentUrls].reverse()) {
+            const renewed = readUrl();
+            if (!renewed || renewed === url) continue;
+            entry.progress = undefined;
+            return download(renewed);
+          }
+          throw error;
+        })
         .then((bytes) => {
           controller.signal.throwIfAborted();
           entry.bytes = bytes.byteLength;
+          entry.currentUrls.clear();
           return bytes;
         })
         .catch((error: unknown) => {
@@ -164,6 +185,7 @@ export class SceneModelSourceCache {
     this.unidle(key, entry);
     this.entries.delete(key);
     entry.listeners.clear();
+    entry.currentUrls.clear();
     entry.controller.abort();
   }
 }

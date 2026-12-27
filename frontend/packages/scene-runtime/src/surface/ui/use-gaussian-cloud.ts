@@ -138,10 +138,11 @@ export function useGaussianCloud({
         },
         (reason: unknown) => {
           if (!isCurrent()) return;
-          // A renewed URL can arrive while a keyed transfer is still running.
-          // It stays shared if healthy; retry once if that earlier lease fails.
+          // The shared byte owner already handles its transport's lease retry.
+          // Keep the existing fallback for resources loaded outside that owner.
           if (
             allowNewLease &&
+            !lease.sharedSource &&
             lease.source.kind === "url" &&
             source.kind === "url" &&
             lease.source.url !== source.url

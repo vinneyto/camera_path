@@ -72,6 +72,7 @@ def binary_file(asset):
 @pytest.mark.skipif(os.environ.get("CP_TEST_MODEL_CACHE") != "1", reason="requires Chromium")
 def test_shared_model_source_browser(editor):
     project, alternate = editor.project("Model cache"), editor.project("Other project")
+    race = editor.project("Renewed model leases")
     glb = upload(editor, triangle([1, 0.012, 0.012]), "glb")
     splat = upload(editor, green_splat(), "ply")
     replacement = upload(editor, triangle([0.012, 0.012, 1]), "glb")
@@ -123,6 +124,15 @@ def test_shared_model_source_browser(editor):
             "position": left,
         },
     ).json()["id"]
+    race_first = [
+        race.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"library_asset_id": asset["id"], "position": point},
+        ).json()["id"]
+        for asset, point in [(glb, left), (splat, right)]
+    ]
     first_session = editor.token
     second_session = editor.login()
     assert first_session != second_session
@@ -131,6 +141,9 @@ def test_shared_model_source_browser(editor):
         "project": project.id,
         "alternate": alternate.id,
         "alternateId": alternate_id,
+        "race": race.id,
+        "raceFirst": race_first,
+        "raceAssets": [glb["id"], splat["id"]],
         "applyPath": main + "/apply",
         "peer": peer,
         "peerRevision": peer_draft["revision"],
@@ -144,7 +157,7 @@ def test_shared_model_source_browser(editor):
         ["node", "scripts/shared-model-cache-browser.mjs"],
         cwd=ROOT / "frontend",
         check=True,
-        timeout=160,
+        timeout=190,
         env={
             **os.environ,
             "CP_MODEL_CACHE_FIXTURE": json.dumps(config),
@@ -162,3 +175,12 @@ def test_shared_model_source_browser(editor):
     assert receipt["revision"] == main_draft["revision"]
     assert receipt["applied_scene_revision"] == receipt["reviewed_scene_revision"] + 1
     assert editor.request("GET", peer).json()["state"] == "draft"
+    race_saved = race.get("/scene-objects").json()
+    assert len({obj["id"] for obj in race_saved}) == len(race_saved) == 4
+    assert {
+        tuple(obj["position"]): (obj["library_asset_id"], obj["library_asset_file_id"])
+        for obj in race_saved
+    } == {
+        tuple(point): (asset["id"], asset["primary_file_id"])
+        for asset, point in [(glb, left), (splat, right), (glb, lift_left), (splat, lift_right)]
+    }

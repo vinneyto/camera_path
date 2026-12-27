@@ -13,6 +13,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
+import { SceneModelSourceCache } from "@camera-path/scene-runtime/surface/model/scene-model-source-cache";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -71,6 +72,19 @@ const trajectoryReview = params.has("trajectory");
 const submissionProbe = params.has("submission");
 if (modelCache) {
   const counts = { glb: 0, splat: 0 };
+  const leases: { path: string; lease: string }[] = [];
+  const acquire = SceneModelSourceCache.prototype.acquire;
+  SceneModelSourceCache.prototype.acquire = function (...args) {
+    const url = new URL(args[1], location.origin);
+    const lease = url.searchParams.get("fixture_lease");
+    if (
+      url.pathname.startsWith("/lease-retry/") &&
+      (lease === "A" || lease === "B")
+    ) {
+      leases.push({ path: url.pathname.slice("/lease-retry".length), lease });
+    }
+    return acquire.apply(this, args);
+  };
   const parse = GLTFLoader.prototype.parseAsync;
   GLTFLoader.prototype.parseAsync = function (...args) {
     counts.glb++;
@@ -81,7 +95,10 @@ if (modelCache) {
     counts.splat++;
     return create.apply(this, args);
   };
-  Object.assign(window, { readLoaderCounts: () => ({ ...counts }) });
+  Object.assign(window, {
+    readLoaderCounts: () => ({ ...counts }),
+    readFixtureLeaseAcquisitions: () => leases.slice(),
+  });
 }
 const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.

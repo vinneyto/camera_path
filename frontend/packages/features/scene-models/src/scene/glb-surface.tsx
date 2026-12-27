@@ -86,6 +86,12 @@ export function GlbSurface({
   );
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const downloadUrl = useEffectEvent(() => url);
+  const currentLease = useEffectEvent(
+    (key: string, owner: typeof modelSources) =>
+      key === fileKey && owner === modelSources && !authorization
+        ? url
+        : undefined,
+  );
   const acquirePublicFile = useEffectEvent(
     (source: string, signal: AbortSignal) => readPublicAsset?.(source, signal),
   );
@@ -125,16 +131,6 @@ export function GlbSurface({
     }
 
     function download(source: string) {
-      if (fileKey && modelSources) {
-        const lease = modelSources.acquire(
-          fileKey,
-          source,
-          transferSignal,
-          reportProgress,
-        );
-        markSourceReady = lease.ready;
-        return lease.promise;
-      }
       return downloadSceneFile(
         source,
         signal,
@@ -144,6 +140,17 @@ export function GlbSurface({
     }
 
     async function downloadWithRenewal(initialUrl: string) {
+      if (fileKey && modelSources) {
+        const lease = modelSources.acquire(
+          fileKey,
+          initialUrl,
+          transferSignal,
+          reportProgress,
+          () => currentLease(fileKey, modelSources),
+        );
+        markSourceReady = lease.ready;
+        return lease.promise;
+      }
       try {
         return await download(initialUrl);
       } catch (error) {

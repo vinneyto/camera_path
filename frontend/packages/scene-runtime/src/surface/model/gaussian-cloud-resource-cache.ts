@@ -16,6 +16,7 @@ interface GaussianCloudResourceEntry {
   authorization?: AbortSignal;
   modelSources?: SceneModelSourceCache;
   fileKey?: string;
+  sharedUrls?: Set<{ url: string }>;
   progress: {
     value: GaussianCloudLoadProgress | null;
     listeners: Set<(progress: GaussianCloudLoadProgress) => void>;
@@ -30,6 +31,7 @@ interface GaussianCloudResourceEntry {
 export interface GaussianCloudResourceLease {
   readonly promise: Promise<GaussianCloudInstance>;
   readonly source: GaussianCloudSource;
+  readonly sharedSource: boolean;
   subscribeProgress(
     listener: (progress: GaussianCloudLoadProgress) => void,
   ): () => void;
@@ -73,6 +75,10 @@ export class GaussianCloudResourceCache {
         source.kind === "url"
           ? readPublicAsset?.(source.url, lifetime)
           : undefined;
+      const sharedUrls =
+        !publicFile && modelSources && fileKey && source.kind === "url"
+          ? new Set<{ url: string }>()
+          : undefined;
       const progress = {
         value: null as GaussianCloudLoadProgress | null,
         listeners: new Set<(progress: GaussianCloudLoadProgress) => void>(),
@@ -93,12 +99,13 @@ export class GaussianCloudResourceCache {
           return backend.createCloud(source, createOptions);
         const transfer = new AbortController();
         const shared =
-          !publicFile && modelSources && fileKey
+          sharedUrls && modelSources && fileKey
             ? modelSources.acquire(
                 fileKey,
                 source.url,
                 AbortSignal.any([signal, transfer.signal]),
                 createOptions.onProgress,
+                () => [...sharedUrls].at(-1)?.url,
               )
             : undefined;
         try {
@@ -138,6 +145,7 @@ export class GaussianCloudResourceCache {
         authorization,
         modelSources,
         fileKey,
+        sharedUrls,
         progress,
         resourceKey,
         name,
@@ -156,11 +164,19 @@ export class GaussianCloudResourceCache {
     }
 
     entry.users += 1;
+    // The placement owner may be reused on a URL-only prop change. Present
+    // the current consumer's lease without rebuilding that renderer instance.
+    const urlLease =
+      entry.sharedUrls && source.kind === "url"
+        ? { url: source.url }
+        : undefined;
+    if (urlLease) entry.sharedUrls?.add(urlLease);
     let released = false;
 
     return {
       promise: entry.promise,
       source: entry.source,
+      sharedSource: entry.sharedUrls !== undefined,
       subscribeProgress: (listener) => {
         entry.progress.listeners.add(listener);
         if (entry.progress.value) listener(entry.progress.value);
@@ -169,6 +185,7 @@ export class GaussianCloudResourceCache {
       release: () => {
         if (released) return;
         released = true;
+        if (urlLease) entry.sharedUrls?.delete(urlLease);
         entry.users -= 1;
 
         queueMicrotask(() => {
