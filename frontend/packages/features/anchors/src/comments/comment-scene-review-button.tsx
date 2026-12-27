@@ -11,7 +11,7 @@ import {
 import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
 import { Button } from "@camera-path/ui-kit";
-import { useRef, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { PipelineDraftComparison } from "./pipeline-draft-comparison";
 
 type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
@@ -36,8 +36,11 @@ export function CommentSceneReviewButton({
   const status = preview?.status.get(selection.id);
   const stamp = preview?.presentation;
   const pipeline = preview?.pipelines?.get(selection.id);
-  const [checking, setChecking] = useState(false);
-  const applying = useRef(false);
+  const checking = useSyncExternalStore(
+    actions.subscribeSceneApplyChecks,
+    () => !!stamp && actions.isSceneApplyChecking(stamp, selection.id),
+    () => false,
+  );
   const blocked =
     disabled ||
     !!handoff ||
@@ -69,14 +72,9 @@ export function CommentSceneReviewButton({
     !blocked &&
     !rejection?.conflict;
   function applyChanges() {
-    if (!ready || !stamp || applying.current) return;
-    // Close the same-turn gap before React can disable the button for preflight.
-    applying.current = true;
-    setChecking(true);
-    void confirm(stamp, selection).finally(() => {
-      applying.current = false;
-      setChecking(false);
-    });
+    if (!ready || !stamp) return;
+    // The review owner reserves synchronously, including before this rerenders.
+    void confirm(stamp, selection);
   }
   if ((!canApply && !conflict) || (!status && !rejection && !outcome))
     return null;

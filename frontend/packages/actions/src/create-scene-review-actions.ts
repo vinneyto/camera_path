@@ -49,11 +49,23 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     {
       access: SceneApplyAccess;
       owner: NonNullable<typeof scope>;
+      presentation: ScenePresentation;
+      pinIds: readonly string[];
       etag: string;
       revision: number;
       unsubscribe: () => void;
     }
   >();
+  const checkListeners = new Set<() => void>();
+  function notifyApplyChecks() {
+    checkListeners.forEach((listen) => listen());
+  }
+  function clearApplyChecks() {
+    if (!checking.size) return;
+    for (const check of checking.values()) check.unsubscribe();
+    checking.clear();
+    notifyApplyChecks();
+  }
   const pending = createPendingScenePreviewActions(
     store,
     () => scope?.readBase(),
@@ -146,7 +158,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           pending.clearPendingScenePreview({ resetPresence: true });
           pending.clearSceneApplyHandoff();
           pending.clearPendingApplyConflicts();
-          checking.clear();
+          clearApplyChecks();
           apply.setEditor(undefined);
         },
       };
@@ -155,7 +167,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         const next = readEditorSession(client);
         if (session === next) return;
         session = next;
-        checking.clear();
+        clearApplyChecks();
         stamp?.abort();
         const intent = store.getState().sceneReview?.intent;
         if (intent) endSceneReview(intent);
@@ -358,16 +370,40 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         store.setState({ sceneReview: { ...review, rendered: false } });
     },
     getReviewedScenePair,
+    subscribeSceneApplyChecks(listener: () => void) {
+      checkListeners.add(listener);
+      return () => {
+        checkListeners.delete(listener);
+      };
+    },
+    isSceneApplyChecking(presentation: ScenePresentation, pinId: string) {
+      for (const check of checking.values()) {
+        if (
+          check.presentation === presentation &&
+          check.owner === scope &&
+          check.access.isCurrent() &&
+          check.pinIds.includes(pinId)
+        )
+          return true;
+      }
+      return false;
+    },
     reserveSceneApplyCheck(
       pair: ReviewedScenePair,
       access: SceneApplyAccess,
       selection: SavedReviewSelection,
+      presentation: ScenePresentation,
     ) {
       const owner = scope;
+      const currentPresentation = (state: EditorState) =>
+        "intent" in presentation
+          ? state.sceneReview?.after
+          : state.pendingScenePreview?.presentation;
       if (
         owner?.projectId !== pair.projectId ||
         apply.isBlocked() ||
-        getSceneReviewEditor(pair.projectId) !== access
+        getSceneReviewEditor(pair.projectId) !== access ||
+        currentPresentation(store.getState()) !== presentation
       )
         return;
       const key = commentSceneProposalKey(
@@ -376,10 +412,12 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         pair.proposalId,
       );
       const previous = checking.get(key);
-      // Peer pins share a preflight only for the same owner and reviewed pair.
+      // Peer pins on one presentation share a preflight, even if the initiating
+      // pin left it. A replacement presentation is independently reviewable.
       if (
         previous?.access === access &&
         previous.owner === owner &&
+        previous.presentation === presentation &&
         previous.etag === pair.etag &&
         previous.revision === pair.revision
       )
@@ -391,25 +429,36 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           : "desktop";
       let retired = false;
       const unsubscribe = store.subscribe((state) => {
-        if (selected(state, layout) !== selection) retired = true;
+        if (
+          selected(state, layout) !== selection ||
+          currentPresentation(state) !== presentation
+        )
+          retired = true;
       });
       const check = {
         access,
         owner,
+        presentation,
+        pinIds: pair.pinIds ?? [pair.pinId],
         etag: pair.etag,
         revision: pair.revision,
         unsubscribe,
       };
       checking.set(key, check);
+      notifyApplyChecks();
       return {
         isCurrent: () =>
           !retired &&
           checking.get(key) === check &&
           scope === owner &&
+          access.isCurrent() &&
+          currentPresentation(store.getState()) === presentation &&
           selected(store.getState(), layout) === selection,
         release() {
           unsubscribe();
-          if (checking.get(key) === check) checking.delete(key);
+          if (checking.get(key) !== check) return;
+          checking.delete(key);
+          notifyApplyChecks();
         },
       };
     },
@@ -419,6 +468,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       send: Parameters<typeof apply.dispatch>[1],
       refresh: Parameters<typeof apply.dispatch>[2],
       access: SceneApplyAccess,
+      mayDispatch?: () => boolean,
     ) {
       const pair = pending.getPendingReviewedPair(presentation, selection);
       if (!pair || apply.isBlocked() || !access.isCurrent()) return;
@@ -445,7 +495,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           return outcome;
         },
         access,
-        () => !!pending.getPendingReviewedPair(presentation, selection),
+        () =>
+          (!mayDispatch || mayDispatch()) &&
+          !!pending.getPendingReviewedPair(presentation, selection),
       );
       const notice = store.getState().sceneReviewNotice;
       if (

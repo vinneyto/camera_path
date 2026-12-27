@@ -18,7 +18,7 @@ from test_shared_scene_proposals import PENDING, PUBLIC, diff, pin
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_SHARED_PROPOSAL") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("mode", ["apply", "guest", "capture"])
+@pytest.mark.parametrize("mode", ["apply", "guest", "capture", "retirement"])
 def test_shared_scene_proposal_browser(editor, mode):
     capture = os.environ.get("CP_SHARED_CAPTURE_DIR")
     if mode == "capture" and not capture:
@@ -128,25 +128,28 @@ def test_shared_scene_proposal_browser(editor, mode):
     assert project.get(pin_thread(peer_ids[1])).json()["pin"] == peers[1]
     proposals, links, saved = rows()
     assert links == [(peer, target, proposal_id) for peer in sorted(peer_ids)] == db_before[1]
-    if mode == "apply":
+    if mode in {"apply", "retirement"}:
         applied = reviewed + 1
+        revision = draft["revision"] + int(mode == "retirement")
         assert after.headers["etag"] == f'"{applied}"'
         (saved_model,) = after.json()
         assert saved_model["id"] == target and saved_model["library_asset_id"] == new["id"]
+        if mode == "retirement":
+            assert saved_model["name"] == "Revised shared model"
         receipt = {
-            "revision": draft["revision"],
+            "revision": revision,
             "reviewed_scene_revision": reviewed,
             "applied_scene_revision": applied,
         }
         for route in map(diff, peer_ids):
             assert project.get(route).json() == {
                 "proposal_id": proposal_id,
-                "revision": draft["revision"],
+                "revision": revision,
                 "state": "applied",
                 "operations": [],
                 "receipt": receipt,
             }
-        assert proposals == [(proposal_id, draft["revision"], "[]", reviewed, applied)]
+        assert proposals == [(proposal_id, revision, "[]", reviewed, applied)]
         assert saved == [(new["id"], new["primary_file_id"])]
         assert project.get(PENDING).json()["proposals"] == []
         editor.request("GET", scoped, 404, auth=False)

@@ -193,7 +193,7 @@ export function useCommentSceneReview() {
     const pair = currentPair();
     const selected = selection ?? legacy?.intent.selection;
     if (!access || !pair || !selected || pair.projectId !== projectId) return;
-    const check = actions.reserveSceneApplyCheck(pair, access, selected);
+    const check = actions.reserveSceneApplyCheck(pair, access, selected, after);
     if (!check) return;
     try {
       await confirmReviewed(pair, access, check.isCurrent);
@@ -397,6 +397,7 @@ export function useCommentSceneReview() {
           send,
           refresh,
           access,
+          isCurrent,
         );
         if (permission() && !verified) void refreshPending();
       } else if (legacy)

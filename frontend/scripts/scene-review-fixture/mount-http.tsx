@@ -305,6 +305,9 @@ function FrameProbe() {
             getListSceneObjectsQueryKey(activeProject),
           )
         : undefined;
+      const selectedComment = shared
+        ? readDesktopCommentSelection(store.getState())
+        : null;
       return {
         project: activeProject,
         x,
@@ -352,7 +355,13 @@ function FrameProbe() {
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),
         ...(shared && {
-          selected: readDesktopCommentSelection(store.getState()),
+          selected: selectedComment,
+          proposalRevision:
+            selectedComment?.kind === "comment"
+              ? store
+                  .getState()
+                  .pendingScenePreview?.status.get(selectedComment.id)?.revision
+              : undefined,
           canonicalRevision: canonicalScene?.headers.get("ETag"),
           files: (
             sharedPresentation?.objects ??

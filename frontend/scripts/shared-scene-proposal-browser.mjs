@@ -28,9 +28,14 @@ const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
 );
 const projectPath = `/api/v1/projects/${project}`;
-const applyPath = `${projectPath}/comment-pins/${peers[1].id}/thread/scene-diff/apply`;
+const exactPath = (peer) =>
+  `${projectPath}/comment-pins/${peer.id}/thread/scene-diff`;
+const applyPath = `${exactPath(peers[1])}/apply`;
 const streamPath = `${projectPath}/events`;
-const expectedRequest = { proposal_id: proposal, revision };
+const retirement = mode === "retirement";
+const writeMode = mode === "apply" || retirement;
+const appliedRevision = retirement ? revision + 1 : revision;
+const expectedRequest = { proposal_id: proposal, revision: appliedRevision };
 const nextRevision = reviewed + 1;
 const viewport = { width: 1100, height: 680 };
 
@@ -67,6 +72,23 @@ const errors = [];
 const writes = [];
 const requests = [];
 const captures = [];
+const checkpoints = [];
+const heldReads = [];
+let nextExact;
+let allowRetirementApply = false;
+
+function holdExact(peer, version) {
+  assert.equal(nextExact, undefined);
+  const gate = {
+    path: exactPath(peer),
+    version,
+    arrival: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+  };
+  nextExact = gate;
+  heldReads.push(gate);
+  return gate;
+}
 
 try {
   await server.listen();
@@ -93,6 +115,11 @@ try {
       const { pathname, search } = new URL(request.url());
       const method = request.method();
       if (pathname === streamPath && method === "GET") return route.continue();
+      const gate =
+        method === "GET" && nextExact?.path === pathname
+          ? nextExact
+          : undefined;
+      if (gate) nextExact = undefined;
       if (method !== "GET") {
         const attempted = {
           who,
@@ -103,7 +130,8 @@ try {
         };
         writes.push(attempted);
         if (!(
-          mode === "apply" &&
+          writeMode &&
+          (!retirement || allowRetirementApply) &&
           who === "editor-b" &&
           pathname === applyPath &&
           method === "POST" &&
@@ -124,6 +152,11 @@ try {
       if (method === "POST") {
         writes[0].status = response.status();
         writes[0].receipt = await response.json();
+      }
+      if (gate) {
+        const exact = await response.json();
+        gate.arrival.resolve({ status: response.status(), exact });
+        await gate.release.promise;
       }
       if (response.headers()["content-type"]?.startsWith("application/json"))
         return route.fulfill({
@@ -148,6 +181,10 @@ try {
       });
       await window.editor.waitForFrame();
     });
+    return selectThread(who, page, peer);
+  }
+
+  async function selectThread(who, page, peer) {
     await page
       .getByRole("button", { name: `Open comment: ${peer.text}` })
       .click();
@@ -224,6 +261,119 @@ try {
     await tab.ownThread.waitFor();
   }
 
+  async function verifyRetirement() {
+    assert.ok(tokens[0] && tokens[1] && tokens[0] !== tokens[1]);
+    const first = await open("editor-b", peers[0], tokens[1]);
+    const { page } = first;
+    await frame(first, replacement, reviewed, "after-v1", true);
+    async function started(gate, tab) {
+      const { exact, status } = await Promise.race([
+        gate.arrival.promise,
+        new Promise((_, reject) => {
+          setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `Exact GET did not start: ${gate.path} v${gate.version}`,
+                ),
+              ),
+            10_000,
+          ).unref();
+        }),
+      ]);
+      assert.equal(status, 200);
+      assert.equal(exact.state, "draft");
+      assert.equal(exact.proposal_id, proposal);
+      assert.equal(exact.revision, gate.version);
+      assert.ok(await tab.apply.isDisabled());
+      assert.deepEqual(writes, []);
+      return exact;
+    }
+    async function release(gate) {
+      const delivery = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === gate.path,
+      );
+      gate.release.resolve();
+      assert.equal((await (await delivery).json()).revision, gate.version);
+    }
+
+    const v1 = holdExact(first.peer, revision);
+    await first.apply.click();
+    const old = await started(v1, first);
+    const revised = await fetch(`${config.backend}${v1.path}`, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${tokens[0]}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        revision,
+        operations: old.operations.map((operation) => ({
+          ...operation,
+          changes: { ...operation.changes, name: "Revised shared model" },
+        })),
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(revised.status, 200);
+    assert.equal((await revised.json()).revision, appliedRevision);
+    // The connector normally refreshes on window focus or its polling interval.
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(
+      ({ appliedRevision, pinId }) => {
+        const preview = window.readReviewFrame?.();
+        return (
+          preview?.selected?.id === pinId &&
+          preview?.proposalRevision === appliedRevision &&
+          preview?.applyEnabled
+        );
+      },
+      { appliedRevision, pinId: first.peer.id },
+    );
+    await first.ownThread.waitFor();
+    checkpoints.push("open A: v2 enabled while v1 GET held");
+
+    await first.before.click();
+    assert.equal(await first.before.getAttribute("aria-pressed"), "true");
+    await frame(first, original, reviewed, "before-v2", false);
+    const before = holdExact(first.peer, appliedRevision);
+    await first.apply.click();
+    await started(before, first);
+    await page.getByRole("button", { name: "Close comment" }).click();
+    await first.ownThread.waitFor({ state: "detached" });
+    const second = await selectThread(first.who, page, peers[1]);
+    assert.equal(await second.after.getAttribute("aria-pressed"), "true");
+    await frame(second, replacement, reviewed, "after-v2", true);
+    const after = holdExact(second.peer, appliedRevision);
+    await second.apply.focus();
+    await page.keyboard.press("Space");
+    await started(after, second);
+    checkpoints.push("A Before → B After: exact B GET started while A held");
+    await release(v1);
+    await release(before);
+    assert.ok(await second.apply.isDisabled());
+    await second.apply.evaluate((button) => button.click());
+    assert.deepEqual(writes, []);
+    assert.deepEqual(
+      requests
+        .filter(
+          ({ method, path }) =>
+            method === "GET" && [v1.path, after.path].includes(path),
+        )
+        .map(({ path }) => path),
+      [v1.path, before.path, after.path],
+    );
+    checkpoints.push("both retired GETs delivered; B stayed disabled; 0 POSTs");
+    allowRetirementApply = true;
+    await release(after);
+    await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+    await frame(second, replacement, nextRevision, "saved-v2", true);
+    await second.ownThread.waitFor();
+    await second.apply.waitFor({ state: "detached" });
+    await second.after.waitFor({ state: "detached" });
+    checkpoints.push("one B v2 POST; saved successor rendered");
+  }
+
   if (mode === "capture") await mkdir(evidence, { recursive: true });
   if (mode === "guest" || mode === "capture") {
     const guest = await open("guest", peers[1]);
@@ -253,7 +403,9 @@ try {
     );
     await guest.page.context().close();
   }
-  if (mode !== "guest") {
+  if (retirement) {
+    await verifyRetirement();
+  } else if (mode !== "guest") {
     assert.ok(tokens[0] && tokens[1] && tokens[0] !== tokens[1]);
     const first = await open("editor-a", peers[0], tokens[0]);
     await compare(first);
@@ -289,7 +441,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(
     writes,
-    mode === "apply"
+    writeMode
       ? [
           {
             who: "editor-b",
@@ -299,7 +451,7 @@ try {
             body: expectedRequest,
             status: 200,
             receipt: {
-              revision,
+              revision: appliedRevision,
               reviewed_scene_revision: reviewed,
               applied_scene_revision: nextRevision,
             },
@@ -316,11 +468,17 @@ try {
     peers: peers.map((peer) => peer.id),
     writes,
     captures,
+    checkpoints,
   };
   if (mode === "capture")
     await writeFile(`${evidence}/frames.json`, JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
+} catch (error) {
+  if (retirement)
+    console.error(JSON.stringify({ checkpoints, requests, writes }));
+  throw error;
 } finally {
+  for (const { release } of heldReads) release.resolve();
   for (const context of browser?.contexts() ?? []) {
     for (const page of context.pages())
       await page.unrouteAll({ behavior: "ignoreErrors" });
