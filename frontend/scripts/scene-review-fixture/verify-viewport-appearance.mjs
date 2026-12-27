@@ -18,6 +18,9 @@ export async function verifyViewportAppearance({
     a.every((channel, i) => Math.abs(channel - b[i]) <= distance);
 
   async function review(item, guest = false) {
+    const dark = item.name === "background";
+    const fallback = dark ? [12, 16, 23] : light;
+    const override = dark ? [57, 48, 43] : warm;
     const page = await browser.newPage({
       viewport: { width: 900, height: 560 },
       deviceScaleFactor: 1,
@@ -29,14 +32,19 @@ export async function verifyViewportAppearance({
     const errors = [];
     const reads = [];
     let writeAllowed = false;
-    await page.addInitScript(() =>
-      localStorage.setItem("camera-path-theme", "light"),
+    await page.addInitScript(
+      (theme) => localStorage.setItem("camera-path-theme", theme),
+      dark ? "dark" : "light",
     );
     await page.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) return route.abort("blockedbyclient");
-      if (!url.pathname.startsWith("/api/v1/")) return route.continue();
+      if (
+        !url.pathname.startsWith("/api/v1/") &&
+        url.pathname !== item.panoramaPath
+      )
+        return route.continue();
       if (request.method() !== "GET") {
         writes.push({
           path: url.pathname,
@@ -64,6 +72,22 @@ export async function verifyViewportAppearance({
       });
       if (url.pathname === discovery && response.ok())
         reads.push(response.status());
+      if (
+        item.panoramaPath &&
+        url.pathname === `${path}/scene-objects` &&
+        response.ok()
+      ) {
+        // Only rewrite the disposable local file lease to the fixture origin.
+        // The authorized GET still returns the exact saved panorama bytes.
+        const body = await response.text();
+        return route.fulfill({
+          response,
+          body: body.replaceAll(
+            `${backend}${item.panoramaPath}`,
+            item.panoramaPath,
+          ),
+        });
+      }
       return route.fulfill({ response });
     });
     page.setDefaultTimeout(45000);
@@ -176,7 +200,7 @@ export async function verifyViewportAppearance({
       const before = button("Before");
       const after = button("After");
       const apply = button("Apply changes");
-      const color = item.background ? "rgb(216, 200, 183)" : "";
+      const color = item.background ? `rgb(${override.join(", ")})` : "";
       await after.waitFor();
       await page.waitForFunction(
         () => window.readReviewFrame?.()?.acknowledgedAfter,
@@ -186,7 +210,7 @@ export async function verifyViewportAppearance({
       await assertControls();
       const original = await sample("before");
       assert.equal(
-        close(original.edge, light),
+        close(original.edge, fallback),
         !item.skybox,
         "canonical backdrop or saved skybox",
       );
@@ -195,7 +219,9 @@ export async function verifyViewportAppearance({
       await assertControls();
       const shown = await sample("after");
       if (item.vignette) {
-        assert.ok(shown.edge[0] < (item.background ? warm[0] : light[0]) - 8);
+        assert.ok(
+          shown.edge[0] < (item.background ? override[0] : fallback[0]) - 8,
+        );
         assert.ok(shown.corner[0] <= shown.edge[0]);
         assert.ok(
           shown.falloff[0] > shown.edge[0] + 3,
@@ -212,7 +238,7 @@ export async function verifyViewportAppearance({
           "none",
         );
       } else {
-        assert.ok(close(shown.edge, item.skybox ? original.edge : warm));
+        assert.ok(close(shown.edge, item.skybox ? original.edge : override));
         assert.ok(
           close(shown.center, original.center, 2),
           "saved object shading stays unchanged",

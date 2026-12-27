@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+from urllib.parse import urlsplit
 
 import pytest
 from conftest import ROOT
@@ -30,14 +31,16 @@ def test_viewport_appearance_mounted_renderers(editor):
             "POST", "/scene-objects", 201, json={"primitive": '{"type":"cube","color":"#ce4841"}'}
         ).json()
         skybox = name == "skybox"
+        panorama_path = None
         if skybox:
             asset = upload(editor, _png(rgb=b"\x3c\x66\x78"), fmt="png")
-            project.mutate(
+            panorama = project.mutate(
                 "POST",
                 "/scene-objects",
                 201,
                 json={"skybox": True, "library_asset_id": asset["id"]},
-            )
+            ).json()
+            panorama_path = urlsplit(panorama["download_url"]).path
         title = f"Appearance {name}"
         pin = project.mutate("POST", CREATE, 201, json=note(title, position=[0, 0.6, 0])).json()[
             "pin"
@@ -61,6 +64,7 @@ def test_viewport_appearance_mounted_renderers(editor):
                     "background": background,
                     "vignette": vignette,
                     "skybox": skybox,
+                    "panoramaPath": panorama_path,
                     "saved": DEFAULT,
                     "etag": project.get().headers["etag"],
                 },
