@@ -7,7 +7,6 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
 
 Vec3 = tuple[float, float, float]
-FiniteVec3 = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
 Interpolation = Literal["smoothstep", "linear", "hold"]
 
 
@@ -28,13 +27,11 @@ def new_id() -> str:
     return str(uuid4())
 
 
-class AnchorCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class _AnchorFields(BaseModel):
     label: str = Field(min_length=1, max_length=64)
-    surface_position: FiniteVec3
-    surface_normal: FiniteVec3 = (0.0, 1.0, 0.0)
-    lift: FiniteFloat = 0.0
+    surface_position: Vec3
+    surface_normal: Vec3 = (0.0, 1.0, 0.0)
+    lift: float = 0.0
     lift_axis: Literal["world_up", "surface_normal"] = "world_up"
 
     @field_validator("surface_normal")
@@ -43,6 +40,12 @@ class AnchorCreate(BaseModel):
         if sum(component * component for component in value) < 1e-16:
             raise ValueError("surface_normal must be non-zero")
         return value
+
+
+class AnchorCreate(_AnchorFields):
+    # Authoring must be safe to preview. Do not apply these stricter checks to
+    # saved rows, which can still be produced by the legacy anchor PATCH contract.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     @model_validator(mode="after")
     def lifted_position_must_be_finite(self):
@@ -54,7 +57,7 @@ class AnchorCreate(BaseModel):
         return self
 
 
-class Anchor(AnchorCreate):
+class Anchor(_AnchorFields):
     id: str = Field(default_factory=new_id)
 
 

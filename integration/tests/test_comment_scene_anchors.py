@@ -146,6 +146,24 @@ def test_agent_proposes_anchors_without_writing_until_editor_apply(editor, provi
     assert assert_anchors(p, SAVED, WEST, EAST) == applied_ids
 
 
+def test_ordinary_anchor_update_preserves_legacy_lift_on_readback(editor):
+    p = editor.project()
+    initial = p.mutate(
+        "POST", ANCHORS, 201, json={"label": "Legacy anchor", "surface_position": [0, 1e308, 0]}
+    ).json()
+    path = f"{ANCHORS}/{initial['id']}"
+    changed = p.mutate("PATCH", path, json={"lift": 1e308})
+    assert changed.json() == {**initial, "lift": 1e308}
+
+    saved = p.get(ANCHORS)
+    assert saved.json() == [changed.json()]
+    assert saved.headers["etag"] == changed.headers["etag"]
+
+    renamed = p.mutate("PATCH", path, json={"label": "Renamed legacy anchor"})
+    assert p.get(ANCHORS).json() == [{**changed.json(), "label": "Renamed legacy anchor"}]
+    assert p.get(ANCHORS).headers["etag"] == renamed.headers["etag"]
+
+
 def test_source_payload_uses_standalone_anchor_validation(editor):
     p = editor.project()
     p.mutate("POST", ANCHORS, 201, json=SAVED)
@@ -161,6 +179,7 @@ def test_source_payload_uses_standalone_anchor_validation(editor):
         {"surface_normal": ["NaN", 1, 0]},
         {"lift": "Infinity"},
         {"surface_normal": [1e308, 0, 0], "lift": 2, "lift_axis": "surface_normal"},
+        {"surface_position": [0, 1e308, 0], "lift": 1e308, "lift_axis": "world_up"},
         {"lift_axis": "sideways"},
         {"id": "not-an-authored-id"},
     ]:
