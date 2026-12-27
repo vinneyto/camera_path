@@ -184,11 +184,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("opens a transient draft on a valid Ctrl-click and leaves it open when Ctrl is released", () => {
+it("keeps the cursor without a ring on valid hover and opens a draft on Ctrl-click", () => {
   const { store } = mount();
+  vi.spyOn(document, "elementFromPoint").mockImplementation(() => mock.canvas);
   fireEvent.keyDown(window, { key: "Control", ctrlKey: true });
   surface("pointermove");
-  expect(screen.getByTestId("placement-ring")).toBeTruthy();
+  expect(
+    document.querySelector("[data-comment-placement-cursor]:not([hidden]) svg"),
+  ).not.toBeNull();
+  expect(screen.queryByTestId("placement-ring")).toBeNull();
   surface("pointerdown", { buttons: 1 });
   surface("pointerup");
   fireEvent.keyUp(window, { key: "Control" });

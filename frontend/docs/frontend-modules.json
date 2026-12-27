@@ -9388,7 +9388,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 40,
+              "line": 38,
               "column": 5,
               "expression": "selectDesktopComment"
             }
@@ -9526,7 +9526,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 101,
+              "line": 90,
               "column": 21,
               "expression": "selectSceneTarget"
             }
@@ -9658,7 +9658,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 32,
+              "line": 30,
               "column": 55,
               "expression": "useEditorActions"
             },
@@ -9930,7 +9930,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 27,
+              "line": 25,
               "column": 23,
               "expression": "useAuth()"
             },
@@ -9990,7 +9990,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 34,
+              "line": 32,
               "column": 17,
               "expression": "useCommentPins(show)"
             },
@@ -10129,7 +10129,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 28,
+              "line": 26,
               "column": 26,
               "expression": "useCameraState()"
             },
@@ -10207,7 +10207,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 31,
+              "line": 29,
               "column": 21,
               "expression": "useDesktopCommentSelection()"
             }
@@ -10238,7 +10238,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 30,
+              "line": 28,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -10392,7 +10392,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comments-scene.tsx",
-              "line": 29,
+              "line": 27,
               "column": 23,
               "expression": "usePlaybackState()"
             },
