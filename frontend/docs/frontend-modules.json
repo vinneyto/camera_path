@@ -8541,6 +8541,7 @@
         "packages/features/anchors/src/comments/comment-scene-review-button.tsx",
         "packages/features/anchors/src/comments/comment-screenshot-button.tsx",
         "packages/features/anchors/src/comments/comment-submission-review.tsx",
+        "packages/features/anchors/src/comments/create-group-draft-recovery.ts",
         "packages/features/anchors/src/comments/read-comment-file.ts",
         "packages/features/anchors/src/comments/use-browser-comment-submit.ts",
         "packages/features/anchors/src/comments/use-comment-annotation.ts",
@@ -8898,13 +8899,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 103,
+              "line": 135,
               "column": 7,
               "expression": "observeCommentSelection"
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 120,
+              "line": 152,
               "column": 14,
               "expression": "observeCommentSelection"
             }
@@ -9102,7 +9103,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 342,
+              "line": 386,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -9204,7 +9205,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 80,
+              "line": 106,
               "column": 39,
               "expression": "useEditorActions"
             },
@@ -9270,13 +9271,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 33,
+              "line": 41,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 143,
+              "line": 175,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
@@ -9354,19 +9355,19 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-annotation.ts",
-              "line": 24,
+              "line": 29,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 81,
+              "line": 107,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 188,
+              "line": 203,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -9378,7 +9379,7 @@
             },
             {
               "file": "packages/features/anchors/src/mobile/mobile-comment-composer.tsx",
-              "line": 114,
+              "line": 129,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -9432,7 +9433,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 79,
+              "line": 105,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -9584,7 +9585,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 70,
+              "line": 71,
               "column": 19,
               "expression": "useCommentThread(pinId, canEdit)"
             },
@@ -9608,7 +9609,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 78,
+              "line": 104,
               "column": 24,
               "expression": "useEditorSessionCache()"
             }
@@ -9987,7 +9988,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 77,
+              "line": 103,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -10056,7 +10057,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/comment-recovery.tsx",
-              "line": 28,
+              "line": 35,
               "column": 18,
               "expression": "useSceneReviewActive()"
             },
@@ -10068,7 +10069,7 @@
             },
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 74,
+              "line": 75,
               "column": 18,
               "expression": "useSceneReviewActive()"
             },
@@ -10093,7 +10094,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/desktop/desktop-comment-thread.tsx",
-              "line": 75,
+              "line": 76,
               "column": 21,
               "expression": "useSceneReviewAvailable()"
             },

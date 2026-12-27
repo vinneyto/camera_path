@@ -14,6 +14,7 @@ import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import { CommentAttachmentMenu } from "../comments/comment-attachment-menu";
 import { CommentProjectDraft } from "../comments/comment-project-draft";
 import { CommentRecovery } from "../comments/comment-recovery";
+import { createGroupDraftRecovery } from "../comments/create-group-draft-recovery";
 import { CommentScreenshotButton } from "../comments/comment-screenshot-button";
 import { useBrowserCommentSubmit } from "../comments/use-browser-comment-submit";
 import { CommentSubmissionReview } from "../comments/comment-submission-review";
@@ -65,7 +66,7 @@ export function MobileCommentComposer({
   )
     setProjectLink({ ...projectLink, name: "Unavailable project" });
   const attachmentsLocked =
-    blocked || submission.ownsAttempt(selection) || reviewingThisPin;
+    blocked || submission.locksAttachments(selection) || reviewingThisPin;
   const files = useCommentFileDraft(
     attachmentsLocked,
     () => {
@@ -82,11 +83,24 @@ export function MobileCommentComposer({
     annotation.frame ||
     annotation.capturing,
   );
+  const groupDraft = createGroupDraftRecovery({
+    draft,
+    text: message,
+    projectLink,
+    files,
+    annotation,
+    replaceTextAndLink(text, link) {
+      setMessage(text);
+      setProjectLink(link);
+    },
+  });
   useLayoutEffect(() =>
     submission.registerComposer(
       selection,
       draft.isCurrent,
-      (version, deleted) => {
+      (version, deleted, savedGroup) => {
+        if (savedGroup && !draft.isCurrent(version))
+          return groupDraft.retainEditsAfterSave(savedGroup);
         if (!draft.isCurrent(version))
           return hasDraft || draft.hasUnrenderedEdits();
         if (!deleted) {
@@ -98,6 +112,7 @@ export function MobileCommentComposer({
         }
         return false;
       },
+      groupDraft,
     ),
   );
   const text = message.trim();
@@ -178,7 +193,7 @@ export function MobileCommentComposer({
         sendDisabled={!canSend}
         maxLength={MAX_COMMENT_TEXT_LENGTH}
         onChange={(value) => {
-          draft.change();
+          draft.change("text");
           setSendError(undefined);
           setMessage(value);
         }}
@@ -208,7 +223,7 @@ export function MobileCommentComposer({
             disabled={Boolean(
               hidden ||
               attachmentsLocked ||
-              attempt ||
+              (attempt && !attempt.groupContact) ||
               annotation.frame ||
               annotation.capturing,
             )}
@@ -290,6 +305,20 @@ export function MobileCommentComposer({
               <CommentRecovery
                 submission={submission}
                 onRetry={() => void retryOriginal()}
+                preparingGroupDraft={
+                  submission.ownsAttempt(selection) && groupDraft.busy
+                }
+                onRestoreEditedDraft={
+                  !hasDraft &&
+                  !attempt &&
+                  !review &&
+                  !blocked &&
+                  selection.kind === "surface" &&
+                  selection.placementCurrent &&
+                  !selection.browserDraft
+                    ? (id) => submission.restoreEditedDraft(id, selection)
+                    : undefined
+                }
               />
             )}
             {!attempt && !deletedPin && sendError && (

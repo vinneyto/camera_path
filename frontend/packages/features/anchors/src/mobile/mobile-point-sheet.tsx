@@ -173,7 +173,9 @@ export function MobilePointSheet({
           frame={annotation.frame}
           annotation={annotation}
           locked={
-            Boolean(submission.attempt) || submission.isReviewTarget(selection)
+            Boolean(submission.attempt && !submission.attempt.groupContact) ||
+            submission.locksAttachments(selection) ||
+            submission.isReviewTarget(selection)
           }
           sheet={ref}
           onClose={annotation.cancel}

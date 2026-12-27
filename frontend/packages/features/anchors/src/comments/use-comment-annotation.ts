@@ -17,6 +17,11 @@ interface StrokeHistory {
   draft?: CommentStroke;
 }
 
+export type CommentScreenshotDraft = {
+  frame: CapturedSceneFrame;
+  history: StrokeHistory;
+};
+
 const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
 
 export function useCommentAnnotation(onEdit: () => void) {
@@ -28,16 +33,24 @@ export function useCommentAnnotation(onEdit: () => void) {
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState<string>();
   const request = useRef<AbortController | null>(null);
-  const prepared = useRef<CommentAnnotationCreate | undefined>(undefined);
+  const revision = useRef(0);
+  const prepared = useRef<{ data: CommentAnnotationCreate; revision: number }>(
+    undefined,
+  );
   useLayoutEffect(() => () => request.current?.abort(), []);
   useOnSceneWriteRetirement(cancel);
+
+  function edit() {
+    revision.current++;
+    onEdit();
+  }
 
   const remainingPoints =
     8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0);
   const canStartStroke = !draft && strokes.length < 128 && remainingPoints > 0;
 
   function startStroke(point: [number, number]) {
-    onEdit();
+    edit();
     setHistory((previous) => ({
       ...previous,
       draft: { color: "#ff3e86", width_css_px: 4, points: [point] },
@@ -72,7 +85,7 @@ export function useCommentAnnotation(onEdit: () => void) {
   }
 
   function undo() {
-    onEdit();
+    edit();
     setHistory((previous) => {
       const latest = previous.strokes.at(-1);
       return !previous.draft && latest
@@ -85,7 +98,7 @@ export function useCommentAnnotation(onEdit: () => void) {
   }
 
   function redo() {
-    onEdit();
+    edit();
     setHistory((previous) => {
       const next = previous.undone.at(-1);
       return !previous.draft && next
@@ -99,7 +112,7 @@ export function useCommentAnnotation(onEdit: () => void) {
 
   async function start() {
     if (!allowed() || frame || request.current) return;
-    onEdit();
+    edit();
     const controller = new AbortController();
     request.current = controller;
     setCapturing(true);
@@ -125,7 +138,7 @@ export function useCommentAnnotation(onEdit: () => void) {
   }
 
   function cancel() {
-    if (frame || request.current) onEdit();
+    if (frame || request.current) edit();
     request.current?.abort();
     request.current = null;
     prepared.current = undefined;
@@ -137,14 +150,38 @@ export function useCommentAnnotation(onEdit: () => void) {
 
   function encode() {
     if (!allowed() || !frame) return undefined;
-    if (prepared.current?.strokes !== strokes) {
-      prepared.current = encodeSceneAnnotation(frame, strokes);
+    if (
+      prepared.current?.data.strokes !== strokes ||
+      prepared.current.revision !== revision.current
+    ) {
+      prepared.current = {
+        data: encodeSceneAnnotation(frame, strokes),
+        revision: revision.current,
+      };
     }
-    return prepared.current;
+    return prepared.current.data;
   }
 
   return {
     frame,
+    snapshot: frame ? { frame, history } : undefined,
+    restore(snapshot?: CommentScreenshotDraft) {
+      prepared.current = undefined;
+      setFrame(snapshot?.frame);
+      setHistory(snapshot?.history ?? emptyHistory);
+      setError(undefined);
+    },
+    forgetSubmitted(saved?: CommentAnnotationCreate) {
+      if (
+        saved &&
+        prepared.current?.data === saved &&
+        prepared.current.revision === revision.current
+      ) {
+        cancel();
+        return false;
+      }
+      return Boolean(frame || capturing);
+    },
     strokes,
     draft,
     canStartStroke,

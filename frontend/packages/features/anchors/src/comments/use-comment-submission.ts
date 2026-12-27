@@ -21,6 +21,7 @@ import type {
   CommentAnnotationCreate,
   CommentFileUpload,
   CommentPin,
+  CommentProjectLink,
   SessionResponse,
 } from "@camera-path/types/api";
 import {
@@ -31,12 +32,33 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { MAX_COMMENT_REQUEST_BYTES } from "./comment-file-limits";
+import type { CommentScreenshotDraft } from "./use-comment-annotation";
+import type { CommentFileDraft } from "./use-comment-file-draft";
 
 type Submission = Parameters<
   ReturnType<typeof useSubmitCommentThreadMessage>["submit"]
 >[0];
 
 type Target = DesktopCommentSelection | MobilePointSelection;
+export type EditedGroupDraft = {
+  text: string;
+  files?: CommentFileDraft;
+  screenshot?: CommentScreenshotDraft;
+  projectLink?: CommentProjectLink;
+};
+export type SavedGroupContent = {
+  body: Pick<
+    Submission["body"],
+    "annotation" | "file_attachments" | "linked_project_id"
+  >;
+  textVersion?: symbol;
+};
+type RecoveryCopy = {
+  id: string;
+  text: string;
+  attachments?: readonly CommentFileUpload[];
+  editedDraft?: EditedGroupDraft;
+};
 type CommentDraft<T extends Target> = {
   selection: T;
   draftVersion: symbol;
@@ -45,7 +67,11 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
   submission: Submission;
   pending: boolean;
   assertDispatch?: () => void;
-  groupContact?: { ownsSelection: () => boolean; isCurrent: () => boolean };
+  groupContact?: {
+    ownsSelection: () => boolean;
+    isCurrent: () => boolean;
+  };
+  groupTextVersion?: symbol;
   receiptCheck?: "checking" | "absent" | "unavailable";
   retired?: boolean;
   unavailableLink?: true;
@@ -86,16 +112,22 @@ export function useCommentSubmission<T extends Target>(
   const [recovered, setRecovered] = useState<CommentAttempt<T>>();
   const [deletedPin, setDeletedPin] = useState(false);
   const [confirmedGroupSave, setConfirmedGroupSave] = useState(false);
-  const [recoveryCopies, setRecoveryCopies] = useState<
-    { id: string; text: string; attachments?: readonly CommentFileUpload[] }[]
-  >([]);
+  const [recoveryCopies, setRecoveryCopies] = useState<RecoveryCopy[]>([]);
   const current = useRef<CommentAttempt<T> | undefined>(undefined);
   const currentReview = useRef<CommentAttempt<T> | undefined>(undefined);
   const conflict = useRef<CommentAttempt<T> | undefined>(undefined);
   const composer = useRef<{
     selection: T;
     isCurrent: (version: symbol) => boolean;
-    complete: (version: symbol | undefined, deleted: boolean) => boolean;
+    textVersion: () => symbol;
+    complete: (
+      version: symbol | undefined,
+      deleted: boolean,
+      savedGroup?: SavedGroupContent,
+    ) => boolean;
+    // undefined means an attachment is still being prepared; null is empty.
+    snapshot: () => EditedGroupDraft | null | undefined;
+    restore: (draft: EditedGroupDraft) => boolean;
   }>(undefined);
   const selectionLifetime = useRef<{ selection: Target | null }>(undefined);
   useLayoutEffect(
@@ -315,6 +347,11 @@ export function useCommentSubmission<T extends Target>(
     }
     setDeletedPin(false);
     setConfirmedGroupSave(false);
+    const groupTextVersion = groupContact
+      ? replay
+        ? previous?.groupTextVersion
+        : composer.current?.textVersion()
+      : undefined;
     const pending = {
       selection,
       submission,
@@ -322,13 +359,20 @@ export function useCommentSubmission<T extends Target>(
       pending: true,
       assertDispatch,
       groupContact,
+      groupTextVersion,
     };
     function completeDraft(deleted: boolean) {
       const active = composer.current;
       // The token is unique to the mounted ordinary draft and edit version;
       // the selection fence also keeps a placement handoff on its exact hit.
       return active?.selection === selection
-        ? active.complete(draftVersion, deleted)
+        ? active.complete(
+            draftVersion,
+            deleted,
+            groupContact && !deleted
+              ? { body: submission.body, textVersion: groupTextVersion }
+              : undefined,
+          )
         : false;
     }
     function completeDeletedDraft() {
@@ -510,6 +554,7 @@ export function useCommentSubmission<T extends Target>(
       return "blocked";
     if (previous) {
       if (
+        previous.groupContact ||
         !matches(previous, selection, text) ||
         previous.submission.body.linked_project_id !== linkedProjectId ||
         previous.submission.body.file_attachments !== files
@@ -647,7 +692,10 @@ export function useCommentSubmission<T extends Target>(
         annotated: Boolean(previous.submission.body.annotation),
         preserveDraft:
           active?.selection === previous.selection
-            ? active.complete(previous.draftVersion, false)
+            ? active.complete(previous.draftVersion, false, {
+                body: previous.submission.body,
+                textVersion: previous.groupTextVersion,
+              })
             : false,
         editorGeneration: scope.generation,
       });
@@ -671,6 +719,18 @@ export function useCommentSubmission<T extends Target>(
       file_attachments,
       annotation,
     } = attempt.submission.body;
+    const active = composer.current;
+    const ownsGroupComposer = Boolean(attempt.groupContact?.ownsSelection());
+    let editedDraft: EditedGroupDraft | null = null;
+    if (
+      ownsGroupComposer &&
+      active?.selection === attempt.selection &&
+      !active.isCurrent(attempt.draftVersion)
+    ) {
+      const latest = active.snapshot();
+      if (latest === undefined) return;
+      editedDraft = latest;
+    }
     retiredDrafts.current.add(attempt.selection);
     setRecoveryCopies((copies) => [
       ...copies,
@@ -691,10 +751,33 @@ export function useCommentSubmission<T extends Target>(
           ],
         }),
       },
+      ...(editedDraft
+        ? [{ id: `${id}:edits`, text: editedDraft.text, editedDraft }]
+        : []),
     ]);
     track(undefined);
-    if (!attempt.groupContact || attempt.groupContact.ownsSelection())
-      onRetire(attempt.selection);
+    if (!attempt.groupContact || ownsGroupComposer) onRetire(attempt.selection);
+  }
+
+  function restoreEditedDraft(id: string, selection: T) {
+    const active = composer.current;
+    const draft = recoveryCopies.find((copy) => copy.id === id)?.editedDraft;
+    if (
+      !draft ||
+      !ownsScope() ||
+      !allowed() ||
+      current.current ||
+      currentReview.current ||
+      selection.kind !== "surface" ||
+      selection.browserDraft ||
+      !selection.placementCurrent?.() ||
+      retiredDrafts.current.has(selection) ||
+      selectionLifetime.current?.selection !== selection ||
+      active?.selection !== selection ||
+      !active.restore(draft)
+    )
+      return;
+    setRecoveryCopies((copies) => copies.filter((copy) => copy.id !== id));
   }
 
   function reopenReview(reopen: (selection: T) => void) {
@@ -811,6 +894,7 @@ export function useCommentSubmission<T extends Target>(
     confirmedGroupSave,
     dismissConfirmedGroupSave: () => setConfirmedGroupSave(false),
     recoveryCopies,
+    restoreEditedDraft,
     retireAttempt,
     dismissRecoveryCopy: (id: string) => {
       if (ownsScope() && recoveryCopies.some((copy) => copy.id === id))
@@ -837,8 +921,12 @@ export function useCommentSubmission<T extends Target>(
       selection: T,
       isCurrent: NonNullable<typeof composer.current>["isCurrent"],
       complete: NonNullable<typeof composer.current>["complete"],
+      editable: Pick<
+        NonNullable<typeof composer.current>,
+        "snapshot" | "restore" | "textVersion"
+      >,
     ) => {
-      const mounted = { selection, isCurrent, complete };
+      const mounted = { selection, isCurrent, complete, ...editable };
       composer.current = mounted;
       return () => {
         if (composer.current === mounted) composer.current = undefined;
@@ -848,6 +936,11 @@ export function useCommentSubmission<T extends Target>(
       attempt?.pending === true && targets(attempt, selection),
     ownsAttempt: (selection: T) =>
       attempt !== undefined && targets(attempt, selection),
+    // The pending request owns immutable bytes, not subsequent group edits.
+    locksAttachments: (selection: T) =>
+      attempt !== undefined &&
+      targets(attempt, selection) &&
+      (!attempt.groupContact || attempt.pending),
     blocks: (
       selection: T,
       text: string,
@@ -856,7 +949,8 @@ export function useCommentSubmission<T extends Target>(
     ) =>
       review !== undefined ||
       (attempt !== undefined &&
-        (attempt.retired === true ||
+        (attempt.groupContact !== undefined ||
+          attempt.retired === true ||
           attempt.receiptCheck === "checking" ||
           !matches(attempt, selection, text) ||
           attempt.submission.body.linked_project_id !== linkedProjectId ||

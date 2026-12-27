@@ -22,9 +22,16 @@ interface CommentRecoveryProps {
     | "dismissRecoveryCopy"
   >;
   onRetry: () => void;
+  preparingGroupDraft?: boolean;
+  onRestoreEditedDraft?: (id: string) => void;
 }
 
-export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
+export function CommentRecovery({
+  submission,
+  onRetry,
+  preparingGroupDraft,
+  onRestoreEditedDraft,
+}: CommentRecoveryProps) {
   const review = useSceneReviewActive();
   const { attempt, deletedPin, recoveryCopies, confirmedGroupSave } =
     submission;
@@ -108,7 +115,9 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
               type="button"
               size="sm"
               variant="outline"
-              disabled={!!review}
+              disabled={
+                !!review || Boolean(attempt.groupContact && preparingGroupDraft)
+              }
               onClick={submission.retireAttempt}
             >
               Continue with a new comment
@@ -129,11 +138,12 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
           </Button>
         </>
       )}
-      {recoveryCopies.map(({ id, text, attachments }) => (
+      {recoveryCopies.map(({ id, text, attachments, editedDraft }) => (
         <div key={id} className="space-y-1">
           <p role="status" className="text-muted-foreground">
-            Original text kept below. Check the thread to see whether it was
-            saved.
+            {editedDraft
+              ? "Newer unsent draft kept separately. Pick a fresh group surface to restore it."
+              : "Original text kept below. Check the thread to see whether it was saved."}
           </p>
           <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere select-text">
             {text}
@@ -148,15 +158,41 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
               Download original {filename}
             </a>
           ))}
+          {editedDraft && (
+            <>
+              {editedDraft.files?.uploads.length ? (
+                <p>
+                  Draft files:{" "}
+                  {editedDraft.files.uploads
+                    .map(({ filename }) => filename)
+                    .join(", ")}
+                </p>
+              ) : null}
+              {editedDraft.screenshot && <p>Draft screenshot kept.</p>}
+              {onRestoreEditedDraft && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!!review}
+                  onClick={() => onRestoreEditedDraft(id)}
+                >
+                  Restore newer draft here
+                </Button>
+              )}
+            </>
+          )}
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={() => submission.dismissRecoveryCopy(id)}
           >
-            {attachments?.length
-              ? "Dismiss recovery copy"
-              : "Dismiss recovery text"}
+            {editedDraft
+              ? "Dismiss newer draft"
+              : attachments?.length
+                ? "Dismiss recovery copy"
+                : "Dismiss recovery text"}
           </Button>
         </div>
       ))}

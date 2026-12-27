@@ -19,16 +19,18 @@ const ACCEPT = [
   ...Object.keys(COMMENT_FILE_TYPES).map((suffix) => `.${suffix}`),
 ].join(",");
 
+export type CommentFileDraft = {
+  uploads: CommentFileUpload[];
+  sizes: number[];
+};
+
 export function useCommentFileDraft(
   locked: boolean,
   onChange: () => void,
   attachmentTrigger: RefObject<HTMLButtonElement | null>,
 ) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<{
-    uploads: CommentFileUpload[];
-    sizes: number[];
-  }>();
+  const [draft, setDraft] = useState<CommentFileDraft>();
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -90,7 +92,11 @@ export function useCommentFileDraft(
       const uploads = await Promise.all(
         files.map((file, i) => readCommentFile(file, names[i])),
       );
-      setDraft({ uploads: [...(draft?.uploads ?? []), ...uploads], sizes });
+      // Receipt confirmation may prune already-saved files during the read.
+      setDraft((current) => ({
+        uploads: [...(current?.uploads ?? []), ...uploads],
+        sizes: [...(current?.sizes ?? []), ...files.map(({ size }) => size)],
+      }));
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -106,6 +112,23 @@ export function useCommentFileDraft(
     open: () => inputRef.current?.click(),
     pickerDisabled: locked || reading,
     uploads: draft?.uploads,
+    snapshot: draft,
+    reading,
+    restore: setDraft,
+    forgetSubmitted(saved?: readonly CommentFileUpload[]) {
+      if (!draft || !saved?.length) return Boolean(draft) || reading;
+      setDraft((current) => {
+        if (!current) return;
+        const keep = current.uploads.map((upload) => !saved.includes(upload));
+        return keep.some(Boolean)
+          ? {
+              uploads: current.uploads.filter((_, index) => keep[index]),
+              sizes: current.sizes.filter((_, index) => keep[index]),
+            }
+          : undefined;
+      });
+      return reading || draft.uploads.some((upload) => !saved.includes(upload));
+    },
     blocked: reading || Boolean(error),
     clear() {
       setDraft(undefined);

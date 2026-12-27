@@ -54,7 +54,8 @@ def test_read_original_comment_receipt_without_replaying(editor):
     ).json()
     body = note("Receipt control", position=[1, 2, 3], scene_object_id=placement["id"])
     path = f"{PINS}/thread-receipts/{body['client_message_id']}"
-    editor.request("GET", project.path + path, 404)
+    absent = editor.request("GET", project.path + path, 404)
+    assert absent.headers["cache-control"] == "private, no-store"
     pin = project.mutate("POST", CREATE, 201, json=body).json()["pin"]
     reply = note("Not a create receipt")
     project.mutate("POST", pin_thread(pin["id"]), 201, json=reply)
@@ -65,16 +66,25 @@ def test_read_original_comment_receipt_without_replaying(editor):
     assert confirmed.json() == pin
     assert confirmed.headers["etag"] == revision
     assert confirmed.headers["cache-control"] == "private, no-store"
-    editor.request("GET", project.path + path, 401, auth=False)
-    editor.request("GET", other.path + path, 404)
-    editor.request(
+    guest = editor.request("GET", project.path + path, 401, auth=False)
+    assert guest.headers["cache-control"] == "private, no-store"
+    malformed = editor.request("GET", project.path + f"{PINS}/thread-receipts/not-a-uuid", 422)
+    assert malformed.headers["cache-control"] == "private, no-store"
+    unsupported_method = editor.request("POST", project.path + path, 405)
+    assert unsupported_method.headers["cache-control"] == "private, no-store"
+    assert unsupported_method.headers["allow"] == "GET"
+    wrong_project = editor.request("GET", other.path + path, 404)
+    assert wrong_project.headers["cache-control"] == "private, no-store"
+    reply_receipt = editor.request(
         "GET", project.path + f"{PINS}/thread-receipts/{reply['client_message_id']}", 404
     )
+    assert reply_receipt.headers["cache-control"] == "private, no-store"
     assert project.get().headers["etag"] == revision
     assert comment_counts(editor) == counts
 
     project.mutate("DELETE", f"{PINS}/{pin['id']}", 204)
-    editor.request("GET", project.path + path, 404)
+    deleted = editor.request("GET", project.path + path, 404)
+    assert deleted.headers["cache-control"] == "private, no-store"
     assert comment_counts(editor)[2] == counts[2]
 
 

@@ -823,14 +823,14 @@ function setup({
         }),
       );
     },
-    createGroup() {
+    createGroup(nextPart = false) {
       act(() => {
         const path = ["group"];
         const sceneRevision = revision;
         store.setState((state) => ({
           sceneInteraction: { ...state.sceneInteraction, groupPath: path },
         }));
-        actions.setActiveTool("comment");
+        if (!identity.mobile) actions.setActiveTool("comment");
         const placementCurrent = actions.captureGroupCommentPlacement(
           path,
           undefined,
@@ -838,16 +838,26 @@ function setup({
           () => sceneRevision === getLatestObservedProjectRevision(projectId),
         );
         expect(placementCurrent?.()).toBe(true);
-        actions.selectDesktopComment({
-          kind: "surface",
+        const draft = {
+          kind: "surface" as const,
           placementCurrent,
           hit: {
-            position: [3, 4, 5],
-            normal: [0, 1, 0],
-            sceneObjectId: "instance-a",
+            position: (nextPart ? [6, 7, 8] : [3, 4, 5]) as [
+              number,
+              number,
+              number,
+            ],
+            normal: [0, 1, 0] as [number, number, number],
+            sceneObjectId: nextPart ? "instance-b" : "instance-a",
           },
-        });
-        actions.setActiveTool(null);
+        };
+        if (identity.mobile)
+          actions.selectMobilePoint({
+            ...draft,
+            modelId: draft.hit.sceneObjectId,
+          });
+        else actions.selectDesktopComment(draft);
+        if (!identity.mobile) actions.setActiveTool(null);
       });
     },
     create(browserDraft?: string) {
@@ -2735,6 +2745,281 @@ it("SPEC group recovery deadlock: no receipt after closing a never-sent attempt 
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
 
+it.each([false, true])(
+  "SPEC probe: preserves edits after abandoning an uncertain group send (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true, observePins: true });
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: mobile ? "Comment text" : "Comment message",
+      });
+    if (!mobile) await screen.findByText("Scene marker pin-a");
+    test.createGroup();
+    fireEvent.change(input(), { target: { value: "Original sent version" } });
+    test.fail("unsent");
+    fireEvent.click(send());
+    const check = await screen.findByRole("button", {
+      name: "Check original save",
+    });
+    fireEvent.change(input(), {
+      target: { value: "New edit in the still-open composer" },
+    });
+    fireEvent.click(check);
+    await screen.findByText(/no saved comment was found/i);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with a new comment" }),
+    );
+    expect(
+      screen.getByText("Original sent version", { selector: "p" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("New edit in the still-open composer", {
+        selector: "p",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Restore newer draft here" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(1);
+    test.createGroup(true);
+    fireEvent.change(input(), {
+      target: { value: "An unrelated draft at the fresh contact" },
+    });
+    expect(
+      screen.queryByRole("button", { name: "Restore newer draft here" }),
+    ).toBeNull();
+    expect(input().value).toBe("An unrelated draft at the fresh contact");
+    fireEvent.change(input(), { target: { value: "" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Restore newer draft here" }),
+    );
+    expect(input().value).toBe("New edit in the still-open composer");
+    expect(test.writes).toHaveLength(1);
+    fireEvent.click(send());
+    await waitFor(() =>
+      expect(test.threads.get("new-pin")?.pin.text).toBe(
+        "New edit in the still-open composer",
+      ),
+    );
+    expect(test.writes.map(({ body }) => body.scene_object_id)).toEqual([
+      "instance-a",
+      "instance-b",
+    ]);
+    expect(test.writes[1].body.position).toEqual([6, 7, 8]);
+    expect(test.writes[1].body.client_message_id).not.toBe(
+      test.writes[0].body.client_message_id,
+    );
+  },
+);
+
+it.each([
+  { mobile: false, removeScreenshot: false },
+  { mobile: true, removeScreenshot: true },
+])(
+  "SPEC probe: preserves edits and attachment removals after receipt check (mobile=$mobile, removal=$removeScreenshot)",
+  async ({ mobile, removeScreenshot }) => {
+    identity.mobile = mobile;
+    const test = setup({
+      capture: true,
+      captureMetadata: true,
+      observeProject: true,
+      observePins: true,
+    });
+    const restoreScreenshot = mockScreenshot();
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: mobile ? "Comment text" : "Comment message",
+      });
+    function choose(...names: string[]) {
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: names.map(
+            (name) => new File([name], name, { type: "application/pdf" }),
+          ),
+        },
+      });
+    }
+    try {
+      if (!mobile) await screen.findByText("Scene marker pin-a");
+      test.createGroup();
+      fireEvent.change(input(), {
+        target: { value: "Original with files and screenshot" },
+      });
+      choose("original.pdf", "removed.pdf");
+      await screen.findByRole("button", { name: "Remove removed.pdf" });
+      startScreenshot();
+      await screen.findByLabelText("Annotation canvas");
+      test.fail("network");
+      fireEvent.click(send());
+      const check = await screen.findByRole("button", {
+        name: "Check original save",
+      });
+      const release = test.holdReceipt();
+      fireEvent.click(check);
+      await waitFor(() => expect(test.receiptReads).toHaveLength(1));
+      fireEvent.change(input(), {
+        target: { value: "Late reply with a new file only" },
+      });
+      // Reauthoring the exact same text is still a new edit, not the sent version.
+      const expectedDraft = mobile
+        ? "Late reply with a new file only"
+        : "Original with files and screenshot";
+      if (!mobile)
+        fireEvent.change(input(), { target: { value: expectedDraft } });
+      if (removeScreenshot) fireEvent.keyDown(input(), { key: "Escape" });
+      const remove = screen.getByRole<HTMLButtonElement>("button", {
+        name: "Remove removed.pdf",
+      });
+      expect(remove.disabled).toBe(false);
+      fireEvent.click(remove);
+      choose("late.pdf");
+      await screen.findByRole("button", { name: "Remove late.pdf" });
+      await release();
+      await screen.findByText("Your unsent draft is now a reply to this pin.");
+      expect(input().value).toBe(expectedDraft);
+      expect(screen.queryByLabelText("Annotation canvas")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Remove original.pdf" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Remove removed.pdf" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Remove late.pdf" }),
+      ).toBeTruthy();
+      expect(test.writes).toHaveLength(1);
+      expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+      expect(
+        test.threads.get("new-pin")?.messages[0].file_attachments,
+      ).toHaveLength(2);
+      expect(test.writes[0].body.annotation?.png_base64).toBe("AAAA");
+      fireEvent.click(send());
+      await waitFor(() =>
+        expect(test.threads.get("new-pin")?.messages).toHaveLength(2),
+      );
+      expect(test.writes[1].url).toBe(`${pinsUrl}/new-pin/thread`);
+      expect(
+        test.writes[1].body.file_attachments?.map(({ filename }) => filename),
+      ).toEqual(["late.pdf"]);
+      expect(test.writes[1].body.annotation).toBeUndefined();
+    } finally {
+      restoreScreenshot();
+    }
+  },
+);
+
+it.each([false, true])(
+  "keeps the original and the edited attachments distinct after an absent receipt (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({
+      capture: true,
+      captureMetadata: true,
+      observeProject: true,
+      observePins: true,
+    });
+    const restoreScreenshot = mockScreenshot();
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: mobile ? "Comment text" : "Comment message",
+      });
+    function choose(name: string) {
+      fireEvent.change(screen.getByLabelText("Choose comment files"), {
+        target: {
+          files: [new File([name], name, { type: "application/pdf" })],
+        },
+      });
+    }
+    try {
+      if (!mobile) await screen.findByText("Scene marker pin-a");
+      test.createGroup();
+      fireEvent.change(input(), {
+        target: { value: "Unconfirmed text and attachments" },
+      });
+      choose("original.pdf");
+      await screen.findByRole("button", { name: "Remove original.pdf" });
+      startScreenshot();
+      await screen.findByLabelText("Annotation canvas");
+      test.fail("unsent");
+      fireEvent.click(send());
+      const check = await screen.findByRole("button", {
+        name: "Check original save",
+      });
+      fireEvent.keyDown(input(), { key: "Escape" });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove original.pdf" }),
+      );
+      fireEvent.change(input(), {
+        target: { value: "Edited text and attachments" },
+      });
+      choose("new.pdf");
+      await screen.findByRole("button", { name: "Remove new.pdf" });
+      if (!mobile) {
+        vi.mocked(HTMLCanvasElement.prototype.toDataURL).mockReturnValue(
+          "data:image/png;base64,BBBB",
+        );
+        startScreenshot();
+        await screen.findByLabelText("Annotation canvas");
+      }
+      expect(send().disabled).toBe(true);
+      fireEvent.click(check);
+      await screen.findByText(/no saved comment was found/i);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with a new comment" }),
+      );
+      expect(
+        screen
+          .getByRole("link", { name: "Download original original.pdf" })
+          .getAttribute("href"),
+      ).toBe(`data:application/octet-stream;base64,${btoa("original.pdf")}`);
+      expect(
+        screen
+          .getByRole("link", {
+            name: "Download original comment-screenshot.png",
+          })
+          .getAttribute("href"),
+      ).toBe("data:application/octet-stream;base64,AAAA");
+      expect(screen.getByText("Draft files: new.pdf")).toBeTruthy();
+      expect(test.writes).toHaveLength(1);
+      test.createGroup(true);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Restore newer draft here" }),
+      );
+      expect(input().value).toBe("Edited text and attachments");
+      expect(
+        screen.queryByRole("button", { name: "Remove original.pdf" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Remove new.pdf" }),
+      ).toBeTruthy();
+      expect(Boolean(screen.queryByLabelText("Annotation canvas"))).toBe(
+        !mobile,
+      );
+      expect(test.writes).toHaveLength(1);
+      fireEvent.click(send());
+      await waitFor(() =>
+        expect(test.threads.get("new-pin")?.pin.text).toBe(
+          "Edited text and attachments",
+        ),
+      );
+      expect(test.writes).toHaveLength(2);
+      expect(test.writes[1].body).toMatchObject({
+        scene_object_id: "instance-b",
+        position: [6, 7, 8],
+        file_attachments: [
+          { filename: "new.pdf", content_base64: btoa("new.pdf") },
+        ],
+      });
+      expect(test.writes[1].body.annotation?.png_base64).toBe(
+        mobile ? undefined : "BBBB",
+      );
+    } finally {
+      restoreScreenshot();
+    }
+  },
+);
+
 it("does not retry a group contact after a proposal changes without advancing the project revision", async () => {
   const test = setup({ observeProject: true, observePins: true });
   await screen.findByText("Scene marker pin-a");
@@ -2762,33 +3047,58 @@ it("does not retry a group contact after a proposal changes without advancing th
   ).toBeTruthy();
 });
 
-it("keeps a different draft and unlocks Send when a delayed group receipt is confirmed", async () => {
-  const test = setup({ observeProject: true, observePins: true });
-  await screen.findByText("Scene marker pin-a");
-  test.createGroup();
-  type("Saved at the original contact");
-  test.fail("network");
-  fireEvent.click(send());
-  const check = await screen.findByRole("button", {
-    name: "Check original save",
-  });
-  const release = test.holdReceipt();
-  fireEvent.click(check);
-  await waitFor(() => expect(test.receiptReads).toHaveLength(1));
-  test.open(pinB.id);
-  await screen.findByText("Editor reply B");
-  type("Keep this unrelated newer reply");
-  expect(send().disabled).toBe(true);
-  await release();
-  await screen.findByText(/the original comment was saved/i);
-  expect(field().value).toBe("Keep this unrelated newer reply");
-  fireEvent.click(send());
-  await screen.findByText("Keep this unrelated newer reply");
-  expect(test.writes.map(({ url }) => url)).toEqual([
-    `${pinsUrl}/thread`,
-    `${pinsUrl}/pin-b/thread`,
-  ]);
-});
+it.each([false, true])(
+  "keeps a different draft and unlocks Send when a delayed group receipt is confirmed (mobile=%s)",
+  async (mobile) => {
+    identity.mobile = mobile;
+    const test = setup({ observeProject: true, observePins: true });
+    const input = () =>
+      screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: mobile ? "Comment text" : "Comment message",
+      });
+    if (!mobile) await screen.findByText("Scene marker pin-a");
+    test.createGroup();
+    fireEvent.change(input(), {
+      target: { value: "Saved at the original contact" },
+    });
+    test.fail("network");
+    fireEvent.click(send());
+    const check = await screen.findByRole("button", {
+      name: "Check original save",
+    });
+    const release = test.holdReceipt();
+    fireEvent.click(check);
+    await waitFor(() => expect(test.receiptReads).toHaveLength(1));
+    if (mobile) test.openMobile(pinB.id);
+    else test.open(pinB.id);
+    await screen.findByText("Editor reply B");
+    fireEvent.change(input(), {
+      target: { value: "Keep this unrelated newer reply" },
+    });
+    fireEvent.change(screen.getByLabelText("Choose comment files"), {
+      target: {
+        files: [
+          new File(["unrelated"], "unrelated.pdf", { type: "application/pdf" }),
+        ],
+      },
+    });
+    await screen.findByRole("button", { name: "Remove unrelated.pdf" });
+    expect(send().disabled).toBe(true);
+    await release();
+    await screen.findByText(/the original comment was saved/i);
+    expect(input().value).toBe("Keep this unrelated newer reply");
+    expect(test.writes).toHaveLength(1);
+    fireEvent.click(send());
+    await screen.findByText("Keep this unrelated newer reply");
+    expect(test.writes.map(({ url }) => url)).toEqual([
+      `${pinsUrl}/thread`,
+      `${pinsUrl}/pin-b/thread`,
+    ]);
+    expect(test.writes[1].body.file_attachments).toEqual([
+      { filename: "unrelated.pdf", content_base64: btoa("unrelated") },
+    ]);
+  },
+);
 
 it.each(["read only", "different editor"])(
   "does not apply a delayed group receipt after switching to %s",

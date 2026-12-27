@@ -5,6 +5,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import Message, Receive, Scope, Send
 
 from camera_path.routers.auth import (
     AuthenticatedRoute,
@@ -70,6 +73,24 @@ async def protect_comment_queries() -> AsyncIterator[None]:
 
 
 class CommentPinRoute(AuthenticatedRoute):
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if self.operation_id != "getCommentThreadCreateReceipt":
+            await super().handle(scope, receive, send)
+            return
+
+        async def send_private(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "private, no-store"
+            await send(message)
+
+        try:
+            # Includes the standard auth and validation error responses.
+            await super().handle(scope, receive, send_private)
+        except StarletteHTTPException as error:
+            # Method errors can be raised before FastAPI's request handler.
+            error.headers = {**(error.headers or {}), "Cache-Control": "private, no-store"}
+            raise
+
     def get_route_handler(self):
         handler = super().get_route_handler()
         submission = self.operation_id in {"createCommentThread", "appendCommentThreadMessage"}
