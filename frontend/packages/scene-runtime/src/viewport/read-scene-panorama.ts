@@ -1,7 +1,11 @@
 import type { ScenePresentation } from "@camera-path/store/editor-store";
 import type { SceneObject } from "@camera-path/types/api";
 
-export type ScenePanorama = { object: SceneObject; owner: string };
+export type ScenePanorama = {
+  object: SceneObject;
+  owner: string;
+  isPreview: boolean;
+};
 
 export function readScenePanorama(
   objects: readonly SceneObject[] | undefined,
@@ -20,16 +24,21 @@ export function readScenePanorama(
   const file = fileIdentity(object);
   const saved = base?.find(({ skybox }) => skybox);
   const incarnation = presentation?.draftPlacements?.get(object.id);
-  const draft =
+  const isPreview = Boolean(
     presentation &&
     (incarnation !== undefined ||
       presentation.recreatedIds?.has(object.id) ||
       !saved ||
-      fileIdentity(saved).some((value, index) => value !== file[index]));
+      fileIdentity(saved).some((value, index) => value !== file[index])),
+  );
   // A proposal-owned texture isn't evidence that its saved counterpart loaded.
   // Within an owner, a signed URL is only transport; never include it here.
   return {
     object,
-    owner: JSON.stringify([...file, draft ? (incarnation ?? "preview") : null]),
+    owner: JSON.stringify([
+      ...file,
+      isPreview ? (incarnation ?? "preview") : null,
+    ]),
+    isPreview,
   };
 }
