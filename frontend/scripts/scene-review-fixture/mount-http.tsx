@@ -13,7 +13,10 @@ import {
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import {
+  getProjectRevision,
+  orvalFetch,
+} from "@camera-path/api/client/orval-fetch";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
@@ -22,6 +25,7 @@ import {
   getGetCompiledTrajectoryQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  listSceneObjects,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -50,7 +54,8 @@ const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
 const traceStructural = params.has("structural");
 const trajectoryReview = params.has("trajectory");
-const reviewFrames: unknown[] = [];
+const submissionProbe = params.has("submission");
+const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
@@ -85,6 +90,7 @@ function owningPlacement(mesh: Object3D) {
 function FrameProbe() {
   const activeProject = useProjectId();
   const { scene, camera, gl } = useThree();
+  const get = useThree((state) => state.get);
   const { frameCapture } = useViewportServices();
   const { selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
@@ -95,6 +101,23 @@ function FrameProbe() {
     useSceneServices();
   const pose = useTrajectoryPose();
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
+  const committedSuccessor =
+    !!reviewAfter && reviewAfter === applyHandoff?.successor;
+  useLayoutEffect(() => {
+    if (!submissionProbe) return;
+    const { set, setFrameloop } = get();
+    let mode: "never" | "demand" | undefined;
+    // Canvas.configure reapplies its own frameloop prop on parent commits.
+    set({ setFrameloop: (requested) => setFrameloop(mode ?? requested) });
+    Object.assign(window, {
+      setSubmissionLoop: (next: NonNullable<typeof mode>) => {
+        mode = next;
+        setFrameloop(next);
+        if (next === "demand") get().invalidate();
+      },
+    });
+    return () => set({ setFrameloop });
+  }, [get]);
   const frameKind = useRef<string>(undefined);
   const drawing = useRef(false);
   useFrame(() => {
@@ -272,6 +295,7 @@ function FrameProbe() {
             : null,
         held: !!store.getState().sceneApplyHandoff,
         successorStaged: !!store.getState().sceneApplyHandoff?.successor,
+        ...(submissionProbe && { committedSuccessor }),
         applyEnabled: Array.from(document.querySelectorAll("button")).some(
           (button) =>
             !button.disabled && button.textContent?.trim() === "Apply changes",
@@ -285,13 +309,53 @@ function FrameProbe() {
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
+    const drawCount = () =>
+      pipeline?.renderer.info.render.calls ?? gl.info.render.frame;
+    let drawn = drawCount();
     const stop = traceHandoff
       ? afterRender(() => {
-          if (!drawing.current) return;
+          const current = drawCount();
+          if (!drawing.current || drawn === current) return;
+          drawn = current;
           drawing.current = false;
           reviewFrames.push(read());
         })
       : undefined;
+    if (submissionProbe) {
+      const stepSubmissionFrame = () => {
+        const before = drawCount();
+        get().advance(get().clock.elapsedTime + 1 / 60);
+        return {
+          draws: drawCount() - before,
+          sequence: frameCapture.readFrame()?.sequence,
+        };
+      };
+      Object.assign(window, {
+        readSubmissionWitness: () => ({
+          calls: drawCount(),
+          sequence: frameCapture.readFrame()?.sequence,
+          lastDraw: reviewFrames.at(-1)?.frameKind,
+        }),
+        stepSubmissionFrame,
+        observeSubmissionRevision: () =>
+          orvalFetch(
+            `/api/v1/projects/${activeProject}/scene-objects?submission=1`,
+            { method: "GET" },
+          ),
+        stepAfterRendererSwap: () => {
+          frameCapture.connect(() => get().invalidate());
+          return stepSubmissionFrame();
+        },
+        stepAfterSceneRefresh: async () => {
+          const scene = await listSceneObjects(activeProject);
+          client.setQueryData(
+            getListSceneObjectsQueryKey(activeProject),
+            scene,
+          );
+          return { ...stepSubmissionFrame(), etag: scene.headers.get("etag") };
+        },
+      });
+    }
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -309,6 +373,10 @@ function FrameProbe() {
     activeProject,
     pose,
     drawnTrajectory,
+    committedSuccessor,
+    get,
+    gl,
+    pipeline,
   ]);
   return null;
 }

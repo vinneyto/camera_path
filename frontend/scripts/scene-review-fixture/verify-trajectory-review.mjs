@@ -5,8 +5,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 export async function verifyTrajectoryReview({
   browser,
   origin,
+  renderer,
   token,
   config,
+  releaseSubmissionBody,
 }) {
   const {
     project,
@@ -27,6 +29,8 @@ export async function verifyTrajectoryReview({
   const stale = trajectoryCase === "stale";
   const split = trajectoryCase === "split";
   const superseded = trajectoryCase === "superseded" && !capture;
+  const submission = trajectoryCase.startsWith("submission");
+  const activeRenderer = submission ? renderer : "webgl";
   const pipelineLag = trajectoryCase === "pipeline-lag";
   const mobile = layout === "mobile";
   const label = mobile ? `touch-${trajectoryCase}` : trajectoryCase;
@@ -39,6 +43,7 @@ export async function verifyTrajectoryReview({
     hasTouch: mobile,
     deviceScaleFactor: 1,
     serviceWorkers: "block",
+    ...(submission && { reducedMotion: "reduce" }),
   });
   page.setDefaultTimeout(20000);
   const auth = { Authorization: `Bearer ${token}` };
@@ -54,6 +59,7 @@ export async function verifyTrajectoryReview({
   const routeId = "trajectory";
   const discoveryPath = projectPath + "/comment-scene-diffs";
   let appliedTag;
+  let projectReadBarrier;
   const heldGets = new Map();
   function holdGet(path, { failure = false, etag } = {}) {
     const hold = {
@@ -87,6 +93,15 @@ export async function verifyTrajectoryReview({
     if (draining) return route.abort();
     const method = request.method();
     const path = url.pathname;
+    if (
+      submission &&
+      method === "GET" &&
+      path === `${projectPath}/scene-objects` &&
+      url.search === "?submission=1"
+    )
+      return route.continue();
+    if (method === "GET" && path.startsWith(projectPath) && projectReadBarrier)
+      await projectReadBarrier.promise;
     if (method !== "GET") {
       writes.push({
         method,
@@ -182,15 +197,15 @@ export async function verifyTrajectoryReview({
     });
   const waitRoute = (present) =>
     page.waitForFunction(
-      ({ independentX, present, routeId }) => {
+      ({ independentX, present, routeId, activeRenderer }) => {
         const frame = window.readReviewFrame?.();
         return (
-          frame?.backend === "webgl" &&
+          frame?.backend === activeRenderer &&
           frame.ids.includes(routeId) === present &&
           Math.abs(frame.x - independentX) < 1e-6
         );
       },
-      { independentX, present, routeId },
+      { independentX, present, routeId, activeRenderer },
     );
   const checkPose = (z, minX, maxX) =>
     page.waitForFunction(
@@ -248,7 +263,7 @@ export async function verifyTrajectoryReview({
       localStorage.setItem("camera-path-theme", "dark"),
     );
     await page.goto(
-      `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: independent, trajectory: "1", ...(!mobile && { handoff: "1" }) })}`,
+      `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: independent, trajectory: "1", ...(!mobile && { handoff: "1" }), ...(submission && { renderer: activeRenderer, submission: "1" }) })}`,
       { waitUntil: "commit" },
     );
     await page.waitForFunction(() => window.readReviewFrame, null, {
@@ -395,15 +410,17 @@ export async function verifyTrajectoryReview({
     await inThread
       .getByText("Proposed input for a blue camera scene")
       .waitFor();
-    await page.evaluate(async () => {
-      await window.editor.ready();
+    if (submission)
+      await page.waitForFunction(() => window.readReviewFrame()?.viewMatrix);
+    await page.evaluate(async (submission) => {
+      if (!submission) await window.editor.ready();
       window.editor.setCamera({
         ...window.editor.getCamera(),
         position: [0, 5, 12],
         target: [0, 1, 0],
       });
-      await window.editor.waitForFrame();
-    });
+      if (!submission) await window.editor.waitForFrame();
+    }, submission);
     await waitRoute(true);
     const canvas = await page.locator("canvas").elementHandle();
     const afterProbe = await frame();
@@ -421,6 +438,129 @@ export async function verifyTrajectoryReview({
     await screenshot("before");
     frames.before = beforeProbe;
     frames.after = afterProbe;
+
+    if (submission) {
+      const step = () => page.evaluate(() => window.stepSubmissionFrame());
+      allowApply = true;
+      await apply.click();
+      await applyResponse.promise;
+      await page.waitForFunction(
+        () => window.readReviewFrame().frameKind === "held",
+      );
+      await page.evaluate(() => window.setSubmissionLoop("never"));
+      applyAcknowledgment.resolve();
+      await page.waitForFunction(
+        () => window.readReviewFrame().successorStaged,
+      );
+      await page.waitForFunction(() => {
+        if (window.readReviewFrame().committedSuccessor) return true;
+        window.stepSubmissionFrame();
+        return false;
+      });
+      const held = await page.evaluate(() => window.readSubmissionWitness());
+      assert.ok(
+        held.lastDraw === "held" && held.calls > 0 && held.sequence > 0,
+        "the last completed draw before the successor commit was held",
+      );
+      const coherent = await canvas.screenshot({ animations: "disabled" });
+      assert.equal((await frame()).committedSuccessor, true);
+      const swapped = trajectoryCase === "submission-owner";
+      let nextTag = appliedTag;
+      let retired;
+      if (swapped) {
+        retired = await page.evaluate(() => window.stepAfterRendererSwap());
+      } else if (trajectoryCase === "submission-lease") {
+        retired = await page.evaluate(() => window.stepAfterSceneRefresh());
+        assert.equal(
+          retired.etag,
+          appliedTag,
+          "the scene refresh did not advance the revision",
+        );
+      } else {
+        const inFlight = [...pending];
+        projectReadBarrier = Promise.withResolvers();
+        await Promise.allSettled(inFlight);
+        nextTag = await advance(
+          appliedTag,
+          "Advance after React committed the successor",
+        );
+        await page.evaluate(() => {
+          window.submissionBodyRead = false;
+          void window.observeSubmissionRevision().then(() => {
+            window.submissionBodyRead = true;
+          });
+        });
+        await page.waitForFunction(
+          (revision) => window.readReviewFrame().revision === revision,
+          Number(nextTag.slice(1, -1)),
+        );
+        assert.equal(
+          await page.evaluate(() => window.submissionBodyRead),
+          false,
+        );
+        assert.equal((await frame()).committedSuccessor, true);
+        retired = await step();
+      }
+      assert.equal(
+        retired.draws,
+        0,
+        `${activeRenderer} submitted a successor retired after React commit`,
+      );
+      assert.equal(
+        retired.sequence,
+        swapped ? undefined : held.sequence,
+        "skips do not advance capture serials",
+      );
+      assert.equal((await frame()).held, true);
+      assert.equal((await frame()).applyEnabled, false);
+      assert.ok(
+        coherent.equals(await canvas.screenshot({ animations: "disabled" })),
+        "the held pixels stay visible",
+      );
+      if (projectReadBarrier) {
+        releaseSubmissionBody();
+        projectReadBarrier.resolve();
+        await page.waitForFunction(() => window.submissionBodyRead);
+        await page.evaluate(async () => {
+          await Promise.all([
+            window.refreshReviewCanonical(),
+            window.refreshReviewTrajectory(),
+          ]);
+        });
+      }
+      if (!swapped) {
+        await page.evaluate(() => window.setSubmissionLoop("demand"));
+        await page.waitForFunction(() => !window.readReviewFrame().held);
+        const successor = await page.evaluate(() =>
+          window.reviewFrames.find(
+            ({ frameKind }) => frameKind === "successor",
+          ),
+        );
+        assert.equal(`"${successor?.trajectoryRevision}"`, nextTag);
+        assert.equal(successor.poseZ, 0);
+        assert.equal(successor.x, independentX);
+      }
+      assert.deepEqual(writes, [
+        {
+          method: "POST",
+          path: applyPath,
+          etag,
+          body: { revision: 1 },
+          status: 200,
+        },
+      ]);
+      frames.submission = {
+        activeRenderer,
+        appliedTag,
+        nextTag,
+        held,
+        retired,
+        heldPixelsUnchanged: true,
+        recoveredInDemand: !swapped,
+      };
+      await writeReceipt();
+      return;
+    }
 
     if (pipelineLag) {
       assert.equal(beforeProbe.trajectoryRevision, Number(etag.slice(1, -1)));
@@ -800,6 +940,8 @@ export async function verifyTrajectoryReview({
     throw error;
   } finally {
     draining = true;
+    projectReadBarrier?.resolve();
+    releaseSubmissionBody();
     for (const hold of heldGets.values()) hold.finish();
     applyResponse.resolve();
     applyAcknowledgment.resolve();

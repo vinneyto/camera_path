@@ -228,6 +228,9 @@ def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
         ("stale", "desktop"),
         ("split", "desktop"),
         ("superseded", "desktop"),
+        ("submission", "desktop"),
+        ("submission-owner", "desktop"),
+        ("submission-lease", "desktop"),
         ("pipeline-lag", "desktop"),
         ("draft-held", "desktop"),
         ("saved", "mobile"),
@@ -239,7 +242,9 @@ def test_trajectory_proposal_browser(editor, case, layout):
     pipeline_only = case == "pipeline-lag"
     if capture and case == "draft-held":
         pytest.skip("draft-held verifies a real Apply, not publication captures")
-    if capture and case in {"split", "superseded", "pipeline-lag"}:
+    if capture and (
+        case in {"split", "superseded", "pipeline-lag"} or case.startswith("submission")
+    ):
         pytest.skip("held-response cases advance the disposable project outside the browser")
     project = editor.project("Synthetic camera route comparison")
     routes = [] if pipeline_only else [trajectory(anchors(project))]
@@ -334,7 +339,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
         assert project.get("/trajectory").content == before_route
     assert project.get("/trajectory/compiled").json() == {
         **(before_compiled if pipeline_only else reviewed["trajectory"]["after"]),
-        "revision": receipt["applied_scene_revision"] + (case == "superseded"),
+        "revision": receipt["applied_scene_revision"] + (case in {"superseded", "submission"}),
     }
     committed = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()
     assert committed["definition"] == reviewed["pipeline"]["after"]["definition"]

@@ -240,6 +240,18 @@ export function SceneContents({
       : (state.sceneReview?.after ??
           state.pendingScenePreview?.presentation) === stamp;
   }
+  function ownsSuccessor(stamp: ScenePresentation) {
+    const state = store.getState();
+    const current = state.sceneApplyHandoff;
+    return (
+      stamp === successor &&
+      current?.successor === stamp &&
+      current.held === handoff?.held &&
+      current.assetRetry === handoff?.assetRetry &&
+      state.pendingScenePreview?.presentation === stamp &&
+      evidenceCurrent()
+    );
+  }
   const [depthRequests, setDepthRequests] = useState<Record<string, boolean>>(
     {},
   );
@@ -366,15 +378,14 @@ export function SceneContents({
             canCopyPixels={(request) =>
               !!capture && request === pixelRequest && ownsPresentation(capture)
             }
+            canSubmitSuccessor={
+              showingSuccessor && successor
+                ? () => ownsSuccessor(successor)
+                : undefined
+            }
             readyHandoff={successorReady ? successor : undefined}
             onHandoffFrame={(stamp, displayed) => {
-              if (
-                stamp !== successor ||
-                !successorReady ||
-                !ownsPresentation(stamp) ||
-                !evidenceCurrent()
-              )
-                return;
+              if (!successorReady || !ownsSuccessor(stamp)) return;
               // Readiness on a held frame permits the swap. Only a completed
               // frame of the exact successor can restore write eligibility.
               if (displayed && showingSuccessor)

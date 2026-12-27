@@ -116,6 +116,10 @@ export class ViewportFrameCapture {
     return connection.disconnect;
   }
 
+  ownsRenderer(disconnect: () => void) {
+    return this.connection?.disconnect === disconnect;
+  }
+
   /** Check the mounted renderer even between presentation or loss events. */
   checkRenderer() {
     if (this.failure !== undefined) return;
