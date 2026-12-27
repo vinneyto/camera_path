@@ -15060,13 +15060,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-comment-route.tsx",
-              "line": 96,
+              "line": 94,
               "column": 7,
               "expression": "applyCommentRouteSelection"
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-comment-route.tsx",
-              "line": 101,
+              "line": 116,
               "column": 5,
               "expression": "applyCommentRouteSelection"
             }
@@ -16670,13 +16670,13 @@
           "usages": [
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-comment-route.tsx",
-              "line": 83,
+              "line": 81,
               "column": 9,
               "expression": "state.mobilePointSelection"
             },
             {
               "file": "apps/host/src/ui/project-workspace/ui/project-comment-route.tsx",
-              "line": 84,
+              "line": 82,
               "column": 9,
               "expression": "state.sceneInteraction.selectedTarget"
             },

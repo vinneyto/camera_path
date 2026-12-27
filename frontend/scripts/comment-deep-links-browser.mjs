@@ -222,6 +222,174 @@ async function loadedSubject(qa) {
   return subject;
 }
 
+async function retainedWorkspace(qa, before, first) {
+  const after = await qa.page.evaluate(async () => ({
+    frame: await window.editor.waitForFrame(),
+    owner: window.commentLinkProbe(),
+  }));
+  assert.ok(after.frame.sequence > first.sequence);
+  assert.deepEqual(after.owner, {
+    document: true,
+    workspace: true,
+    canvas: true,
+    gl: true,
+    editor: true,
+    cameraPose: true,
+    removed: 0,
+  });
+  const unexpected = qa.requests.slice(before).filter(
+    (r) =>
+      r.type === "document" ||
+      r.path === assetPath ||
+      (r.path.startsWith(api) &&
+        !r.path.startsWith(`${api}/comment-pins`) &&
+        !r.path.endsWith("comment-scene-diffs") &&
+        // Anchor progress has its own existing background polling clock.
+        r.path !== `${api}/generation-jobs`),
+  );
+  assert.deepEqual(
+    unexpected,
+    [],
+    "No document, whole-project resources, or saved GLB requests during history navigation",
+  );
+  assert.equal(qa.requests.filter((r) => r.path === assetPath).length, 1);
+  assert.equal(qa.requests.filter((r) => r.method !== "GET").length, 0);
+  return after.owner;
+}
+
+async function heldPinFlight(page, pin) {
+  const path = comment(pin.id);
+  const matches = (request) =>
+    new URL(request.url()).pathname === path && request.headers().rsc === "1";
+  const held = Promise.withResolvers();
+  await page.route(
+    (target) => target.pathname === path && target.searchParams.has("_rsc"),
+    (route) => held.resolve(route),
+    { times: 1 },
+  );
+  const requested = page.waitForRequest(matches);
+  return async () => {
+    await requested;
+    const route = await held.promise;
+    assert.ok(matches(route.request()));
+    const response = await route.fetch({ timeout: 25_000 });
+    assert.equal(response.status(), 200);
+    return async () => {
+      const delivered = page.waitForResponse((res) => matches(res.request()));
+      await route.fulfill({ response });
+      const flight = await delivered;
+      assert.equal(await flight.finished(), null);
+      assert.equal(flight.status(), 200);
+      return flight.status();
+    };
+  };
+}
+
+async function sameUrlTraversalLane() {
+  const qa = await openBrowser({
+    editor: Boolean(process.env.CP_COMMENT_DEEP_LINKS_TOKEN),
+  });
+  const { page, marker, thread, close, closed } = qa;
+  const entries = async () => {
+    const { currentIndex, entries } = await qa.cdp.send(
+      "Page.getNavigationHistory",
+    );
+    return {
+      currentIndex,
+      entries: entries.map(({ id, url }) => ({ id, url })),
+    };
+  };
+  const liveSelection = () =>
+    page.evaluate(() => ({
+      url: location.href,
+      length: history.length,
+      marker: document
+        .querySelector('button[data-scene-marker][aria-expanded="true"]')
+        ?.getAttribute("aria-label"),
+      transcript: document.querySelector('[aria-label="Comment history"]')
+        ?.innerText,
+    }));
+  try {
+    await loadedSubject(qa);
+    const before = qa.requests.length;
+    const start = await entries();
+    const first = await page.evaluate(() => window.editor.ready());
+    await marker(cfg.a).click();
+    await thread(cfg.a);
+    const firstA = await entries();
+    await close();
+    await closed();
+    await marker(cfg.a).click();
+    await thread(cfg.a);
+    const secondA = await entries();
+    assert.equal(firstA.currentIndex, start.currentIndex + 1);
+    assert.equal(secondA.currentIndex, firstA.currentIndex + 2);
+    assert.deepEqual(
+      secondA.entries.slice(start.currentIndex).map((entry) => entry.url),
+      [base, comment(cfg.a.id), base, comment(cfg.a.id)].map(url),
+    );
+    assert.notEqual(
+      secondA.entries[firstA.currentIndex].id,
+      secondA.entries[secondA.currentIndex].id,
+    );
+    const readFlight = await heldPinFlight(page, cfg.b);
+    await marker(cfg.b).click();
+    const release = await readFlight();
+    await thread(cfg.b, comment(cfg.a.id));
+    assert.deepEqual(await entries(), secondA);
+    const beforePop = await liveSelection();
+
+    await page.evaluate(() => {
+      window.history.go(-2);
+    });
+    await page.waitForFunction(
+      (index) => window.navigation.currentEntry.index === index,
+      firstA.currentIndex,
+    );
+    const flightStatus = await release();
+    await page.evaluate(() => window.editor.waitForFrame());
+    const afterPop = await liveSelection();
+    const restored = await entries();
+    console.log(
+      JSON.stringify({
+        buildId: cfg.buildId,
+        race: "same URL, different entry during held B Flight",
+        flightStatus,
+        from: { index: secondA.currentIndex, ...beforePop },
+        to: { index: restored.currentIndex, ...afterPop },
+      }),
+    );
+    assert.deepEqual(restored, {
+      ...secondA,
+      currentIndex: firstA.currentIndex,
+    });
+    assert.equal(afterPop.url, url(comment(cfg.a.id)));
+    assert.equal(afterPop.length, beforePop.length);
+    await thread(cfg.a);
+    const owner = await retainedWorkspace(qa, before, first);
+    assert.deepEqual(await entries(), restored);
+    await screenshot(page, "desktop-same-url-restored-a.png");
+    receipts.push({
+      sameUrlTraversal: {
+        afterHold: beforePop,
+        afterRelease: await liveSelection(),
+        firstAEntryId: restored.entries[firstA.currentIndex].id,
+        secondAEntryId: restored.entries[secondA.currentIndex].id,
+        fromIndex: secondA.currentIndex,
+        toIndex: restored.currentIndex,
+        entryCount: restored.entries.length,
+        flightStatus,
+        owner,
+        savedAssetRequests: 1,
+        projectAssetRefetches: 0,
+      },
+    });
+    assert.deepEqual(qa.errors, []);
+  } finally {
+    await qa.context.close();
+  }
+}
+
 async function historyLane(mobile) {
   const qa = await openBrowser({ mobile, editor: true });
   const { page, marker, press, thread, close, closed, historyLength, named } =
@@ -229,6 +397,8 @@ async function historyLane(mobile) {
   try {
     const subject = await loadedSubject(qa);
     const len = await historyLength();
+    const startIndex = (await qa.cdp.send("Page.getNavigationHistory"))
+      .currentIndex;
     const before = qa.requests.length;
     const first = await page.evaluate(() => window.editor.ready());
     await screenshot(
@@ -251,9 +421,21 @@ async function historyLane(mobile) {
       assert.equal(await historyLength(), len + 1);
       await screenshot(page, "desktop-comment-a.png");
     }
+    const readFlight = mobile ? null : await heldPinFlight(page, cfg.b);
     await press(marker(cfg.b));
+    let flightStatus;
+    if (readFlight) {
+      const release = await readFlight();
+      await thread(cfg.b, comment(cfg.a.id));
+      assert.equal(await historyLength(), len + 1);
+      flightStatus = await release();
+    }
     await thread(cfg.b);
     assert.equal(await historyLength(), len + (mobile ? 3 : 2));
+    assert.equal(
+      (await qa.cdp.send("Page.getNavigationHistory")).currentIndex,
+      startIndex + (mobile ? 3 : 2),
+    );
     if (!mobile) await screenshot(page, "desktop-comment-b.png");
     await close();
     await closed();
@@ -262,6 +444,7 @@ async function historyLane(mobile) {
 
     const back = mobile ? [cfg.b, null, cfg.a, null] : [cfg.b, cfg.a, null];
     const forward = mobile ? [cfg.a, null, cfg.b, null] : [cfg.a, cfg.b, null];
+    let index = startIndex + finalLength - len;
     for (const [direction, steps] of [
       ["back", back],
       ["forward", forward],
@@ -285,6 +468,11 @@ async function historyLane(mobile) {
           throw error;
         }
         assert.equal(await historyLength(), finalLength);
+        index += direction === "back" ? -1 : 1;
+        assert.equal(
+          (await qa.cdp.send("Page.getNavigationHistory")).currentIndex,
+          index,
+        );
       }
     }
 
@@ -318,39 +506,9 @@ async function historyLane(mobile) {
       await named("button", "Close comment").click();
     }
     await closed();
-    const after = await page.evaluate(async () => ({
-      frame: await window.editor.waitForFrame(),
-      owner: window.commentLinkProbe(),
-    }));
-    assert.ok(after.frame.sequence > first.sequence);
-    assert.deepEqual(after.owner, {
-      document: true,
-      workspace: true,
-      canvas: true,
-      gl: true,
-      editor: true,
-      cameraPose: true,
-      removed: 0,
-    });
+    const owner = await retainedWorkspace(qa, before, first);
     assert.equal(await historyLength(), finalLength);
     const newRequests = qa.requests.slice(before);
-    const unexpected = newRequests.filter(
-      (r) =>
-        r.type === "document" ||
-        r.path === assetPath ||
-        (r.path.startsWith(api) &&
-          !r.path.startsWith(`${api}/comment-pins`) &&
-          !r.path.endsWith("comment-scene-diffs") &&
-          // Anchor progress has its own existing background polling clock.
-          r.path !== `${api}/generation-jobs`),
-    );
-    assert.deepEqual(
-      unexpected,
-      [],
-      "No document, whole-project resources, or saved GLB requests during history navigation",
-    );
-    assert.equal(qa.requests.filter((r) => r.path === assetPath).length, 1);
-    assert.equal(qa.requests.filter((r) => r.method !== "GET").length, 0);
     assert.ok(
       qa.responses.some(
         (r) =>
@@ -371,7 +529,8 @@ async function historyLane(mobile) {
       historyIncrease: finalLength - len,
       savedAssetRequests: 1,
       projectAssetRefetches: 0,
-      owner: after.owner,
+      owner,
+      normalHeldFlightStatus: flightStatus,
       unsavedPlacementLeftUrlUnchanged: true,
     });
     console.log(JSON.stringify(receipts.at(-1)));
@@ -538,11 +697,15 @@ async function guestDirectLane() {
 
 try {
   const failures = [];
-  for (const [label, run] of [
+  const lanes = [
+    ["same URL traversal", sameUrlTraversalLane],
     ["desktop", () => historyLane(false)],
     ["touch", () => historyLane(true)],
     ["public direct", guestDirectLane],
-  ]) {
+  ];
+  for (const [label, run] of process.argv.includes("--same-url-only")
+    ? lanes.slice(0, 1)
+    : lanes) {
     try {
       await run();
     } catch (error) {

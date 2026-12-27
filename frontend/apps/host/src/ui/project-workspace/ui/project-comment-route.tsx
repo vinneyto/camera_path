@@ -71,13 +71,11 @@ export function ProjectCommentRoute({ projectId }: { projectId: string }) {
     [store],
   );
 
-  useLayoutEffect(() => {
-    // A committed Next navigation includes Back/Forward, which must never
-    // cause a new push. Until it commits, don't replay the old URL over a pick.
-    pendingHref.current = null;
-  }, [pathname]);
-  useLayoutEffect(() => {
-    if (pendingHref.current !== null) return;
+  const reconcileRoute = useEffectEvent(() => {
+    // A regular pick stays selected while its Flight is pending. After Back or
+    // Forward, wait for Next if its committed route still describes the old entry.
+    if (pendingHref.current !== null || window.location.pathname !== pathname)
+      return;
     const state = store.getState();
     const selected = mobile
       ? state.mobilePointSelection
@@ -97,6 +95,23 @@ export function ProjectCommentRoute({ projectId }: { projectId: string }) {
     } finally {
       applyingRoute.current = false;
     }
+  });
+
+  useLayoutEffect(() => {
+    // Next commits an ordinary push by changing the pathname. An actual
+    // traversal also retires it, even between two entries for the same URL.
+    pendingHref.current = null;
+  }, [pathname]);
+  useLayoutEffect(() => {
+    const onPopState = () => {
+      pendingHref.current = null;
+      reconcileRoute();
+    };
+    window.addEventListener("popstate", onPopState, true);
+    return () => window.removeEventListener("popstate", onPopState, true);
+  }, []);
+  useLayoutEffect(() => {
+    reconcileRoute();
   }, [
     applyCommentRouteSelection,
     mobile,

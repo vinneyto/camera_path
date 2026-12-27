@@ -84,6 +84,7 @@ function mount(projectId = route.projectId) {
     store,
     desktop: () => readDesktopCommentSelection(store.getState()),
     mobile: () => store.getState().mobilePointSelection,
+    rerender: () => rerender(<Project />),
     receive(pinId: string | undefined) {
       route.pinId = pinId;
       window.history.replaceState(null, "", pathname());
@@ -271,13 +272,57 @@ test.each([false, true])(
 test("a delayed Close during browser traversal cannot overwrite the incoming history entry", () => {
   route.pinId = "b";
   route.pins = ["a", "b"];
-  const { actions, desktop, receive } = mount();
+  const { actions, desktop, receive, rerender } = mount();
   const retired = desktop()!;
   // The browser has popped to A. React has not yet committed the router state.
-  window.history.replaceState(null, "", `${base}/comment/a`);
-  act(() => actions.closeDesktopComment(retired));
+  act(() => {
+    window.history.replaceState(null, "", `${base}/comment/a`);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    actions.closeDesktopComment(retired);
+  });
+  // A pin refresh can render before Next commits A; it must not replay B.
+  route.fetching = true;
+  rerender();
+  expect(desktop()).toBeNull();
   expect(route.push).not.toHaveBeenCalled();
   receive("a");
   expect(desktop()).toEqual(saved("a"));
   expect(route.push).not.toHaveBeenCalled();
+});
+
+test("same-path traversal retires a pending pin push without replaying the old route during normal navigation", () => {
+  route.pins = ["a", "b"];
+  const { actions, desktop, receive, rerender } = mount();
+  act(() => actions.selectDesktopComment(saved("a")));
+  receive("a");
+  act(() => actions.closeDesktopComment(desktop()!));
+  receive(undefined);
+  act(() => actions.selectDesktopComment(saved("a")));
+  receive("a");
+  act(() => actions.selectDesktopComment(saved("b")));
+  const outgoing = desktop()!;
+  expect(window.location.pathname).toBe(`${base}/comment/a`);
+  route.fetching = true;
+  rerender();
+  expect(desktop()).toBe(outgoing);
+  expect(outgoing).toEqual(saved("b"));
+
+  // Back two entries lands at the first A. There need not be a React commit.
+  act(() => window.dispatchEvent(new PopStateEvent("popstate")));
+  expect(desktop()).toEqual(saved("a"));
+  act(() => actions.closeDesktopComment(outgoing));
+  route.fetching = false;
+  rerender();
+  expect(desktop()).toEqual(saved("a"));
+  expect(route.push.mock.calls).toEqual(
+    [`${base}/comment/a`, base, `${base}/comment/a`, `${base}/comment/b`].map(
+      (href) => [href, { scroll: false }],
+    ),
+  );
+
+  // A genuine new pick after the pop can still commit normally.
+  act(() => actions.selectDesktopComment(saved("b")));
+  receive("b");
+  expect(desktop()).toEqual(saved("b"));
+  expect(route.push).toHaveBeenCalledTimes(5);
 });
