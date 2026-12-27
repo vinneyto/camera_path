@@ -7,6 +7,7 @@ import type {
 import type { Anchor } from "@camera-path/types/project";
 import type {
   CameraMode,
+  CommentPreviewSurface,
   DesktopCommentSelection,
   DesktopCommentPanelSide,
   MobilePointSelection,
@@ -42,6 +43,7 @@ export type ScenePresentation = Readonly<{
   trajectory?: CompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
+  commentSurfaces?: ReadonlyMap<string, CommentPreviewSurface>;
   draftAnchors?: readonly ProposedSceneAnchor[];
 }>;
 export type SceneReviewAfter = ScenePresentation &

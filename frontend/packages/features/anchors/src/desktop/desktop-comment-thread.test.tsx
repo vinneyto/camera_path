@@ -32,6 +32,7 @@ import type {
   CommentSceneView,
   CommentAnnotationCreate,
   CommentFileUpload,
+  CommentPreviewHit,
   CommentThread,
   CommentThreadMessage,
   CommentThreadSubmission,
@@ -402,6 +403,7 @@ function setup({
       text: string;
       position?: number[];
       scene_object_id?: string | null;
+      preview_hit?: CommentPreviewHit;
       client_message_id: string;
       annotation?: CommentAnnotationCreate;
       file_attachments?: CommentFileUpload[];
@@ -818,6 +820,56 @@ function setup({
         // Match releasing the placement modifier after a completed click.
         actions.setActiveTool(null);
       });
+    },
+    createPreview() {
+      act(() => {
+        const base = { objects: [], etag: `"${revision}"` };
+        actions.connectSceneReviewAuthority(projectId, client);
+        actions.connectSceneReview(projectId, () => base);
+        const placement = "32862930-1ea7-4566-b611-c162675aa161";
+        actions.providePendingScenePreview(
+          base,
+          {
+            scene_revision: revision,
+            protected_object_ids: [],
+            proposals: [
+              {
+                pin_id: pinA.id,
+                pin_ids: [pinA.id],
+                proposal_id: "shared-proposal",
+                state: "draft",
+                receipt: null,
+                revision: 3,
+                operations: [
+                  {
+                    op: "create_model",
+                    object_id: placement,
+                    data: { name: "Preview cube", primitive: { type: "cube" } },
+                  },
+                ],
+              },
+            ],
+          },
+          new Map(),
+          actions.getSceneReviewEditor(projectId)!,
+        );
+        const presentation = store.getState().pendingScenePreview!.presentation;
+        actions.recordPendingSceneFrame(presentation, true, null);
+        const preview = actions.readCommentPreviewHit(presentation, placement)!;
+        expect(preview.surface.proposalId).toBe("shared-proposal");
+        actions.setActiveTool("comment");
+        actions.selectDesktopComment({
+          kind: "surface",
+          hit: {
+            position: [1, 2, 3],
+            normal: [0, 0, 1],
+            sceneObjectId: null,
+            preview,
+          },
+        });
+        actions.setActiveTool(null);
+      });
+      return () => act(() => actions.clearPendingScenePreview());
     },
     readOnly() {
       identity.canEdit = false;
@@ -2626,6 +2678,36 @@ it("keeps a retired browser draft as recovery text without writing it again or b
   expect(screen.getByText("Original browser note")).toBeTruthy();
   test.switchEditor("different-editor");
   expect(screen.queryByText("Original browser note")).toBeNull();
+});
+
+it("keeps recovery text but never replays an After hit from a retired presentation", async () => {
+  const test = setup();
+  const retire = test.createPreview();
+  type("Preview note with a lost response");
+  test.fail("network");
+  fireEvent.click(send());
+  await screen.findByText(/check the thread.*saved/i);
+  expect(test.writes[0].body).toMatchObject({
+    position: [1, 2, 3],
+    preview_hit: { proposal_id: "shared-proposal", revision: 3 },
+  });
+  expect(test.writes[0].body).not.toHaveProperty("scene_object_id");
+  retire();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry original comment" }),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(screen.getByText("Preview note with a lost response")).toBeTruthy();
+  expect(test.writes).toHaveLength(1);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  test.create();
+  type("Fresh ordinary note");
+  expect(send().disabled).toBe(false);
 });
 
 it("replays a committed reply to its original pin after switching pins", async () => {

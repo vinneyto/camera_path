@@ -64,11 +64,27 @@ it("folds a shared version once, omits it from either peer's Before, and keeps t
   expect(preview().presentation.objects.map(({ id }) => id)).toEqual([
     objectId,
   ]);
+  expect(preview().presentation.commentSurfaces?.get(objectId)).toEqual({
+    proposalId: "shared",
+    revision: 1,
+  });
+  const initial = preview().presentation;
+  expect(actions.readCommentPreviewHit(initial, objectId)).toBeUndefined();
+  actions.setActiveTool("comment");
+  actions.recordPendingSceneFrame(initial, true, null);
+  const hit = actions.readCommentPreviewHit(initial, objectId)!;
+  expect(hit.surface.proposalId).toBe("shared");
+  // A placement frame must not grant Apply while the comment tool is armed.
+  expect(preview().rendered).toBe(false);
+  actions.setActiveTool(null);
+  expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
   expect([...preview().status.keys()]).toEqual([first.id, peer.id]);
   for (const selection of [first, peer]) {
     actions.selectMobilePoint(selection);
     actions.setPendingScenePreviewSide(selection, "before");
     expect(preview().presentation.objects).toEqual([]);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+    expect(preview().presentation.commentSurfaces?.has(objectId)).toBe(false);
     expect(
       actions.getPendingReviewedPair(preview().presentation, selection),
     ).toMatchObject({
@@ -78,6 +94,7 @@ it("folds a shared version once, omits it from either peer's Before, and keeps t
     });
     actions.setPendingScenePreviewSide(selection, "after");
     expect(preview().presentation.objects).toHaveLength(1);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
   }
   actions.selectMobilePoint(unrelated);
   expect(
@@ -93,6 +110,7 @@ it("folds a shared version once, omits it from either peer's Before, and keeps t
   actions.clearPendingScenePreview({
     refresh: { discovery: survivor, access },
   });
+  expect(actions.readCommentPreviewHit(initial, objectId)).toBeUndefined();
   expect(actions.getPendingReviewedPair(retired, peer)).toBeNull();
   publish(survivor);
   expect(store.getState().mobilePointSelection).toBe(peer);

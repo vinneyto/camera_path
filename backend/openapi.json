@@ -2000,6 +2000,18 @@
             "title": "Position",
             "type": "array"
           },
+          "preview_proposal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Shared proposal whose After geometry was hit; omitted for ordinary pins, including ordinary pins linked to a proposal.",
+            "title": "Preview Proposal Id"
+          },
           "scene_object_id": {
             "anyOf": [
               {
@@ -2119,6 +2131,28 @@
           }
         },
         "title": "CommentPinUpdate",
+        "type": "object"
+      },
+      "CommentPreviewHit": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "revision"
+        ],
+        "title": "CommentPreviewHit",
         "type": "object"
       },
       "CommentProjectLink": {
@@ -2657,6 +2691,17 @@
             ],
             "title": "Position",
             "type": "array"
+          },
+          "preview_hit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommentPreviewHit"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exact shared draft shown at the After hit. The world position is stored as given; the server derives any original scene object association."
           },
           "scene_object_id": {
             "anyOf": [
@@ -17140,7 +17185,7 @@
     },
     "/api/v1/projects/{project_id}/comment-pins/thread": {
       "post": {
-        "description": "Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
+        "description": "Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. For an After preview hit, link the exact matching shared draft and derive the original scene object if unambiguous. The submitted world position is unchanged. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.",
         "operationId": "createCommentThread",
         "parameters": [
           {

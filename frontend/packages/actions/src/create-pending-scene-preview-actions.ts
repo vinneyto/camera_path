@@ -1,5 +1,6 @@
 import { readDesktopCommentSelection } from "@camera-path/store";
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
+import type { CommentPreviewHit } from "@camera-path/types/editor-state";
 import type {
   EditorState,
   EditorStoreApi,
@@ -82,6 +83,7 @@ export function createPendingScenePreviewActions(
         trajectory: SceneApplyHandoff["heldTrajectory"];
       }
     | undefined;
+  let commentFrame: ScenePresentation | undefined;
   let handoff:
     | {
         pair: ReviewedScenePair;
@@ -298,6 +300,7 @@ export function createPendingScenePreviewActions(
     publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
+    commentFrame = undefined;
     const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
       state;
     if (
@@ -447,6 +450,22 @@ export function createPendingScenePreviewActions(
     return snapshot;
   }
 
+  function currentCommentPresentation() {
+    const state = store.getState();
+    const draft = current();
+    if (
+      !draft ||
+      editor(draft.access.projectId) !== draft.access ||
+      state.sceneReview ||
+      state.sceneApplyHandoff ||
+      state.playback.playing ||
+      state.camera.cameraMode !== "orbit" ||
+      (state.tool.activeTool !== null && state.tool.activeTool !== "comment")
+    )
+      return;
+    return state.pendingScenePreview?.presentation;
+  }
+
   function isSelected(state: EditorState, selection: SavedReviewSelection) {
     return (
       state.mobilePointSelection === selection ||
@@ -562,6 +581,8 @@ export function createPendingScenePreviewActions(
         counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
       draftPlacements:
         counterfactual?.beforePlacements ?? combined.afterPlacements,
+      commentSurfaces:
+        counterfactual?.beforeCommentSurfaces ?? combined.afterCommentSurfaces,
       draftAnchors: counterfactual?.beforeAnchors ?? combined.afterAnchors,
     };
     if ("preview_assets" in discovery)
@@ -988,6 +1009,29 @@ export function createPendingScenePreviewActions(
         return;
       publish(side === "before" ? selection : null);
     },
+    readCommentPreviewHit(
+      presentation: ScenePresentation,
+      placementId: string,
+    ): CommentPreviewHit | undefined {
+      if (
+        presentation !== commentFrame ||
+        presentation !== currentCommentPresentation()
+      )
+        return;
+      const surface = presentation.commentSurfaces?.get(placementId);
+      if (surface) return { presentation, placementId, surface };
+    },
+    isCommentPreviewHitCurrent({
+      presentation,
+      placementId,
+      surface,
+    }: CommentPreviewHit) {
+      const current = currentCommentPresentation();
+      return (
+        current === presentation &&
+        current.commentSurfaces?.get(placementId) === surface
+      );
+    },
     recordPendingSceneFrame(
       presentation: ScenePresentation,
       assetsReady: boolean,
@@ -995,6 +1039,8 @@ export function createPendingScenePreviewActions(
     ) {
       const state = store.getState();
       const preview = state.pendingScenePreview;
+      if (presentation === currentCommentPresentation())
+        commentFrame = assetsReady ? presentation : undefined;
       if (
         !current() ||
         preview?.presentation !== presentation ||
@@ -1015,6 +1061,7 @@ export function createPendingScenePreviewActions(
     },
     invalidatePendingSceneFrame(presentation: ScenePresentation) {
       if (drawn?.presentation === presentation) drawn = undefined;
+      if (commentFrame === presentation) commentFrame = undefined;
       const preview = store.getState().pendingScenePreview;
       if (preview?.presentation === presentation && preview.rendered)
         store.setState({

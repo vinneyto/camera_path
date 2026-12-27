@@ -17,6 +17,8 @@ import type {
   CommentSceneProposalStatus,
   ProposedSceneAnchor,
 } from "@camera-path/store/editor-store";
+import type { CommentPreviewSurface } from "@camera-path/types/editor-state";
+import { updateCommentPreviewSurfaces } from "./update-comment-preview-surfaces";
 
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
@@ -29,6 +31,8 @@ export type CommentSceneComposition = {
   beforeRecreatedIds: ReadonlySet<string>;
   afterPlacements: ReadonlyMap<string, string>;
   beforePlacements: ReadonlyMap<string, string>;
+  afterCommentSurfaces: ReadonlyMap<string, CommentPreviewSurface>;
+  beforeCommentSurfaces: ReadonlyMap<string, CommentPreviewSurface>;
   afterAnchors: readonly ProposedSceneAnchor[];
   beforeAnchors: readonly ProposedSceneAnchor[];
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
@@ -71,13 +75,17 @@ export function composeCommentSceneDiffs(
   const standaloneByProposal = new Map<string, Standalone>();
   const canonicalById = new Map(canonical.map((object) => [object.id, object]));
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
+  const canonicalGraph = { objects: canonical, ids: originalIds };
   const origins = new Map<symbol, string>();
+  const afterCommentSurfaces = new Map<string, CommentPreviewSurface>();
   const accepted: {
     key: string;
     proposal: DiscoveredSceneProposal;
     trace: Target[];
     births: symbol[];
     impacts: SceneDiffImpact[];
+    standalone: Projected;
+    commentSurface?: CommentPreviewSurface;
     projected?: Projected;
   }[] = [];
   const measureImpact = pending.some(
@@ -348,6 +356,18 @@ export function composeCommentSceneDiffs(
       });
       continue;
     }
+    const standaloneGraph = { objects: standalone, ids: standaloneIds };
+    const commentSurface = proposal.proposal_id
+      ? { proposalId: proposal.proposal_id, revision }
+      : undefined;
+    updateCommentPreviewSurfaces(
+      afterCommentSurfaces,
+      canonicalGraph,
+      { objects: after, ids: afterIds },
+      { objects: combined, ids: combinedIds },
+      standaloneGraph,
+      commentSurface,
+    );
     after = combined;
     afterIds = combinedIds;
     if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
@@ -355,7 +375,16 @@ export function composeCommentSceneDiffs(
       pipelineIds.add(pipeline.job_id);
       afterPipelines.set(key, camera.pipeline.after);
     }
-    accepted.push({ key, proposal, trace, births, impacts, projected });
+    accepted.push({
+      key,
+      proposal,
+      trace,
+      births,
+      impacts,
+      projected,
+      standalone: standaloneGraph,
+      commentSurface,
+    });
     status.set(key, { state: "included", revision });
     if (projected)
       standaloneByProposal.set(key, {
@@ -372,6 +401,7 @@ export function composeCommentSceneDiffs(
     collectProposedAnchors(key, proposal),
   );
   let beforeAnchors = afterAnchors;
+  let beforeCommentSurfaces = afterCommentSurfaces;
   const beforeKey =
     beforePinId === undefined ? undefined : index.byPin.get(beforePinId)?.key;
   if (beforeKey !== undefined && status.get(beforeKey)?.state === "included") {
@@ -381,7 +411,16 @@ export function composeCommentSceneDiffs(
     before = canonical;
     beforeIds = new Map(originalIds);
     beforeAnchors = [];
-    for (const { key, proposal, trace, births, projected } of accepted) {
+    beforeCommentSurfaces = new Map();
+    for (const {
+      key,
+      proposal,
+      trace,
+      births,
+      projected,
+      standalone,
+      commentSurface,
+    } of accepted) {
       if (key === beforeKey) {
         if (proposal.camera_projection?.trajectory)
           beforeTrajectory = proposal.camera_projection.trajectory.before;
@@ -389,6 +428,16 @@ export function composeCommentSceneDiffs(
           beforePipelines.set(key, proposal.camera_projection.pipeline.before);
         continue;
       }
+      const previous = { objects: before, ids: new Map(beforeIds) };
+      const updateCommentSurfaces = () =>
+        updateCommentPreviewSurfaces(
+          beforeCommentSurfaces,
+          canonicalGraph,
+          previous,
+          { objects: before, ids: beforeIds },
+          standalone,
+          commentSurface,
+        );
       if (projected) {
         const remaining = mergeProjection(before, beforeIds, projected);
         if (typeof remaining !== "string") {
@@ -399,6 +448,7 @@ export function composeCommentSceneDiffs(
             beforeTrajectory = undefined;
           beforePipelines.delete(key);
         }
+        updateCommentSurfaces();
         continue;
       }
       // Camera fields and any placement changes in a camera proposal are one draft.
@@ -422,6 +472,7 @@ export function composeCommentSceneDiffs(
           beforeIds = ids;
           beforeAnchors.push(...collectProposedAnchors(key, proposal));
         }
+        updateCommentSurfaces();
         continue;
       }
       beforeAnchors.push(...collectProposedAnchors(key, proposal));
@@ -433,6 +484,7 @@ export function composeCommentSceneDiffs(
         before = remaining;
         advance(beforeIds, op, births[index]!);
       }
+      updateCommentSurfaces();
     }
   }
 
@@ -470,6 +522,8 @@ export function composeCommentSceneDiffs(
     afterRecreatedIds: recreated(afterIds),
     beforePlacements: placements(beforeIds),
     afterPlacements: placements(afterIds),
+    beforeCommentSurfaces,
+    afterCommentSurfaces,
     beforeAnchors,
     afterAnchors,
     status: byPin(status),

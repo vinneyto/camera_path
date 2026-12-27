@@ -6,12 +6,15 @@ import sqlite3
 import struct
 import subprocess
 from contextlib import closing
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from conftest import ROOT
-from test_comment_threads import CREATE, comment_counts, note, pin_thread
+from test_after_preview_comments import preview_note
+from test_comment_threads import CREATE, comment_counts, pin_thread
 from test_library import upload
+from test_shared_scene_proposals import PENDING, diff, pin
 
 
 def triangle(width, color):
@@ -82,45 +85,101 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
             "library_asset_file_id": original["primary_file_id"],
         },
     ).json()
-    pin = project.mutate(
-        "POST", CREATE, 201, json=note("Synthetic preview source", position=[4.2, -2, 0])
-    ).json()["pin"]
+    source = pin(project, "Original comment on the saved model", [2.4, 0.42, 2], swapped["id"])
+    other_sources = [
+        pin(project, "Other proposal source A", [-3.1, 0.95, 2], behind["id"]),
+        pin(project, "Other proposal source B", [-3.1, -0.75, 2], child["id"]),
+    ]
     added = str(uuid4())
-    diff_path = pin_thread(pin["id"]) + "/scene-diff"
-    draft = editor.request(
-        "PUT",
-        project.path + diff_path,
-        json={
-            "revision": 0,
-            "operations": [
-                {"op": "delete_model", "object_id": removed["id"]},
-                {
-                    "op": "create_model",
-                    "object_id": added,
-                    "data": {
-                        "name": "Unapplied addition",
-                        "position": [-2.4, 0.25, 2],
-                        "primitive": {"type": "cube", "color": "#f59e37"},
+
+    def proposal(pins, operations):
+        return project.mutate(
+            "POST",
+            PENDING,
+            201,
+            json={"pin_ids": [p["id"] for p in pins], "operations": operations},
+        ).json()
+
+    draft = proposal(
+        [source],
+        [
+            {"op": "delete_model", "object_id": removed["id"]},
+            {
+                "op": "update_model",
+                "object_id": swapped["id"],
+                "changes": {
+                    "asset": {
+                        "asset_id": replacement["id"],
+                        "file_id": replacement["primary_file_id"],
                     },
                 },
-                {
-                    "op": "update_model",
-                    "object_id": parent["id"],
-                    "changes": {"position": [0.1, 0, 2]},
+            },
+        ],
+    )
+    neighbor = proposal(
+        other_sources,
+        [
+            {
+                "op": "create_model",
+                "object_id": added,
+                "data": {
+                    "name": "Unapplied addition",
+                    "position": [-2.4, 0.25, 2],
+                    "primitive": {"type": "cube", "color": "#f59e37"},
                 },
-                {
-                    "op": "update_model",
-                    "object_id": swapped["id"],
-                    "changes": {
-                        "asset": {
-                            "asset_id": replacement["id"],
-                            "file_id": replacement["primary_file_id"],
-                        }
-                    },
-                },
-            ],
+            },
+            {
+                "op": "update_model",
+                "object_id": parent["id"],
+                "changes": {"position": [0.1, 0, 2]},
+            },
+        ],
+    )
+    capture = os.environ.get("CP_PLACEMENT_CAPTURE")
+    targets = [
+        {
+            "point": [-2.4, 0.25, 2.5],
+            "id": added,
+            "behind": behind["id"],
+            "proposal": neighbor["proposal_id"],
+            "original": None,
+            "text": "On the added orange cube",
         },
-    ).json()
+        {
+            "point": [0.1, 0, 2.6],
+            "id": child["id"],
+            "proposal": neighbor["proposal_id"],
+            "original": None,
+            "text": "On the moved blue cube",
+        },
+        {
+            "point": [2.83, -0.26, 2],
+            "id": swapped["id"],
+            "proposal": draft["proposal_id"],
+            "original": swapped["id"],
+            "text": "Right tip of the replacement",
+        },
+        {
+            "point": [1.97, -0.26, 2],
+            "id": swapped["id"],
+            "proposal": draft["proposal_id"],
+            "original": swapped["id"],
+            "text": "Left tip of the replacement",
+        },
+    ]
+    # A separate read-only capture has persisted peers before opening Chromium.
+    if capture:
+        for target in targets:
+            project.mutate(
+                "POST",
+                CREATE,
+                201,
+                json=preview_note(
+                    target["text"],
+                    target["point"],
+                    draft if target["proposal"] == draft["proposal_id"] else neighbor,
+                ),
+            )
     canonical = project.get("/scene-objects")
     counts = comment_counts(editor)
 
@@ -131,34 +190,31 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
                     "SELECT * FROM scene_objects WHERE project_id=? ORDER BY id", (project.id,)
                 ).fetchall(),
                 connection.execute(
-                    "SELECT * FROM scene_proposals WHERE project_id=? AND id=?",
-                    (project.id, draft["proposal_id"]),
+                    "SELECT * FROM scene_proposals WHERE project_id=? ORDER BY id",
+                    (project.id,),
                 ).fetchall(),
             )
 
     rows = unchanged_rows()
-    assert rows[0] and len(rows[1]) == 1
-    capture = os.environ.get("CP_PLACEMENT_CAPTURE")
+    assert rows[0] and len(rows[1]) == 2
     text = f"Synthetic note on the saved target ({layout})"
     config = {
         "backend": editor.url,
         "project": project.id,
         "layout": layout,
         "capture": capture,
+        "receipt": str(editor.directory / "placement-receipt.json"),
         "id": saved["id"],
         "sort": saved["sort_order"],
         "text": text,
-        "targets": [
-            {"point": [-2.4, 0.25, 2], "id": added, "behind": behind["id"]},
-            {"point": [0.1, 0, 2], "id": child["id"]},
-            {"point": [2.82, -0.26, 2], "id": swapped["id"]},
-        ],
+        "source": source,
+        "targets": targets,
     }
     subprocess.run(
         ["node", "scripts/comment-placement-preview-browser.mjs"],
         cwd=ROOT / "frontend",
         check=True,
-        timeout=100,
+        timeout=150,
         env={
             **os.environ,
             "CP_PLACEMENT_TOKEN": editor.token,
@@ -167,22 +223,38 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
     )
     after = project.get("/scene-objects")
     assert after.json() == canonical.json()
-    assert project.get(diff_path).json() == draft
+    assert project.get(diff(source["id"])).json() == draft
+    assert all(project.get(diff(p["id"])).json() == neighbor for p in other_sources)
     assert unchanged_rows() == rows
-    assert comment_counts(editor) == tuple(n + (not capture) for n in counts)
-    expected_revision = int(canonical.headers["etag"].strip('"')) + (not capture)
+    added_count = 0 if capture else len(targets) + 1
+    assert comment_counts(editor) == tuple(n + added_count for n in counts)
+    expected_revision = int(canonical.headers["etag"].strip('"')) + added_count
     assert after.headers["etag"] == f'"{expected_revision}"'
     pins = project.get("/comment-pins").json()
-    assert {item["id"] for item in pins if item["text"] != text} == {pin["id"]}
-    matches = [item for item in pins if item["text"] == text]
+    by_text = {item["text"]: item for item in pins}
+    assert len(by_text) == len(pins)
+    assert by_text[source["text"]] == source
+    receipt = json.loads(Path(config["receipt"]).read_text())
+    assert receipt["layout"] == layout
+    assert len(receipt["writes"]) == added_count
+    writes = {entry["text"]: entry for entry in receipt["writes"]}
+    assert len(writes) == added_count
+    assert len(pins) == 3 + len(targets) + int(not capture)
+    for target in targets:
+        saved_pin = by_text[target["text"]]
+        assert saved_pin["scene_object_id"] == target["original"]
+        assert saved_pin["preview_proposal_id"] == target["proposal"]
+        exact = project.get(diff(saved_pin["id"])).json()
+        assert exact == (draft if target["proposal"] == draft["proposal_id"] else neighbor)
+        assert project.get(pin_thread(saved_pin["id"])).json()["pin"] == saved_pin
+        assert saved_pin["position"] == (
+            target["point"] if capture else writes[target["text"]]["position"]
+        )
+    assert by_text[targets[2]["text"]]["position"] != by_text[targets[3]["text"]]["position"]
     if capture:
-        assert matches == []
+        assert text not in by_text
     else:
-        assert [item["scene_object_id"] for item in matches] == [saved["id"]]
-        thread = project.get(pin_thread(matches[0]["id"])).json()
-        assert thread["pin"]["scene_object_id"] == saved["id"]
-        assert [message["text"] for message in thread["messages"]] == [text]
-        with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as connection:
-            assert connection.execute(
-                "SELECT scene_object_id FROM comment_pins WHERE id=?", (matches[0]["id"],)
-            ).fetchall() == [(saved["id"],)]
+        ordinary = by_text[text]
+        assert ordinary["scene_object_id"] == saved["id"]
+        assert "preview_proposal_id" not in ordinary
+        assert ordinary["position"] == writes[text]["position"]

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/postcss";
@@ -7,8 +7,18 @@ import { chromium } from "playwright";
 import { createServer } from "vite";
 
 assert.equal(process.env.CP_TEST_PLACEMENT_PREVIEW, "1");
-const { backend, project, layout, capture, id, sort, text, targets } =
-  JSON.parse(process.env.CP_PLACEMENT_CONFIG);
+const {
+  backend,
+  project,
+  layout,
+  capture,
+  receipt,
+  id,
+  sort,
+  text,
+  source,
+  targets,
+} = JSON.parse(process.env.CP_PLACEMENT_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 assert.ok(process.env.CP_PLACEMENT_TOKEN);
 const root = new URL("../", import.meta.url);
@@ -45,8 +55,9 @@ const deviceScaleFactor = mobile ? 2 : 1;
 const commentPath = `/api/v1/projects/${project}/comment-pins/thread`;
 const writes = [];
 const errors = [];
+const captures = [];
 let browser;
-let explicitSubmit = false;
+let explicitSubmit;
 
 try {
   await server.listen();
@@ -78,9 +89,10 @@ try {
         !explicitSubmit ||
         pathname !== commentPath ||
         request.method() !== "POST" ||
-        writes.length !== 1
+        writes.at(-1).payload.text !== explicitSubmit
       )
         return route.abort("failed");
+      explicitSubmit = undefined;
     }
     const response = await route.fetch({
       url: `${backend}${pathname}${search}`,
@@ -104,58 +116,70 @@ try {
     return pending.finally(() => pendingRoutes.delete(pending));
   });
   const query = new URLSearchParams({ project, model: id, placement: "1" });
+  async function ready() {
+    await page.waitForFunction(
+      () => window.readReviewFrame?.()?.backend === "webgl",
+      null,
+      { timeout: 45000 },
+    );
+    await page.evaluate(async (mobile) => {
+      await window.editor.ready();
+      const current = window.editor.getCamera();
+      window.editor.setCamera({
+        ...current,
+        position: mobile ? [0, 4.7, 22] : [0, 3.2, 14.8],
+        target: [0, 0, 0],
+      });
+      await window.editor.waitForFrame();
+    }, mobile);
+    await waitForPreview();
+  }
+  const waitForPreview = () =>
+    page.waitForFunction(
+      ({ targets, sort }) =>
+        targets.every(({ point, id }) => {
+          const observed = window.placementSample?.(point);
+          return observed?.ids[0] === id && observed.sort === sort - 1;
+        }),
+      { targets, sort },
+    );
   await page.goto(`${origin}/scripts/scene-review-fixture/http.html?${query}`, {
     waitUntil: "commit",
   });
   await page.bringToFront();
-  await page.waitForFunction(
-    () => window.readReviewFrame?.()?.backend === "webgl",
-    null,
-    { timeout: 45000 },
-  );
-  await page.evaluate(async (mobile) => {
-    await window.editor.ready();
-    const current = window.editor.getCamera();
-    window.editor.setCamera({
-      ...current,
-      position: mobile ? [0, 4.7, 22] : [0, 3.2, 14.8],
-      target: [0, 0, 0],
-    });
-    await window.editor.waitForFrame();
-  }, mobile);
-  // Wait for discovery, the replacement GLB, and the changed ordering on the
-  // exposed saved target before beginning input or collecting frame evidence.
-  await page.waitForFunction(
-    ({ targets, sort }) =>
-      targets.every(({ point, id }) => {
-        const observed = window.placementSample?.(point);
-        return observed?.ids[0] === id && observed.sort === sort - 1;
-      }),
-    { targets, sort },
-  );
+  await ready();
   const sample = async (target, requireCanvas = true) => {
-    const observed = await page.evaluate(
-      (point) => window.placementSample(point),
-      target.point,
-    );
-    if (requireCanvas)
-      assert.ok(
-        observed.onCanvas,
-        `projected target is covered by DOM or outside the viewport: ${JSON.stringify(observed)}`,
+    // Comment framing and discovery both settle asynchronously, especially
+    // after recovering from context loss. Use one live ray sample for the
+    // point and ownership, and never retry a gesture or a write.
+    try {
+      const handle = await page.waitForFunction(
+        ({ target, requireCanvas }) => {
+          const observed = window.placementSample?.(target.point);
+          if (
+            observed?.ids[0] === target.id &&
+            (!requireCanvas || observed.onCanvas) &&
+            (!target.behind || observed.ids.includes(target.behind))
+          )
+            return observed;
+        },
+        { target, requireCanvas },
       );
-    assert.equal(
-      observed.ids[0],
-      target.id,
-      `unexpected nearest mesh: ${JSON.stringify(observed)}`,
-    );
-    if (target.behind)
-      assert.ok(
-        observed.ids.includes(target.behind),
-        "saved occluded control was not on the same ray",
+      const observed = await handle.jsonValue();
+      await handle.dispose();
+      return observed;
+    } catch (error) {
+      const observed = await page.evaluate(
+        (point) => window.placementSample?.(point),
+        target.point,
       );
-    return observed;
+      throw new Error(
+        `Cannot sample ${target.text ?? target.id} on the expected viewport surface: ${JSON.stringify(observed)}`,
+        { cause: error },
+      );
+    }
   };
-  const positive = { point: [0, 1.8, 0], id };
+  const positive = { point: [0, 1.8, 0.5], id, original: id, text };
   const close = page.getByRole("button", {
     name: mobile ? "Close" : "Close comment",
     exact: true,
@@ -166,43 +190,70 @@ try {
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   const frame = () => page.evaluate(() => window.editor.waitForFrame());
   const interact = (locator) => (mobile ? locator.tap() : locator.click());
-  const select = (kind) =>
+  const marker = (text) =>
+    page.getByRole("button", { name: `Open comment: ${text}`, exact: true });
+  const transcript = (text) =>
+    mobile
+      ? page.getByRole("button", { name: `Edit comment: ${text}`, exact: true })
+      : page.getByText(text, { exact: true });
+  const select = (target) =>
     page
       .evaluate(() => window.readPlacementDraft())
       .then((draft) => {
-        if (!kind) assert.equal(draft, null);
-        else assert.equal(draft?.hit?.sceneObjectId ?? draft?.modelId, id);
+        if (!target) assert.equal(draft, null);
+        else {
+          assert.equal(draft?.kind, "surface");
+          assert.equal(
+            draft.hit.sceneObjectId ?? draft.modelId ?? null,
+            target.proposal ? null : id,
+          );
+          assert.equal(draft.hit.preview?.surface.proposalId, target.proposal);
+          if (target.proposal)
+            assert.equal(draft.hit.preview.placementId, target.id);
+          for (const [axis, value] of target.point.entries())
+            assert.ok(
+              Math.abs(value - draft.hit.position[axis]) < 0.06,
+              `wrong world point for ${target.text}: ${JSON.stringify(draft.hit.position)}`,
+            );
+          return draft.hit.position;
+        }
       });
-  async function press(point, opens, image) {
+  async function press(point, target) {
+    const sent = writes.length;
+    let hit;
     if (mobile) {
       await touch("touchStart", [{ x: point.x, y: point.y }]);
-      if (opens)
-        await close.waitFor(); // Composer must open during the hold.
-      else await page.waitForTimeout(800);
-      await select(opens);
-      if (image) await screenshot(image);
+      await close.waitFor(); // Composer must open during the hold.
+      hit = await select(target);
       await touch("touchEnd", []);
     } else {
       await page.mouse.click(point.x, point.y);
-      await select(opens);
+      hit = await select(target);
     }
-    assert.deepEqual(writes, [], "a gesture dispatched a write without submit");
-    if (opens) await field.waitFor();
-    else assert.equal(await close.count(), 0);
+    assert.equal(
+      writes.length,
+      sent,
+      "a gesture dispatched a write without submit",
+    );
+    await field.waitFor();
+    return hit;
   }
   async function paint() {
     await frame();
     await sample(targets[0], false);
   }
   async function screenshot(state) {
-    if (capture)
+    if (capture) {
+      const filename = `${layout}-${state}.png`;
       await page.screenshot({
-        path: join(capture, `${layout}-${state}.png`),
+        path: join(capture, filename),
         animations: "disabled",
       });
+      captures.push(filename);
+    }
   }
 
-  await sample(targets[0]);
+  await sample(targets[0], !capture);
   // Unrelated tools retain their original canonical-only policy.
   await page.evaluate(() => window.setFixtureTool("anchor-height"));
   await frame();
@@ -230,12 +281,6 @@ try {
     await page.keyboard.down("Control");
     await paint();
   }
-  for (const [index, target] of targets.entries())
-    await press(
-      await sample(target),
-      false,
-      index === 0 ? "blocked-hold" : undefined,
-    );
   if (mobile) {
     const { x, y } = await sample(positive);
     await touch("touchStart", [{ x, y }]);
@@ -244,7 +289,7 @@ try {
     await select(false);
     await paint();
   }
-  await press(await sample(positive), true);
+  await press(await sample(positive), positive);
   if (!mobile) await page.keyboard.up("Control");
   await paint();
   await screenshot("composer");
@@ -262,6 +307,57 @@ try {
   if (!mobile) {
     assert.ok(frames.some(({ tool }) => tool === "comment"));
     assert.equal(frames.at(-1).tool, null);
+  }
+  async function send(target, hit) {
+    await field.fill(target.text);
+    const previousCount = writes.length;
+    explicitSubmit = target.text;
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === commentPath &&
+          response.request().method() === "POST",
+      ),
+      interact(page.getByRole("button", { name: "Send comment", exact: true })),
+    ]);
+    assert.equal(response.status(), 201);
+    assert.equal(writes.length, previousCount + 1);
+    const { payload } = writes.at(-1);
+    assert.deepEqual(payload.position, hit);
+    if (target.proposal) {
+      assert.equal("scene_object_id" in payload, false);
+      assert.deepEqual(payload.preview_hit, {
+        proposal_id: target.proposal,
+        revision: 1,
+      });
+    } else {
+      assert.equal("preview_hit" in payload, false);
+      assert.equal(payload.scene_object_id, target.original);
+    }
+    const { pin } = await response.json();
+    assert.deepEqual(pin.position, hit);
+    assert.equal(pin.scene_object_id, target.original);
+    assert.equal(pin.preview_proposal_id, target.proposal);
+    if (mobile) {
+      await close.waitFor({ state: "hidden" });
+      await marker(target.text).waitFor();
+    } else await transcript(target.text).waitFor();
+  }
+  async function closeThread() {
+    if (await close.isVisible()) await interact(close);
+    await close.waitFor({ state: "hidden" });
+    await frame();
+  }
+  async function arm(target) {
+    if (mobile) return;
+    const hover = await sample(target);
+    await page.mouse.move(hover.x, hover.y);
+    await page.keyboard.down("Control");
+    await frame();
+    assert.equal(
+      await page.evaluate(() => window.readPlacementTool()),
+      "comment",
+    );
   }
   if (!capture) {
     if (!mobile) {
@@ -290,43 +386,146 @@ try {
       assert.deepEqual(copied, { png: true, hits: [targets[0].behind] });
       await paint();
     }
-    await press(await sample(positive), true);
+    const hit = await press(await sample(positive), positive);
     if (!mobile) await page.keyboard.up("Control");
     assert.equal(await field.inputValue(), "");
-    await field.fill(text);
-    explicitSubmit = true;
-    const [response] = await Promise.all([
-      page.waitForResponse(
-        (response) =>
-          new URL(response.url()).pathname === commentPath &&
-          response.request().method() === "POST",
-      ),
-      interact(page.getByRole("button", { name: "Send comment", exact: true })),
-    ]);
-    assert.equal(response.status(), 201);
-    assert.equal(writes.length, 1);
-    assert.equal(writes[0].payload.scene_object_id, id);
-    assert.equal((await response.json()).pin.scene_object_id, id);
-  } else {
-    assert.deepEqual(writes, []);
+    await send(positive, hit);
+    await closeThread();
+
+    if (!mobile) {
+      // Real context loss must retire an already open preview draft even if
+      // the same stored proposal will still exist after the viewport reloads.
+      await arm(targets[0]);
+      await press(await sample(targets[0]), targets[0]);
+      await page.keyboard.up("Control");
+      const staleText = "Unsent draft from the lost viewport";
+      await field.fill(staleText);
+      await page.evaluate(async () => {
+        const canvas = document.querySelector("canvas");
+        const context = canvas.getContext("webgl2");
+        const lose = context.getExtension("WEBGL_lose_context");
+        if (!lose)
+          throw new Error("Context-loss fixture requires WEBGL_lose_context");
+        const lost = new Promise((resolve) =>
+          canvas.addEventListener("webglcontextlost", resolve, { once: true }),
+        );
+        lose.loseContext();
+        await lost;
+      });
+      await interact(
+        page.getByRole("button", { name: "Send comment", exact: true }),
+      );
+      await page
+        .getByText(
+          "This After preview has changed. Place a new comment on the current geometry.",
+          { exact: true },
+        )
+        .waitFor();
+      assert.equal(await field.inputValue(), staleText);
+      assert.equal(writes.length, 1);
+      await page.reload({ waitUntil: "commit" });
+      await ready();
+    }
+
+    // The usual touch sheet owns its current selection until closed. Desktop
+    // can start the next point with the original (different) thread open.
+    if (!mobile) {
+      await interact(marker(source.text));
+      await transcript(source.text).waitFor();
+      await frame();
+    }
+    for (const target of targets) {
+      await waitForPreview();
+      await arm(target);
+      const position = await press(await sample(target), target);
+      if (!mobile) await page.keyboard.up("Control");
+      await send(target, position);
+      await closeThread();
+    }
   }
+  const comparison = page.getByRole("group", { name: "Scene comparison" });
+  const before = comparison.getByRole("button", {
+    name: "Before",
+    exact: true,
+  });
+  const after = comparison.getByRole("button", { name: "After", exact: true });
+  const apply = page.getByRole("button", {
+    name: "Apply changes",
+    exact: true,
+  });
+  const primaryPeers = targets.filter(
+    (target) => target.proposal === targets[2].proposal,
+  );
+  const otherPeers = targets.filter(
+    (target) => target.proposal !== targets[2].proposal,
+  );
+  for (const peer of [source, ...primaryPeers]) {
+    await interact(marker(peer.text));
+    await transcript(peer.text).waitFor();
+    await apply.waitFor();
+    await interact(before);
+    assert.equal(await before.getAttribute("aria-pressed"), "true");
+    for (const preview of primaryPeers)
+      await marker(preview.text).waitFor({ state: "detached" });
+    for (const preview of otherPeers) await marker(preview.text).waitFor();
+    await marker(source.text).waitFor();
+    await transcript(peer.text).waitFor();
+    await page.waitForFunction(
+      ({ center, edge }) => {
+        const sample = window.placementSample;
+        return (
+          sample?.(center).ids[0] === edge.id &&
+          !sample(edge.point).ids.includes(edge.id)
+        );
+      },
+      { center: [2.4, -0.1, 2], edge: primaryPeers[0] },
+    );
+    if (peer === source) await screenshot("before-original-thread");
+    await interact(after);
+    assert.equal(await after.getAttribute("aria-pressed"), "true");
+    await waitForPreview();
+    for (const preview of primaryPeers) await marker(preview.text).waitFor();
+    await transcript(peer.text).waitFor();
+    if (peer === source) await screenshot("after-original-thread");
+    await closeThread();
+  }
+  await page.reload({ waitUntil: "commit" });
+  await ready();
+  for (const target of targets) await marker(target.text).waitFor();
+  await interact(marker(targets[2].text));
+  await transcript(targets[2].text).waitFor();
+  await apply.waitFor();
+  await screenshot("after-reload-preview-thread");
   // A successful submission can start background reads. Stop forwarding new
   // reads and drain in-flight handlers before disposing the request context.
   draining = true;
   while (pendingRoutes.size) await Promise.all(pendingRoutes);
-  assert.equal(writes.length, capture ? 0 : 1);
+  assert.equal(writes.length, capture ? 0 : targets.length + 1);
   assert.deepEqual(errors, []);
-  console.log(
-    JSON.stringify({
-      layout,
-      browser: browser.version(),
-      renderer: "software WebGL",
-      viewport,
-      deviceScaleFactor,
-      frames: frames.length,
-      writes: writes.length,
-    }),
-  );
+  const result = {
+    layout,
+    browser: browser.version(),
+    renderer: "software WebGL",
+    viewport,
+    deviceScaleFactor,
+    frames: frames.length,
+    captures,
+    writes: writes.map(
+      ({ payload: { text, position, preview_hit, scene_object_id } }) => ({
+        text,
+        position,
+        preview_hit,
+        scene_object_id,
+      }),
+    ),
+  };
+  await writeFile(receipt, JSON.stringify(result, null, 2));
+  if (capture)
+    await writeFile(
+      join(capture, `${layout}-receipt.json`),
+      JSON.stringify(result, null, 2),
+    );
+  console.log(JSON.stringify(result));
 } finally {
   await browser?.close();
   await server.close();

@@ -12756,7 +12756,7 @@ export const getCreateCommentThreadUrl = (projectId: string,) => {
 }
 
 /**
- * Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
+ * Create a pin, its first message, optional private original files, and optional screenshot and project reference atomically. For an After preview hit, link the exact matching shared draft and derive the original scene object if unambiguous. The submitted world position is unchanged. Retry the identical body with the same client_message_id and original or current If-Match to get the stored IDs and current state without a second write.
  * @summary Create a pin with its first thread message
  */
 export const createCommentThread = async (projectId: string,
