@@ -10,6 +10,7 @@ import { SceneWriteRetiredError } from "@camera-path/actions/use-scene-write-mut
 import { useGetProject } from "@camera-path/api/client/generated/client";
 import {
   forgetProjectRevision,
+  getLatestObservedProjectRevision,
   rememberProjectRevision,
 } from "@camera-path/api/client/orval-fetch";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
@@ -410,6 +411,7 @@ function setup({
     };
   }[] = [];
   const reads: string[] = [];
+  const receiptReads: string[] = [];
   const deletes: { url: string; revision: string | null }[] = [];
   const delayedThreads = new Map<string, Promise<void>>();
   const failedThreadReads = new Set<string>();
@@ -437,6 +439,18 @@ function setup({
         }
         if (input === root) return json({ id: projectId, revision });
         if (input === `${root}/scene-objects`) return json([]);
+        if (input.startsWith(`${pinsUrl}/thread-receipts/`)) {
+          receiptReads.push(input);
+          expect(
+            new Headers(options.headers).get("X-Camera-Path-Comment-Session"),
+          ).toBeTruthy();
+          const found = submission.get(input.split("/").at(-1)!);
+          const pin = found && threads.get(found.saved.pin.id)?.pin;
+          if (delayedReceipt) await delayedReceipt;
+          return pin
+            ? json(pin)
+            : json({ detail: "Comment receipt not found" }, 404);
+        }
         const publicPinId = input.match(
           /\/comment-pins\/([^/]+)\/public-thread$/,
         )?.[1];
@@ -794,6 +808,47 @@ function setup({
     },
     selectObject(id: string) {
       act(() => actions.selectObject({ id }));
+    },
+    receiptReads,
+    changeGroupProposal() {
+      act(() =>
+        store.setState({
+          pendingScenePreview: {
+            etag: `"${revision}"`,
+            presentation: { objects: [] },
+            before: null,
+            status: new Map(),
+            rendered: false,
+          },
+        }),
+      );
+    },
+    createGroup() {
+      act(() => {
+        const path = ["group"];
+        const sceneRevision = revision;
+        store.setState((state) => ({
+          sceneInteraction: { ...state.sceneInteraction, groupPath: path },
+        }));
+        actions.setActiveTool("comment");
+        const placementCurrent = actions.captureGroupCommentPlacement(
+          path,
+          undefined,
+          [],
+          () => sceneRevision === getLatestObservedProjectRevision(projectId),
+        );
+        expect(placementCurrent?.()).toBe(true);
+        actions.selectDesktopComment({
+          kind: "surface",
+          placementCurrent,
+          hit: {
+            position: [3, 4, 5],
+            normal: [0, 1, 0],
+            sceneObjectId: "instance-a",
+          },
+        });
+        actions.setActiveTool(null);
+      });
     },
     create(browserDraft?: string) {
       act(() => {
@@ -2590,6 +2645,176 @@ it("keeps the unsent draft and retries an ambiguously committed save with the sa
   expect(test.writes[1].body).toEqual(test.writes[0].body);
   expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
 });
+
+it("SPEC group recovery deadlock: reads a committed receipt without replaying and releases the next reply", async () => {
+  const test = setup({ observeProject: true, observePins: true });
+  await screen.findByText("Scene marker pin-a");
+  test.createGroup();
+  type("Original group note with a file");
+  fireEvent.change(screen.getByLabelText("Choose comment files"), {
+    target: {
+      files: [
+        new File(["original"], "original.pdf", { type: "application/pdf" }),
+      ],
+    },
+  });
+  await screen.findByRole("button", { name: "Remove original.pdf" });
+  test.fail("network");
+  fireEvent.click(send());
+  const check = await screen.findByRole("button", {
+    name: "Check original save",
+  });
+  expect(getLatestObservedProjectRevision(projectId)).toBe(5);
+  expect(test.writes).toHaveLength(1);
+  const key = test.writes[0].body.client_message_id;
+  fireEvent.click(check);
+  await screen.findByText("Original group note with a file", { exact: true });
+  expect(test.receiptReads).toEqual([`${pinsUrl}/thread-receipts/${key}`]);
+  expect(test.writes).toHaveLength(1);
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+  expect(
+    test.threads.get("new-pin")?.messages[0].file_attachments,
+  ).toHaveLength(1);
+
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  type("Unrelated reply after confirmation");
+  expect(send().disabled).toBe(false);
+  fireEvent.click(send());
+  await screen.findByText("Unrelated reply after confirmation");
+  expect(test.writes.map(({ url }) => url)).toEqual([
+    `${pinsUrl}/thread`,
+    `${pinsUrl}/pin-b/thread`,
+  ]);
+  expect(test.writes[1].body.client_message_id).not.toBe(key);
+});
+
+it("SPEC group recovery deadlock: no receipt after closing a never-sent attempt leaves an explicit escape", async () => {
+  const test = setup({ observeProject: true, observePins: true });
+  await screen.findByText("Scene marker pin-a");
+  test.createGroup();
+  type("Preserve this unconfirmed text");
+  fireEvent.change(screen.getByLabelText("Choose comment files"), {
+    target: {
+      files: [new File(["unsent"], "unsent.pdf", { type: "application/pdf" })],
+    },
+  });
+  await screen.findByRole("button", { name: "Remove unsent.pdf" });
+  test.fail("unsent");
+  fireEvent.click(send());
+  await screen.findByRole("button", { name: "Check original save" });
+  const key = test.writes[0].body.client_message_id;
+  fireEvent.click(closeComment());
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check original save" }));
+  await screen.findByText(/no saved comment was found/i);
+  expect(test.writes).toHaveLength(1);
+  expect(test.threads.has("new-pin")).toBe(false);
+  expect(test.receiptReads).toEqual([`${pinsUrl}/thread-receipts/${key}`]);
+
+  test.createGroup();
+  type("Different note at a newly picked contact");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  );
+  expect(screen.getByText("Preserve this unconfirmed text")).toBeTruthy();
+  expect(
+    screen
+      .getByRole("link", { name: "Download original unsent.pdf" })
+      .getAttribute("href"),
+  ).toBe("data:application/octet-stream;base64,dW5zZW50");
+  expect(field().value).toBe("Different note at a newly picked contact");
+  expect(send().disabled).toBe(false);
+  fireEvent.click(send());
+  await screen.findByText("Different note at a newly picked contact");
+  expect(test.writes).toHaveLength(2);
+  expect(test.writes[1].body.client_message_id).not.toBe(key);
+  expect(test.writes[1].body.file_attachments).toBeUndefined();
+  expect(test.threads.get("new-pin")?.messages).toHaveLength(1);
+});
+
+it("does not retry a group contact after a proposal changes without advancing the project revision", async () => {
+  const test = setup({ observeProject: true, observePins: true });
+  await screen.findByText("Scene marker pin-a");
+  test.createGroup();
+  type("Never POST an old proposal contact again");
+  test.fail("unsent");
+  fireEvent.click(send());
+  const retry = await screen.findByRole("button", {
+    name: "Retry original comment",
+  });
+  const revision = getLatestObservedProjectRevision(projectId);
+  test.changeGroupProposal();
+  fireEvent.click(retry);
+  expect(getLatestObservedProjectRevision(projectId)).toBe(revision);
+  expect(test.writes).toHaveLength(1);
+  expect(test.threads.has("new-pin")).toBe(false);
+  expect(
+    screen.queryByRole("button", { name: "Retry original comment" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Check original save" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Continue with a new comment" }),
+  ).toBeTruthy();
+});
+
+it("keeps a different draft and unlocks Send when a delayed group receipt is confirmed", async () => {
+  const test = setup({ observeProject: true, observePins: true });
+  await screen.findByText("Scene marker pin-a");
+  test.createGroup();
+  type("Saved at the original contact");
+  test.fail("network");
+  fireEvent.click(send());
+  const check = await screen.findByRole("button", {
+    name: "Check original save",
+  });
+  const release = test.holdReceipt();
+  fireEvent.click(check);
+  await waitFor(() => expect(test.receiptReads).toHaveLength(1));
+  test.open(pinB.id);
+  await screen.findByText("Editor reply B");
+  type("Keep this unrelated newer reply");
+  expect(send().disabled).toBe(true);
+  await release();
+  await screen.findByText(/the original comment was saved/i);
+  expect(field().value).toBe("Keep this unrelated newer reply");
+  fireEvent.click(send());
+  await screen.findByText("Keep this unrelated newer reply");
+  expect(test.writes.map(({ url }) => url)).toEqual([
+    `${pinsUrl}/thread`,
+    `${pinsUrl}/pin-b/thread`,
+  ]);
+});
+
+it.each(["read only", "different editor"])(
+  "does not apply a delayed group receipt after switching to %s",
+  async (scope) => {
+    const test = setup({ observeProject: true, observePins: true });
+    await screen.findByText("Scene marker pin-a");
+    test.createGroup();
+    type("Original scope only");
+    test.fail("network");
+    fireEvent.click(send());
+    const check = await screen.findByRole("button", {
+      name: "Check original save",
+    });
+    const release = test.holdReceipt();
+    fireEvent.click(check);
+    await waitFor(() => expect(test.receiptReads).toHaveLength(1));
+    if (scope === "read only") test.readOnly();
+    else test.switchEditor("different-editor");
+    await release();
+    expect(screen.queryByText(/the original comment was saved/i)).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Continue with a new comment" }),
+    ).toBeNull();
+    expect(test.writes).toHaveLength(1);
+  },
+);
 
 it("keeps a retired browser draft as recovery text without writing it again or blocking a new comment", async () => {
   const test = setup();

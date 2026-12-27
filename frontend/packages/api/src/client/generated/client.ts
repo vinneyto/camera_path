@@ -12835,6 +12835,145 @@ export const useCreateCommentThread = <TError = void | ErrorResponse,
       return useMutation(getCreateCommentThreadMutationOptions(options), queryClient);
     }
 
+export type getCommentThreadCreateReceiptResponse200 = {
+  data: CommentPin
+  status: 200
+}
+
+export type getCommentThreadCreateReceiptResponse401 = {
+  data: void
+  status: 401
+}
+
+export type getCommentThreadCreateReceiptResponse404 = {
+  data: void
+  status: 404
+}
+
+export type getCommentThreadCreateReceiptResponse422 = {
+  data: HTTPValidationError
+  status: 422
+}
+
+export type getCommentThreadCreateReceiptResponseSuccess = (getCommentThreadCreateReceiptResponse200) & {
+  headers: Headers;
+};
+export type getCommentThreadCreateReceiptResponseError = (getCommentThreadCreateReceiptResponse401 | getCommentThreadCreateReceiptResponse404 | getCommentThreadCreateReceiptResponse422) & {
+  headers: Headers;
+};
+
+export type getCommentThreadCreateReceiptResponse = (getCommentThreadCreateReceiptResponseSuccess | getCommentThreadCreateReceiptResponseError)
+
+export const getGetCommentThreadCreateReceiptUrl = (projectId: string,
+    clientMessageId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-pins/thread-receipts/${clientMessageId}`
+}
+
+/**
+ * Find the active pin created by this editor with the exact client message ID. A missing receipt or inactive pin never creates or replays a comment.
+ * @summary Check an editor's original comment creation
+ */
+export const getCommentThreadCreateReceipt = async (projectId: string,
+    clientMessageId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getCommentThreadCreateReceiptResponse> => {
+
+  return orvalFetch<getCommentThreadCreateReceiptResponse>(getGetCommentThreadCreateReceiptUrl(projectId,clientMessageId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCommentThreadCreateReceiptQueryKey = (projectId: string,
+    clientMessageId: string,) => {
+    return [
+    `/api/v1/projects/${projectId}/comment-pins/thread-receipts/${clientMessageId}`
+    ] as const;
+    }
+
+
+export const getGetCommentThreadCreateReceiptQueryOptions = <TData = Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError = void | HTTPValidationError>(projectId: string,
+    clientMessageId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCommentThreadCreateReceiptQueryKey(projectId,clientMessageId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>> = ({ signal }) => getCommentThreadCreateReceipt(projectId,clientMessageId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: projectId !== null && projectId !== undefined && clientMessageId !== null && clientMessageId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCommentThreadCreateReceiptQueryResult = NonNullable<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>>
+export type GetCommentThreadCreateReceiptQueryError = void | HTTPValidationError
+
+
+export function useGetCommentThreadCreateReceipt<TData = Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    clientMessageId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentThreadCreateReceipt<TData = Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    clientMessageId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>,
+          TError,
+          Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCommentThreadCreateReceipt<TData = Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    clientMessageId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Check an editor's original comment creation
+ */
+
+export function useGetCommentThreadCreateReceipt<TData = Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError = void | HTTPValidationError>(
+ projectId: string,
+    clientMessageId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCommentThreadCreateReceipt>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCommentThreadCreateReceiptQueryOptions(projectId,clientMessageId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export type deleteCommentPinResponse204 = {
   data: void
   status: 204

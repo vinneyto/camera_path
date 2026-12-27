@@ -449,6 +449,7 @@ export function DesktopCommentThread({
                 )}
                 {(attempt ||
                   deletedPin ||
+                  submission.confirmedGroupSave ||
                   submission.recoveryCopies.length > 0) && (
                   <CommentRecovery
                     submission={submission}

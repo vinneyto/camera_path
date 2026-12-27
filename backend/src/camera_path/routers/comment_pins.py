@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
@@ -9,8 +10,10 @@ from camera_path.routers.auth import (
     AuthenticatedRoute,
     ClientActor,
     CommentClientActor,
+    EditorActor,
     ProjectDataActor,
     authenticate_comment_client_before_body,
+    authenticated,
     client_authenticated,
     comment_client_authenticated,
     project_data_authenticated,
@@ -515,6 +518,33 @@ async def remove_comment_annotation(
     response = Response(status_code=204)
     set_private_revision(response, revision)
     return response
+
+
+@router.get(
+    "/thread-receipts/{client_message_id}",
+    operation_id="getCommentThreadCreateReceipt",
+    summary="Check an editor's original comment creation",
+    description="Find the active pin created by this editor with the exact client message ID. "
+    "A missing receipt or inactive pin never creates or replays a comment.",
+    responses={
+        200: {"headers": COMMENT_REVISION_HEADER},
+        404: {"description": "No active creation receipt for this editor and project."},
+    },
+)
+@authenticated
+async def get_comment_thread_create_receipt(
+    project_id: str,
+    client_message_id: UUID,
+    response: Response,
+    threads: Threads,
+    actor: EditorActor,
+) -> CommentPin:
+    try:
+        pin, revision = await threads.get_create_receipt(project_id, client_message_id, actor=actor)
+    except KeyError as error:
+        raise HTTPException(404, "Comment receipt not found") from error
+    set_private_revision(response, revision)
+    return pin
 
 
 @router.post(

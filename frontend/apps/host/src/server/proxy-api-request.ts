@@ -62,12 +62,17 @@ export async function proxyApiRequest(
       canonicalPath,
     );
   const reviewedComment = canonicalPath !== path && commentThreadPath;
+  const commentReceipt =
+    /^\/api\/v1\/projects\/[^/]+\/comment-pins\/thread-receipts\/[^/]+$/.test(
+      path,
+    );
   // An edited recovery uses ordinary Send, but still binds the forwarded
   // credential to the editor session that opened the private draft.
   const expectedCommentSession = request.headers.get(
     REVIEWED_COMMENT_SESSION_HEADER,
   );
   const sessionBoundComment =
+    commentReceipt ||
     reviewedComment ||
     (request.method === "POST" &&
       commentThreadPath &&
@@ -82,10 +87,11 @@ export async function proxyApiRequest(
       { status: 409, headers: { "Cache-Control": "no-store" } },
     );
   if (sessionBoundComment) {
-    if (request.method !== "POST") {
+    const method = commentReceipt ? "GET" : "POST";
+    if (request.method !== method) {
       return new NextResponse(null, {
         status: 405,
-        headers: { Allow: "POST" },
+        headers: { Allow: method },
       });
     }
     if (
@@ -140,7 +146,7 @@ export async function proxyApiRequest(
       { status: 502 },
     );
   }
-  // The write rechecks authentication itself. Revocation between the checks
+  // Upstream rechecks authentication itself. Revocation between the checks
   // must not clear a replacement cookie or expire the replacement editor UI.
   if (sessionBoundComment && upstream.status === 401)
     return sessionUnverified();

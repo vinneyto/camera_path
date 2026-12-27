@@ -3,6 +3,7 @@
 import hashlib
 import json
 import sqlite3
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from uuid import uuid4
@@ -38,6 +39,76 @@ def comment_counts(editor):
             connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             for table in ("comment_pins", "comment_messages", "comment_submissions")
         )
+
+
+def test_read_original_comment_receipt_without_replaying(editor):
+    project = editor.project()
+    other = editor.project()
+    placement = project.mutate(
+        "POST",
+        "/scene-objects",
+        201,
+        json={
+            "primitive": '{"type":"cube"}',
+        },
+    ).json()
+    body = note("Receipt control", position=[1, 2, 3], scene_object_id=placement["id"])
+    path = f"{PINS}/thread-receipts/{body['client_message_id']}"
+    editor.request("GET", project.path + path, 404)
+    pin = project.mutate("POST", CREATE, 201, json=body).json()["pin"]
+    reply = note("Not a create receipt")
+    project.mutate("POST", pin_thread(pin["id"]), 201, json=reply)
+    revision = project.get().headers["etag"]
+    counts = comment_counts(editor)
+
+    confirmed = project.get(path)
+    assert confirmed.json() == pin
+    assert confirmed.headers["etag"] == revision
+    assert confirmed.headers["cache-control"] == "private, no-store"
+    editor.request("GET", project.path + path, 401, auth=False)
+    editor.request("GET", other.path + path, 404)
+    editor.request(
+        "GET", project.path + f"{PINS}/thread-receipts/{reply['client_message_id']}", 404
+    )
+    assert project.get().headers["etag"] == revision
+    assert comment_counts(editor) == counts
+
+    project.mutate("DELETE", f"{PINS}/{pin['id']}", 204)
+    editor.request("GET", project.path + path, 404)
+    assert comment_counts(editor)[2] == counts[2]
+
+
+def test_original_comment_receipt_rejects_replaced_editor(editor):
+    project = editor.project()
+    body = note("Saved by the previous editor", position=[1, 2, 3])
+    pin = project.mutate("POST", CREATE, 201, json=body).json()["pin"]
+    path = f"{PINS}/thread-receipts/{body['client_message_id']}"
+    assert project.get(path).json() == pin
+    original_user = editor.request("GET", "/api/v1/auth/session").json()["user_id"]
+    revision = project.get().headers["etag"]
+    counts = comment_counts(editor)
+    subprocess.run(
+        [
+            str(editor.editor_command[0]).replace("editor-create", "editor-delete"),
+            editor.email,
+            "--yes",
+        ],
+        check=True,
+        cwd=editor.directory,
+        env=editor.env,
+        stdout=editor.log,
+        stderr=editor.log,
+        timeout=30,
+    )
+    editor.email = f"receipt-reader-{uuid4()}@example.test"
+    editor.editor_command[-1] = editor.email
+    editor.issue_temporary_editor()
+    editor.login()
+    assert editor.request("GET", "/api/v1/auth/session").json()["user_id"] != original_user
+    assert project.get(pin_thread(pin["id"])).json()["pin"] == pin
+    editor.request("GET", project.path + path, 404)
+    assert project.get().headers["etag"] == revision
+    assert comment_counts(editor) == counts
 
 
 def test_plain_note_and_manual_reply_stay_on_their_pin(editor):

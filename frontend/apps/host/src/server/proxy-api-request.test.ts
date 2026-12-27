@@ -232,6 +232,50 @@ it("forwards an ordinary comment without a session preflight or binding", async 
   expect(new Headers(options?.headers).get("If-Match")).toBe('"6"');
 });
 
+it.each([200, 401])(
+  "binds a %s comment receipt read without affecting shared auth",
+  async (status) => {
+    const path = `/api/v1/projects/p/comment-pins/thread-receipts/${sessionId}`;
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ session_id: sessionId }))
+      .mockResolvedValueOnce(Response.json({ id: "pin" }, { status }));
+    const request = new NextRequest(`${origin}${path}`, {
+      headers: {
+        cookie: "camera-path-session=fixture-cookie",
+        [bindingHeader]: sessionId,
+      },
+    });
+    const response = await proxyApiRequest(request);
+    expect(response.status).toBe(status === 200 ? 200 : 409);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [[check], [read, options]] = fetchMock.mock.calls;
+    expect(String(check)).toBe(`${backend}/api/v1/auth/session`);
+    expect(String(read)).toBe(`${backend}${path}`);
+    expect(options?.method).toBe("GET");
+    expect(options?.body).toBeUndefined();
+    expect(new Headers(options?.headers).has(bindingHeader)).toBe(false);
+  },
+);
+
+it("does not forward a receipt read for a replacement editor session", async () => {
+  const path = `/api/v1/projects/p/comment-pins/thread-receipts/${sessionId}`;
+  fetchMock.mockResolvedValueOnce(Response.json({ session_id: replacementId }));
+  const request = new NextRequest(`${origin}${path}`, {
+    headers: {
+      cookie: "camera-path-session=fixture-cookie",
+      [bindingHeader]: sessionId,
+    },
+  });
+  const response = await proxyApiRequest(request);
+  expect(response.status).toBe(409);
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(String(fetchMock.mock.calls[0][0])).toBe(
+    `${backend}/api/v1/auth/session`,
+  );
+});
+
 it("does not forward a repaired comment using a replacement cookie session", async () => {
   fetchMock.mockResolvedValueOnce(Response.json({ session_id: replacementId }));
   const response = await POST(

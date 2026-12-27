@@ -148,6 +148,7 @@ def test_exploded_group_comments(editor, renderer):
         "backend": editor.url,
         "project": project.id,
         "renderer": renderer,
+        "recovery": os.environ.get("CP_GROUP_COMMENT_RECOVERY") == "1",
         "capture": capture,
         "receiptPath": str(receipt_path),
         "revision": canonical.headers["etag"],
@@ -189,6 +190,17 @@ def test_exploded_group_comments(editor, renderer):
     assert receipt["roleChecks"] == ["editor", "guest"]
     assert receipt["negativeChecks"] == [control["id"] for control in config["controls"]]
     assert len(receipt["creates"]) == 2
+    if config["recovery"]:
+        lost, unsent, next_write = [
+            write["body"]["client_message_id"] for write in receipt["writes"]
+        ]
+        assert len({lost, unsent, next_write}) == 3
+        for key, index in [(lost, 0), (next_write, 1)]:
+            assert (
+                project.get(f"/comment-pins/thread-receipts/{key}").json()
+                == receipt["creates"][index]["pin"]
+            )
+        editor.request("GET", project.path + f"/comment-pins/thread-receipts/{unsent}", 404)
     results = project.get("/comment-pins").json()
     assert {row["id"] for row in results} == {
         seed["id"],

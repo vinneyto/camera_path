@@ -40,6 +40,7 @@ const server = await createServer({
   server: { host: "127.0.0.1", port: 0, watch: null },
 });
 const commentPath = `/api/v1/projects/${project}/comment-pins/thread`;
+const receiptPath = (key) => `${commentPath}-receipts/${key}`;
 const writes = [];
 const creates = [];
 const roleChecks = [];
@@ -104,6 +105,7 @@ try {
     await page.route(`${origin}/api/v1/**`, async (route) => {
       const request = route.request();
       const { pathname, search } = new URL(request.url());
+      let fault;
       if (request.method() !== "GET") {
         writes.push({
           method: request.method(),
@@ -118,7 +120,9 @@ try {
           !nextSave
         )
           return route.abort("failed");
+        ({ fault } = nextSave);
         nextSave = undefined;
+        if (fault === "unsent") return route.abort("failed");
       }
       let response;
       try {
@@ -134,6 +138,10 @@ try {
         // Refresh/reload legitimately cancels old read requests, not writes.
         if (request.method() === "GET" && request.failure()) return;
         throw error;
+      }
+      if (fault === "lost") {
+        assert.equal(response.status(), 201);
+        return route.abort("failed");
       }
       if (!response.headers()["content-type"]?.startsWith("application/json"))
         return route.fulfill({ response });
@@ -324,16 +332,41 @@ try {
       assert.equal(draft.hit.sceneObjectId, id);
       assert.equal(draft.current, true);
       await field.fill(texts[i]);
-      const confirmed = page.waitForResponse(
-        (response) =>
-          response.url().endsWith(commentPath) &&
-          response.request().method() === "POST",
-      );
-      nextSave = id;
+      const fault = config.recovery && i === 0 ? "lost" : undefined;
+      const confirmed =
+        !fault &&
+        page.waitForResponse(
+          (response) =>
+            response.url().endsWith(commentPath) &&
+            response.request().method() === "POST",
+        );
+      nextSave = { fault };
       await send.click();
-      const response = await confirmed;
-      assert.equal(response.status(), 201);
-      const { pin, message } = await response.json();
+      let response, pin, messageId;
+      if (fault) {
+        const check = page.getByRole("button", { name: "Check original save" });
+        await check.waitFor();
+        const key = writes.at(-1).body.client_message_id;
+        const read = page.waitForResponse((response) =>
+          response.url().endsWith(receiptPath(key)),
+        );
+        await check.click();
+        response = await read;
+        assert.equal(response.status(), 200);
+        pin = await response.json();
+        messageId = pin.id;
+        assert.equal(
+          writes.length,
+          1,
+          "checking the same receipt must not POST",
+        );
+      } else {
+        response = await confirmed;
+        assert.equal(response.status(), 201);
+        const saved = await response.json();
+        pin = saved.pin;
+        messageId = saved.message.id;
+      }
       await wait(
         (id) => window.groupComments.state().selected?.id === id,
         pin.id,
@@ -344,7 +377,7 @@ try {
       near(pin.position, draft.hit.position);
       const saved = {
         pin,
-        messageId: message.id,
+        messageId,
         text: texts[i],
         localHit: hit.localHit,
         displayPoint: hit.displayPoint,
@@ -413,6 +446,51 @@ try {
     negativeChecks.push(control.id);
   }
   assert.equal(writes.length, 1);
+  if (config.recovery) {
+    await editor.place(b, [-0.24, -0.3, 0], { canonical: false });
+    await editor.field.fill("Unsent original draft — for manual recovery");
+    await page.getByLabel("Choose comment files").setInputFiles({
+      name: "recovery.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("Local recovery bytes"),
+    });
+    await page.getByRole("button", { name: "Remove recovery.pdf" }).waitFor();
+    nextSave = { fault: "unsent" };
+    await editor.send.click();
+    const check = page.getByRole("button", { name: "Check original save" });
+    await check.waitFor();
+    const key = writes.at(-1).body.client_message_id;
+    await editor.close.click();
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Retry original comment" })
+        .count(),
+      0,
+    );
+    const read = page.waitForResponse((response) =>
+      response.url().endsWith(receiptPath(key)),
+    );
+    await check.click();
+    assert.equal((await read).status(), 404);
+    await page.getByText(/no saved comment was found/i).waitFor();
+    assert.equal(writes.length, 2);
+    await page
+      .getByRole("button", { name: "Continue with a new comment" })
+      .click();
+    await page
+      .getByText("Unsent original draft — for manual recovery", { exact: true })
+      .waitFor();
+    const downloading = page.waitForEvent("download");
+    await page
+      .getByRole("link", { name: "Download original recovery.pdf" })
+      .click();
+    const download = await downloading;
+    assert.equal(download.suggestedFilename(), "recovery.pdf");
+    assert.equal(
+      await readFile(await download.path(), "utf8"),
+      "Local recovery bytes",
+    );
+  }
   const secondHit = await editor.place(b, testPts[1], { canonical: false });
   await editor.assertMarker(editor.draftMarker, secondHit.displayPoint);
   await editor.assertMarker(
@@ -425,6 +503,11 @@ try {
     "Exploded · saved A and unsent draft on nested panel B",
   );
   await editor.save(1, secondHit);
+  if (config.recovery)
+    assert.notEqual(
+      writes[1].body.client_message_id,
+      writes[2].body.client_message_id,
+    );
   for (const [i, id] of [a, b].entries()) {
     await editor.assertMarker(
       editor.marker(texts[i]),
@@ -465,7 +548,7 @@ try {
       { exact: true },
     )
     .waitFor();
-  assert.equal(writes.length, 2);
+  assert.equal(writes.length, config.recovery ? 3 : 2);
   await editor.close.click();
   const c = await editor.projectPoint(await editor.center());
   await page.mouse.move(c.x, c.y);
@@ -513,7 +596,7 @@ try {
   await guest.open(creates[1]);
   assert.deepEqual(guest.errors, []);
   roleChecks.push("guest");
-  assert.equal(writes.length, 2);
+  assert.equal(writes.length, config.recovery ? 3 : 2);
   await writeFile(
     config.receiptPath,
     JSON.stringify(

@@ -285,6 +285,7 @@ export function MobileCommentComposer({
             )}
             {(attempt ||
               deletedPin ||
+              submission.confirmedGroupSave ||
               submission.recoveryCopies.length > 0) && (
               <CommentRecovery
                 submission={submission}

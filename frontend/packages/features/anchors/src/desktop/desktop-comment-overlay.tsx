@@ -85,6 +85,7 @@ export function DesktopCommentOverlay() {
     return canEdit &&
       (submission.attempt ||
         submission.deletedPin ||
+        submission.confirmedGroupSave ||
         submission.review ||
         submission.recoveryCopies.length > 0) ? (
       <div

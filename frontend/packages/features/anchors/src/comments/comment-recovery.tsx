@@ -14,6 +14,9 @@ interface CommentRecoveryProps {
     | "attempt"
     | "deletedPin"
     | "dismissDeletedPin"
+    | "confirmedGroupSave"
+    | "dismissConfirmedGroupSave"
+    | "checkGroupReceipt"
     | "recoveryCopies"
     | "retireAttempt"
     | "dismissRecoveryCopy"
@@ -23,7 +26,8 @@ interface CommentRecoveryProps {
 
 export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
   const review = useSceneReviewActive();
-  const { attempt, deletedPin, recoveryCopies } = submission;
+  const { attempt, deletedPin, recoveryCopies, confirmedGroupSave } =
+    submission;
   return (
     <div className="space-y-1 text-xs">
       {deletedPin ? (
@@ -46,9 +50,11 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
       ) : attempt ? (
         <>
           <p role="alert" className="text-destructive">
-            {attempt.assertDispatch
-              ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
-              : "Could not confirm the save. Retry the original comment before sending another one."}
+            {attempt.groupContact
+              ? "Could not confirm the save. Check the original save without sending it again, or continue with a new comment."
+              : attempt.assertDispatch
+                ? "Could not confirm the save. Check the thread to see whether it was saved before sending the same text again."
+                : "Could not confirm the save. Retry the original comment before sending another one."}
           </p>
           <p
             className="line-clamp-2 wrap-anywhere"
@@ -64,18 +70,40 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
                 .join(", ")}
             </p>
           ) : null}
+          {attempt.groupContact && (
+            <>
+              {attempt.receiptCheck && (
+                <p role="status">
+                  {attempt.receiptCheck === "checking"
+                    ? "Checking the original save…"
+                    : attempt.receiptCheck === "absent"
+                      ? "No saved comment was found. The original request may still complete."
+                      : "Could not check the original save."}
+                </p>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!!review || attempt.receiptCheck === "checking"}
+                onClick={() => void submission.checkGroupReceipt()}
+              >
+                Check original save
+              </Button>
+            </>
+          )}
           {!attempt.retired && (
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={!!review}
+              disabled={!!review || attempt.receiptCheck === "checking"}
               onClick={onRetry}
             >
               Retry original comment
             </Button>
           )}
-          {attempt.assertDispatch && (
+          {(attempt.assertDispatch || attempt.groupContact) && (
             <Button
               type="button"
               size="sm"
@@ -88,7 +116,20 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
           )}
         </>
       ) : null}
-      {recoveryCopies.map(({ id, text }) => (
+      {confirmedGroupSave && (
+        <>
+          <p role="status">The original comment was saved.</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={submission.dismissConfirmedGroupSave}
+          >
+            Dismiss confirmation
+          </Button>
+        </>
+      )}
+      {recoveryCopies.map(({ id, text, attachments }) => (
         <div key={id} className="space-y-1">
           <p role="status" className="text-muted-foreground">
             Original text kept below. Check the thread to see whether it was
@@ -97,13 +138,25 @@ export function CommentRecovery({ submission, onRetry }: CommentRecoveryProps) {
           <p className="max-h-24 overflow-auto whitespace-pre-wrap wrap-anywhere select-text">
             {text}
           </p>
+          {attachments?.map(({ filename, content_base64 }, index) => (
+            <a
+              key={`${index}:${filename}`}
+              className="block wrap-anywhere underline"
+              href={`data:application/octet-stream;base64,${content_base64}`}
+              download={filename}
+            >
+              Download original {filename}
+            </a>
+          ))}
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={() => submission.dismissRecoveryCopy(id)}
           >
-            Dismiss recovery text
+            {attachments?.length
+              ? "Dismiss recovery copy"
+              : "Dismiss recovery text"}
           </Button>
         </div>
       ))}

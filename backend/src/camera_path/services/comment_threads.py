@@ -294,6 +294,36 @@ class CommentThreads:
                 messages[message.id].file_attachments.append(file_descriptor(*original_metadata))
         return CommentThread(pin=to_pin(pin, text), messages=list(messages.values())), revision
 
+    async def get_create_receipt(
+        self, project_id: str, client_message_id: UUID, *, actor: EditorPrincipal
+    ) -> tuple[CommentPin, int]:
+        # A first message shares the pin ID; a reply receipt is not a create.
+        # Read the active pin and revision together. Never call submit here: an
+        # absent receipt must not create anything, even with a current ETag.
+        async with self.sessions() as session:
+            found = (
+                await session.execute(
+                    select(Pin, Message.text, ProjectRecord.revision)
+                    .select_from(Receipt)
+                    .join(
+                        Pin, (Pin.project_id == Receipt.project_id) & (Pin.id == Receipt.message_id)
+                    )
+                    .join(Message, (Message.id == Pin.id) & (Message.pin_id == Pin.id))
+                    .join(ProjectRecord, ProjectRecord.id == Receipt.project_id)
+                    .where(
+                        Receipt.project_id == project_id,
+                        Receipt.client_message_id == str(client_message_id),
+                        Pin.suspended_by_anchor_id.is_(None),
+                        Message.author_id == actor.user_id,
+                        Message.author_kind.is_(None),
+                    )
+                )
+            ).one_or_none()
+        if found is None:
+            raise KeyError(client_message_id)
+        pin, text, revision = found
+        return to_pin(pin, text), revision
+
     async def set_workflow(
         self,
         project_id: str,
