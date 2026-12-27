@@ -72,6 +72,7 @@ from camera_path.services.app_dependencies import AppDependencies
 from camera_path.services.area_measurements import AreaMeasurementService
 from camera_path.services.auth import AuthService
 from camera_path.services.authentik_editor import AuthentikEditor
+from camera_path.services.camera_proposal import CameraProposalResolver
 from camera_path.services.cli_auth import CliAuthService
 from camera_path.services.comment_annotations import CommentAnnotations
 from camera_path.services.comment_events import CommentEventHub
@@ -341,7 +342,9 @@ def create_app(configured: Settings, dependencies: AppDependencies) -> FastAPI:
     application.state.area_measurement_service = AreaMeasurementService(
         AreaMeasurementRepository(project_repository.session_factory)
     )
-    application.state.comment_scene_diffs = CommentSceneDiffs(scene_object_service)
+    application.state.comment_scene_diffs = CommentSceneDiffs(
+        scene_object_service, CameraProposalResolver(trajectory_service, pass_job_service)
+    )
     application.state.project_repository = project_repository
     application.state.auth_service = AuthService(
         AuthRepository(project_repository.session_factory), configured, dependencies.second_factor

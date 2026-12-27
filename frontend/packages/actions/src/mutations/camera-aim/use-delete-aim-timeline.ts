@@ -9,6 +9,7 @@ export function useDeleteAimTimeline(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: async () => {
       const response = await deleteAimTimeline(projectId);
       if (response.status !== 204)

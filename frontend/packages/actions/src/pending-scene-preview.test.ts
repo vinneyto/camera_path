@@ -2,7 +2,11 @@ import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-
 import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { createEditorStore } from "@camera-path/store";
 import type { SceneReviewBase } from "@camera-path/store/editor-store";
-import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
+import type {
+  CommentSceneProposal,
+  CompiledTrajectory,
+  SceneObject,
+} from "@camera-path/types/api";
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { createEditorActions } from "./create-editor-actions";
@@ -381,8 +385,45 @@ it("keeps proposal presence across preview loss only within the same editor auth
   }
 });
 
+const emptyRoute = {
+  project_id: "p",
+  revision: 7,
+  position_segments: [],
+  arc_length_table: [],
+  total_length: 0,
+  duration_seconds: 0,
+  camera_track: {
+    default_aim: { kind: "follow_path" },
+    keyframes: [],
+    default_orientation: {},
+    orientation_keyframes: [],
+    depth_of_field_keyframes: [],
+    world_up: [0, 1, 0],
+  },
+  motion_profile: { default_speed: 1, keyframes: [] },
+} satisfies CompiledTrajectory;
+const drawnRoute: CompiledTrajectory = {
+  ...emptyRoute,
+  revision: 6,
+  position_segments: [
+    {
+      source_segment_id: "saved",
+      p0: [0, 1, 4],
+      p1: [1, 1, 4],
+      p2: [2, 1, 4],
+      p3: [3, 1, 4],
+      length: 3,
+    },
+  ],
+  total_length: 3,
+  duration_seconds: 3,
+};
+
 it.each([
   "takeover",
+  "matching route takeover",
+  "empty route takeover",
+  "no route takeover",
   "editor switch",
   "project switch",
   "asset candidate switch",
@@ -436,7 +477,18 @@ it.each([
     const handoff = () => store.getState().sceneApplyHandoff;
     actions.selectMobilePoint(selection);
     const visible = publish([first, other]);
-    actions.recordSceneReviewFrame(visible, true);
+    const displayed =
+      ending === "no route takeover"
+        ? null
+        : ending === "empty route takeover"
+          ? emptyRoute
+          : ending === "matching route takeover"
+            ? { ...drawnRoute, revision: 7 }
+            : drawnRoute;
+    actions.recordSceneReviewFrame(visible, true, drawnRoute);
+    actions.recordSceneReviewFrame(visible, true, displayed);
+    // A draw for a retired presentation cannot replace the last drawn input.
+    actions.recordSceneReviewFrame({ ...visible }, true, drawnRoute);
     const pair = actions.getPendingReviewedPair(visible, selection)!;
     const get = Promise.withResolvers<void>();
     const readStarted = Promise.withResolvers<void>();
@@ -459,7 +511,8 @@ it.each([
     );
     await readStarted.promise;
     expect(actions.getPendingReviewedPair(visible, selection)).toBeNull();
-    expect(handoff()).toMatchObject({ held: visible });
+    expect(handoff()?.held).toBe(visible);
+    expect(handoff()?.heldTrajectory).toBe(displayed);
     const mesh = {
       ...pair.objects[0]!,
       id: "mesh",
@@ -489,7 +542,7 @@ it.each([
     get.resolve();
     await dispatch;
     expect(send).toHaveBeenCalledOnce();
-    if (ending === "takeover") {
+    if (ending.endsWith("takeover")) {
       expect(handoff()?.successor).toBe(unverified);
       // The exact earlier candidate's renderer receipt cannot release a newer candidate.
       base = { objects: saved, etag: '"9"' };
@@ -497,11 +550,15 @@ it.each([
       const current = publish([other]);
       actions.completeSceneApplyHandoff(unverified);
       expect(handoff()?.successor).toBe(current);
+      expect(handoff()?.heldTrajectory).toBe(displayed);
       actions.completeSceneApplyHandoff(current);
+      const create = other.operations[0];
+      if (create?.op !== "create_model")
+        throw new Error("Expected the fixture model");
       expect(current.objects.map(({ id }) => id)).toEqual([
         objectId,
         "mesh",
-        otherId,
+        create.object_id,
       ]);
     } else if (ending.startsWith("asset ")) {
       expect(handoff()?.successor).toBe(unverified);

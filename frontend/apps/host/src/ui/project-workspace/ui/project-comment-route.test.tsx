@@ -223,6 +223,51 @@ test("Back restores a saved pin after leaving orbit closed it, without changing 
   expect(route.push).toHaveBeenCalledTimes(1);
 });
 
+test.each([false, true])(
+  "keeps the active trajectory review owner on its URL while pins refresh (touch=%s)",
+  (touch) => {
+    route.pinId = "a";
+    route.pins = ["a", "b"];
+    route.mobile = touch;
+    const { actions, desktop, mobile, receive, store } = mount();
+    const selection = touch ? mobile : desktop;
+    const selected = selection();
+    expect(selected).toEqual(saved("a"));
+    const trajectory = { position_segments: [{}] } as NonNullable<
+      NonNullable<
+        ReturnType<typeof store.getState>["pendingScenePreview"]
+      >["presentation"]["trajectory"]
+    >;
+    act(() => {
+      store.setState({
+        pendingScenePreview: {
+          etag: '"7"',
+          status: new Map(),
+          presentation: { objects: [], trajectory },
+          trajectoryPinId: "a",
+          before: null,
+          rendered: false,
+        },
+      });
+      actions.setCameraMode("trajectory");
+      actions.setPlaying(true);
+    });
+    route.fetching = true;
+    receive("a");
+    route.fetching = false;
+    receive("a");
+    expect(selection()).toBe(selected);
+    expect(store.getState().camera.cameraMode).toBe("trajectory");
+    expect(store.getState().playback.playing).toBe(true);
+
+    receive("b");
+    expect(selection()).toEqual(saved("b"));
+    expect(store.getState().camera.cameraMode).toBe("orbit");
+    expect(store.getState().playback.playing).toBe(false);
+    expect(route.push).not.toHaveBeenCalled();
+  },
+);
+
 test("a delayed Close during browser traversal cannot overwrite the incoming history entry", () => {
   route.pinId = "b";
   route.pins = ["a", "b"];

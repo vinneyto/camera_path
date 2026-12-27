@@ -1,4 +1,9 @@
-import type { CommentSceneProposal, SceneObject } from "@camera-path/types/api";
+import type {
+  CommentSceneProposal,
+  CompiledTrajectory,
+  ProjectedPipelineDraft,
+  SceneObject,
+} from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { mergeProjectedPreview } from "./merge-projected-preview";
@@ -12,6 +17,10 @@ import type {
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
   before: readonly SceneObject[];
+  beforeTrajectory?: CompiledTrajectory;
+  afterTrajectory?: CompiledTrajectory;
+  beforePipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
+  afterPipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterRecreatedIds: ReadonlySet<string>;
   beforeRecreatedIds: ReadonlySet<string>;
   afterPlacements: ReadonlyMap<string, string>;
@@ -68,6 +77,9 @@ export function composeCommentSceneDiffs(
   const measureImpact = pending.some(({ projection }) => projection != null);
   let after = canonical;
   let afterIds = originalIds;
+  let afterTrajectory: CompiledTrajectory | undefined;
+  const afterPipelines = new Map<string, ProjectedPipelineDraft | null>();
+  const pipelineIds = new Set<string>();
 
   function tryFold(
     scene: readonly SceneObject[],
@@ -110,9 +122,9 @@ export function composeCommentSceneDiffs(
       // Panorama operations address a singleton slot. The fold still checks
       // placement ID and validates every operation's type/field constraints.
       object:
-        op.op === "set_skybox" || op.op === "create_anchor"
-          ? undefined
-          : ids.get(op.object_id),
+        "object_id" in op && op.op !== "set_skybox"
+          ? ids.get(op.object_id)
+          : undefined,
       parent: parent ? ids.get(parent) : undefined,
     };
   }
@@ -218,7 +230,47 @@ export function composeCommentSceneDiffs(
   }
 
   for (const proposal of pending) {
-    const { pin_id, revision, operations, projection } = proposal;
+    const {
+      pin_id,
+      revision,
+      operations,
+      projection,
+      camera_projection: camera,
+    } = proposal;
+    const route = operations.find((op) => op.op === "set_trajectory");
+    const pipeline = operations.find((op) => op.op === "set_pipeline_draft");
+    if (
+      camera === null ||
+      (camera && sceneEtag !== `"${camera.scene_revision}"`) ||
+      !!route !== !!camera?.trajectory ||
+      !!pipeline !== !!camera?.pipeline ||
+      (camera?.trajectory &&
+        (camera.trajectory.before.project_id !== projectId ||
+          camera.trajectory.after.project_id !== projectId)) ||
+      (pipeline &&
+        (camera?.pipeline?.after.job_id !== pipeline.job_id ||
+          camera?.pipeline?.after.definition.project_id !== projectId))
+    ) {
+      status.set(pin_id, {
+        state: "canonical-conflict",
+        revision,
+        reason:
+          "The proposal no longer matches the saved trajectory or pipeline draft.",
+      });
+      continue;
+    }
+    if (
+      (route && afterTrajectory) ||
+      (pipeline && pipelineIds.has(pipeline.job_id))
+    ) {
+      status.set(pin_id, {
+        state: "preview-conflict",
+        revision,
+        reason:
+          "Another proposal already changes this trajectory or pipeline draft.",
+      });
+      continue;
+    }
     const trace: Target[] = [];
     const births = operations.map(() => Symbol());
     operations.forEach((op, index) => {
@@ -234,7 +286,7 @@ export function composeCommentSceneDiffs(
       projection !== undefined
         ? projectedFold(proposal, standaloneIds, births)
         : tryFold(canonical, operations, (op, index, object) => {
-            trace.push(target(standaloneIds, op, object));
+            trace[index] = target(standaloneIds, op, object);
             advance(standaloneIds, op, births[index]!);
           });
     if (typeof standalone === "string") {
@@ -290,6 +342,11 @@ export function composeCommentSceneDiffs(
     }
     after = combined;
     afterIds = combinedIds;
+    if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
+    if (pipeline && camera?.pipeline) {
+      pipelineIds.add(pipeline.job_id);
+      afterPipelines.set(pin_id, camera.pipeline.after);
+    }
     accepted.push({ proposal, trace, births, impacts, projected });
     status.set(pin_id, { state: "included", revision });
     if (projected)
@@ -301,6 +358,8 @@ export function composeCommentSceneDiffs(
 
   let before = after;
   let beforeIds = afterIds;
+  let beforeTrajectory = afterTrajectory;
+  const beforePipelines = new Map(afterPipelines);
   const afterAnchors = accepted.flatMap(({ proposal }) =>
     collectProposedAnchors(proposal.pin_id, proposal),
   );
@@ -316,11 +375,49 @@ export function composeCommentSceneDiffs(
     beforeIds = new Map(originalIds);
     beforeAnchors = [];
     for (const { proposal, trace, births, projected } of accepted) {
-      if (proposal.pin_id === beforePinId) continue;
+      if (proposal.pin_id === beforePinId) {
+        if (proposal.camera_projection?.trajectory)
+          beforeTrajectory = proposal.camera_projection.trajectory.before;
+        if (proposal.camera_projection?.pipeline)
+          beforePipelines.set(
+            beforePinId,
+            proposal.camera_projection.pipeline.before,
+          );
+        continue;
+      }
       if (projected) {
         const remaining = mergeProjection(before, beforeIds, projected);
         if (typeof remaining !== "string") {
           before = remaining;
+          beforeAnchors.push(
+            ...collectProposedAnchors(proposal.pin_id, proposal),
+          );
+        } else if (proposal.camera_projection) {
+          if (proposal.camera_projection.trajectory)
+            beforeTrajectory = undefined;
+          beforePipelines.delete(proposal.pin_id);
+        }
+        continue;
+      }
+      // Camera fields and any placement changes in a camera proposal are one draft.
+      // On the counterfactual, omit all its changes if any target no longer matches.
+      if (proposal.camera_projection) {
+        const ids = new Map(beforeIds);
+        const remaining = tryFold(
+          before,
+          proposal.operations,
+          (op, index, object) => {
+            assertSameTarget(trace[index]!, target(ids, op, object));
+            advance(ids, op, births[index]!);
+          },
+        );
+        if (typeof remaining === "string") {
+          if (proposal.camera_projection.trajectory)
+            beforeTrajectory = undefined;
+          beforePipelines.delete(proposal.pin_id);
+        } else {
+          before = remaining;
+          beforeIds = ids;
           beforeAnchors.push(
             ...collectProposedAnchors(proposal.pin_id, proposal),
           );
@@ -358,6 +455,10 @@ export function composeCommentSceneDiffs(
   return {
     before,
     after,
+    beforeTrajectory,
+    afterTrajectory,
+    beforePipelines,
+    afterPipelines,
     beforeRecreatedIds: recreated(beforeIds),
     afterRecreatedIds: recreated(afterIds),
     beforePlacements: placements(beforeIds),

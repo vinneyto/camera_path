@@ -14,6 +14,7 @@ export function useAddCameraOrientationKeyframe(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (keyframe: CameraOrientationKeyframeCreate) =>
       projectApi.addCameraOrientationKeyframe(projectId, keyframe),
     onSuccess: () =>

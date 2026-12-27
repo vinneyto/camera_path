@@ -314,8 +314,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         },
       });
     },
-    recordSceneReviewFrame(after: ScenePresentation, assetsReady = true) {
-      pending.recordPendingSceneFrame(after, assetsReady);
+    recordSceneReviewFrame(
+      after: ScenePresentation,
+      assetsReady = true,
+      trajectory: NonNullable<
+        ScenePresentation["trajectory"]
+      > | null = after.trajectory ?? null,
+    ) {
+      pending.recordPendingSceneFrame(after, assetsReady, trajectory);
       const review = store.getState().sceneReview;
       if (
         review?.after !== after ||

@@ -15,6 +15,7 @@ export function useClearTrajectory(explicitProjectId?: string) {
   const actions = useEditorActions();
 
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: () => projectApi.clearTrajectory(projectId),
     onSuccess: () => {
       actions.selectObject({ id: null, ifCurrentId: trajectoryObjectId });

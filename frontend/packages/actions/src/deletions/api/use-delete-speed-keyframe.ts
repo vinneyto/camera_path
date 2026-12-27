@@ -10,6 +10,7 @@ export function useDeleteSpeedKeyframe(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (id: string) => projectApi.deleteSpeedKeyframe(projectId, id),
     onSuccess: () => invalidateProjectResource(queryClient, projectId, "speed"),
     onError: () => invalidateProjectResource(queryClient, projectId, "speed"),
