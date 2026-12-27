@@ -44,6 +44,7 @@ export class ViewportFrameCapture {
   private captureObservers = new Set<() => void>();
   private renderedFrame?: PresentedSceneFrame;
   private sequence = 0;
+  private rendererGeneration = 0;
   private waiters = new Set<(frame?: PresentedSceneFrame) => void>();
   private failure?: string;
 
@@ -90,6 +91,7 @@ export class ViewportFrameCapture {
   }
 
   private notifyRendererSession() {
+    this.rendererGeneration++;
     this.sessionObservers.forEach((listener) =>
       listener(this.connection !== undefined),
     );
@@ -120,6 +122,19 @@ export class ViewportFrameCapture {
     if (this.failure !== undefined) return;
     const error = this.connection?.readError?.();
     if (error !== undefined) this.fail(error);
+  }
+
+  /** Group surface contacts require a live renderer that has actually presented. */
+  capturePresentedRenderer(): (() => boolean) | undefined {
+    this.checkRenderer();
+    if (!this.connection || !this.renderedFrame || this.failure !== undefined)
+      return;
+    const generation = this.rendererGeneration;
+    return () => {
+      if (this.rendererGeneration !== generation) return false;
+      this.checkRenderer();
+      return this.rendererGeneration === generation;
+    };
   }
 
   recordView(view: CommentSceneView | undefined) {

@@ -30,9 +30,16 @@ it("binds a group contact to the rendered scene and proposal, not to the tempora
       preview.presentation,
       [],
       () => revision === 2,
+      () => true,
     );
   expect(
-    captureGroupCommentPlacement(path, undefined, [], () => true),
+    captureGroupCommentPlacement(
+      path,
+      undefined,
+      [],
+      () => true,
+      () => true,
+    ),
   ).toBeUndefined();
   const current = capture()!;
   store.setState({ tool: { activeTool: null, pendingCloud: null } });
@@ -51,7 +58,13 @@ it("irreversibly retires a selected group draft on a proposal or group round tri
     sceneInteraction: { ...state.sceneInteraction, groupPath: path },
   }));
   const capture = () =>
-    captureGroupCommentPlacement(path, undefined, [], () => true)!;
+    captureGroupCommentPlacement(
+      path,
+      undefined,
+      [],
+      () => true,
+      () => true,
+    )!;
   const first = capture();
   store.setState({ pendingScenePreview: preview });
   store.setState({ pendingScenePreview: null });

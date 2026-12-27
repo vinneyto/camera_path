@@ -6,6 +6,45 @@ import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { ViewportFrameCapture } from "./viewport-frame-capture";
 
+it("QUALITY: binds group contact to the mounted renderer and never revives a lost lease", () => {
+  const capture = new ViewportFrameCapture();
+  const canvas = document.createElement("canvas");
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, 300, 150);
+  const view = readSceneFrameMetadata(canvas, new PerspectiveCamera());
+  let contextError: string | undefined;
+  const connect = () =>
+    capture.connect(
+      () => {},
+      () => contextError,
+    );
+
+  expect(capture.capturePresentedRenderer()).toBeUndefined();
+  const disconnect = connect();
+  expect(capture.capturePresentedRenderer()).toBeUndefined();
+  capture.recordView(view);
+  const old = capture.capturePresentedRenderer();
+  expect(old?.()).toBe(true);
+  capture.recordView(view);
+  expect(old?.()).toBe(true); // ordinary presented frames are not replacements
+  contextError = "lost before event";
+  expect(old?.()).toBe(false);
+  contextError = undefined;
+  capture.restore();
+  expect(capture.capturePresentedRenderer()).toBeUndefined();
+  capture.recordView(view);
+  const restored = capture.capturePresentedRenderer();
+  expect(restored?.()).toBe(true);
+  expect(old?.()).toBe(false);
+  const detachNext = connect();
+  disconnect(); // stale adapter cleanup cannot retire the new connection
+  expect(restored?.()).toBe(false);
+  expect(capture.capturePresentedRenderer()).toBeUndefined();
+  capture.recordView(view);
+  expect(capture.capturePresentedRenderer()?.()).toBe(true);
+  detachNext();
+  expect(capture.capturePresentedRenderer()).toBeUndefined();
+});
+
 it.each([false, true])(
   "records actual asymmetric projection and buffer without pixels (WebGPU=%s)",
   (webgpu) => {

@@ -66,6 +66,68 @@ function near(actual, expected, tolerance = 1e-6) {
   );
 }
 
+async function verifyRendererLoss(editor) {
+  assert.equal(renderer, "webgl");
+  const { page } = editor;
+  await editor.enter();
+  await editor.place(a, testPts[0], { canonical: true });
+  assert.equal(Boolean((await editor.state()).preview), false);
+  await editor.field.fill("Unconfirmed contact from the old renderer");
+  nextSave = { fault: "unsent" };
+  await editor.send.click();
+  const retry = page.getByRole("button", { name: "Retry original comment" });
+  await retry.waitFor();
+  const old = writes[0].body.client_message_id;
+
+  await page.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    const gl = canvas.getContext("webgl2");
+    const loss = gl.getExtension("WEBGL_lose_context");
+    window.restoreProbeContext = () => loss.restoreContext();
+    loss.loseContext();
+    if (!gl.isContextLost())
+      throw new Error("Actual graphics loss did not occur");
+  });
+  await editor.wait(() => window.editor.getStatus().state !== "ready");
+  console.log("WebGL context loss observed by the mounted viewport");
+  await page.evaluate(() => window.restoreProbeContext());
+  await editor.wait(() => window.editor.getStatus().state === "ready");
+  console.log("WebGL context restored and renderer presented a fresh frame");
+  const state = await editor.state();
+  assert.equal(state.revision, config.revision);
+  assert.equal(Boolean(state.preview), false);
+  assert.equal(state.path.at(-1), outer);
+  assert.equal(
+    state.draft?.current,
+    false,
+    "lost renderer must retire the original displayed contact",
+  );
+  await retry.click();
+  await retry.waitFor({ state: "detached" });
+  assert.equal(writes.length, 1);
+  const read = page.waitForResponse((response) =>
+    response.url().endsWith(receiptPath(old)),
+  );
+  await page.getByRole("button", { name: "Check original save" }).click();
+  assert.equal((await read).status(), 404);
+  await page.getByText(/no saved comment was found/i).waitFor();
+  await page
+    .getByRole("button", { name: "Continue with a new comment" })
+    .click();
+
+  const hit = await editor.place(b, testPts[1], { canonical: true });
+  const saved = await editor.save(
+    1,
+    hit,
+    "Fresh group contact after WebGL restore",
+  );
+  assert.equal(writes.length, 2);
+  assert.notEqual(writes[1].body.client_message_id, old);
+  await editor.open(saved);
+  assert.deepEqual(editor.errors, []);
+  return { renderer, creates, writes };
+}
+
 try {
   await server.listen();
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
@@ -198,15 +260,19 @@ try {
         await window.editor.waitForFrame();
       });
       await wait(
-        ({ ids, editable }) => {
+        ({ ids, editable, preview }) => {
           const state = window.groupComments?.state();
           return (
             state?.canEdit === editable &&
-            state.preview &&
+            Boolean(state.preview) === preview &&
             ids.every((id) => state.bounds[id])
           );
         },
-        { ids: [a, b, ...other], editable: role === "editor" },
+        {
+          ids: [a, b, ...(config.rendererLoss ? other.slice(0, -1) : other)],
+          editable: role === "editor",
+          preview: !config.rendererLoss,
+        },
       );
     }
     async function hoverPart(id, local, { canonical, behind } = {}) {
@@ -326,12 +392,12 @@ try {
         .locator("#fixture-capture-label")
         .evaluate((el) => el.remove());
     }
-    async function save(i, hit) {
+    async function save(i, hit, text = texts[i]) {
       const id = [a, b][i];
       const draft = (await state()).draft;
       assert.equal(draft.hit.sceneObjectId, id);
       assert.equal(draft.current, true);
-      await field.fill(texts[i]);
+      await field.fill(text);
       const fault = config.recovery && i === 0 ? "lost" : undefined;
       const confirmed =
         !fault &&
@@ -378,7 +444,7 @@ try {
       const saved = {
         pin,
         messageId,
-        text: texts[i],
+        text,
         localHit: hit.localHit,
         displayPoint: hit.displayPoint,
       };
@@ -386,10 +452,10 @@ try {
       await close.click();
       await page.evaluate(() => window.refreshReviewCanonical());
       await wait(
-        (revision) =>
+        ({ revision, preview }) =>
           window.groupComments.state().revision === revision &&
-          window.groupComments.state().preview,
-        response.headers().etag,
+          Boolean(window.groupComments.state().preview) === preview,
+        { revision: response.headers().etag, preview: !config.rendererLoss },
       );
       return saved;
     }
@@ -420,6 +486,16 @@ try {
     };
   }
   const editor = await mount("editor");
+  const outcome = config.rendererLoss
+    ? await verifyRendererLoss(editor)
+    : await verifyGroupPlacement(editor, mount);
+  await writeFile(config.receiptPath, JSON.stringify(outcome, null, 2));
+} finally {
+  await browser?.close();
+  await server.close();
+}
+
+async function verifyGroupPlacement(editor, mount) {
   const { page } = editor;
   assert.equal((await editor.state()).revision, config.revision);
   await editor.enter();
@@ -597,22 +673,12 @@ try {
   assert.deepEqual(guest.errors, []);
   roleChecks.push("guest");
   assert.equal(writes.length, config.recovery ? 3 : 2);
-  await writeFile(
-    config.receiptPath,
-    JSON.stringify(
-      {
-        renderer,
-        roleChecks,
-        negativeChecks,
-        creates,
-        writes,
-        refreshedProposal,
-      },
-      null,
-      2,
-    ),
-  );
-} finally {
-  await browser?.close();
-  await server.close();
+  return {
+    renderer,
+    roleChecks,
+    negativeChecks,
+    creates,
+    writes,
+    refreshedProposal,
+  };
 }

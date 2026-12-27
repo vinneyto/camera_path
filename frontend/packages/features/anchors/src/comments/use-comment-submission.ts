@@ -9,6 +9,7 @@ import { useOnSceneWriteRetirement } from "@camera-path/actions/use-on-scene-wri
 import { getCommentThreadCreateReceipt } from "@camera-path/api/client/generated/client";
 import {
   ApiError,
+  getLatestObservedProjectRevision,
   ProjectRevisionUnavailableError,
 } from "@camera-path/api/client/orval-fetch";
 import {
@@ -72,7 +73,7 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
     isCurrent: () => boolean;
   };
   groupTextVersion?: symbol;
-  receiptCheck?: "checking" | "absent" | "unavailable";
+  receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
   retired?: boolean;
   unavailableLink?: true;
 };
@@ -650,8 +651,9 @@ export function useCommentSubmission<T extends Target>(
     }
     const groupContact = previous.groupContact;
     const checking = { ...previous, receiptCheck: "checking" as const };
+    const revisionAtRequest = getLatestObservedProjectRevision(projectId);
     track(checking);
-    let pin: CommentPin | undefined;
+    let found: { pin: CommentPin; revision: number } | undefined;
     let receiptCheck: "absent" | "unavailable" = "unavailable";
     try {
       const read = await getCommentThreadCreateReceipt(
@@ -662,12 +664,16 @@ export function useCommentSubmission<T extends Target>(
           signal: AbortSignal.timeout(10_000),
         },
       );
+      const revision = Number(
+        /^"(\d+)"$/.exec(read.headers.get("ETag") ?? "")?.[1],
+      );
       if (
         read.status === 200 &&
+        Number.isSafeInteger(revision) &&
         typeof read.data?.id === "string" &&
         read.data.id
       )
-        pin = read.data;
+        found = { pin: read.data, revision };
     } catch (error) {
       if (
         error instanceof ApiError &&
@@ -681,14 +687,25 @@ export function useCommentSubmission<T extends Target>(
       track(unresolved(previous));
       return;
     }
-    if (!pin) {
+    const latestRevision = getLatestObservedProjectRevision(projectId);
+    // The receipt describes an active pin at its own ETag, not at delivery.
+    // A redacted 404 has no ETag, so don't report it as current across a change.
+    if (
+      found
+        ? found.revision < Math.max(revisionAtRequest, latestRevision)
+        : receiptCheck === "absent" && revisionAtRequest !== latestRevision
+    ) {
+      track({ ...unresolved(previous), receiptCheck: "stale" });
+      return;
+    }
+    if (!found) {
       track({ ...unresolved(previous), receiptCheck });
       return;
     }
     track(undefined);
     if (groupContact.ownsSelection()) {
       const active = composer.current;
-      onCreate(previous.selection, pin, {
+      onCreate(previous.selection, found.pin, {
         annotated: Boolean(previous.submission.body.annotation),
         preserveDraft:
           active?.selection === previous.selection

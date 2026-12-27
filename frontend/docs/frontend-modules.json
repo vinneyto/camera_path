@@ -4611,6 +4611,24 @@
           ]
         },
         {
+          "name": "rendererIsCurrent",
+          "kind": "action",
+          "package": "@camera-path/actions",
+          "definition": {
+            "file": "packages/actions/src/capture-group-comment-placement.ts",
+            "line": 15,
+            "column": 5
+          },
+          "usages": [
+            {
+              "file": "packages/actions/src/capture-group-comment-placement.ts",
+              "line": 55,
+              "column": 57,
+              "expression": "rendererIsCurrent"
+            }
+          ]
+        },
+        {
           "name": "resolve",
           "kind": "action",
           "package": "@camera-path/actions",
@@ -4838,14 +4856,14 @@
           "usages": [
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 27,
+              "line": 28,
               "column": 8,
               "expression": "revisionIsCurrent"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 52,
-              "column": 45,
+              "line": 55,
+              "column": 34,
               "expression": "revisionIsCurrent"
             }
           ]
@@ -6695,61 +6713,61 @@
           "usages": [
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 17,
+              "line": 18,
               "column": 21,
               "expression": "state.pendingScenePreview?.presentation"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 20,
+              "line": 21,
               "column": 16,
               "expression": "state.sceneInteraction.groupPath"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 21,
+              "line": 22,
               "column": 8,
               "expression": "pending?.objects"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 21,
+              "line": 22,
               "column": 49,
               "expression": "pending"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 22,
+              "line": 23,
               "column": 7,
               "expression": "state.sceneReview"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 23,
+              "line": 24,
               "column": 7,
               "expression": "state.sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 24,
+              "line": 25,
               "column": 7,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 25,
+              "line": 26,
               "column": 7,
               "expression": "state.playback.playing"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 26,
+              "line": 27,
               "column": 8,
               "expression": "state.tool.activeTool"
             },
             {
               "file": "packages/actions/src/capture-group-comment-placement.ts",
-              "line": 26,
+              "line": 27,
               "column": 42,
               "expression": "state.tool.activeTool"
             },
@@ -8899,13 +8917,13 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 135,
+              "line": 136,
               "column": 7,
               "expression": "observeCommentSelection"
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 152,
+              "line": 153,
               "column": 14,
               "expression": "observeCommentSelection"
             }
@@ -9103,7 +9121,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 386,
+              "line": 387,
               "column": 27,
               "expression": "mutation.submit"
             }
@@ -9205,7 +9223,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 106,
+              "line": 107,
               "column": 39,
               "expression": "useEditorActions"
             },
@@ -9277,7 +9295,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 175,
+              "line": 176,
               "column": 3,
               "expression": "useOnSceneWriteRetirement"
             },
@@ -9361,7 +9379,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 107,
+              "line": 108,
               "column": 19,
               "expression": "useSceneWriteGuard"
             },
@@ -9433,7 +9451,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 105,
+              "line": 106,
               "column": 20,
               "expression": "useSubmitCommentThreadMessage"
             }
@@ -9609,7 +9627,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 104,
+              "line": 105,
               "column": 24,
               "expression": "useEditorSessionCache()"
             }
@@ -9988,7 +10006,7 @@
             },
             {
               "file": "packages/features/anchors/src/comments/use-comment-submission.ts",
-              "line": 103,
+              "line": 104,
               "column": 21,
               "expression": "useProjectId()"
             },

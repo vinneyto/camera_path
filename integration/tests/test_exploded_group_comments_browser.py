@@ -39,6 +39,9 @@ def assembled_point(objects, uid, point):
 @pytest.mark.skipif(os.environ.get("CP_TEST_GROUP_COMMENTS") != "1", reason="requires Chromium")
 @pytest.mark.parametrize("renderer", ["webgl", "webgpu"])
 def test_exploded_group_comments(editor, renderer):
+    renderer_loss = os.environ.get("CP_GROUP_COMMENT_RENDERER_LOSS") == "1"
+    if renderer_loss and renderer != "webgl":
+        pytest.skip("native WebGL context-loss lane")
     project = editor.project(f"Synthetic group comments — {renderer}")
     shared = upload(editor, triangle(0.78, [0.09, 0.62, 0.76, 1]), "glb")
     alternate = upload(editor, triangle(0.8, [0.82, 0.22, 0.49, 1]), "glb")
@@ -128,9 +131,11 @@ def test_exploded_group_comments(editor, renderer):
             },
         },
     ]
-    draft = editor.request(
-        "PUT", project.path + proposal_path, json={"revision": 0, "operations": operations}
-    ).json()
+    draft = None
+    if not renderer_loss:
+        draft = editor.request(
+            "PUT", project.path + proposal_path, json={"revision": 0, "operations": operations}
+        ).json()
     counts = comment_counts(editor)
 
     def scene_rows():
@@ -148,6 +153,7 @@ def test_exploded_group_comments(editor, renderer):
         "backend": editor.url,
         "project": project.id,
         "renderer": renderer,
+        "rendererLoss": renderer_loss,
         "recovery": os.environ.get("CP_GROUP_COMMENT_RECOVERY") == "1",
         "capture": capture,
         "receiptPath": str(receipt_path),
@@ -162,7 +168,9 @@ def test_exploded_group_comments(editor, renderer):
             {"id": replaced["id"], "local": [0.05, -0.05, 0]},
         ],
         "proposalPath": project.path + proposal_path,
-        "proposalRefresh": {
+        "proposalRefresh": None
+        if draft is None
+        else {
             "revision": draft["revision"],
             "operations": operations
             + [
@@ -187,6 +195,28 @@ def test_exploded_group_comments(editor, renderer):
     )
     receipt = json.loads(receipt_path.read_text())
     assert receipt["renderer"] == renderer
+    if renderer_loss:
+        original, fresh = [write["body"] for write in receipt["writes"]]
+        (created,) = receipt["creates"]
+        assert original["scene_object_id"] == a["id"]
+        assert fresh["scene_object_id"] == created["pin"]["scene_object_id"] == b["id"]
+        old_path = f"/comment-pins/thread-receipts/{original['client_message_id']}"
+        new_path = f"/comment-pins/thread-receipts/{fresh['client_message_id']}"
+        editor.request("GET", project.path + old_path, 404)
+        assert project.get(new_path).json() == created["pin"]
+        thread = project.get(pin_thread(created["pin"]["id"])).json()
+        assert [message["text"] for message in thread["messages"]] == [fresh["text"]]
+        expected = assembled_point(objects, b["id"], created["localHit"])
+        assert thread["pin"]["position"] == pytest.approx(expected, abs=1e-6)
+        revision_after = project.get(OBJECTS).headers["etag"]
+        assert int(revision_after.strip('"')) == int(canonical.headers["etag"].strip('"')) + 1
+        assert scene_rows() == baseline
+        assert comment_counts(editor) == tuple(n + 1 for n in counts)
+        if capture:
+            (Path(capture) / "webgl-renderer-loss-receipt.json").write_text(
+                json.dumps(receipt, indent=2) + "\n"
+            )
+        return
     assert receipt["roleChecks"] == ["editor", "guest"]
     assert receipt["negativeChecks"] == [control["id"] for control in config["controls"]]
     assert len(receipt["creates"]) == 2

@@ -85,7 +85,9 @@ export function CommentRecovery({
                     ? "Checking the original save…"
                     : attempt.receiptCheck === "absent"
                       ? "No saved comment was found. The original request may still complete."
-                      : "Could not check the original save."}
+                      : attempt.receiptCheck === "stale"
+                        ? "The project changed while checking the original save. Check again or continue with a new comment."
+                        : "Could not check the original save."}
                 </p>
               )}
               <Button

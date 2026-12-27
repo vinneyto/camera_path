@@ -12,6 +12,7 @@ export function createCaptureGroupCommentPlacement(store: EditorStoreApi) {
     rendered: ScenePresentation | undefined,
     saved: readonly SceneObject[],
     revisionIsCurrent: () => boolean,
+    rendererIsCurrent: (() => boolean) | undefined,
   ) => {
     const state = store.getState();
     const pending = state.pendingScenePreview?.presentation;
@@ -24,7 +25,8 @@ export function createCaptureGroupCommentPlacement(store: EditorStoreApi) {
       state.camera.cameraMode !== "orbit" ||
       state.playback.playing ||
       (state.tool.activeTool !== null && state.tool.activeTool !== "comment") ||
-      !revisionIsCurrent()
+      !revisionIsCurrent() ||
+      !rendererIsCurrent?.()
     )
       return;
     if (!watching) {
@@ -49,6 +51,7 @@ export function createCaptureGroupCommentPlacement(store: EditorStoreApi) {
       });
     }
     const captured = generation;
-    return () => captured === generation && revisionIsCurrent();
+    return () =>
+      captured === generation && revisionIsCurrent() && rendererIsCurrent();
   };
 }

@@ -349,6 +349,7 @@ export function SceneModels() {
                         nativeSceneRevision !== undefined &&
                         Number(nativeSceneRevision) ===
                           getLatestObservedProjectRevision(projectId),
+                      viewport.frameCapture.capturePresentedRenderer(),
                     )
                   : undefined
             : undefined
