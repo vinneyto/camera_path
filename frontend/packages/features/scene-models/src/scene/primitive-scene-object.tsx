@@ -11,6 +11,7 @@ import {
 export function PrimitiveSceneObject({
   cloud,
   worldMatrix,
+  presentationMatrix,
   parentMatrix,
   parentRotation,
   transformInteraction,
@@ -47,6 +48,7 @@ export function PrimitiveSceneObject({
       model={cloud}
       selectionId={selectionId}
       worldMatrix={worldMatrix}
+      presentationMatrix={presentationMatrix}
       parentMatrix={parentMatrix}
       parentRotation={parentRotation}
       interaction={transformInteraction}

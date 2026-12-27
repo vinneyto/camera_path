@@ -7,6 +7,7 @@
  */
 import type { SceneDiffAddKeyframe } from './sceneDiffAddKeyframe';
 import type { SceneDiffAddTimeline } from './sceneDiffAddTimeline';
+import type { SceneDiffCreateAnchor } from './sceneDiffCreateAnchor';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
 import type { SceneDiffDecomposeGlb } from './sceneDiffDecomposeGlb';
@@ -27,7 +28,7 @@ export interface ReplaceCommentSceneDiff {
      * @minItems 1
      * @maxItems 64
      */
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft | SceneDiffAddTimeline | SceneDiffRemoveTimeline | SceneDiffAddKeyframe | SceneDiffRemoveKeyframe)[];
   /**
      * Expected proposal revision, or 0 to create the first draft.
      * @minimum 0

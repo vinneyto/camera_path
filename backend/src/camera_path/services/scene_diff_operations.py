@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
 from camera_path.models import (
+    AnchorCreate,
     CameraKeyframeCreate,
     CameraOrientationKeyframeCreate,
     DepthOfFieldKeyframeCreate,
@@ -140,6 +141,11 @@ class SceneDiffUpdateLight(SceneDiffObject):
 class SceneDiffDeleteLight(SceneDiffObject):
     op: Literal["delete_light"]
     object_id: SceneId
+
+
+class SceneDiffCreateAnchor(SceneDiffObject):
+    op: Literal["create_anchor"]
+    data: AnchorCreate = Field(description="New scene anchor. Its ID is assigned only on Apply.")
 
 
 class SceneDiffSetSkybox(SceneDiffObject):
@@ -314,7 +320,7 @@ SINGLE_CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
 CAMERA_COMMANDS = (*SINGLE_CAMERA_COMMANDS, *TIMELINE_COMMANDS)
 
 
-SceneDiffOperation = Annotated[
+SceneDiffPlacementOperation = (
     SceneDiffCreateModel
     | SceneDiffUpdateModel
     | SceneDiffDeleteModel
@@ -325,6 +331,10 @@ SceneDiffOperation = Annotated[
     | SceneDiffGroupObjects
     | SceneDiffUngroupObjects
     | SceneDiffDecomposeGlb
+)
+SceneDiffOperation = Annotated[
+    SceneDiffPlacementOperation
+    | SceneDiffCreateAnchor
     | SceneDiffSetTrajectory
     | SceneDiffSetPipelineDraft
     | SceneDiffAddTimeline
@@ -363,7 +373,12 @@ class SceneDiffExecutor:
     def __init__(self, repository: SceneObjectRepository):
         self.repository = repository
 
-    async def execute(self, session: AsyncSession, project_id: str, op: SceneDiffOperation) -> bool:
+    async def execute(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        op: SceneDiffPlacementOperation,
+    ) -> bool:
         """Apply one command under the caller's lock, returning whether model bounds are dirty."""
         if isinstance(op, SceneDiffGroupObjects):
             try:

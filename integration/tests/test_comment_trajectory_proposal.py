@@ -9,7 +9,9 @@ from uuid import uuid4
 
 import pytest
 from conftest import ROOT
+from test_comment_scene_anchors import create_anchor
 from test_comment_scene_diff import add_model, new_diff, replace
+from test_comment_scene_groups import group
 from test_comment_threads import CREATE, note, pin_thread
 
 
@@ -219,16 +221,92 @@ def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
     assert project.get("/trajectory").json() == {"segments": []}
 
 
+def test_camera_anchor_and_group_apply_commit_once_or_roll_back_together(editor):
+    project = editor.project()
+    route = trajectory(anchors(project))
+    job = pipeline(project.id)
+    diff = new_diff(project)
+    saved = {
+        path: project.get(path) for path in ("/anchors", "/scene-objects", "/trajectory/compiled")
+    }
+    first, second, container = (str(uuid4()) for _ in range(3))
+    anchor = create_anchor({"label": "Mixed anchor", "surface_position": [1, 0, 1]})
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.execute("""CREATE TRIGGER reject_mixed_anchor BEFORE INSERT ON anchors
+            BEGIN SELECT RAISE(ABORT, 'unexpected mixed anchor insert'); END""")
+    draft = replace(
+        editor,
+        project,
+        diff,
+        route,
+        job,
+        add_model(first),
+        anchor,
+        add_model(second),
+        group(container, first, second),
+    ).json()
+    assert (
+        draft["camera_projection"]["trajectory"]["before"] == saved["/trajectory/compiled"].json()
+    )
+    assert {row["id"] for row in draft["projection"]["upserts"]} == {first, second, container}
+    assert (
+        editor.request("GET", project.path + "/public-comment-scene-diffs", auth=False).json()[
+            "proposals"
+        ]
+        == []
+    )
+
+    # Publication did not insert the anchor. At Apply this late database failure
+    # also rolls back the prepared route, inert job and earlier placement.
+    project.mutate("POST", diff + "/apply", 500, json={"revision": 1})
+    for path, before in saved.items():
+        after = project.get(path)
+        assert (after.content, after.headers["etag"]) == (before.content, before.headers["etag"])
+    assert project.get(diff).json() == draft
+    job_url = f"/api/v1/jobs/{job['job_id']}"
+    editor.request("GET", job_url, 404)
+    assert_no_attempts(editor)
+
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db, db:
+        db.execute("DROP TRIGGER reject_mixed_anchor")
+    applied = project.mutate("POST", diff + "/apply", json={"revision": 1})
+    revision = int(saved["/anchors"].headers["etag"].strip('"')) + 1
+    assert applied.json()["applied_scene_revision"] == revision
+    assert project.get(diff).json()["receipt"] == applied.json()
+    scene, markers, compiled = (
+        project.get(path) for path in ("/scene-objects", "/anchors", "/trajectory/compiled")
+    )
+    assert {result.headers["etag"] for result in (applied, scene, markers, compiled)} == {
+        f'"{revision}"'
+    }
+    assert {row["id"]: row["parent_id"] for row in scene.json()} == {
+        first: container,
+        second: container,
+        container: None,
+    }
+    assert {row["label"] for row in markers.json()} == {"A-3", "A3", "Mixed anchor"}
+    assert compiled.json() == {
+        **draft["camera_projection"]["trajectory"]["after"],
+        "revision": revision,
+    }
+    saved_job = editor.request("GET", job_url).json()
+    assert saved_job["status"] == "draft" and saved_job["assets"] == []
+    assert saved_job["definition"] == draft["camera_projection"]["pipeline"]["after"]["definition"]
+    assert_no_attempts(editor)
+
+
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
 @pytest.mark.parametrize(
     ("case", "layout"),
     [
         ("empty", "desktop"),
         ("saved", "desktop"),
+        ("mixed", "desktop"),
         ("stale", "desktop"),
         ("split", "desktop"),
         ("superseded", "desktop"),
         ("submission", "desktop"),
+        ("submission-mixed", "desktop"),
         ("submission-owner", "desktop"),
         ("submission-lease", "desktop"),
         ("pipeline-lag", "desktop"),
@@ -240,10 +318,12 @@ def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
 def test_trajectory_proposal_browser(editor, case, layout):
     capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
     pipeline_only = case == "pipeline-lag"
+    mixed = case in {"mixed", "submission-mixed"}
+    mixed_submission = case == "submission-mixed"
     if capture and case == "draft-held":
         pytest.skip("draft-held verifies a real Apply, not publication captures")
     if capture and (
-        case in {"split", "superseded", "pipeline-lag"} or case.startswith("submission")
+        case in {"split", "superseded", "pipeline-lag", "mixed"} or case.startswith("submission")
     ):
         pytest.skip("held-response cases advance the disposable project outside the browser")
     project = editor.project("Synthetic camera route comparison")
@@ -269,13 +349,33 @@ def test_trajectory_proposal_browser(editor, case, layout):
     independent = cube([-2.5, 0.6, -2.5], "#299c7c")
     cube([4, 1, 0], "#2777ab")
     cube([4.3, 0.4, -1.6], "#c96d3c")
-    if case in {"saved", "superseded"}:
+    held_anchor = None
+    if mixed_submission:
+        held_anchor = project.mutate(
+            "POST",
+            "/anchors",
+            201,
+            json={"label": "Held anchor", "surface_position": [-2, 1, 1], "lift": 1.5},
+        ).json()
+    if case in {"saved", "superseded", "mixed"}:
         cube([4, 1, 4], "#a979d7" if layout == "mobile" else "#df304a")
     main_pin = project.mutate(
         "POST", CREATE, 201, json=note(title, position=[2.5, 0.3, -1])
     ).json()["pin"]["id"]
     diff = pin_thread(main_pin) + "/scene-diff"
     other = new_diff(project)
+    # Leave canvases clear of the DOM button at the stem probes.
+    probe_lift = {"lift": 1.5} if mixed_submission else {}
+    independent_anchors = (
+        [create_anchor({"label": "Peer anchor", "surface_position": [-1, 1, 0], **probe_lift})]
+        if mixed
+        else []
+    )
+    selected_anchors = (
+        [create_anchor({"label": "Selected anchor", "surface_position": [1, 1, 0], **probe_lift})]
+        if mixed
+        else []
+    )
     other_draft = replace(
         editor,
         project,
@@ -285,12 +385,14 @@ def test_trajectory_proposal_browser(editor, case, layout):
             "object_id": independent,
             "changes": {"position": [-1.5, 0.6, -2.5]},
         },
+        *independent_anchors,
     ).json()
     canonical = project.get("/scene-objects")
     before_route = project.get("/trajectory").content
     before_compiled = project.get("/trajectory/compiled").json() if pipeline_only else None
     before_jobs = editor.request("GET", "/api/v1/jobs").json()
-    draft = replace(editor, project, diff, *routes, job).json()
+    before_anchors = project.get("/anchors").json() if mixed else None
+    draft = replace(editor, project, diff, *routes, job, *selected_anchors).json()
     reviewed = draft["camera_projection"]
     assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
     assert project.get("/trajectory").content == before_route
@@ -312,6 +414,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
         "etag": canonical.headers["etag"],
         "independent": independent,
         "independentX": -1.5,
+        "heldAnchor": held_anchor,
         "capture": capture,
     }
     subprocess.run(
@@ -339,8 +442,15 @@ def test_trajectory_proposal_browser(editor, case, layout):
         assert project.get("/trajectory").content == before_route
     assert project.get("/trajectory/compiled").json() == {
         **(before_compiled if pipeline_only else reviewed["trajectory"]["after"]),
-        "revision": receipt["applied_scene_revision"] + (case in {"superseded", "submission"}),
+        "revision": receipt["applied_scene_revision"]
+        + (case in {"superseded", "submission", "mixed", "submission-mixed"}),
     }
+    if mixed:
+        saved = project.get("/anchors").json()
+        assert len(saved) == len(before_anchors) + 1
+        [selected] = [row for row in saved if row["label"] == "Selected anchor"]
+        assert selected["surface_position"] == [1, 1, 0]
+        assert [row for row in saved if row != selected] == before_anchors
     committed = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()
     assert committed["definition"] == reviewed["pipeline"]["after"]["definition"]
     assert committed["status"] == "draft" and committed["assets"] == []

@@ -20,6 +20,7 @@ export async function verifyTrajectoryReview({
     trajectoryCase,
     independent,
     independentX,
+    heldAnchor,
     capture,
     layout,
     nextProject,
@@ -28,7 +29,10 @@ export async function verifyTrajectoryReview({
   const saved = trajectoryCase !== "empty" && !holdDraftRoute;
   const stale = trajectoryCase === "stale";
   const split = trajectoryCase === "split";
-  const superseded = trajectoryCase === "superseded" && !capture;
+  const mixedSubmission = trajectoryCase === "submission-mixed";
+  const mixed = trajectoryCase === "mixed" || mixedSubmission;
+  const superseded =
+    (trajectoryCase === "superseded" || trajectoryCase === "mixed") && !capture;
   const submission = trajectoryCase.startsWith("submission");
   const activeRenderer = submission ? renderer : "webgl";
   const pipelineLag = trajectoryCase === "pipeline-lag";
@@ -177,9 +181,39 @@ export async function verifyTrajectoryReview({
     button(name).and(page.locator('[aria-pressed="true"]'));
   const apply = button("Apply changes");
   const inThread = page.getByRole("region", { name: "Pipeline draft" });
+  const marker = (name) =>
+    page.locator("[data-scene-marker]").getByText(name, { exact: true });
   const toggle = button("View from trajectory camera");
   const orbit = button("Return to orbit camera");
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
+  const anchorOverlay = () =>
+    page
+      .locator(
+        '[data-scene-marker]:has(> [data-marker-glyph="anchor"]) > span:not([role])',
+      )
+      .evaluateAll((labels) =>
+        labels
+          .map((label) => {
+            const rect = label.getBoundingClientRect();
+            const button = label.parentElement.querySelector("button");
+            const hitRect = button?.getBoundingClientRect();
+            return {
+              label: label.textContent,
+              position: [rect.x, rect.y],
+              button: button?.getAttribute("aria-label") ?? null,
+              hit:
+                !!hitRect &&
+                document.elementFromPoint(
+                  hitRect.x + hitRect.width / 2,
+                  hitRect.y + hitRect.height / 2,
+                ) === button,
+            };
+          })
+          .sort(
+            (a, b) =>
+              a.label.localeCompare(b.label) || a.position[1] - b.position[1],
+          ),
+      );
   const queueSplitCapture = () =>
     page.evaluate(() => {
       window.reviewFrames.length = 0;
@@ -229,10 +263,10 @@ export async function verifyTrajectoryReview({
     );
   };
   const frames = {};
-  async function screenshot(label) {
+  async function screenshot(label, surface = page) {
     if (!capture) return;
     await mkdir(capture, { recursive: true });
-    await page.screenshot({
+    await surface.screenshot({
       path: join(
         capture,
         `${mobile ? "touch-" : ""}${trajectoryCase}-${label}.png`,
@@ -425,6 +459,13 @@ export async function verifyTrajectoryReview({
     const canvas = await page.locator("canvas").elementHandle();
     const afterProbe = await frame();
     await screenshot("after");
+    await screenshot("pipeline-after", inThread);
+    if (mixed) {
+      await marker("Selected anchor").waitFor();
+      await marker("Peer anchor").waitFor();
+      assert.equal(await button("Anchor: Selected anchor").count(), 0);
+      assert.equal(await button("Anchor: Peer anchor").count(), 0);
+    }
 
     await button("Before").click();
     await pressed("Before").waitFor();
@@ -436,11 +477,34 @@ export async function verifyTrajectoryReview({
     comparePose(afterProbe, beforeProbe);
     assert.equal(await toggle.isEnabled(), saved);
     await screenshot("before");
+    await screenshot("pipeline-before", inThread);
+    if (mixed) {
+      await marker("Selected anchor").waitFor({ state: "hidden" });
+      await marker("Peer anchor").waitFor();
+    }
     frames.before = beforeProbe;
     frames.after = afterProbe;
 
     if (submission) {
       const step = () => page.evaluate(() => window.stepSubmissionFrame());
+      const readChat = () =>
+        page.evaluate(() => window.readReviewChatMessage());
+      const probePick = (point) =>
+        page.evaluate((point) => window.probeSubmissionPick(point), point);
+      const heldStem = [-2, 1.75, 1];
+      const successorStem = [1, 1.75, 0];
+      const peerStem = [-1, 1.75, 0];
+      async function clickStem(phase, point, id, label) {
+        const hit = await probePick(point);
+        assert.equal(hit.onCanvas, true, `${phase}: hit must bypass the DOM`);
+        assert.equal(hit.id, id, `${phase}: wrong canvas pick`);
+        if (id) assert.equal(hit.part, "anchor-selection-collider");
+        await page.evaluate(() => window.clearSubmissionChat());
+        await page.mouse.click(hit.x, hit.y);
+        const message = await readChat();
+        assert.equal(message, label ? `@${label} ` : "", phase);
+        return { ...hit, message };
+      }
       allowApply = true;
       await apply.click();
       await applyResponse.promise;
@@ -448,6 +512,32 @@ export async function verifyTrajectoryReview({
         () => window.readReviewFrame().frameKind === "held",
       );
       await page.evaluate(() => window.setSubmissionLoop("never"));
+      const heldOverlay = mixedSubmission && (await anchorOverlay());
+      const heldID = mixedSubmission && `anchor:${heldAnchor.id}`;
+      let heldPick;
+      let retiredPick;
+      let earlyPick;
+      if (heldOverlay) {
+        assert.ok(
+          !heldOverlay.some(({ label }) => label === "Selected anchor"),
+        );
+        assert.ok(
+          heldOverlay.some(
+            ({ label, button }) => label === "Peer anchor" && !button,
+          ),
+        );
+        assert.ok(
+          heldOverlay.some(({ hit }) => hit),
+          "held overlay includes a real saved hit target",
+        );
+        assert.equal((await frame()).successorStaged, false);
+        heldPick = await clickStem(
+          "held before staging",
+          heldStem,
+          heldID,
+          heldAnchor.label,
+        );
+      }
       applyAcknowledgment.resolve();
       await page.waitForFunction(
         () => window.readReviewFrame().successorStaged,
@@ -464,6 +554,9 @@ export async function verifyTrajectoryReview({
       );
       const coherent = await canvas.screenshot({ animations: "disabled" });
       assert.equal((await frame()).committedSuccessor, true);
+      const committedOverlay = mixedSubmission && (await anchorOverlay());
+      const committedAnchorHandles =
+        mixedSubmission && (await frame()).anchorHandles;
       const swapped = trajectoryCase === "submission-owner";
       let nextTag = appliedTag;
       let retired;
@@ -517,16 +610,68 @@ export async function verifyTrajectoryReview({
         coherent.equals(await canvas.screenshot({ animations: "disabled" })),
         "the held pixels stay visible",
       );
+      if (heldOverlay) {
+        assert.deepEqual(
+          await anchorOverlay(),
+          heldOverlay,
+          "retiring the committed successor must not advance the held anchor labels or hit targets",
+        );
+        assert.deepEqual(
+          committedOverlay,
+          heldOverlay,
+          "React commit must not advance the anchor overlay before native acknowledgment",
+        );
+        assert.deepEqual(
+          committedAnchorHandles.filter(([x]) => x === 1),
+          [],
+        );
+        retiredPick = await clickStem(
+          "held after rejected draw",
+          heldStem,
+          heldID,
+          heldAnchor.label,
+        );
+        assert.deepEqual(retiredPick, heldPick, "same held canvas target");
+        // The marked anchor is a reference in either surface, not an edit.
+        const heldButton = button(`Anchor: ${heldAnchor.label}`);
+        await heldButton.click({ button: "right" });
+        assert.equal(
+          await page
+            .getByText(`Delete anchor ${heldAnchor.label}`, { exact: true })
+            .count(),
+          0,
+        );
+        const bounds = await heldButton.boundingBox();
+        assert.ok(bounds);
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        const heldCamera = (await frame()).camera;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 18);
+        assert.equal(
+          await page.evaluate(() => window.readPlacementTool()),
+          null,
+        );
+        await page.mouse.up();
+        assert.deepEqual((await frame()).camera, heldCamera);
+        earlyPick = await clickStem(
+          "successor before acknowledgment",
+          successorStem,
+          null,
+        );
+      }
       if (projectReadBarrier) {
         releaseSubmissionBody();
         projectReadBarrier.resolve();
         await page.waitForFunction(() => window.submissionBodyRead);
-        await page.evaluate(async () => {
+        await page.evaluate(async (mixedSubmission) => {
           await Promise.all([
             window.refreshReviewCanonical(),
             window.refreshReviewTrajectory(),
+            ...(mixedSubmission ? [window.refreshReviewAnchors()] : []),
           ]);
-        });
+        }, mixedSubmission);
       }
       if (!swapped) {
         await page.evaluate(() => window.setSubmissionLoop("demand"));
@@ -539,6 +684,70 @@ export async function verifyTrajectoryReview({
         assert.equal(`"${successor?.trajectoryRevision}"`, nextTag);
         assert.equal(successor.poseZ, 0);
         assert.equal(successor.x, independentX);
+        if (mixedSubmission) {
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === 1),
+            [[1, 1, 0]],
+            "the very first native successor includes the saved 3D anchor at its authoritative position",
+          );
+          assert.deepEqual(
+            successor.anchorHandles.filter(([x]) => x === 1),
+            [],
+            "3D hit ownership is not available before acknowledgment either",
+          );
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === -1),
+            [[-1, 1, 0]],
+          );
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === -2),
+            [[-2, 1, 1]],
+            "one rendered ring for the retained anchor",
+          );
+          assert.deepEqual(
+            successor.anchorHandles.filter(([x]) => x === -2),
+            [[-2, 2.6, 1]],
+            "one held hit geometry owner during the first successor draw",
+          );
+          const savedButton = button("Anchor: Selected anchor");
+          await savedButton.waitFor();
+          await marker("Peer anchor").waitFor();
+          assert.equal(await marker("Selected anchor").count(), 1);
+          assert.equal(await savedButton.count(), 1);
+          assert.equal(await button("Anchor: Peer anchor").count(), 0);
+          const anchors = await fetch(`${backend}${projectPath}/anchors`, {
+            headers: auth,
+          });
+          assert.equal(anchors.status, 200);
+          assert.equal(anchors.headers.get("etag"), nextTag);
+          const [selected] = (await anchors.json()).filter(
+            ({ label }) => label === "Selected anchor",
+          );
+          assert.ok(selected, "the new pick is the exact saved API record");
+          const savedPick = await clickStem(
+            "saved after acknowledgment",
+            successorStem,
+            `anchor:${selected.id}`,
+            selected.label,
+          );
+          const peerPick = await clickStem("peer stays draft", peerStem, null);
+          await savedButton.click();
+          assert.equal(await readChat(), "@Selected anchor ");
+          frames.anchorSubmission = {
+            heldOverlay,
+            heldPick,
+            retiredPick,
+            earlyPick,
+            savedPick,
+            peerPick,
+            retiredOverlayUnchanged: true,
+            committedOverlayUnchanged: true,
+            firstNativeAnchorPosition: [1, 1, 0],
+            savedHandler: true,
+            peerStillDraft: true,
+            heldAuthoringBlocked: true,
+          };
+        }
       }
       assert.deepEqual(writes, [
         {
@@ -827,6 +1036,10 @@ export async function verifyTrajectoryReview({
         assert.equal(held.ids.includes(routeId), saved || holdDraftRoute);
         assert.equal(held.poseZ, holdDraftRoute ? 0 : saved ? 4 : undefined);
         assert.equal(held.trajectoryRevision, Number(etag.slice(1, -1)));
+        if (mixed) {
+          assert.equal(await marker("Selected anchor").count(), 0);
+          await marker("Peer anchor").waitFor();
+        }
         frames.held = {
           route: held.ids.includes(routeId),
           poseZ: held.poseZ,
@@ -846,12 +1059,17 @@ export async function verifyTrajectoryReview({
             "Independent change after confirmed Apply",
           );
           nextRevision = Number(nextTag.slice(1, -1));
-          const route = holdGet(projectPath + "/trajectory/compiled");
-          await page.evaluate(async () => {
-            void window.refreshReviewTrajectory();
+          const resource = holdGet(
+            projectPath + (mixed ? "/anchors" : "/trajectory/compiled"),
+          );
+          await page.evaluate(async (mixed) => {
+            if (mixed) {
+              void window.refreshReviewAnchors();
+              await window.refreshReviewTrajectory();
+            } else void window.refreshReviewTrajectory();
             await window.refreshReviewCanonical();
-          });
-          assert.equal(await route.arrived.promise, nextTag);
+          }, mixed);
+          assert.equal(await resource.arrived.promise, nextTag);
           discovery.finish();
           await page.waitForFunction(() => {
             const current = window.readReviewFrame?.();
@@ -863,7 +1081,7 @@ export async function verifyTrajectoryReview({
           assert.equal(
             held.held,
             true,
-            "must not acknowledge a successor with the older compiled route",
+            `must not acknowledge a successor with older ${mixed ? "anchors" : "compiled route"}`,
           );
           assert.equal(held.poseZ, 4);
           assert.equal(held.applyEnabled, false);
@@ -875,7 +1093,11 @@ export async function verifyTrajectoryReview({
             ),
             false,
           );
-          route.finish();
+          if (mixed) {
+            assert.equal(await marker("Selected anchor").count(), 0);
+            await marker("Peer anchor").waitFor();
+          }
+          resource.finish();
         }
         await page.waitForFunction(() => !window.readReviewFrame?.().held);
         await toggle.and(page.locator("button:enabled")).waitFor();
@@ -891,6 +1113,16 @@ export async function verifyTrajectoryReview({
         if (superseded) {
           assert.equal(firstSuccessor.trajectoryRevision, nextRevision);
           frames.superseded = { heldUntilRevision: nextRevision };
+        }
+        if (mixed) {
+          await button("Anchor: Selected anchor").waitFor();
+          await marker("Peer anchor").waitFor();
+          assert.equal(await button("Anchor: Peer anchor").count(), 0);
+          frames.mixed = {
+            heldUntilAnchorRevision: nextRevision,
+            selectedSaved: true,
+            peerStillDraft: true,
+          };
         }
         frames.firstSuccessor = {
           route: firstSuccessor.visibleModels.some(({ id }) => id === routeId),

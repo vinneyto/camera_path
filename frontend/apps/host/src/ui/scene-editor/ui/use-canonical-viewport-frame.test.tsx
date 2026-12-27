@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {
   getGetCompiledTrajectoryQueryKey,
+  getListAnchorsQueryKey,
   getListSceneObjectsQueryKey,
   type getCompiledTrajectoryResponseSuccess,
   type listSceneObjectsResponseSuccess,
@@ -161,6 +162,55 @@ it.each(["scene first", "route first"])(
     );
   },
 );
+
+it("keeps a mixed Apply held until the latest anchor list matches the scene and route", async () => {
+  const { result, initialProps, rerender } = setup();
+  const successor = { objects: [] };
+  const next = 11;
+  const anchorKey = getListAnchorsQueryKey(projectId);
+  const anchorList = (etag: string) => ({
+    status: 200,
+    headers: new Headers({ ETag: etag }),
+    data: [],
+  });
+  act(() => {
+    client.setQueryData(sceneKey, scene(next));
+    client.setQueryData(routeKey, route(next));
+    client.setQueryData(anchorKey, anchorList('"10"'));
+  });
+  rerender({
+    ...initialProps,
+    handoff: {
+      base: { etag: '"10"', objects: [] },
+      held: { objects: [] },
+      heldTrajectory: route(10).data,
+      heldAnchors: [],
+      successor,
+    },
+    pending: {
+      etag: '"11"',
+      presentation: successor,
+      status: new Map(),
+      before: null,
+      rendered: false,
+    },
+  });
+  expect(result.current.successorCurrent).toBe(false);
+  act(() => client.setQueryData(anchorKey, anchorList('W/"11"')));
+  expect(result.current.successorCurrent).toBe(false);
+  act(() => client.setQueryData(anchorKey, anchorList('"11"')));
+  await waitFor(() => expect(result.current.successorCurrent).toBe(true));
+  expect(result.current.authoritativeAnchors?.data).toEqual([]);
+  const committed = result.current.evidenceCurrent;
+  act(() =>
+    client
+      .getQueryCache()
+      .find({ queryKey: anchorKey })!
+      .setState({ status: "error", error: new Error("Anchors unavailable") }),
+  );
+  expect(committed()).toBe(false);
+  await waitFor(() => expect(result.current.successorCurrent).toBe(false));
+});
 
 it("distinguishes an empty saved route from pending and failed data", async () => {
   const first = { requiresPresentation: true };

@@ -1,7 +1,9 @@
 import {
   getListSceneObjectsQueryKey,
   getGetCompiledTrajectoryQueryKey,
+  getListAnchorsQueryKey,
   type getCompiledTrajectoryResponse,
+  type listAnchorsResponse,
   type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { getLatestObservedProjectRevision } from "@camera-path/api/client/orval-fetch";
@@ -12,6 +14,7 @@ import type { QueryClient } from "@tanstack/react-query";
 export function readCanonicalViewportFrame(
   client: QueryClient,
   projectId: string,
+  includeAnchors = false,
 ) {
   const scene = client.getQueryState<listSceneObjectsResponse>(
     getListSceneObjectsQueryKey(projectId),
@@ -19,6 +22,17 @@ export function readCanonicalViewportFrame(
   const route = client.getQueryState<getCompiledTrajectoryResponse>(
     getGetCompiledTrajectoryQueryKey(projectId),
   );
+  const anchorList = includeAnchors
+    ? client.getQueryState<listAnchorsResponse>(
+        getListAnchorsQueryKey(projectId),
+      )
+    : undefined;
+  const anchors =
+    anchorList?.status === "success" &&
+    anchorList.data?.status === 200 &&
+    Array.isArray(anchorList.data.data)
+      ? anchorList.data
+      : undefined;
   const objects =
     scene?.status === "success" &&
     scene.data?.status === 200 &&
@@ -41,6 +55,7 @@ export function readCanonicalViewportFrame(
   }
   const sceneRevision = readRevision(objects);
   const routeRevision = readRevision(compiled);
+  const anchorRevision = readRevision(anchors);
   const camera =
     routeRevision >= 0 && compiled?.data.revision === routeRevision
       ? compiled
@@ -49,6 +64,7 @@ export function readCanonicalViewportFrame(
     getLatestObservedProjectRevision(projectId),
     sceneRevision,
     camera ? routeRevision : -1,
+    anchorRevision,
   );
   return {
     revision,
@@ -56,5 +72,7 @@ export function readCanonicalViewportFrame(
       sceneRevision >= 0 && sceneRevision === revision ? objects : undefined,
     // An empty 200 is a camera snapshot; missing or failed data is not.
     trajectory: routeRevision === revision ? camera?.data : undefined,
+    anchors:
+      anchorRevision >= 0 && anchorRevision === revision ? anchors : undefined,
   };
 }

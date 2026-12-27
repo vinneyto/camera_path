@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from conftest import ROOT
 from test_approved_local_agent import as_key, provision  # noqa: F401
+from test_comment_scene_anchors import create_anchor
 from test_comment_scene_diff import add_model, new_diff, replace
 from test_comment_threads import CREATE, note, pin_thread
 from test_comment_trajectory_proposal import anchors, trajectory
@@ -280,7 +281,9 @@ def test_timeline_proposal_browser(editor, guest):
     route = project.get("/trajectory").content
     scene = project.get("/scene-objects").content
     lidar_id = lidar["lidar_keyframe"]["id"]
-    ops = [*timeline_edits(remove), remove_timeline("lidar", id=lidar_id)]
+    saved_anchors = project.get("/anchors").json()
+    anchor = {"label": "Timeline anchor", "surface_position": [-1, 1, 1], "lift": 1.5}
+    ops = [*timeline_edits(remove), remove_timeline("lidar", id=lidar_id), create_anchor(anchor)]
     draft = replace(editor, project, diff, *ops).json()
     capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if not guest else None
     config = {
@@ -297,6 +300,7 @@ def test_timeline_proposal_browser(editor, guest):
         "independent": independent,
         "independentX": -2,
         "capture": capture,
+        "anchorLabel": anchor["label"],
         "lanes": {
             "before": {
                 "camera-aim": [keep, remove],
@@ -326,9 +330,12 @@ def test_timeline_proposal_browser(editor, guest):
     assert project.get("/trajectory").content == route
     assert project.get("/scene-objects").content == scene
     saved_lidar = project.get("/camera/lidar")
+    anchor_reply = project.get("/anchors")
     if guest or capture:
         assert saved_lidar.headers["ETag"] == before.headers["ETag"]
         assert saved_lidar.json() == lidar
+        assert anchor_reply.headers["ETag"] == before.headers["ETag"]
+        assert anchor_reply.json() == saved_anchors
         assert project.get(diff).json() == draft
         assert project.get("/trajectory/compiled").content == before.content
     else:
@@ -337,6 +344,11 @@ def test_timeline_proposal_browser(editor, guest):
         reviewed = draft["camera_projection"]["trajectory"]["after"]
         saved = project.get("/trajectory/compiled")
         assert saved_lidar.headers["ETag"] == saved.headers["ETag"]
+        assert anchor_reply.headers["ETag"] == saved.headers["ETag"]
+        new_anchors = [item for item in anchor_reply.json() if item not in saved_anchors]
+        assert len(new_anchors) == 1
+        assert len(anchor_reply.json()) == len(saved_anchors) + 1
+        assert {key: new_anchors[0][key] for key in anchor} == anchor
         assert saved_lidar.json() == reviewed["lidar_timeline"] == {"lidar_keyframe": None}
         assert saved.json() == {
             **{key: value for key, value in reviewed.items() if key != "lidar_timeline"},

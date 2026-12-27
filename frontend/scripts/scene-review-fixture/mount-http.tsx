@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import {
   Matrix4,
+  MeshBasicMaterial,
   Raycaster,
   Texture,
   Vector2,
@@ -23,9 +24,11 @@ import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
   getGetCompiledTrajectoryQueryKey,
+  getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listSceneObjects,
+  type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -39,7 +42,14 @@ import { slots as speed } from "@camera-path/feature-speed-track";
 import { slots as lidar } from "@camera-path/feature-lidar";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
-import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
+import {
+  CLICKABLE,
+  SELECTABLE,
+  configureInteractiveRaycasterLayers,
+  useOptionalRenderPipeline,
+} from "@camera-path/render-pipeline";
+import { findInteractiveSceneObject } from "@camera-path/scene-runtime/interaction/find-interactive-scene-object";
+import { raycastSceneAtPointer } from "@camera-path/scene-runtime/interaction/raycast-scene-at-pointer";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
@@ -52,6 +62,7 @@ import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
+import { AnchorReviewProbe } from "./anchor-review-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
@@ -65,6 +76,7 @@ const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
+const anchorReview = params.has("anchorReview");
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -86,6 +98,13 @@ Object.assign(window, {
       queryKey: getGetCompiledTrajectoryQueryKey(projectId),
       exact: true,
     }),
+  refreshReviewAnchors: async () => {
+    const queryKey = getListAnchorsQueryKey(projectId);
+    await client.invalidateQueries({ queryKey, exact: true });
+    return client
+      .getQueryData<listAnchorsResponse>(queryKey)
+      ?.headers.get("ETag");
+  },
 });
 
 function owningPlacement(mesh: Object3D) {
@@ -98,7 +117,7 @@ function FrameProbe() {
   const { scene, camera, gl } = useThree();
   const get = useThree((state) => state.get);
   const { frameCapture } = useViewportServices();
-  const { selectObject, setActiveTool } = useEditorActions();
+  const { changeChatMessage, selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
@@ -244,6 +263,23 @@ function FrameProbe() {
         position?: number[];
         gaussianOwner?: string;
       }[] = [];
+      const anchorRings: number[][] = [];
+      const anchorHandles: number[][] = [];
+      if (submissionProbe)
+        scene.traverseVisible((object) => {
+          const position = () =>
+            object.getWorldPosition(new Vector3()).toArray();
+          if (object.name === "anchor-height-handle")
+            anchorHandles.push(position());
+          else if (
+            "material" in object &&
+            object.material instanceof MeshBasicMaterial &&
+            object.material.map?.image instanceof HTMLImageElement &&
+            new URL(object.material.map.image.src).pathname ===
+              "/anchor-target.png"
+          )
+            anchorRings.push(position());
+        });
       if (traceHandoff)
         scene.traverseVisible((object) => {
           const id = object.userData.sceneObjectID;
@@ -301,7 +337,11 @@ function FrameProbe() {
             : null,
         held: !!store.getState().sceneApplyHandoff,
         successorStaged: !!store.getState().sceneApplyHandoff?.successor,
-        ...(submissionProbe && { committedSuccessor }),
+        ...(submissionProbe && {
+          committedSuccessor,
+          anchorRings,
+          anchorHandles,
+        }),
         applyEnabled: Array.from(document.querySelectorAll("button")).some(
           (button) =>
             !button.disabled && button.textContent?.trim() === "Apply changes",
@@ -312,6 +352,7 @@ function FrameProbe() {
     };
     Object.assign(window, {
       readReviewFrame: read,
+      readReviewChatMessage: () => store.getState().chatComposer.message,
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
@@ -328,6 +369,8 @@ function FrameProbe() {
         })
       : undefined;
     if (submissionProbe) {
+      const ray = new Raycaster();
+      configureInteractiveRaycasterLayers(ray);
       const stepSubmissionFrame = () => {
         const before = drawCount();
         get().advance(get().clock.elapsedTime + 1 / 60);
@@ -337,6 +380,30 @@ function FrameProbe() {
         };
       };
       Object.assign(window, {
+        probeSubmissionPick: (point: Vec3) => {
+          const { camera } = get();
+          camera.updateWorldMatrix(true, false);
+          const ndc = new Vector3(...point).project(camera);
+          const rect = gl.domElement.getBoundingClientRect();
+          const x = rect.left + ((ndc.x + 1) * rect.width) / 2;
+          const y = rect.top + ((1 - ndc.y) * rect.height) / 2;
+          const hits = raycastSceneAtPointer(ray, get(), rect, {
+            clientX: x,
+            clientY: y,
+          });
+          const owner = findInteractiveSceneObject(hits, [
+            CLICKABLE,
+            SELECTABLE,
+          ]);
+          return {
+            x,
+            y,
+            onCanvas: document.elementFromPoint(x, y) === gl.domElement,
+            id: owner?.userData.sceneObjectID ?? null,
+            part: hits[0]?.object.name ?? null,
+          };
+        },
+        clearSubmissionChat: () => changeChatMessage(""),
         readSubmissionWitness: () => ({
           calls: drawCount(),
           sequence: frameCapture.readFrame()?.sequence,
@@ -374,6 +441,7 @@ function FrameProbe() {
     backend,
     afterRender,
     frameCapture,
+    changeChatMessage,
     selectObject,
     store,
     activeProject,
@@ -429,7 +497,9 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
-                  ...(placement || trajectoryReview ? [grid] : []),
+                  ...(placement || trajectoryReview || anchorReview
+                    ? [grid]
+                    : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
                   ...(timelineReview
                     ? [speed, aim, orientation, depthOfField, lidar]
@@ -441,6 +511,7 @@ function Fixture() {
                         SceneModels,
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
+                        ...(anchorReview ? [AnchorReviewProbe] : []),
                       ],
                     },
                   },

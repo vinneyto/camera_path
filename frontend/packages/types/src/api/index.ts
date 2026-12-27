@@ -250,6 +250,7 @@ export * from './resolvedScenePointDepthOfFieldFocus';
 export * from './sceneDiffAddKeyframe';
 export * from './sceneDiffAddTimeline';
 export * from './sceneDiffAsset';
+export * from './sceneDiffCreateAnchor';
 export * from './sceneDiffCreateLight';
 export * from './sceneDiffCreateModel';
 export * from './sceneDiffDecomposeGlb';

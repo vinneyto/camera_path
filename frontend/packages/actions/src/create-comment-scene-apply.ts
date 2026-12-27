@@ -17,6 +17,7 @@ export type ReviewedScenePair = Readonly<{
   revision: number;
   structural?: true;
   camera?: CameraProposalProjection;
+  createsAnchors?: true;
   objects: readonly SceneObject[];
 }>;
 

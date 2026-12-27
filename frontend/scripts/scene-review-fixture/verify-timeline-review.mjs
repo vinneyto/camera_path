@@ -62,6 +62,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   const pressed = (name) =>
     button(name).and(page.locator('[aria-pressed="true"]'));
   const apply = button("Apply changes");
+  const savedAnchor = button(`Anchor: ${config.anchorLabel}`);
   const scrub = page.getByRole("slider", { name: "Playback position" });
   const stack = page.locator('[aria-label="Trajectory keyframe timelines"]');
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
@@ -174,6 +175,11 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     await selectRoute();
     await page.getByText("Read-only comparison", { exact: true }).waitFor();
     await checkLanes("after");
+    assert.equal(
+      await savedAnchor.count(),
+      0,
+      "Draft anchor has no saved button",
+    );
     await stack.locator(markerSelector).first().click({ button: "right" });
     assert.equal(
       await page
@@ -246,6 +252,8 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
         .getByText("Scene proposal applied.", { exact: true })
         .waitFor();
       await page.waitForFunction(() => !window.readReviewFrame?.().held);
+      await savedAnchor.waitFor();
+      assert.equal(await savedAnchor.count(), 1);
       assert.deepEqual(writes, [
         {
           method: "POST",
@@ -260,6 +268,7 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
         window.readReviewFrame?.().ids.includes("trajectory"),
       );
       await frameOrbit();
+      await savedAnchor.waitFor();
       await selectRoute();
       await checkLanes("after");
       assert.equal(

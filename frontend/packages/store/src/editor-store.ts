@@ -1,8 +1,10 @@
 import type {
+  AnchorCreate,
   ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
 } from "@camera-path/types/api";
+import type { Anchor } from "@camera-path/types/project";
 import type {
   CameraMode,
   DesktopCommentSelection,
@@ -28,6 +30,11 @@ export type SceneReviewIntent = Readonly<{
 export type SceneReviewBase = Readonly<{
   objects: SceneObject[];
   etag: string;
+  anchors?: readonly Anchor[];
+}>;
+export type ProposedSceneAnchor = Readonly<{
+  key: string; // React presentation key, not a persisted anchor ID.
+  data: AnchorCreate;
 }>;
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
@@ -35,6 +42,7 @@ export type ScenePresentation = Readonly<{
   trajectory?: ProjectedCompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
+  draftAnchors?: readonly ProposedSceneAnchor[];
 }>;
 export type SceneReviewAfter = ScenePresentation &
   Readonly<{
@@ -46,6 +54,7 @@ export type SceneApplyHandoff = Readonly<{
   /** Trajectory and optional LiDAR projection sampled from the actual draw. */
   heldTrajectory: ProjectedCompiledTrajectory | null;
   base: SceneReviewBase;
+  heldAnchors?: readonly Anchor[];
   successor?: ScenePresentation;
   assetRecovery?: "refreshing" | "retry";
   assetRetry?: object;
@@ -66,11 +75,13 @@ export type PendingScenePreview = Readonly<{
 }>;
 export type SceneReview = Readonly<{
   intent: SceneReviewIntent;
-  snapshot: Readonly<{
-    base: SceneReviewBase;
-    objects: readonly SceneObject[];
-    revision?: number;
-  }> | null;
+  snapshot:
+    | (ScenePresentation &
+        Readonly<{
+          base: SceneReviewBase;
+          revision?: number;
+        }>)
+    | null;
   after: SceneReviewAfter | null;
   /** This presentation reached the renderer after required assets were ready. */
   rendered: boolean;

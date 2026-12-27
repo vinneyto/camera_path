@@ -21,6 +21,7 @@ import { projectKeys } from "@camera-path/api/project/project-keys";
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
+import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
@@ -147,7 +148,13 @@ export function useCommentSceneReview() {
         assets,
         links,
       );
-      actions.provideSceneReview(intent, base, objects, proposal.revision);
+      actions.provideSceneReview(
+        intent,
+        base,
+        objects,
+        proposal.revision,
+        collectProposedAnchors(selection.id, proposal),
+      );
     } catch (error) {
       if (permission() && !signal.aborted)
         actions.setSceneReviewNotice(
@@ -268,6 +275,7 @@ export function useCommentSceneReview() {
           signal,
           includeTrajectory: !!pair.camera?.trajectory,
           includeLidar: !!reviewedLidar,
+          includeAnchors: pair.createsAnchors,
         },
       );
       if (!permission()) return "uncertain";

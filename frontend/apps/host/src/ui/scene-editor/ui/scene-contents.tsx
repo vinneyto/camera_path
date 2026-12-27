@@ -23,7 +23,7 @@ import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewpor
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState } from "@camera-path/store";
-import type { Vec3 } from "@camera-path/types/project";
+import type { Anchor, Vec3 } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useThree } from "@react-three/fiber";
 import {
@@ -77,6 +77,7 @@ export function SceneContents({
     successorCurrent,
     evidenceCurrent,
     authoritativeTrajectory,
+    authoritativeAnchors,
   } = useCanonicalViewportFrame({
     pixelRequest,
     handoff,
@@ -100,9 +101,13 @@ export function SceneContents({
     (!activeTool || activeTool === "comment") &&
     !capture &&
     !!pending;
+  // An explicit Before still needs a frame receipt to hold this side at Apply,
+  // even when excluding the only draft leaves the canonical scene unchanged.
   const normalPreview =
     canShowPending &&
-    (pending.presentation.trajectory ||
+    (pending.before ||
+      pending.presentation.trajectory ||
+      pending.presentation.draftAnchors?.length ||
       pending.pipelines?.size ||
       pending.presentation.objects !== sceneObjects.data?.data)
       ? pending.presentation
@@ -299,6 +304,20 @@ export function SceneContents({
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
+                heldAnchorOverlay: handoff.heldAnchors
+                  ? {
+                      items: handoff.heldAnchors,
+                      etag: handoff.base.etag,
+                      draftAnchors: handoff.held.draftAnchors,
+                    }
+                  : undefined,
+                successorAnchors:
+                  showingSuccessor && authoritativeAnchors && canonicalEtag
+                    ? {
+                        items: authoritativeAnchors.data as Anchor[],
+                        etag: canonicalEtag,
+                      }
+                    : undefined,
                 successor,
                 successorObjects: successor && replacementObjects,
                 successorPanorama,

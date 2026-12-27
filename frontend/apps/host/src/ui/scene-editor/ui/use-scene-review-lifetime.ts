@@ -5,6 +5,7 @@ import type { ScenePreviewAccess } from "@camera-path/actions/scene-preview-type
 import {
   getGetPublicCommentThreadQueryKey,
   getListSceneObjectsQueryKey,
+  type listAnchorsResponse,
   type listSceneObjectsResponse,
   type listCommentPinsResponse,
   type getCommentThreadResponse,
@@ -18,6 +19,7 @@ import { projectKeys } from "@camera-path/api/project/project-keys";
 import { sameSceneApplyHandoffBase } from "@camera-path/actions/same-scene-apply-handoff-base";
 import { readSceneApplyAssetLeases } from "@camera-path/api/resources/read-scene-apply-asset-leases";
 import { useProjectId } from "@camera-path/store";
+import type { Anchor } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect } from "react";
@@ -65,13 +67,21 @@ export function useSceneReviewLifetime(
     }
     function readBase() {
       const scene = client.getQueryState<listSceneObjectsResponse>(key);
+      const anchors = client.getQueryData<listAnchorsResponse>(
+        projectKeys.anchors(projectId),
+      );
       const etag = scene?.data?.headers.get("ETag");
       return scene?.status === "success" &&
         scene.data?.status === 200 &&
         etag &&
         /^"\d+"$/.test(etag) &&
         Number(etag.slice(1, -1)) >= getLatestObservedProjectRevision(projectId)
-        ? { objects: scene.data.data, etag }
+        ? {
+            objects: scene.data.data,
+            etag,
+            anchors:
+              anchors?.status === 200 ? (anchors.data as Anchor[]) : undefined,
+          }
         : null;
     }
     let lease: ReturnType<typeof actions.connectSceneReview> | undefined;
