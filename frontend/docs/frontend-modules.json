@@ -13633,7 +13633,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 128,
+              "line": 129,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             },
@@ -13687,7 +13687,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 132,
+              "line": 133,
               "column": 21,
               "expression": "useSceneObjectTransform"
             }
@@ -13743,7 +13743,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 117,
+              "line": 118,
               "column": 19,
               "expression": "useAuth()"
             },
@@ -13858,7 +13858,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 118,
+              "line": 119,
               "column": 16,
               "expression": "useCameraState()"
             },
@@ -13895,7 +13895,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 119,
+              "line": 120,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -13932,7 +13932,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 121,
+              "line": 122,
               "column": 23,
               "expression": "usePlaybackState()"
             },
@@ -13988,8 +13988,8 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 66,
-              "column": 53,
+              "line": 67,
+              "column": 5,
               "expression": "useSceneInteraction()"
             },
             {

@@ -69,14 +69,14 @@ function position(matrix: Matrix4) {
 
 describe("exploded group presentation", () => {
   it("uses assembled visible geometry bounds in world space, not group pivots or outside bounds", () => {
-    expect(layout(["outer"]).center.toArray()).toEqual([11.5, 5, 0]);
-    expect(layout(["outer", "inner"]).center.toArray()).toEqual([15.5, 6, 0]);
+    expect(layout(["outer"]).center?.toArray()).toEqual([11.5, 5, 0]);
+    expect(layout(["outer", "inner"]).center?.toArray()).toEqual([15.5, 6, 0]);
     expect(layout([])).toBeNull();
   });
 
   it("translates each direct member radially, including its whole subtree without altering any linear coefficients", () => {
     const group = layout(["outer"]);
-    const offsets = explodedGroupOffsets(group, group.center, 2);
+    const offsets = explodedGroupOffsets(group, group.center!, 2);
     const matrix = assembled.get("a")!.matrix;
     const shown = offsetWorldMatrix(matrix, offsets.get("a"));
     expect(shown.elements.slice(0, 12)).toEqual(matrix.elements.slice(0, 12));
@@ -86,7 +86,9 @@ describe("exploded group presentation", () => {
     expect(offsets.has("outer")).toBe(false);
     expect(offsets.has("outside")).toBe(false);
     expect(position(shown)).toEqual(position(matrix).add(offsets.get("a")!));
-    const radial = position(assembled.get("inner")!.matrix).sub(group.center);
+    // The subtree midpoint is set by the union of a and b's geometry, not
+    // by the group's sheared origin or an average of the two asset pivots.
+    const radial = new Vector3(15.5, 6, 0).sub(group.center!);
     expect(offsets.get("inner")!.toArray()).toEqual(
       radial.multiplyScalar(2).toArray(),
     );
@@ -95,12 +97,25 @@ describe("exploded group presentation", () => {
 
   it("inspects the nested group independently and returns the original matrix at zero", () => {
     const group = layout(["outer", "inner"]);
-    const offsets = explodedGroupOffsets(group, group.center, 1);
+    const offsets = explodedGroupOffsets(group, group.center!, 1);
     expect(offsets.get("a")).not.toEqual(offsets.get("b"));
     expect(offsets.has("left")).toBe(false);
     expect(offsets.has("inner")).toBe(false);
-    const assembledOffsets = explodedGroupOffsets(group, group.center, 0);
+    const assembledOffsets = explodedGroupOffsets(group, group.center!, 0);
     const matrix = assembled.get("a")!.matrix;
     expect(offsetWorldMatrix(matrix, assembledOffsets.get("a"))).toBe(matrix);
+  });
+
+  it("uses sphere bounds when available and never invents a radial origin for a pending direct part", () => {
+    const scope = createSceneGroupScope(objects, ["outer"]);
+    expect(resolveExplodedGroup(objects, scope, {})?.center).toBeNull();
+    const group = resolveExplodedGroup(objects, scope, {
+      a: { center: [14, 4.5, 0], radius: 2 },
+    })!;
+    expect(group.center?.toArray()).toEqual([14, 4.5, 0]);
+    expect(group.directCenters.has("left")).toBe(false);
+    const offsets = explodedGroupOffsets(group, new Vector3(12, 4.5, 0), 2);
+    expect(offsets.has("left")).toBe(false);
+    expect(offsets.get("b")?.toArray()).toEqual([4, 0, 0]);
   });
 });

@@ -63,7 +63,8 @@ export function SceneModels() {
     [sceneObjects],
   );
   const displayed = services.renderObjects ?? sceneObjects;
-  const { selectedObjectId, additionalObjectIds } = useSceneInteraction();
+  const { selectedObjectId, additionalObjectIds, groupPath } =
+    useSceneInteraction();
   const scope = useDisplayedSceneGroupScope(
     displayed,
     !review && !capture && !handoff,
@@ -138,6 +139,7 @@ export function SceneModels() {
   const exploded = useExplodedGroup(
     displayed,
     scope,
+    scope?.path ?? groupPath,
     services.renderedSurfaceBounds ?? services.surfaceBounds,
     services.interactive &&
       !mobile &&
@@ -442,10 +444,7 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
-      <SceneLightsContent
-        objects={litObjects}
-        explodedOffsets={exploded.offsets}
-      />
+      <SceneLightsContent objects={litObjects} />
       {exploded.center && (
         <ExplodedGroupHandle
           key={exploded.generation}

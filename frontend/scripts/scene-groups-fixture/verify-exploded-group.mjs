@@ -145,9 +145,9 @@ export async function verifyExplodedGroup({
     };
   });
   const anchors = {
-    "part-a": assembled.ids["part-a"].matrix.slice(12, 15),
-    "part-b": [0.8, 0.6, 0],
-    "part-c": [0.8, 0.6, 0],
+    "part-a": centerOf(assembled, ["part-a"]),
+    "part-b": centerOf(assembled, ["part-b", "part-c"]),
+    "part-c": centerOf(assembled, ["part-b", "part-c"]),
   };
   const dx = 8,
     dy = -6;
@@ -279,9 +279,7 @@ export async function verifyExplodedGroup({
   const inner = await checkSpread(
     nested,
     nestedMembers,
-    Object.fromEntries(
-      nestedMembers.map((id) => [id, nested.ids[id].matrix.slice(12, 15)]),
-    ),
+    Object.fromEntries(nestedMembers.map((id) => [id, centerOf(nested, [id])])),
     innerCenter,
     1,
   );

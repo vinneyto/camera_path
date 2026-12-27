@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import { verifyExplodedGroup } from "./scene-groups-fixture/verify-exploded-group.mjs";
+import {
+  verifyExplodedOutsideLight,
+  verifyLateExplodedBounds,
+} from "./scene-groups-fixture/verify-exploded-layout-regressions.mjs";
 
 if (process.env.CP_TEST_SCENE_GROUPS !== "1")
   throw new Error("Opt in with CP_TEST_SCENE_GROUPS=1 (loopback fixture)");
@@ -11,6 +15,8 @@ const root = new URL("../", import.meta.url);
 const renderer = process.env.CP_GROUP_RENDERER ?? "webgl";
 const splats = process.env.CP_GROUP_SPLATS === "1";
 const exploded = process.env.CP_GROUP_EXPLODED === "1";
+const spec = process.env.CP_GROUP_SPEC;
+assert.ok(!spec || (exploded && ["late", "light"].includes(spec)));
 assert.ok(["webgpu", "webgl"].includes(renderer));
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -275,6 +281,17 @@ try {
   };
   const pickAt = (point) =>
     page.evaluate((point) => window.groupFixture.pick(point), point);
+  const fixture = {
+    page,
+    canvas,
+    renderer,
+    state,
+    wait,
+    focusPath,
+    selectAt,
+    pickAt,
+    rootSelection,
+  };
   await Promise.race([
     held.promise,
     new Promise((_, reject) =>
@@ -293,6 +310,10 @@ try {
   const heldState = await state();
   assert.equal(heldState.rings, 1);
   assert.equal(heldState.ids["part-b"], undefined);
+  const lateBounds =
+    exploded &&
+    spec !== "light" &&
+    (await verifyLateExplodedBounds(fixture, release.resolve));
   release.resolve();
   await wait(
     () =>
@@ -413,19 +434,9 @@ try {
   });
   assert.equal(writes.length, 0);
   const inspection =
-    exploded &&
-    (await verifyExplodedGroup({
-      page,
-      canvas,
-      renderer,
-      contents,
-      state,
-      wait,
-      focusPath,
-      selectAt,
-      pickAt,
-      rootSelection,
-    }));
+    exploded && !spec && (await verifyExplodedGroup({ ...fixture, contents }));
+  const outsideLight =
+    exploded && spec !== "late" && (await verifyExplodedOutsideLight(fixture));
   assert.deepEqual(mutationRequests, []);
   scene = await page.evaluate(() => window.groupFixture.rows);
   const [refreshedSession] = await Promise.all([
@@ -498,6 +509,8 @@ try {
         ...(inspection && {
           inspection: { ...inspection, mutationRequests: 0 },
         }),
+        ...(lateBounds && { lateBounds }),
+        ...(outsideLight && { outsideLight }),
         sessionReads,
         writes,
       },

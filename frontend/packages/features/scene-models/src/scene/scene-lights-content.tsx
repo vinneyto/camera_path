@@ -6,14 +6,11 @@ import { mergeSurfaceBounds } from "../lib/merge-surface-bounds";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { SceneDirectionalLight } from "./scene-directional-light";
 import { ScenePointLight } from "./scene-point-light";
-import { offsetWorldMatrix } from "./offset-world-matrix";
 
 export function SceneLightsContent({
   objects,
-  explodedOffsets,
 }: {
   objects: readonly SceneObject[];
-  explodedOffsets?: ReadonlyMap<string, Vector3>;
 }) {
   const { surfaceBounds, renderedSurfaceBounds = surfaceBounds } =
     useSceneServices();
@@ -25,32 +22,17 @@ export function SceneLightsContent({
     hasShadowLight || lights.some(({ light }) => light?.type === "point")
       ? resolveSceneObjectTransforms(objects)
       : null;
-  // Fit to the rendered meshes, including Library models without stored bounds.
+  // Fit to assembled geometry, including Library models without stored bounds.
+  // Inspection offsets must not move authored lights or refit shared shadows.
   const bounds =
     hasShadowLight && transforms
       ? mergeSurfaceBounds(
           objects.flatMap((object) => {
             const surface = renderedSurfaceBounds[object.id];
-            const offset = explodedOffsets?.get(object.id);
             return surface &&
               (object.primitive || object.format === "glb") &&
               transforms.get(object.id)?.visible
-              ? [
-                  offset
-                    ? {
-                        center: new Vector3(...surface.center)
-                          .add(offset)
-                          .toArray(),
-                        radius: surface.radius,
-                        min:
-                          surface.min &&
-                          new Vector3(...surface.min).add(offset).toArray(),
-                        max:
-                          surface.max &&
-                          new Vector3(...surface.max).add(offset).toArray(),
-                      }
-                    : surface,
-                ]
+              ? [surface]
               : [];
           }),
         )
@@ -77,9 +59,7 @@ export function SceneLightsContent({
             name={name}
             light={light}
             position={new Vector3()
-              .setFromMatrixPosition(
-                offsetWorldMatrix(transform.matrix, explodedOffsets?.get(id)),
-              )
+              .setFromMatrixPosition(transform.matrix)
               .toArray()}
             bounds={bounds}
           />

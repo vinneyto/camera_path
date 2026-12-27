@@ -1,10 +1,10 @@
 import type { Vector3 } from "three";
-import type { resolveExplodedGroup } from "./resolve-exploded-group";
+import type { ExplodedGroupLayout } from "./resolve-exploded-group";
 
 const METRES_PER_SPREAD_UNIT = 1;
 
 export function explodedGroupOffsets(
-  layout: NonNullable<ReturnType<typeof resolveExplodedGroup>>,
+  layout: Pick<ExplodedGroupLayout, "directCenters" | "memberById">,
   center: Vector3,
   distanceMetres: number,
 ) {
@@ -13,7 +13,7 @@ export function explodedGroupOffsets(
   const spread = distanceMetres / METRES_PER_SPREAD_UNIT;
   const translations = new Map(
     Array.from(
-      layout.directPositions,
+      layout.directCenters,
       ([id, position]) =>
         [id, position.clone().sub(center).multiplyScalar(spread)] as const,
     ),

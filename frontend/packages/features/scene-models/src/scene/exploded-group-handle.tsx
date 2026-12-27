@@ -12,7 +12,6 @@ import styles from "./exploded-group-handle.module.css";
 const REVEAL_RADIUS_PX = 44;
 
 export interface ExplodedGroupPose {
-  center: Vector3;
   offset: Vector2;
   dragging: boolean;
 }
@@ -115,7 +114,6 @@ export function ExplodedGroupHandle({
       gesture.current = current;
       layer.setAttribute("data-dragging", "true");
       previous.onPose({
-        center: previous.center,
         offset: initial,
         dragging: true,
       });
@@ -133,7 +131,6 @@ export function ExplodedGroupHandle({
           if (!sample) return;
           current.offset = sample;
           previous.onPose({
-            center: previous.center,
             offset: sample,
             dragging: true,
           });
@@ -145,7 +142,7 @@ export function ExplodedGroupHandle({
           previous.onPose(
             sample.lengthSq() === 0
               ? null
-              : { center: previous.center, offset: sample, dragging: false },
+              : { offset: sample, dragging: false },
           );
         },
       );

@@ -1,7 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect } from "react";
 import { useThree } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { Vector3, type PointLight } from "three";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getListSceneObjectsQueryKey } from "@camera-path/api/client/generated/client";
 import { rememberProjectRevision } from "@camera-path/api/client/orval-fetch";
@@ -206,6 +206,8 @@ function Probe() {
           ),
         };
       });
+      const point = scene.getObjectByName("Grouped point") as
+        PointLight | undefined;
       return {
         ids,
         widgets,
@@ -213,6 +215,12 @@ function Probe() {
         camera: [...camera.matrixWorld.elements],
         orbitEnabled: (controls as OrbitControls | null)?.enabled ?? false,
         bounds: surfaceBounds,
+        pointLight: point && {
+          intensity: point.intensity,
+          castShadow: point.castShadow,
+          position: point.getWorldPosition(new Vector3()).toArray(),
+          shadowProjection: point.shadow.camera.projectionMatrix.toArray(),
+        },
         backend: backend
           ? "isWebGPUBackend" in backend && backend.isWebGPUBackend
             ? "webgpu"
@@ -226,6 +234,26 @@ function Probe() {
         state,
         rows,
         setActiveTool,
+        setPointIntensity(intensity: number | null) {
+          client.setQueryData(getListSceneObjectsQueryKey(projectId), {
+            status: 200,
+            headers,
+            data: rows.map((row) =>
+              row.id !== "point" || intensity === null
+                ? row
+                : {
+                    ...row,
+                    position: [-2, 0.8, 3.8],
+                    light: {
+                      type: "point",
+                      color: "#ffffff",
+                      intensity,
+                      cast_shadow: true,
+                    },
+                  },
+            ),
+          });
+        },
         refreshSession: () =>
           client.refetchQueries({
             queryKey: editorSessionQueryKey,

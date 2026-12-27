@@ -29,12 +29,19 @@ view**. Escape during a drag restores its starting spread without leaving the gr
 Entering a nested group, leaving the group, or reloading starts assembled again.
 
 The center is the midpoint of the union of the ready, visible members' assembled
-world-space geometry bounds, not a physical center of mass. The drag uses the
-unsigned metre distance from that center to the handle's ray hit on the fixed
-drag-start camera-facing plane. The drag preserves where within the handle you
-grabbed it. The dimensionless offset multiplier is
-`1 + distance / 1 metre`. Only world-space positions move: a nested group and all
-its descendants translate together, and no part changes shape or scale.
+world-space geometry bounds, not a physical center of mass. Each direct part
+uses the midpoint of its own bounds; a direct subgroup uses the union of its
+descendants' bounds. Baked geometry and the equivalent placement pivot give
+the same spread. The center and those references stay fixed from the start of
+the drag until reset or exit. A part with no usable bounds stays assembled
+until its first bounds arrive. A late child of an already represented subgroup
+inherits that subgroup's fixed translation without shifting its siblings.
+
+Spread uses the unsigned metre distance from the center to the handle's ray
+hit on the fixed drag-start camera-facing plane. The dimensionless multiplier
+is `1 + distance / 1 metre`. Only world-space positions move: a nested group
+and all its descendants translate together, and no part changes shape or scale.
+Authored lights and their shadow-camera fitting stay in assembled space.
 
 Selection follows the displayed parts, and objects outside the focus keep their
 ordinary focus treatment. Authoring tools see the assembled geometry. Inspection
