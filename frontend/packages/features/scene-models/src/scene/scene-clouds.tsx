@@ -17,6 +17,7 @@ import { GlbSceneObject } from "./glb-scene-object";
 import { sceneModelSourceKey } from "./scene-model-source-key";
 import { SceneGroupSelection } from "./scene-group-selection";
 import { CloudLoadingRing } from "./cloud-loading-ring";
+import { offsetWorldMatrix } from "./offset-world-matrix";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
@@ -26,6 +27,7 @@ interface SceneCloudsProps {
   boundsSource?: object;
   meshBoundsBeforeFrame?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
+  explodedOffsets?: ReadonlyMap<string, Vector3>;
   scope?: ReturnType<typeof createSceneGroupScope>;
   selectedGroupId?: string | null;
   transformGroupEditable?: boolean;
@@ -71,6 +73,7 @@ export function SceneClouds({
   boundsSource,
   meshBoundsBeforeFrame,
   transformInteraction,
+  explodedOffsets,
   scope,
   selectedGroupId,
   transformGroupEditable = false,
@@ -202,7 +205,10 @@ export function SceneClouds({
       const incoming = !preview ? preparedByKey.get(key) : undefined;
       const forIncoming = incoming ? preparing : undefined;
       const space = hidden ? preparedTransforms! : transforms;
-      const shown = !hidden && space.get(cloud.id)!.visible;
+      const { matrix, visible } = space.get(cloud.id)!;
+      const shown = !hidden && visible;
+      const offset =
+        !preview && !hidden ? explodedOffsets?.get(cloud.id) : undefined;
       const selectionId = scope ? scope.selectionId(cloud.id) : cloud.id;
       const outside = Boolean(scope?.activeGroupId && !selectionId && !preview);
       const root = preview || hidden ? null : roots.selectionId(cloud.id);
@@ -239,7 +245,8 @@ export function SceneClouds({
               ? { ...cloud, download_url: incoming.download_url }
               : cloud
           }
-          worldMatrix={space.get(cloud.id)!.matrix}
+          worldMatrix={matrix}
+          presentationMatrix={offset && offsetWorldMatrix(matrix, offset)}
           parentMatrix={
             cloud.parent_id ? space.get(cloud.parent_id)!.matrix : ROOT_MATRIX
           }
@@ -318,6 +325,10 @@ export function SceneClouds({
           key={selection.id}
           model={selection}
           worldMatrix={transforms.get(selection.id)!.matrix}
+          presentationMatrix={offsetWorldMatrix(
+            transforms.get(selection.id)!.matrix,
+            explodedOffsets?.get(selection.id),
+          )}
           parentMatrix={
             selection.parent_id
               ? transforms.get(selection.parent_id)!.matrix

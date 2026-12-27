@@ -16,6 +16,7 @@ import {
 export function GlbSceneObject({
   cloud,
   worldMatrix,
+  presentationMatrix,
   parentMatrix,
   parentRotation,
   transformInteraction,
@@ -69,6 +70,7 @@ export function GlbSceneObject({
         model={cloud}
         selectionId={selectionId}
         worldMatrix={worldMatrix}
+        presentationMatrix={presentationMatrix}
         parentMatrix={parentMatrix}
         parentRotation={parentRotation}
         interaction={transformInteraction}

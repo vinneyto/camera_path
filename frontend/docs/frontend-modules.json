@@ -13070,22 +13070,29 @@
         "packages/features/scene-models/src/lib/update-loading-ring-angle.ts",
         "packages/features/scene-models/src/model/scene-object-lifecycle-effect.tsx",
         "packages/features/scene-models/src/scene/apply-transform-preview.ts",
+        "packages/features/scene-models/src/scene/bind-exploded-pointer.ts",
         "packages/features/scene-models/src/scene/cloud-loading-ring.tsx",
         "packages/features/scene-models/src/scene/cloud-scene-object.tsx",
+        "packages/features/scene-models/src/scene/create-exploded-drag.ts",
         "packages/features/scene-models/src/scene/create-library-object-transform.ts",
         "packages/features/scene-models/src/scene/create-placement-preview-cloud.ts",
         "packages/features/scene-models/src/scene/create-scene-primitive-geometry.ts",
         "packages/features/scene-models/src/scene/dispose-glb.ts",
+        "packages/features/scene-models/src/scene/exploded-group-handle.tsx",
+        "packages/features/scene-models/src/scene/exploded-group-offsets.ts",
+        "packages/features/scene-models/src/scene/exploded-handle-point.ts",
         "packages/features/scene-models/src/scene/fit-directional-light.ts",
         "packages/features/scene-models/src/scene/glb-scene-object.tsx",
         "packages/features/scene-models/src/scene/glb-surface.tsx",
         "packages/features/scene-models/src/scene/is-canonical-group-selection.ts",
         "packages/features/scene-models/src/scene/is-canonical-model-geometry.ts",
         "packages/features/scene-models/src/scene/mesh-surface-hit.ts",
+        "packages/features/scene-models/src/scene/offset-world-matrix.ts",
         "packages/features/scene-models/src/scene/parse-scene-primitive.ts",
         "packages/features/scene-models/src/scene/primitive-constants.ts",
         "packages/features/scene-models/src/scene/primitive-scene-object.tsx",
         "packages/features/scene-models/src/scene/primitive-surface.tsx",
+        "packages/features/scene-models/src/scene/resolve-exploded-group.ts",
         "packages/features/scene-models/src/scene/resolve-scene-object-transforms.ts",
         "packages/features/scene-models/src/scene/scene-clouds.tsx",
         "packages/features/scene-models/src/scene/scene-directional-light.tsx",
@@ -13096,9 +13103,11 @@
         "packages/features/scene-models/src/scene/scene-primitive.ts",
         "packages/features/scene-models/src/scene/scene-skybox.tsx",
         "packages/features/scene-models/src/scene/scene.tsx",
+        "packages/features/scene-models/src/scene/suppress-exploded-pointer-tail.ts",
         "packages/features/scene-models/src/scene/transform-scene-object-bounds.ts",
         "packages/features/scene-models/src/scene/use-cloud-placement-interaction.ts",
         "packages/features/scene-models/src/scene/use-cloud-placement-raycast.ts",
+        "packages/features/scene-models/src/scene/use-exploded-group.ts",
         "packages/features/scene-models/src/scene/use-report-mesh-bounds.ts",
         "packages/features/scene-models/src/scene/use-scene-edits.ts",
         "packages/features/scene-models/src/scene/viewer-scene.tsx",
@@ -13131,7 +13140,7 @@
             {
               "name": "SceneModels",
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 46,
+              "line": 48,
               "column": 1
             }
           ],
@@ -13668,7 +13677,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 126,
+              "line": 129,
               "column": 18,
               "expression": "useSceneObjectActionMutation"
             },
@@ -13722,7 +13731,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 130,
+              "line": 133,
               "column": 21,
               "expression": "useSceneObjectTransform"
             }
@@ -13778,7 +13787,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 115,
+              "line": 118,
               "column": 19,
               "expression": "useAuth()"
             },
@@ -13862,7 +13871,7 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 47,
+              "line": 49,
               "column": 17,
               "expression": "useSceneModels()"
             },
@@ -13893,7 +13902,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 116,
+              "line": 119,
               "column": 16,
               "expression": "useCameraState()"
             },
@@ -13930,7 +13939,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 117,
+              "line": 120,
               "column": 16,
               "expression": "useEditorTool()"
             },
@@ -13967,7 +13976,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 119,
+              "line": 122,
               "column": 23,
               "expression": "usePlaybackState()"
             },
@@ -14023,8 +14032,8 @@
             },
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 64,
-              "column": 53,
+              "line": 67,
+              "column": 5,
               "expression": "useSceneInteraction()"
             },
             {
@@ -14054,7 +14063,7 @@
           "usages": [
             {
               "file": "packages/features/scene-models/src/scene/scene.tsx",
-              "line": 50,
+              "line": 52,
               "column": 18,
               "expression": "useSceneReviewActive()"
             },
@@ -16637,7 +16646,7 @@
           "usages": [
             {
               "file": "packages/scene-runtime/src/interaction/scene-object-interactor.tsx",
-              "line": 34,
+              "line": 36,
               "column": 43,
               "expression": "useSceneInteraction()"
             },

@@ -1,12 +1,15 @@
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect } from "react";
 import { useThree } from "@react-three/fiber";
-import { Vector3 } from "three";
+import { Vector3, type PointLight } from "three";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getListSceneObjectsQueryKey } from "@camera-path/api/client/generated/client";
 import { rememberProjectRevision } from "@camera-path/api/client/orval-fetch";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
+import { useEditorActions } from "@camera-path/actions";
+import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
+import { stopOrbitControlsInertia } from "@camera-path/feature-camera-view/lib/stop-orbit-controls-inertia";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneObjectsPanel } from "@camera-path/feature-scene-models/ui/scene-objects-panel";
 import { SceneObjectLifecycleEffect } from "@camera-path/feature-scene-models/model/scene-object-lifecycle-effect";
@@ -16,6 +19,7 @@ import {
 } from "@camera-path/render-pipeline";
 import { SELECTION_OUTLINE_MASK_LAYER } from "../../packages/render-pipeline/src/selection-outline-constants";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
+import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { SlotProvider } from "@camera-path/slots";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
@@ -26,6 +30,7 @@ import { ProjectProviders } from "@host/providers/project-providers";
 import { useClearSceneSelectionOnEscape } from "@host/ui/project-workspace/ui/use-clear-scene-selection-on-escape";
 import { SceneViewport } from "@host/ui/scene-editor/ui/scene-viewport";
 import { SceneWebGpuViewport } from "@host/ui/scene-editor/ui/scene-webgpu-viewport";
+import type { OrbitControls } from "three-stdlib";
 
 const projectId = "scene-groups-fixture";
 const client = new QueryClient({
@@ -111,6 +116,25 @@ const rows: SceneObject[] = [
 ];
 const headers = new Headers({ ETag: '"7"' });
 const params = new URLSearchParams(location.search);
+const framing = params.get("autoframe");
+if (framing === "passive" || framing === "interactive") {
+  rows.find(({ id }) => id === "part-b")!.download_url =
+    `/framing-${framing}.glb`;
+}
+if (params.has("exploded")) {
+  rows.find(({ id }) => id === "inner")!.local_matrix = [
+    1.08, 0.18, 0.05, 0, 0.24, 0.92, 0, 0, 0, 0.1, 0.8, 0, 0.8, 0.6, 0, 1,
+  ];
+  rows.push({
+    ...base,
+    id: "part-c",
+    name: "Inner blue cube",
+    parent_id: "inner",
+    position: [0.05, 1.15, 0.22],
+    scale: [0.65, 0.65, 0.65],
+    primitive: '{"type":"cube","color":"#55a5db"}',
+  });
+}
 if (params.has("splats"))
   rows.push({
     ...base,
@@ -137,7 +161,9 @@ function Probe() {
   const { scene, camera, gl, controls } = useThree();
   const backend = useOptionalRenderPipeline()?.renderer.backend;
   const store = useEditorStoreApi();
-  const { canvasSelection } = useViewportServices();
+  const { setActiveTool } = useEditorActions();
+  const { canvasSelection, events, orbitCamera } = useViewportServices();
+  const { surfaceBounds, setOrbitTarget } = useSceneServices();
   useLayoutEffect(() => {
     function screen(point: Vector3) {
       const rect = gl.domElement.getBoundingClientRect();
@@ -162,9 +188,12 @@ function Probe() {
       const widgets: string[] = [];
       let rings = 0;
       scene.updateMatrixWorld(true);
+      camera.updateWorldMatrix(true, false);
       scene.traverse((object) => {
-        if (object.name.startsWith("widget:"))
+        if (object.name.startsWith("widget:")) {
           widgets.push(object.name.slice(7));
+          return;
+        }
         if (object.name === "cloud-loading-ring") rings++;
         const id = object.userData.sceneObjectID;
         if (!id) return;
@@ -183,10 +212,24 @@ function Probe() {
           ),
         };
       });
+      const point = scene.getObjectByName("Grouped point") as
+        PointLight | undefined;
       return {
         ids,
         widgets,
         rings,
+        camera: [...camera.matrixWorld.elements],
+        cameraProjection: camera.projectionMatrix.toArray(),
+        cameraTarget: (controls as OrbitControls | null)?.target.toArray(),
+        manualCamera: orbitCamera.manuallyPositioned,
+        orbitEnabled: (controls as OrbitControls | null)?.enabled ?? false,
+        bounds: surfaceBounds,
+        pointLight: point && {
+          intensity: point.intensity,
+          castShadow: point.castShadow,
+          position: point.getWorldPosition(new Vector3()).toArray(),
+          shadowProjection: point.shadow.camera.projectionMatrix.toArray(),
+        },
         backend: backend
           ? "isWebGPUBackend" in backend && backend.isWebGPUBackend
             ? "webgpu"
@@ -199,6 +242,27 @@ function Probe() {
       groupFixture: {
         state,
         rows,
+        setActiveTool,
+        setPointIntensity(intensity: number | null) {
+          client.setQueryData(getListSceneObjectsQueryKey(projectId), {
+            status: 200,
+            headers,
+            data: rows.map((row) =>
+              row.id !== "point" || intensity === null
+                ? row
+                : {
+                    ...row,
+                    position: [-2, 0.8, 3.8],
+                    light: {
+                      type: "point",
+                      color: "#ffffff",
+                      intensity,
+                      cast_shadow: true,
+                    },
+                  },
+            ),
+          });
+        },
         refreshSession: () =>
           client.refetchQueries({
             queryKey: editorSessionQueryKey,
@@ -206,20 +270,63 @@ function Probe() {
           }),
         pick: (point: { x: number; y: number }) =>
           canvasSelection.current?.pick(point),
-        frame() {
-          camera.position.set(0, 0, 10);
-          camera.lookAt(0, 0, 0);
+        planePoint(center: [number, number, number], x = 0, y = 0) {
+          const axes = camera.matrixWorld;
+          return screen(
+            new Vector3(...center)
+              .addScaledVector(new Vector3().setFromMatrixColumn(axes, 0), x)
+              .addScaledVector(new Vector3().setFromMatrixColumn(axes, 1), y),
+          );
+        },
+        frame(oblique = false) {
+          const target = oblique ? new Vector3(-0.2, 0.35, 0) : new Vector3();
+          const orbit = controls as OrbitControls | null;
+          if (orbit) stopOrbitControlsInertia(orbit);
+          if (oblique) camera.position.set(4.5, 3.2, 11);
+          else camera.position.set(0, 0, 10);
+          camera.lookAt(target);
           camera.updateWorldMatrix(true, false);
-          const orbit = controls as unknown as
-            { target: Vector3; update(): void } | undefined;
           if (orbit) {
-            orbit.target.set(0, 0, 0);
+            orbit.target.copy(target);
             orbit.update();
+            setOrbitTarget(target.toArray());
           }
         },
       },
     });
-  }, [scene, camera, gl, controls, backend, store, canvasSelection]);
+  }, [
+    scene,
+    camera,
+    gl,
+    controls,
+    backend,
+    store,
+    canvasSelection,
+    orbitCamera,
+    surfaceBounds,
+    setActiveTool,
+    setOrbitTarget,
+  ]);
+  useLayoutEffect(() => {
+    if (!params.has("exploded")) return;
+    const canvas = gl.domElement;
+    const surface = canvas.closest("[data-scene-input-surface]")!;
+    const inputs = { orbit: 0, down: 0, up: 0, clicks: 0 };
+    Object.assign(window, { groupFixtureInputs: inputs });
+    const onDown = () => inputs.down++;
+    const onUp = () => inputs.up++;
+    const onClick = () => inputs.clicks++;
+    const off = events.subscribe("controlsStart", () => inputs.orbit++);
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointerup", onUp);
+    surface.addEventListener("click", onClick);
+    return () => {
+      off();
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointerup", onUp);
+      surface.removeEventListener("click", onClick);
+    };
+  }, [events, gl]);
   return null;
 }
 function Fixtures() {
@@ -245,7 +352,15 @@ createRoot(document.getElementById("fixture")!).render(
         <UserSettingsStoreProvider store={settings}>
           <ProjectProviders projectId={projectId}>
             <SlotProvider
-              features={[{ project: { scene: [SceneModels, Probe] } }]}
+              features={[
+                {
+                  project: {
+                    scene: params.has("exploded")
+                      ? [CameraViewScene, SceneModels, Probe]
+                      : [SceneModels, Probe],
+                  },
+                },
+              ]}
             >
               <Fixtures />
             </SlotProvider>
