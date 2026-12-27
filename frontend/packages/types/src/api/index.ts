@@ -236,6 +236,7 @@ export * from './replaceCommentSceneDiff';
 export * from './resolvedLookAtPointAim';
 export * from './resolvedScenePointDepthOfFieldFocus';
 export * from './sceneDiffAsset';
+export * from './sceneDiffCreateAnchor';
 export * from './sceneDiffCreateLight';
 export * from './sceneDiffCreateModel';
 export * from './sceneDiffDecomposeGlb';

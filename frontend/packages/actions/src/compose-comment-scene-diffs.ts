@@ -4,11 +4,15 @@ import type {
   ProjectedPipelineDraft,
   SceneObject,
 } from "@camera-path/types/api";
+import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
-import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store";
+import type {
+  CommentSceneProposalStatus,
+  ProposedSceneAnchor,
+} from "@camera-path/store/editor-store";
 
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
@@ -21,6 +25,8 @@ export type CommentSceneComposition = {
   beforeRecreatedIds: ReadonlySet<string>;
   afterPlacements: ReadonlyMap<string, string>;
   beforePlacements: ReadonlyMap<string, string>;
+  afterAnchors: readonly ProposedSceneAnchor[];
+  beforeAnchors: readonly ProposedSceneAnchor[];
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   standalone: ReadonlyMap<string, Standalone>;
 };
@@ -354,6 +360,10 @@ export function composeCommentSceneDiffs(
   let beforeIds = afterIds;
   let beforeTrajectory = afterTrajectory;
   const beforePipelines = new Map(afterPipelines);
+  const afterAnchors = accepted.flatMap(({ proposal }) =>
+    collectProposedAnchors(proposal.pin_id, proposal),
+  );
+  let beforeAnchors = afterAnchors;
   if (
     beforePinId !== undefined &&
     status.get(beforePinId)?.state === "included"
@@ -363,6 +373,7 @@ export function composeCommentSceneDiffs(
     // A structural draft is always replayed or omitted as one delta.
     before = canonical;
     beforeIds = new Map(originalIds);
+    beforeAnchors = [];
     for (const { proposal, trace, births, projected } of accepted) {
       if (proposal.pin_id === beforePinId) {
         if (proposal.camera_projection?.trajectory)
@@ -376,8 +387,12 @@ export function composeCommentSceneDiffs(
       }
       if (projected) {
         const remaining = mergeProjection(before, beforeIds, projected);
-        if (typeof remaining !== "string") before = remaining;
-        else if (proposal.camera_projection) {
+        if (typeof remaining !== "string") {
+          before = remaining;
+          beforeAnchors.push(
+            ...collectProposedAnchors(proposal.pin_id, proposal),
+          );
+        } else if (proposal.camera_projection) {
           if (proposal.camera_projection.trajectory)
             beforeTrajectory = undefined;
           beforePipelines.delete(proposal.pin_id);
@@ -403,9 +418,13 @@ export function composeCommentSceneDiffs(
         } else {
           before = remaining;
           beforeIds = ids;
+          beforeAnchors.push(
+            ...collectProposedAnchors(proposal.pin_id, proposal),
+          );
         }
         continue;
       }
+      beforeAnchors.push(...collectProposedAnchors(proposal.pin_id, proposal));
       for (const [index, op] of proposal.operations.entries()) {
         const remaining = tryFold(before, [op], (_, __, object) => {
           assertSameTarget(trace[index]!, target(beforeIds, op, object));
@@ -444,6 +463,8 @@ export function composeCommentSceneDiffs(
     afterRecreatedIds: recreated(afterIds),
     beforePlacements: placements(beforeIds),
     afterPlacements: placements(afterIds),
+    beforeAnchors,
+    afterAnchors,
     status,
     standalone: standaloneByPin,
   };

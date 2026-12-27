@@ -495,6 +495,7 @@ export function createPendingScenePreviewActions(
         counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
       draftPlacements:
         counterfactual?.beforePlacements ?? combined.afterPlacements,
+      draftAnchors: counterfactual?.beforeAnchors ?? combined.afterAnchors,
     };
     if ("preview_assets" in discovery)
       publicPresentations.set(
@@ -558,6 +559,9 @@ export function createPendingScenePreviewActions(
       revision: proposal.revision,
       ...(proposal.projection && { structural: true as const }),
       ...(proposal.camera_projection && { camera: proposal.camera_projection }),
+      ...(proposal.operations.some(({ op }) => op === "create_anchor") && {
+        createsAnchors: true as const,
+      }),
       // Receipt readback must match the admitted standalone draft, never the overlay.
       objects: standalone
         ? withCurrentLeases(standalone, draft.base, draft.assets)
@@ -703,6 +707,9 @@ export function createPendingScenePreviewActions(
           held: presentation,
           heldTrajectory: drawn.trajectory,
           base: draft.base,
+          heldAnchors: pair.createsAnchors
+            ? (draft.base.anchors ?? [])
+            : undefined,
         },
       });
       return {

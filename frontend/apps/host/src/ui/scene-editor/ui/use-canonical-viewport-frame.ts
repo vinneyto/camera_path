@@ -1,3 +1,4 @@
+import { useListAnchors } from "@camera-path/api/client/generated/client";
 import {
   useCompiledTrajectoryResource,
   useSceneModels,
@@ -31,9 +32,18 @@ export function useCanonicalViewportFrame({
   const savedTrajectory = useCompiledTrajectoryResource();
   const client = useQueryClient();
   const projectId = useProjectId();
-  const evidence = readCanonicalViewportFrame(client, projectId);
+  const needsAnchors = handoff?.heldAnchors !== undefined;
+  const anchorList = useListAnchors(projectId, {
+    query: {
+      enabled: needsAnchors && !!handoff?.successor,
+      // The scheduler reads live query evidence; even an error retaining the
+      // same data must retire the React-side candidate.
+      notifyOnChangeProps: ["status", "data", "fetchStatus"],
+    },
+  });
+  const evidence = readCanonicalViewportFrame(client, projectId, needsAnchors);
   const saved = savedTrajectory.data?.data;
-  const { revision, scene, trajectory } = evidence;
+  const { revision, scene, trajectory, anchors } = evidence;
   const etag = scene?.headers.get("ETag");
   const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
   if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
@@ -49,6 +59,7 @@ export function useCanonicalViewportFrame({
     !!successor &&
     pending?.presentation === successor &&
     etag === pending.etag &&
+    (!needsAnchors || !!anchors) &&
     (!successorHasCamera || !!trajectory);
 
   const [cameraRequest, setCameraRequest] = useState<object>();
@@ -82,6 +93,7 @@ export function useCanonicalViewportFrame({
   const needsTrajectory = handoff ? successorHasCamera : captureHasCamera;
   const { refetch: refetchScene, fetchStatus: sceneFetch } = sceneObjects;
   const { refetch: refetchRoute, fetchStatus: routeFetch } = savedTrajectory;
+  const { refetch: refetchAnchors, fetchStatus: anchorFetch } = anchorList;
   const attempts = useRef(
     new WeakMap<
       object,
@@ -89,6 +101,7 @@ export function useCanonicalViewportFrame({
         revision: number;
         scene?: boolean;
         route?: boolean;
+        anchors?: boolean;
       }
     >(),
   );
@@ -113,23 +126,35 @@ export function useCanonicalViewportFrame({
       tried.route = true;
       void refetchRoute({ cancelRefetch: false });
     }
+    if (needsAnchors && !anchors && anchorFetch === "idle" && !tried.anchors) {
+      tried.anchors = true;
+      void refetchAnchors({ cancelRefetch: false });
+    }
   }, [
     demand,
     revision,
     objects,
     trajectory,
+    anchors,
     sceneFetch,
     routeFetch,
     refetchScene,
     refetchRoute,
     needsTrajectory,
+    needsAnchors,
+    anchorFetch,
+    refetchAnchors,
   ]);
 
   // Check again at the actual draw/copy, not only at React render time. A
   // newer announcement or failed read can arrive before the GPU callback.
   function evidenceCurrent() {
-    const current = readCanonicalViewportFrame(client, projectId);
-    return current.scene === scene && current.trajectory === trajectory;
+    const current = readCanonicalViewportFrame(client, projectId, needsAnchors);
+    return (
+      current.scene === scene &&
+      current.trajectory === trajectory &&
+      current.anchors === anchors
+    );
   }
   return {
     sceneObjects,
@@ -138,5 +163,6 @@ export function useCanonicalViewportFrame({
     successorCurrent,
     evidenceCurrent,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
+    authoritativeAnchors: anchors,
   };
 }

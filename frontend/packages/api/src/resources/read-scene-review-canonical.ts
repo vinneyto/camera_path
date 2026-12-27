@@ -3,6 +3,7 @@ import {
   getListSceneObjectsQueryKey,
   getProject,
   getCompiledTrajectory,
+  listAnchors,
   listCommentPins,
   listSceneObjects,
 } from "../client/generated/client";
@@ -18,9 +19,10 @@ export async function readSceneReviewCanonical(
     signal?: AbortSignal;
     permission: () => boolean;
     includeTrajectory?: boolean;
+    includeAnchors?: boolean;
   },
 ) {
-  const { signal, permission } = options;
+  const { signal, permission, includeAnchors } = options;
   const sceneKey = getListSceneObjectsQueryKey(projectId);
   const pinKey = projectKeys.commentPins(projectId);
   const detailKey = projectKeys.detail(projectId);
@@ -28,6 +30,8 @@ export async function readSceneReviewCanonical(
   const keys = [sceneKey, pinKey, detailKey, threadKey];
   const trajectoryKey = projectKeys.trajectory(projectId);
   if (options.includeTrajectory) keys.push(trajectoryKey);
+  const anchorKey = projectKeys.anchors(projectId);
+  if (includeAnchors) keys.push(anchorKey);
   const cancel = () =>
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
@@ -39,7 +43,7 @@ export async function readSceneReviewCanonical(
   assertPermission();
   await cancel();
   assertPermission();
-  const [scene, pins, detail, thread, trajectory] = await Promise.all([
+  const [scene, pins, detail, thread, trajectory, anchors] = await Promise.all([
     listSceneObjects(projectId, { signal }),
     listCommentPins(projectId, { signal }),
     getProject(projectId, { signal }),
@@ -47,6 +51,7 @@ export async function readSceneReviewCanonical(
     options.includeTrajectory
       ? getCompiledTrajectory(projectId, { signal })
       : undefined,
+    includeAnchors ? listAnchors(projectId, { signal }) : undefined,
   ]);
   const etag = scene.headers.get("ETag");
   const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
@@ -66,6 +71,8 @@ export async function readSceneReviewCanonical(
         trajectory.data.project_id !== projectId ||
         trajectory.data.revision !== Number(revision) ||
         trajectory.headers.get("ETag") !== etag)) ||
+    (anchors &&
+      (anchors.status !== 200 || anchors.headers.get("ETag") !== etag)) ||
     [pins, detail, thread].some(
       (response) => response.headers.get("ETag") !== etag,
     )
@@ -105,6 +112,8 @@ export async function readSceneReviewCanonical(
       assertPermission();
       client.setQueryData(pinKey, pins);
       if (trajectory) client.setQueryData(trajectoryKey, trajectory);
+      assertPermission();
+      if (anchors) client.setQueryData(anchorKey, anchors);
       assertPermission();
       const current = client.getQueryData<typeof scene>(sceneKey);
       const canonical =

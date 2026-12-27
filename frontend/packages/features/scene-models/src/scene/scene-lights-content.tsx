@@ -22,7 +22,8 @@ export function SceneLightsContent({
     hasShadowLight || lights.some(({ light }) => light?.type === "point")
       ? resolveSceneObjectTransforms(objects)
       : null;
-  // Fit to the rendered meshes, including Library models without stored bounds.
+  // Fit to assembled geometry, including Library models without stored bounds.
+  // Inspection offsets must not move authored lights or refit shared shadows.
   const bounds =
     hasShadowLight && transforms
       ? mergeSurfaceBounds(

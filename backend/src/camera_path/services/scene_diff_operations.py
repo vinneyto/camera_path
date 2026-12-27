@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing_extensions import TypedDict
 
-from camera_path.models import SpiralSegment, SplineSegment
+from camera_path.models import AnchorCreate, SpiralSegment, SplineSegment
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import CommentPinRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
@@ -134,6 +134,11 @@ class SceneDiffDeleteLight(SceneDiffObject):
     object_id: SceneId
 
 
+class SceneDiffCreateAnchor(SceneDiffObject):
+    op: Literal["create_anchor"]
+    data: AnchorCreate = Field(description="New scene anchor. Its ID is assigned only on Apply.")
+
+
 class SceneDiffSetSkybox(SceneDiffObject):
     op: Literal["set_skybox"]
     object_id: SceneId = Field(description="Existing skybox ID, or a fresh UUIDv4 when adding one.")
@@ -227,7 +232,7 @@ class SceneDiffSetPipelineDraft(SceneDiffObject):
 CAMERA_COMMANDS = (SceneDiffSetTrajectory, SceneDiffSetPipelineDraft)
 
 
-SceneDiffOperation = Annotated[
+SceneDiffPlacementOperation = (
     SceneDiffCreateModel
     | SceneDiffUpdateModel
     | SceneDiffDeleteModel
@@ -238,6 +243,10 @@ SceneDiffOperation = Annotated[
     | SceneDiffGroupObjects
     | SceneDiffUngroupObjects
     | SceneDiffDecomposeGlb
+)
+SceneDiffOperation = Annotated[
+    SceneDiffPlacementOperation
+    | SceneDiffCreateAnchor
     | SceneDiffSetTrajectory
     | SceneDiffSetPipelineDraft,
     Field(discriminator="op"),
@@ -272,7 +281,12 @@ class SceneDiffExecutor:
     def __init__(self, repository: SceneObjectRepository):
         self.repository = repository
 
-    async def execute(self, session: AsyncSession, project_id: str, op: SceneDiffOperation) -> bool:
+    async def execute(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        op: SceneDiffPlacementOperation,
+    ) -> bool:
         """Apply one command under the caller's lock, returning whether model bounds are dirty."""
         if isinstance(op, SceneDiffGroupObjects):
             try:

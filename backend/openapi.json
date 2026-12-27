@@ -183,6 +183,7 @@
         "type": "object"
       },
       "AnchorCreate": {
+        "additionalProperties": false,
         "properties": {
           "label": {
             "maxLength": 64,
@@ -2142,6 +2143,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "create_anchor": "#/components/schemas/SceneDiffCreateAnchor",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
@@ -2187,6 +2189,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateAnchor"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetTrajectory"
@@ -2294,6 +2299,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "create_anchor": "#/components/schemas/SceneDiffCreateAnchor",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
@@ -2339,6 +2345,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateAnchor"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetTrajectory"
@@ -7123,6 +7132,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "create_anchor": "#/components/schemas/SceneDiffCreateAnchor",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
@@ -7168,6 +7178,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffCreateAnchor"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetTrajectory"
@@ -7292,6 +7305,26 @@
           "file_id"
         ],
         "title": "SceneDiffAsset",
+        "type": "object"
+      },
+      "SceneDiffCreateAnchor": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AnchorCreate",
+            "description": "New scene anchor. Its ID is assigned only on Apply."
+          },
+          "op": {
+            "const": "create_anchor",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "data"
+        ],
+        "title": "SceneDiffCreateAnchor",
         "type": "object"
       },
       "SceneDiffCreateLight": {
@@ -18427,7 +18460,7 @@
         "x-camera-path-auth": "self-issued-local-client"
       },
       "put": {
-        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
+        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
         "operationId": "replaceCommentSceneDiff",
         "parameters": [
           {
@@ -18508,7 +18541,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Replace a comment thread's scene diff",
+        "summary": "Replace a comment thread's scene diff (supports create_anchor)",
         "tags": [
           "Comment pins"
         ],

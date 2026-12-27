@@ -3,7 +3,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from camera_path.models import Anchor
+from camera_path.models import Anchor, AnchorCreate
 from camera_path.persistence.enums import LiftAxis
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.records import AnchorRecord, Vector3
@@ -32,6 +32,11 @@ class AnchorRepository:
         )
         return {record.id: to_anchor(record) for record in records}
 
+    async def add(self, project_id: str, data: AnchorCreate) -> None:
+        anchor = Anchor(**data.model_dump())
+        self.session.add(AnchorRecord(**anchor_values(project_id, anchor)))
+        await self.session.flush()
+
     async def replace(self, project_id: str, anchors: dict[str, Anchor]) -> None:
         archived = await self.session.scalars(
             select(AnchorRecord)
@@ -55,16 +60,17 @@ class AnchorRepository:
             self.session,
             AnchorRecord,
             project_id,
-            [
-                dict(
-                    id=item.id,
-                    project_id=project_id,
-                    label=item.label,
-                    surface_position=Vector3(*item.surface_position),
-                    surface_normal=Vector3(*item.surface_normal),
-                    lift=item.lift,
-                    lift_axis=LiftAxis(item.lift_axis),
-                )
-                for item in anchors.values()
-            ],
+            [anchor_values(project_id, item) for item in anchors.values()],
         )
+
+
+def anchor_values(project_id: str, anchor: Anchor) -> dict:
+    return dict(
+        id=anchor.id,
+        project_id=project_id,
+        label=anchor.label,
+        surface_position=Vector3(*anchor.surface_position),
+        surface_normal=Vector3(*anchor.surface_normal),
+        lift=anchor.lift,
+        lift_axis=LiftAxis(anchor.lift_axis),
+    )

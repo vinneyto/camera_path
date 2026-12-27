@@ -104,6 +104,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       etag: review.snapshot.base.etag,
       revision: review.snapshot.revision,
       objects: review.snapshot.objects,
+      ...(after.draftAnchors?.length && { createsAnchors: true as const }),
     };
   }
 
@@ -261,6 +262,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       base: SceneReviewBase,
       objects: readonly SceneObject[],
       revision?: number,
+      draftAnchors?: ScenePresentation["draftAnchors"],
     ) {
       const review = store.getState().sceneReview;
       if (review?.intent !== intent || review.snapshot) return false;
@@ -275,8 +277,13 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       store.setState({
         sceneReview: {
           intent,
-          snapshot: { base: { ...base }, objects: derived, revision },
-          after: { intent, objects: derived },
+          snapshot: {
+            base: { ...base },
+            objects: derived,
+            revision,
+            draftAnchors,
+          },
+          after: { intent, objects: derived, draftAnchors },
           rendered: false,
         },
       });
@@ -297,7 +304,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           ...review,
           after:
             side === "after"
-              ? { intent, objects: review.snapshot.objects }
+              ? {
+                  intent,
+                  objects: review.snapshot.objects,
+                  draftAnchors: review.snapshot.draftAnchors,
+                }
               : null,
           rendered: false,
         },

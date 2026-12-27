@@ -14733,8 +14733,8 @@ export const getReplaceCommentSceneDiffUrl = (projectId: string,
 }
 
 /**
- * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.
- * @summary Replace a comment thread's scene diff
+ * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.
+ * @summary Replace a comment thread's scene diff (supports create_anchor)
  */
 export const replaceCommentSceneDiff = async (projectId: string,
     pinId: string,
@@ -14802,7 +14802,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReplaceCommentSceneDiffMutationVariables = {projectId: string;pinId: string;data: ReplaceCommentSceneDiff}
 
     /**
- * @summary Replace a comment thread's scene diff
+ * @summary Replace a comment thread's scene diff (supports create_anchor)
  */
 export const useReplaceCommentSceneDiff = <TError = void | ErrorResponse,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof replaceCommentSceneDiff>>, TError,ReplaceCommentSceneDiffMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}

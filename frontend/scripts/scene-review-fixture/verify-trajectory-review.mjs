@@ -28,7 +28,8 @@ export async function verifyTrajectoryReview({
   const saved = trajectoryCase !== "empty" && !holdDraftRoute;
   const stale = trajectoryCase === "stale";
   const split = trajectoryCase === "split";
-  const superseded = trajectoryCase === "superseded" && !capture;
+  const mixed = trajectoryCase === "mixed";
+  const superseded = (trajectoryCase === "superseded" || mixed) && !capture;
   const submission = trajectoryCase.startsWith("submission");
   const activeRenderer = submission ? renderer : "webgl";
   const pipelineLag = trajectoryCase === "pipeline-lag";
@@ -177,6 +178,8 @@ export async function verifyTrajectoryReview({
     button(name).and(page.locator('[aria-pressed="true"]'));
   const apply = button("Apply changes");
   const inThread = page.getByRole("region", { name: "Pipeline draft" });
+  const marker = (name) =>
+    page.locator("[data-scene-marker]").getByText(name, { exact: true });
   const toggle = button("View from trajectory camera");
   const orbit = button("Return to orbit camera");
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
@@ -229,10 +232,10 @@ export async function verifyTrajectoryReview({
     );
   };
   const frames = {};
-  async function screenshot(label) {
+  async function screenshot(label, surface = page) {
     if (!capture) return;
     await mkdir(capture, { recursive: true });
-    await page.screenshot({
+    await surface.screenshot({
       path: join(
         capture,
         `${mobile ? "touch-" : ""}${trajectoryCase}-${label}.png`,
@@ -425,6 +428,13 @@ export async function verifyTrajectoryReview({
     const canvas = await page.locator("canvas").elementHandle();
     const afterProbe = await frame();
     await screenshot("after");
+    await screenshot("pipeline-after", inThread);
+    if (mixed) {
+      await marker("Selected anchor").waitFor();
+      await marker("Peer anchor").waitFor();
+      assert.equal(await button("Anchor: Selected anchor").count(), 0);
+      assert.equal(await button("Anchor: Peer anchor").count(), 0);
+    }
 
     await button("Before").click();
     await pressed("Before").waitFor();
@@ -436,6 +446,11 @@ export async function verifyTrajectoryReview({
     comparePose(afterProbe, beforeProbe);
     assert.equal(await toggle.isEnabled(), saved);
     await screenshot("before");
+    await screenshot("pipeline-before", inThread);
+    if (mixed) {
+      await marker("Selected anchor").waitFor({ state: "hidden" });
+      await marker("Peer anchor").waitFor();
+    }
     frames.before = beforeProbe;
     frames.after = afterProbe;
 
@@ -827,6 +842,10 @@ export async function verifyTrajectoryReview({
         assert.equal(held.ids.includes(routeId), saved || holdDraftRoute);
         assert.equal(held.poseZ, holdDraftRoute ? 0 : saved ? 4 : undefined);
         assert.equal(held.trajectoryRevision, Number(etag.slice(1, -1)));
+        if (mixed) {
+          assert.equal(await marker("Selected anchor").count(), 0);
+          await marker("Peer anchor").waitFor();
+        }
         frames.held = {
           route: held.ids.includes(routeId),
           poseZ: held.poseZ,
@@ -846,12 +865,17 @@ export async function verifyTrajectoryReview({
             "Independent change after confirmed Apply",
           );
           nextRevision = Number(nextTag.slice(1, -1));
-          const route = holdGet(projectPath + "/trajectory/compiled");
-          await page.evaluate(async () => {
-            void window.refreshReviewTrajectory();
+          const resource = holdGet(
+            projectPath + (mixed ? "/anchors" : "/trajectory/compiled"),
+          );
+          await page.evaluate(async (mixed) => {
+            if (mixed) {
+              void window.refreshReviewAnchors();
+              await window.refreshReviewTrajectory();
+            } else void window.refreshReviewTrajectory();
             await window.refreshReviewCanonical();
-          });
-          assert.equal(await route.arrived.promise, nextTag);
+          }, mixed);
+          assert.equal(await resource.arrived.promise, nextTag);
           discovery.finish();
           await page.waitForFunction(() => {
             const current = window.readReviewFrame?.();
@@ -863,7 +887,7 @@ export async function verifyTrajectoryReview({
           assert.equal(
             held.held,
             true,
-            "must not acknowledge a successor with the older compiled route",
+            `must not acknowledge a successor with older ${mixed ? "anchors" : "compiled route"}`,
           );
           assert.equal(held.poseZ, 4);
           assert.equal(held.applyEnabled, false);
@@ -875,7 +899,11 @@ export async function verifyTrajectoryReview({
             ),
             false,
           );
-          route.finish();
+          if (mixed) {
+            assert.equal(await marker("Selected anchor").count(), 0);
+            await marker("Peer anchor").waitFor();
+          }
+          resource.finish();
         }
         await page.waitForFunction(() => !window.readReviewFrame?.().held);
         await toggle.and(page.locator("button:enabled")).waitFor();
@@ -891,6 +919,16 @@ export async function verifyTrajectoryReview({
         if (superseded) {
           assert.equal(firstSuccessor.trajectoryRevision, nextRevision);
           frames.superseded = { heldUntilRevision: nextRevision };
+        }
+        if (mixed) {
+          await button("Anchor: Selected anchor").waitFor();
+          await marker("Peer anchor").waitFor();
+          assert.equal(await button("Anchor: Peer anchor").count(), 0);
+          frames.mixed = {
+            heldUntilAnchorRevision: nextRevision,
+            selectedSaved: true,
+            peerStillDraft: true,
+          };
         }
         frames.firstSuccessor = {
           route: firstSuccessor.visibleModels.some(({ id }) => id === routeId),

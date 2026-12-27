@@ -136,6 +136,11 @@ export function foldCommentSceneDiff(
 
   for (const [index, op] of operations.entries()) {
     if (op.op === "set_trajectory" || op.op === "set_pipeline_draft") continue;
+    if (op.op === "create_anchor") {
+      // This operation has no placement identity and cannot change the graph.
+      visit?.(op, index, undefined);
+      continue;
+    }
     const id = op.object_id;
     const target = objects.get(id);
     try {
@@ -258,6 +263,8 @@ export function foldCommentSceneDiff(
     }
   }
 
+  if (operations.length && operations.every(({ op }) => op === "create_anchor"))
+    return before.slice();
   return [...objects.values()].map((object, sort_order) => {
     const previous = canonical.get(object.id);
     const download_url =

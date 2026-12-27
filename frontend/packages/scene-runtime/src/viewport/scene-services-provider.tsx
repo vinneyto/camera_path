@@ -4,7 +4,7 @@ import type {
   ScenePresentation,
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
-import type { Vec3 } from "@camera-path/types/project";
+import type { Anchor, Vec3 } from "@camera-path/types/project";
 import { createContext, useContext, type ReactNode } from "react";
 import type { GaussianRenderingBackend, SceneSurfaceReady } from "../surface";
 import type { ReadPublicSceneAsset } from "../surface/model/scene-surface-types";
@@ -17,6 +17,8 @@ export interface SceneServices {
   capturePresentation?: ScenePresentation;
   applyHandoff?: {
     heldBase?: SceneReviewBase;
+    heldAnchors?: readonly Anchor[];
+    successorAnchors?: { items: readonly Anchor[]; etag: string };
     successor?: ScenePresentation;
     successorObjects?: readonly SceneObject[];
     successorPanorama?: ScenePanorama;

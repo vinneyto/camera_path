@@ -26,6 +26,7 @@ it("keys the same saved file across lease renewal, not a different placement or 
     {
       object: renewed,
       owner: saved?.owner,
+      isPreview: false,
     },
   );
   for (const replacement of [
@@ -52,6 +53,8 @@ it("separates a proposed or recreated panorama from the staged canonical owner e
       [object],
     );
   const saved = readScenePanorama([object], { objects: [object] }, [object]);
+  expect(saved?.isPreview).toBe(false);
+  expect(display("first")?.isPreview).toBe(true);
   expect(display("first")?.owner).not.toBe(saved?.owner);
   expect(display("first")?.owner).not.toBe(display("second")?.owner);
   const replaced = { ...object, library_asset_file_id: "old-file" };

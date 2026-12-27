@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from "@testing-library/react";
+import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scene-panorama";
+import type { SceneObject } from "@camera-path/types/api";
 import { Scene, Texture, TextureLoader } from "three";
 import { afterEach, expect, it, vi } from "vitest";
 import { SceneSkybox } from "./scene-skybox";
@@ -30,6 +32,89 @@ afterEach(() => {
   runtime.setMessage.mockClear();
 });
 
+const savedSkybox: SceneObject = {
+  id: "skybox",
+  project_id: "project",
+  name: "Skybox",
+  skybox: true,
+  visible: true,
+  parent_id: null,
+  sort_order: 0,
+  format: "png",
+  library_asset_id: "panorama",
+  library_asset_file_id: "saved-file",
+  download_url: "/saved.png",
+  position: [0, 0, 0],
+  quaternion: [0, 0, 0, 1],
+  scale: [1, 1, 1],
+};
+
+it.each(["empty", "with an independent model"])(
+  "keeps an unchanged saved skybox failure on the ordinary path in Before (%s)",
+  (side) => {
+    runtime.scene = new Scene();
+    const load = vi
+      .spyOn(TextureLoader.prototype, "load")
+      .mockReturnValue(new Texture());
+    const canonical = [savedSkybox];
+    const independent: SceneObject = {
+      ...savedSkybox,
+      id: "independent",
+      skybox: false,
+      library_asset_id: null,
+      library_asset_file_id: null,
+      format: null,
+      download_url: null,
+    };
+    const objects = side === "empty" ? canonical : [...canonical, independent];
+    const before = { objects };
+    const failReview = vi.fn();
+    runtime.services = {
+      panorama: readScenePanorama(objects, before, canonical),
+      reviewAfter: before, // The host still needs the Before frame receipt.
+      failReview,
+    };
+    render(<SceneSkybox />);
+
+    expect(load).toHaveBeenCalledOnce();
+    act(() => load.mock.calls[0][3]?.(new Error("503")));
+    expect(runtime.setMessage).toHaveBeenCalledExactlyOnceWith(
+      "scene.skybox",
+      expect.objectContaining({ error: true }),
+    );
+    expect(failReview).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps a proposal panorama failure on the preview path", () => {
+  runtime.scene = new Scene();
+  const load = vi
+    .spyOn(TextureLoader.prototype, "load")
+    .mockReturnValue(new Texture());
+  const object = {
+    ...savedSkybox,
+    library_asset_file_id: "new-file",
+    download_url: "/new.png",
+  };
+  const after = { objects: [object] };
+  const failReview = vi.fn();
+  runtime.services = {
+    panorama: readScenePanorama(after.objects, after, [savedSkybox]),
+    reviewAfter: after,
+    failReview,
+  };
+  render(<SceneSkybox />);
+
+  expect(load).toHaveBeenCalledOnce();
+  act(() => load.mock.calls[0][3]?.(new Error("503")));
+  expect(failReview).toHaveBeenCalledExactlyOnceWith(
+    after,
+    expect.any(Error),
+    object,
+  );
+  expect(runtime.setMessage).not.toHaveBeenCalled();
+});
+
 it("reports a failed unchanged saved skybox once to each staged successor and retry", () => {
   runtime.scene = new Scene();
   const failures: (() => void)[] = [];
@@ -39,22 +124,21 @@ it("reports a failed unchanged saved skybox once to each staged successor and re
       failures.push(() => onError?.(new Error("503")));
       return new Texture();
     });
-  const object = {
-    id: "skybox",
-    library_asset_file_id: "file",
-    download_url: "/same.png",
-  };
-  const panorama = { owner: "exact-saved-panorama", object };
+  const object = { ...savedSkybox, download_url: "/same.png" };
   const held = { objects: [object] };
   const successor = { objects: [{ ...object }] };
   const nextSuccessor = { objects: [{ ...object }] };
   const failReview = vi.fn();
-  const shown = { panorama, reviewAfter: held, failReview };
+  const shown = {
+    panorama: readScenePanorama(held.objects, held, held.objects),
+    reviewAfter: held,
+    failReview,
+  };
   const stage = (stamp: typeof successor, assetRetry?: object) => ({
     ...shown,
     applyHandoff: {
       successor: stamp,
-      successorPanorama: { ...panorama, object: stamp.objects[0] },
+      successorPanorama: readScenePanorama(stamp.objects, stamp, held.objects),
       assetRetry,
     },
   });
@@ -66,22 +150,21 @@ it("reports a failed unchanged saved skybox once to each staged successor and re
   };
   expect(failures).toHaveLength(1);
   act(() => failures[0]());
-  expect(failReview).toHaveBeenCalledExactlyOnceWith(
-    held,
-    expect.any(Error),
-    object,
+  expect(failReview).not.toHaveBeenCalled();
+  expect(runtime.setMessage).toHaveBeenCalledExactlyOnceWith(
+    "scene.skybox",
+    expect.objectContaining({ error: true }),
   );
   rerender(stage(successor));
   expect(failures).toHaveLength(1);
-  expect(failReview).toHaveBeenCalledTimes(2);
-  expect(failReview).toHaveBeenLastCalledWith(
+  expect(failReview).toHaveBeenCalledExactlyOnceWith(
     successor,
     expect.any(Error),
     successor.objects[0],
   );
   rerender(stage(successor));
   act(() => failures[0]());
-  expect(failReview).toHaveBeenCalledTimes(2);
+  expect(failReview).toHaveBeenCalledOnce();
 
   const assetRetry = {};
   rerender(stage(successor, assetRetry));
@@ -90,8 +173,12 @@ it("reports a failed unchanged saved skybox once to each staged successor and re
     "/same.png",
   ]);
   act(() => failures[0]());
-  expect(failReview).toHaveBeenCalledTimes(2);
+  expect(failReview).toHaveBeenCalledOnce();
   act(() => failures[1]());
+  expect(runtime.setMessage).toHaveBeenLastCalledWith(
+    "scene.skybox",
+    expect.objectContaining({ error: true }),
+  );
   expect(
     failReview.mock.calls.filter(([stamp]) => stamp === successor),
   ).toHaveLength(2);
@@ -143,11 +230,18 @@ it("only feeds the acquired blob URL to the texture loader and ignores a retired
   const load = vi
     .spyOn(TextureLoader.prototype, "load")
     .mockReturnValue(texture);
-  const object = { id: "skybox", download_url: "/scoped.png" };
+  const object = {
+    ...savedSkybox,
+    library_asset_file_id: "preview-file",
+    download_url: "/scoped.png",
+  };
+  const presentation = { objects: [object] };
   const failReview = vi.fn();
   runtime.services = {
-    panorama: { owner: "preview-panorama", object },
-    reviewAfter: { objects: [object] },
+    panorama: readScenePanorama(presentation.objects, presentation, [
+      savedSkybox,
+    ]),
+    reviewAfter: presentation,
     readPublicAsset,
     failReview,
   };

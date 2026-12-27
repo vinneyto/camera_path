@@ -20,6 +20,7 @@ from camera_path.persistence.records import (
     SceneObjectRecord,
 )
 from camera_path.repositories import ProjectRepository
+from camera_path.repositories.anchor import AnchorRepository
 from camera_path.repositories.exceptions import (
     ProjectNotFoundError,
     ReferenceConflictError,
@@ -55,6 +56,7 @@ from camera_path.services.scene_diff_operations import (
     CAMERA_COMMANDS,
     STRUCTURAL_COMMANDS,
     NewPlacementId,
+    SceneDiffCreateAnchor,
     SceneDiffCreateLight,
     SceneDiffCreateModel,
     SceneDiffDecomposeGlb,
@@ -107,6 +109,8 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
                     raise ValueError(f"A proposal may use {command.op} once")
                 camera_seen.add(command.op)
                 continue
+            if isinstance(command, SceneDiffCreateAnchor):
+                continue  # Add-only scene anchors have no authored placement ID.
             if isinstance(command, SceneDiffSetSkybox):
                 if skybox_seen:
                     raise ValueError("A proposal may set the skybox once")
@@ -688,6 +692,7 @@ class CommentSceneDiffs:
                         validated,
                         structural=True,
                         resolved=resolved,
+                        preview=True,
                     )
                     after = await snapshot(session, project_id)
                     changes = before.compare(after, files)
@@ -728,7 +733,12 @@ class CommentSceneDiffs:
             dry_run = await session.begin_nested()
             try:
                 await self._execute(
-                    session, project_id, operations[:index], validated, structural=True
+                    session,
+                    project_id,
+                    operations[:index],
+                    validated,
+                    structural=True,
+                    preview=True,
                 )
                 target, source = await source_file(session, project_id, op.object_id)
                 name = target.name
@@ -786,14 +796,27 @@ class CommentSceneDiffs:
             return error
 
     async def _execute(
-        self, session, project_id, operations, validated, *, structural=False, resolved=None
+        self,
+        session,
+        project_id,
+        operations,
+        validated,
+        *,
+        structural=False,
+        resolved=None,
+        preview=False,
     ):
         bounds_dirty = False
         for index, op in enumerate(operations, 1):
             try:
                 if isinstance(op, CAMERA_COMMANDS):
                     continue  # Disjoint from placements; camera state has its own projection.
-                if isinstance(op, SceneDiffSetSkybox):
+                if isinstance(op, SceneDiffCreateAnchor):
+                    # Authoritative data is already validated. Anchors are not
+                    # placement dependencies, so a projection never inserts them.
+                    if not preview:
+                        await AnchorRepository(session).add(project_id, op.data)
+                elif isinstance(op, SceneDiffSetSkybox):
                     await self._set_skybox(session, project_id, op, validated)
                 elif isinstance(op, SceneDiffDecomposeGlb):
                     if resolved is None:

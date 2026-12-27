@@ -97,6 +97,49 @@ const independent: CommentSceneProposal = {
   ],
 };
 
+it("keeps independent anchor drafts on both sides, but never leaks the mixed draft's anchor by itself", () => {
+  const addAnchor = (label: string) => ({
+    op: "create_anchor" as const,
+    data: { label, surface_position: [1, 0, 0] as [number, number, number] },
+  });
+  const peerDraft = {
+    ...independent,
+    operations: [...independent.operations, addAnchor("Independent")],
+  };
+  const mixed = {
+    ...camera,
+    operations: [addAnchor("Mixed"), ...camera.operations],
+  };
+  const compose = (draft: CommentSceneProposal, beforePinId: string) =>
+    composeCommentSceneDiffs("project", [peer], [peerDraft, draft], new Map(), {
+      sceneEtag: '"3"',
+      beforePinId,
+    });
+  const beforeCamera = compose(mixed, camera.pin_id);
+  expect(beforeCamera.beforeAnchors.map(({ data }) => data.label)).toEqual([
+    "Independent",
+  ]);
+  expect(beforeCamera.afterAnchors.map(({ data }) => data.label)).toEqual([
+    "Mixed",
+    "Independent",
+  ]);
+  expect(beforeCamera.beforeTrajectory).toBe(before);
+  expect(beforeCamera.beforePipelines.get(camera.pin_id)).toBeNull();
+  const beforePeer = compose(mixed, independent.pin_id);
+  expect(beforePeer.beforeAnchors.map(({ data }) => data.label)).toEqual([
+    "Mixed",
+  ]);
+  expect(beforePeer.beforeTrajectory).toBe(after);
+  expect(beforePeer.beforePipelines.get(camera.pin_id)).toBe(job);
+  const staleMixed = compose(
+    { ...mixed, camera_projection: null },
+    camera.pin_id,
+  );
+  expect(staleMixed.afterAnchors.map(({ data }) => data.label)).toEqual([
+    "Independent",
+  ]);
+});
+
 it("switches route and pipeline together without reverting a compatible independent edit", () => {
   const result = composeCommentSceneDiffs(
     "project",

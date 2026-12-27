@@ -8,6 +8,7 @@
 import type { CameraProposalProjection } from './cameraProposalProjection';
 import type { CommentSceneDiffReceipt } from './commentSceneDiffReceipt';
 import type { CommentSceneProposalState } from './commentSceneProposalState';
+import type { SceneDiffCreateAnchor } from './sceneDiffCreateAnchor';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
 import type { SceneDiffDecomposeGlb } from './sceneDiffDecomposeGlb';
@@ -25,7 +26,7 @@ import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 export interface CommentSceneProposal {
   /** Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match. */
   camera_projection?: CameraProposalProjection | null;
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffCreateAnchor | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
   pin_id: string;
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
