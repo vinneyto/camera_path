@@ -1,3 +1,7 @@
+// Bound the click tail even when the browser retires a canceled ID and sends
+// no further input. Do not time out a still-held press before its up.
+const TERMINAL_TAIL_MS = 500;
+
 // Releasing DOM capture while a press is still down (e.g. Escape) can turn
 // its later synthetic click into a click on the canvas's common ancestor.
 // This fence has no references to the retired handle or scene. It belongs to
@@ -5,10 +9,20 @@
 export function suppressExplodedPointerTail(
   view: Window,
   pointerId: number,
-  released: boolean,
+  terminal: boolean,
 ) {
   const listeners = new AbortController();
   const capture = { capture: true, signal: listeners.signal };
+  let timeout: number | undefined;
+  function close() {
+    view.clearTimeout(timeout);
+    listeners.abort();
+  }
+  function endPress() {
+    terminal = true;
+    timeout ??= view.setTimeout(close, TERMINAL_TAIL_MS);
+  }
+  if (terminal) endPress();
   function consume(event: Event) {
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -16,7 +30,7 @@ export function suppressExplodedPointerTail(
   view.addEventListener(
     "pointerdown",
     (event) => {
-      if (released || event.pointerId === pointerId) listeners.abort();
+      if (terminal || event.pointerId === pointerId) close();
     },
     capture,
   );
@@ -24,28 +38,28 @@ export function suppressExplodedPointerTail(
     "pointermove",
     (event) => {
       if (event.pointerId !== pointerId) return;
-      if (!released && event.buttons & 1) consume(event);
-      // Ordinary hover ends the fence, even if the old up wasn't delivered.
-      else listeners.abort();
+      if (!terminal && event.buttons & 1) consume(event);
+      else endPress(); // Hover can establish that a missed up was terminal.
     },
     capture,
   );
-  view.addEventListener(
-    "pointerup",
-    (event) => {
-      if (event.pointerId !== pointerId) return;
-      released = true;
-      consume(event);
-    },
-    capture,
-  );
+  for (const type of ["pointerup", "pointercancel"] as const)
+    view.addEventListener(
+      type,
+      (event) => {
+        if (event.pointerId !== pointerId) return;
+        consume(event);
+        endPress();
+      },
+      capture,
+    );
   for (const type of ["click", "dblclick"] as const)
     view.addEventListener(
       type,
       (event) => {
         // Keyboard and programmatic clicks do not belong to this press.
         if (
-          released &&
+          terminal &&
           event.detail > 0 &&
           (!("pointerId" in event) || event.pointerId === pointerId)
         )

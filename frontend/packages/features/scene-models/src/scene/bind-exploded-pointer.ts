@@ -1,10 +1,10 @@
 import { suppressExplodedPointerTail } from "./suppress-exploded-pointer-tail";
 
-/** Bind and release a pointer already captured by the handle. */
+/** Bind a captured pointer; a rejected sample rolls back the gesture. */
 export function bindExplodedPointer(
   handle: HTMLElement,
   start: PointerEvent,
-  move: (event: PointerEvent) => void,
+  sample: (event: PointerEvent) => boolean,
   end: (commit: boolean) => void,
 ) {
   const doc = handle.ownerDocument;
@@ -13,11 +13,11 @@ export function bindExplodedPointer(
   const listeners = new AbortController();
   const capture = { capture: true, signal: listeners.signal };
   let done = false;
-  function finish(commit: boolean) {
+  function finish(commit: boolean, terminal = false) {
     if (done) return;
     done = true;
     listeners.abort();
-    suppressExplodedPointerTail(view, pointerId, commit);
+    suppressExplodedPointerTail(view, pointerId, terminal);
     if (handle.hasPointerCapture(pointerId))
       handle.releasePointerCapture(pointerId);
     end(commit);
@@ -34,8 +34,8 @@ export function bindExplodedPointer(
     (event) => {
       if (event.pointerId !== pointerId) return;
       consume(event);
-      if (event.buttons & 1) move(event);
-      else cancel();
+      if (!(event.buttons & 1)) finish(false, true);
+      else if (!sample(event)) cancel();
     },
     capture,
   );
@@ -44,8 +44,7 @@ export function bindExplodedPointer(
     (event) => {
       if (event.pointerId !== pointerId) return;
       consume(event);
-      move(event);
-      finish(true);
+      finish(sample(event), true);
     },
     capture,
   );
@@ -57,14 +56,22 @@ export function bindExplodedPointer(
     },
     capture,
   );
-  for (const type of ["pointercancel", "lostpointercapture"] as const)
-    view.addEventListener(
-      type,
-      (event) => {
-        if (event.pointerId === pointerId) cancel();
-      },
-      capture,
-    );
+  view.addEventListener(
+    "pointercancel",
+    (event) => {
+      if (event.pointerId !== pointerId) return;
+      consume(event);
+      finish(false, true);
+    },
+    capture,
+  );
+  view.addEventListener(
+    "lostpointercapture",
+    (event) => {
+      if (event.pointerId === pointerId) cancel();
+    },
+    capture,
+  );
   view.addEventListener(
     "keydown",
     (event) => {

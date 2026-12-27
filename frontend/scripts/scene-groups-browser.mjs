@@ -9,6 +9,7 @@ import {
   verifyExplodedOutsideLight,
   verifyLateExplodedBounds,
 } from "./scene-groups-fixture/verify-exploded-layout-regressions.mjs";
+import { verifyExplodedViewport } from "./scene-groups-fixture/verify-exploded-viewport.mjs";
 
 if (process.env.CP_TEST_SCENE_GROUPS !== "1")
   throw new Error("Opt in with CP_TEST_SCENE_GROUPS=1 (loopback fixture)");
@@ -17,7 +18,10 @@ const renderer = process.env.CP_GROUP_RENDERER ?? "webgl";
 const splats = process.env.CP_GROUP_SPLATS === "1";
 const exploded = process.env.CP_GROUP_EXPLODED === "1";
 const spec = process.env.CP_GROUP_SPEC;
-assert.ok(!spec || (exploded && ["autoframe", "late", "light"].includes(spec)));
+assert.ok(
+  !spec ||
+    (exploded && ["autoframe", "late", "light", "viewport"].includes(spec)),
+);
 assert.ok(["webgpu", "webgl"].includes(renderer));
 const tsconfig = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -366,6 +370,20 @@ async function runFixture() {
   const heldState = await state();
   assert.equal(heldState.rings, 1);
   assert.equal(heldState.ids["part-b"], undefined);
+  if (spec === "viewport") {
+    release.resolve();
+    const viewport = await verifyExplodedViewport({ ...fixture, tree, button });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(mutationRequests, []);
+    console.log(
+      JSON.stringify(
+        { result: "pass", renderer, viewport, mutationRequests },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
   const lateBounds =
     exploded &&
     spec !== "light" &&

@@ -20,6 +20,7 @@ export interface ExplodedGroupPose {
 interface ExplodedPointerGesture {
   drag: ReturnType<typeof createExplodedDrag>;
   offset: Vector2;
+  mappingMatches: (rect: DOMRectReadOnly) => boolean;
   cancel?: () => void;
 }
 
@@ -45,6 +46,7 @@ export function ExplodedGroupHandle({
   useLayoutEffect(() => {
     const host = canvas.parentElement;
     if (!host) return;
+    const viewportRect = () => host.getBoundingClientRect();
     const doc = canvas.ownerDocument;
     const view = doc.defaultView!;
     // Keep HTML alongside the canvas, out of the renderer's input/raycast tree.
@@ -88,6 +90,7 @@ export function ExplodedGroupHandle({
         return;
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
+      const viewport = viewportRect();
       if (!rect.width || !rect.height) return;
       try {
         knob.setPointerCapture(event.pointerId);
@@ -111,6 +114,33 @@ export function ExplodedGroupHandle({
       const previous = readPose();
       const initial = previous.offset ?? new Vector2();
       camera.updateWorldMatrix(true, false);
+      const projection = camera.projectionMatrix.clone();
+      const pose = camera.matrixWorld.toArray();
+      function sameRect(a: DOMRectReadOnly, b: DOMRectReadOnly) {
+        return (
+          a.left === b.left &&
+          a.top === b.top &&
+          a.width === b.width &&
+          a.height === b.height
+        );
+      }
+      function mappingMatches(next: DOMRectReadOnly) {
+        // The canvas can keep its old inline size until R3F applies the
+        // container resize. Its measured parent changes synchronously.
+        if (
+          !sameRect(rect, next) ||
+          !sameRect(viewport, viewportRect()) ||
+          !camera.projectionMatrix.equals(projection)
+        )
+          return false;
+        camera.updateWorldMatrix(true, false);
+        // OrbitControls can recompute the same pose with floating-point noise.
+        return camera.matrixWorld.elements.every(
+          (value, i) =>
+            Math.abs(value - pose[i]) <=
+            32 * Number.EPSILON * Math.max(1, Math.abs(pose[i])),
+        );
+      }
       const anchor = explodedHandlePoint(
         camera,
         previous.center,
@@ -123,7 +153,11 @@ export function ExplodedGroupHandle({
         anchor,
         ndc(event),
       );
-      const current: ExplodedPointerGesture = { drag, offset: initial };
+      const current: ExplodedPointerGesture = {
+        drag,
+        offset: initial,
+        mappingMatches,
+      };
       gesture.current = current;
       layer.setAttribute("data-dragging", "true");
       previous.onPose({
@@ -137,16 +171,20 @@ export function ExplodedGroupHandle({
         event,
         (next) => {
           track(next);
-          if (next.clientX === x && next.clientY === y) return;
+          // Pointermove/up can arrive as soon as layout changes, before a
+          // renderer resize or frame callback. Check even on a stationary up.
+          if (!mappingMatches(canvas.getBoundingClientRect())) return false;
+          if (next.clientX === x && next.clientY === y) return true;
           x = next.clientX;
           y = next.clientY;
           const sample = drag.sample(ndc(next));
-          if (!sample) return;
+          if (!sample) return true;
           current.offset = sample;
           previous.onPose({
             offset: sample,
             dragging: true,
           });
+          return true;
         },
         (commit) => {
           gesture.current = null;
@@ -188,10 +226,16 @@ export function ExplodedGroupHandle({
 
   useFrame(() => {
     if (!overlay.current || !handle.current || !reset.current) return;
-    camera.updateWorldMatrix(true, false);
     const rect = canvas.getBoundingClientRect();
-    const origin = overlay.current.getBoundingClientRect();
     const active = gesture.current;
+    if (active && !active.mappingMatches(rect)) {
+      // Reuse the overlay's frame measurement to catch both resizing and
+      // position-only layout shifts even while the captured pointer is still.
+      active.cancel?.();
+      return;
+    }
+    if (!active) camera.updateWorldMatrix(true, false);
+    const origin = overlay.current.getBoundingClientRect();
     const world = active
       ? active.drag.worldPoint(active.offset, new Vector3())
       : explodedHandlePoint(camera, center, offset, new Vector3());

@@ -40,3 +40,10 @@ run enters the group from the object tree without orbit and compares the
 camera pose, projection, target and one-pixel drag slope across the same load.
 It also checks refused capture, release/cancel, camera reset, subsequent orbit,
 fresh viewport framing and no mutation requests.
+
+Set `CP_GROUP_SPEC=viewport` alongside `CP_GROUP_EXPLODED=1` to exercise local
+canvas resizing during native capture without changing window size. The test
+also changes layout and dispatches input in the same JavaScript task, before
+any resize notification: an origin-only shift on move and a width change on
+up both restore the prior nonzero spread. The retired presses do not reach
+the scene, and a fresh drag still commits normally, with no mutation requests.
