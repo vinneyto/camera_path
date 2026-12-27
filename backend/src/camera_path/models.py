@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from math import isfinite
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
 
 Vec3 = tuple[float, float, float]
+FiniteVec3 = tuple[FiniteFloat, FiniteFloat, FiniteFloat]
 Interpolation = Literal["smoothstep", "linear", "hold"]
 
 
@@ -27,10 +29,12 @@ def new_id() -> str:
 
 
 class AnchorCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     label: str = Field(min_length=1, max_length=64)
-    surface_position: Vec3
-    surface_normal: Vec3 = (0.0, 1.0, 0.0)
-    lift: float = 0.0
+    surface_position: FiniteVec3
+    surface_normal: FiniteVec3 = (0.0, 1.0, 0.0)
+    lift: FiniteFloat = 0.0
     lift_axis: Literal["world_up", "surface_normal"] = "world_up"
 
     @field_validator("surface_normal")
@@ -39,6 +43,15 @@ class AnchorCreate(BaseModel):
         if sum(component * component for component in value) < 1e-16:
             raise ValueError("surface_normal must be non-zero")
         return value
+
+    @model_validator(mode="after")
+    def lifted_position_must_be_finite(self):
+        axis = self.surface_normal if self.lift_axis == "surface_normal" else (0.0, 1.0, 0.0)
+        if not all(
+            isfinite(p + n * self.lift) for p, n in zip(self.surface_position, axis, strict=True)
+        ):
+            raise ValueError("The lifted anchor position must be finite")
+        return self
 
 
 class Anchor(AnchorCreate):

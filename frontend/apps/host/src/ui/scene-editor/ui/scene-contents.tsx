@@ -86,7 +86,9 @@ export function SceneContents({
     !pixelRequest &&
     !!pending;
   const normalPreview =
-    canShowPending && pending.presentation.objects !== sceneObjects.data?.data
+    canShowPending &&
+    (pending.presentation.draftAnchors?.length ||
+      pending.presentation.objects !== sceneObjects.data?.data)
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
@@ -266,6 +268,7 @@ export function SceneContents({
           applyHandoff: handoff
             ? {
                 heldBase: showingSuccessor ? undefined : handoff.base,
+                heldAnchors: showingSuccessor ? undefined : handoff.heldAnchors,
                 successor,
                 successorObjects: successor && replacementObjects,
                 successorPanorama,

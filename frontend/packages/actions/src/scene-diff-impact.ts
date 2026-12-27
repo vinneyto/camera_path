@@ -14,11 +14,13 @@ export function sceneDiffImpact(
 ): SceneDiffImpact {
   const saved = new Map(before.map((object) => [object.id, object]));
   const displayed = new Map(after.map((object) => [object.id, object]));
-  const roots = new Set(operations.map((op) => op.object_id));
+  const roots = new Set<string>();
   const lineage = new Set<string>();
   const membership = new Set<string>();
   const sortSlots = new Set<number>();
   for (const op of operations) {
+    if (op.op === "create_anchor") continue;
+    roots.add(op.object_id);
     if (op.op === "group_objects") op.object_ids.forEach((id) => roots.add(id));
     const parent =
       op.op === "create_model"

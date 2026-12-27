@@ -32,11 +32,11 @@ export function foldProjectedSceneDiff(
   // Check authored removals against the current protected links as well.
   for (const op of operations) {
     if (
-      pinLinks.has(op.object_id) &&
       (op.op === "delete_model" ||
         op.op === "delete_light" ||
         op.op === "ungroup_objects" ||
-        (op.op === "set_skybox" && op.asset === null))
+        (op.op === "set_skybox" && op.asset === null)) &&
+      pinLinks.has(op.object_id)
     )
       throw new Error("The scene object is linked to a comment.");
   }

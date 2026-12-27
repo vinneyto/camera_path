@@ -4,7 +4,7 @@ import type { ThreeElements } from "@react-three/fiber";
 import type { ComponentProps } from "react";
 
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
-import type { Anchor } from "@camera-path/types/project";
+import type { AnchorCreate } from "@camera-path/types/project";
 import { ANCHOR_ICON_Z_INDEX_RANGE } from "@camera-path/ui-kit";
 import { cn } from "@camera-path/ui-kit/lib/cn";
 import {
@@ -23,7 +23,7 @@ export interface AnchorMarkerProps extends Omit<
   ThreeElements["group"],
   "children" | "position"
 > {
-  anchor: Anchor;
+  anchor: AnchorCreate;
   hovered?: boolean;
   selected?: boolean;
   dragging?: boolean;
@@ -56,12 +56,17 @@ export function AnchorMarkerContent({
   onPointerCancel,
   ...groupProps
 }: AnchorMarkerProps) {
-  const axis =
-    anchor.lift_axis === "surface_normal" ? anchor.surface_normal : [0, 1, 0];
-  const position = anchor.surface_position.map(
-    (component, index) => component + axis[index] * anchor.lift,
+  const {
+    surface_position,
+    surface_normal = [0, 1, 0],
+    lift = 0,
+    lift_axis,
+  } = anchor;
+  const axis = lift_axis === "surface_normal" ? surface_normal : [0, 1, 0];
+  const position = surface_position.map(
+    (component, index) => component + axis[index] * lift,
   ) as [number, number, number];
-  const surfaceOffset = axis.map((component) => -component * anchor.lift) as [
+  const surfaceOffset = axis.map((component) => -component * lift) as [
     number,
     number,
     number,

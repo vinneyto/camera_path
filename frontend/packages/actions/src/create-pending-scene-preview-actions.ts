@@ -313,6 +313,7 @@ export function createPendingScenePreviewActions(
         counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
       draftPlacements:
         counterfactual?.beforePlacements ?? combined.afterPlacements,
+      draftAnchors: counterfactual?.beforeAnchors ?? combined.afterAnchors,
     };
     if ("preview_assets" in discovery)
       publicPresentations.set(
@@ -372,6 +373,9 @@ export function createPendingScenePreviewActions(
       etag: draft.base.etag,
       revision: proposal.revision,
       ...(proposal.projection && { structural: true as const }),
+      ...(proposal.operations.some(({ op }) => op === "create_anchor") && {
+        createsAnchors: true as const,
+      }),
       // Receipt readback must match the admitted standalone draft, never the overlay.
       objects: standalone
         ? withCurrentLeases(standalone, draft.base, draft.assets)
@@ -511,7 +515,13 @@ export function createPendingScenePreviewActions(
       const job = { pair, access };
       handoff = job;
       store.setState({
-        sceneApplyHandoff: { held: presentation, base: draft.base },
+        sceneApplyHandoff: {
+          held: presentation,
+          base: draft.base,
+          heldAnchors: pair.createsAnchors
+            ? (draft.base.anchors ?? [])
+            : undefined,
+        },
       });
       return {
         verified(base: SceneReviewBase) {

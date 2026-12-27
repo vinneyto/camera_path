@@ -9,9 +9,14 @@ import { createServer } from "vite";
 
 const config = JSON.parse(process.env.CP_REVIEW_HTTP_CONFIG);
 const structural = config.structuralCase !== undefined;
+const anchorReview = config.anchorCase !== undefined;
 assert.equal(
   process.env[
-    structural ? "CP_TEST_STRUCTURAL_PREVIEW" : "CP_TEST_REVIEW_HTTP"
+    structural
+      ? "CP_TEST_STRUCTURAL_PREVIEW"
+      : anchorReview
+        ? "CP_TEST_ANCHOR_PREVIEW"
+        : "CP_TEST_REVIEW_HTTP"
   ],
   "1",
 );
@@ -203,6 +208,11 @@ async function run() {
     const { verifyStructuralReview } =
       await import("./scene-review-fixture/verify-structural-review.mjs");
     return verifyStructuralReview({ browser, origin, renderer, token, config });
+  }
+  if (anchorReview) {
+    const { verifyAnchorReview } =
+      await import("./scene-review-fixture/verify-anchor-review.mjs");
+    return verifyAnchorReview({ browser, origin, renderer, token, config });
   }
   const page = await browser.newPage({
     viewport: mobile

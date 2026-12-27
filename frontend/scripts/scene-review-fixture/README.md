@@ -160,6 +160,27 @@ the default; `CP_REVIEW_RENDERER=webgpu` selects WebGPU in a separate run. Set
 Before/After screenshots (no editor Apply in that mode). Capture and Apply
 results from this mounted fixture are not full Next-route or device acceptance.
 
+## Scene anchor proposals (#451)
+
+With the same dependencies, run the signed-out, editor Before and editor After
+lanes from the repository root:
+
+```bash
+CP_TEST_ANCHOR_PREVIEW=1 integration/.venv/bin/pytest -x -s -q \
+  integration/tests/test_comment_scene_anchors.py -k browser
+```
+
+Set `CP_REVIEW_RENDERER=webgpu` for a separate WebGPU run. Each lane mounts
+the actual viewport over a disposable FastAPI/SQLite project with a fixed
+orbit camera, saved spline and anchors, two selected additions and an
+independent addition. It checks projected marker positions, live hit targets,
+and the saved API before/after. The editor lanes hold the real Apply response
+and the committed anchor list separately, then require saved markers at the
+reviewed positions after reload and exactly one POST. Set `CP_ANCHOR_CAPTURE_DIR`
+to an existing private directory and select `test_anchor_proposal_browser[after]`
+to capture read-only After and Before screenshots; that mode blocks every write.
+This verifies the mounted desktop fixture, not a deployed Next route or hardware GPU.
+
 ## Reviewed revision boundary
 
 - Pair discovery with the exact canonical scene array and quoted project ETag

@@ -32,10 +32,14 @@ export function AnchorsScene() {
   const query = useAnchors();
   const { cameraMode } = useCameraState();
   const { playing } = usePlaybackState();
+  const services = useSceneServices();
   const orbit = cameraMode === "orbit";
   const pins = useCommentPins(orbit && !playing).data;
-  const items = query.data?.data ?? EMPTY;
-  const anchorRevision = query.data?.headers.get("ETag") ?? null;
+  const heldAnchors = services.applyHandoff?.heldAnchors;
+  const items = heldAnchors ?? query.data?.data ?? EMPTY;
+  const anchorRevision = heldAnchors
+    ? (services.applyHandoff?.heldBase?.etag ?? null)
+    : (query.data?.headers.get("ETag") ?? null);
   const pinRevision = pins?.headers.get("ETag");
   // Lists are refreshed independently. If one response includes the other
   // marker type first, render only the newer representation of that ID.
@@ -49,7 +53,6 @@ export function AnchorsScene() {
   const { canEdit, userId, pending: authPending } = useAuth();
   const { activeTool } = useEditorTool();
   const { referenceChatObject, hoverObject } = useEditorActions();
-  const services = useSceneServices();
   const viewport = useViewportServices();
   const generating = useGeneratingAnchors();
   const deletion = useDeleteAnchorMutation();
@@ -72,7 +75,7 @@ export function AnchorsScene() {
   const error = deletion.error ?? query.error;
   useEffect(() => {
     services.backend.invalidate();
-  }, [items, services.backend]);
+  }, [items, services.backend, services.reviewAfter?.draftAnchors]);
   useEffect(() => {
     viewport.setMessage(
       "anchors.error",
@@ -100,6 +103,11 @@ export function AnchorsScene() {
         )}
       <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
       <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
+      {orbit &&
+        services.reviewAfter?.draftAnchors?.map(({ key, data }) => (
+          // The ordinary appearance, without a pick owner, collider or action button.
+          <AnchorMarker key={key} anchor={data} />
+        ))}
       {orbit &&
         [...displayedAnchors]
           .sort((a, b) => a.id.localeCompare(b.id))

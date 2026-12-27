@@ -15,6 +15,7 @@ export type ReviewedScenePair = Readonly<{
   etag: string;
   revision: number;
   structural?: true;
+  createsAnchors?: true;
   objects: readonly SceneObject[];
 }>;
 
