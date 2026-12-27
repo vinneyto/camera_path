@@ -57,6 +57,7 @@ export type SavedGroupContent = {
 type RecoveryCopy = {
   id: string;
   text: string;
+  wasSaved?: boolean;
   attachments?: readonly CommentFileUpload[];
   editedDraft?: EditedGroupDraft;
 };
@@ -73,6 +74,7 @@ export type CommentAttempt<T extends Target = Target> = CommentDraft<T> & {
     isCurrent: () => boolean;
   };
   groupTextVersion?: symbol;
+  savedGroupPinId?: string;
   receiptCheck?: "checking" | "absent" | "stale" | "unavailable";
   retired?: boolean;
   unavailableLink?: true;
@@ -85,6 +87,11 @@ export type CommentLinkEdit = {
   text: string;
   projectId?: string;
   assertOpen: () => void;
+};
+
+type GroupReceiptBoundary = {
+  sessionId: string | undefined;
+  revision: number;
 };
 
 export function useCommentSubmission<T extends Target>(
@@ -262,6 +269,58 @@ export function useCommentSubmission<T extends Target>(
     setAttempt(next);
   }
 
+  function groupReceiptBoundary(): GroupReceiptBoundary {
+    return {
+      sessionId: activeScope.current?.session?.session_id,
+      revision: getLatestObservedProjectRevision(projectId),
+    };
+  }
+
+  function finishGroupSave(
+    source: CommentAttempt<T>,
+    boundary: GroupReceiptBoundary,
+    pin: CommentPin,
+    headers: Headers,
+  ) {
+    const revision = Number(/^"(\d+)"$/.exec(headers.get("ETag") ?? "")?.[1]);
+    if (
+      current.current !== source ||
+      !ownsScope() ||
+      !allowed() ||
+      !boundary.sessionId ||
+      sessionCache.read()?.session_id !== boundary.sessionId ||
+      !source.groupContact ||
+      typeof pin?.id !== "string" ||
+      !pin.id ||
+      (source.savedGroupPinId !== undefined &&
+        source.savedGroupPinId !== pin.id) ||
+      !Number.isSafeInteger(revision) ||
+      revision <
+        Math.max(boundary.revision, getLatestObservedProjectRevision(projectId))
+    )
+      return false;
+
+    // Both POST and GET prove the pin at their own ETag, not at delivery.
+    track(undefined);
+    const active = composer.current;
+    if (
+      source.groupContact.ownsSelection() &&
+      active?.selection === source.selection
+    ) {
+      onCreate(source.selection, pin, {
+        annotated: Boolean(source.submission.body.annotation),
+        preserveDraft: active.complete(source.draftVersion, false, {
+          body: source.submission.body,
+          textVersion: source.groupTextVersion,
+        }),
+        editorGeneration: scope.generation,
+      });
+    } else {
+      setConfirmedGroupSave(true);
+    }
+    return true;
+  }
+
   function trackReview(next: CommentAttempt<T> | undefined) {
     currentReview.current = next;
     setRecovered(next);
@@ -367,13 +426,7 @@ export function useCommentSubmission<T extends Target>(
       // The token is unique to the mounted ordinary draft and edit version;
       // the selection fence also keeps a placement handoff on its exact hit.
       return active?.selection === selection
-        ? active.complete(
-            draftVersion,
-            deleted,
-            groupContact && !deleted
-              ? { body: submission.body, textVersion: groupTextVersion }
-              : undefined,
-          )
+        ? active.complete(draftVersion, deleted)
         : false;
     }
     function completeDeletedDraft() {
@@ -382,9 +435,10 @@ export function useCommentSubmission<T extends Target>(
       if (!annotation && !file_attachments?.length && !linked_project_id)
         completeDraft(true);
     }
+    let groupBoundary: GroupReceiptBoundary | undefined;
     track(pending);
     try {
-      const saved = await mutation.submit(submission, () => {
+      function beforeDispatch() {
         if (groupContact && !groupContact.isCurrent()) throw retiredContact;
         assertDispatch?.();
         assertRepairOpen?.();
@@ -404,17 +458,39 @@ export function useCommentSubmission<T extends Target>(
           // Keep any prior definite conflict until an explicit Send dispatches.
           conflict.current = undefined;
         }
-      });
+        if (groupContact) groupBoundary = groupReceiptBoundary();
+      }
+      if (groupContact) {
+        const { data, headers, pinMissing } = await mutation.submitWithReceipt(
+          submission,
+          beforeDispatch,
+        );
+        if (current.current !== pending || !ownsScope()) return "blocked";
+        if (
+          !pinMissing &&
+          groupBoundary &&
+          finishGroupSave(pending, groupBoundary, data.pin, headers)
+        )
+          return "saved";
+
+        // The POST was accepted. Its snapshot no longer proves the pin active,
+        // so retain both drafts and allow only a read of the original key.
+        track({
+          ...pending,
+          pending: false,
+          retired: true,
+          savedGroupPinId: data.pin.id,
+          receiptCheck: "stale",
+        });
+        return "unconfirmed";
+      }
+      const saved = await mutation.submit(submission, beforeDispatch);
       if (current.current !== pending || !ownsScope()) return "blocked";
       track(undefined);
       if (!saved) {
         completeDeletedDraft();
         setDeletedPin(true);
         return "deleted";
-      }
-      if (groupContact && !groupContact.ownsSelection()) {
-        setConfirmedGroupSave(true);
-        return "saved";
       }
       const preserveDraft = completeDraft(false);
       if (selection.kind === "surface") {
@@ -635,7 +711,6 @@ export function useCommentSubmission<T extends Target>(
 
   async function checkGroupReceipt() {
     const previous = current.current;
-    const sessionId = activeScope.current?.session?.session_id;
     if (
       !allowed() ||
       !ownsScope() ||
@@ -645,15 +720,15 @@ export function useCommentSubmission<T extends Target>(
       previous.receiptCheck === "checking"
     )
       return;
+    const boundary = groupReceiptBoundary();
+    const { sessionId } = boundary;
     if (!sessionId) {
       track({ ...previous, receiptCheck: "unavailable" });
       return;
     }
-    const groupContact = previous.groupContact;
     const checking = { ...previous, receiptCheck: "checking" as const };
-    const revisionAtRequest = getLatestObservedProjectRevision(projectId);
     track(checking);
-    let found: { pin: CommentPin; revision: number } | undefined;
+    let found: { data: CommentPin; headers: Headers } | undefined;
     let receiptCheck: "absent" | "unavailable" = "unavailable";
     try {
       const read = await getCommentThreadCreateReceipt(
@@ -664,16 +739,7 @@ export function useCommentSubmission<T extends Target>(
           signal: AbortSignal.timeout(10_000),
         },
       );
-      const revision = Number(
-        /^"(\d+)"$/.exec(read.headers.get("ETag") ?? "")?.[1],
-      );
-      if (
-        read.status === 200 &&
-        Number.isSafeInteger(revision) &&
-        typeof read.data?.id === "string" &&
-        read.data.id
-      )
-        found = { pin: read.data, revision };
+      if (read.status === 200) found = read;
     } catch (error) {
       if (
         error instanceof ApiError &&
@@ -687,38 +753,17 @@ export function useCommentSubmission<T extends Target>(
       track(unresolved(previous));
       return;
     }
-    const latestRevision = getLatestObservedProjectRevision(projectId);
-    // The receipt describes an active pin at its own ETag, not at delivery.
+    if (found && finishGroupSave(checking, boundary, found.data, found.headers))
+      return;
     // A redacted 404 has no ETag, so don't report it as current across a change.
-    if (
-      found
-        ? found.revision < Math.max(revisionAtRequest, latestRevision)
-        : receiptCheck === "absent" && revisionAtRequest !== latestRevision
-    ) {
-      track({ ...unresolved(previous), receiptCheck: "stale" });
-      return;
-    }
-    if (!found) {
-      track({ ...unresolved(previous), receiptCheck });
-      return;
-    }
-    track(undefined);
-    if (groupContact.ownsSelection()) {
-      const active = composer.current;
-      onCreate(previous.selection, found.pin, {
-        annotated: Boolean(previous.submission.body.annotation),
-        preserveDraft:
-          active?.selection === previous.selection
-            ? active.complete(previous.draftVersion, false, {
-                body: previous.submission.body,
-                textVersion: previous.groupTextVersion,
-              })
-            : false,
-        editorGeneration: scope.generation,
-      });
-    } else {
-      setConfirmedGroupSave(true);
-    }
+    const stale =
+      found ||
+      (receiptCheck === "absent" &&
+        boundary.revision !== getLatestObservedProjectRevision(projectId));
+    track({
+      ...unresolved(previous),
+      receiptCheck: stale ? "stale" : receiptCheck,
+    });
   }
 
   function retireAttempt() {
@@ -754,6 +799,7 @@ export function useCommentSubmission<T extends Target>(
       {
         id,
         text,
+        wasSaved: attempt.savedGroupPinId !== undefined,
         ...(attempt.groupContact && {
           attachments: [
             ...(file_attachments ?? []),
