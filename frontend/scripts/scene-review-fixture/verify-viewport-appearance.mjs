@@ -325,6 +325,10 @@ export async function verifyViewportAppearance({
         );
         assert.deepEqual(downloads, [{ lease: "old", status: 200 }]);
 
+        // The current panel can cover its neighbor. Use the same native close
+        // and reopen controls a reviewer would use rather than force a click.
+        const closeThread = button("Close comment");
+        await closeThread.click();
         await button(`Open comment: ${item.blockedTitle}`).click();
         await page
           .getByText(
@@ -337,6 +341,7 @@ export async function verifyViewportAppearance({
         assert.ok(close(blocked.edge, override));
         assert.deepEqual(writes, []);
         if (captureOnly) return;
+        await closeThread.click();
         await marker.click();
         await before.click();
         await awaitAppearance(rgb(fallback), false);
