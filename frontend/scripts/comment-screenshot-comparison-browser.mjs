@@ -246,7 +246,12 @@ try {
     traces.push({ side, frames: frames.length, pixels: frames.at(-1).samples });
   };
   const closeShot = async (side) => {
-    await interact(button("Close annotation"));
+    const close = button("Close annotation");
+    // Chromium can suppress the compatibility click immediately following a
+    // CDP touch stroke. The draw lane uses the real button's keyboard action;
+    // the held/retired lanes still exercise native touch cancellation.
+    if (mobile && lane === "draw") await close.press("Enter");
+    else await interact(close);
     try {
       await canvas.waitFor({ state: "detached" });
     } catch (error) {
@@ -332,7 +337,7 @@ try {
                 req.method() === "POST" &&
                 new URL(req.url()).pathname === thread,
             ),
-            mobile ? send.tap() : send.click(),
+            mobile ? send.press("Enter") : send.click(),
           ]);
           payload = submitted.postDataJSON();
         } catch (error) {
