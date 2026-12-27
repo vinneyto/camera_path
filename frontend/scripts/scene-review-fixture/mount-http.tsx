@@ -415,7 +415,7 @@ function FrameProbe() {
           if (!drawing.current || drawn === current) return;
           drawn = current;
           drawing.current = false;
-          reviewFrames.push(read());
+          reviewFrames.push({ ...read(), frameKind: frameKind.current });
         })
       : undefined;
     if (submissionProbe) {

@@ -26,11 +26,24 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
   const [history, setHistory] = useState(emptyHistory);
   const { strokes, undone, draft } = history;
   const [capturing, setCapturing] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setAnnotationError] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const prepared = useRef<CommentAnnotationCreate | undefined>(undefined);
+  // Apply preflight may outlive capture and drawing. Reopening Apply must
+  // issue a new guard, not revive the click that preceded the screenshot.
+  const applyEpoch = useRef<symbol | null>(Symbol());
   useLayoutEffect(() => () => request.current?.abort(), []);
   useOnSceneWriteRetirement(cancel);
+
+  function captureApplyGuard() {
+    const epoch = applyEpoch.current;
+    return () => epoch !== null && applyEpoch.current === epoch;
+  }
+
+  function setError(message: string | undefined) {
+    if (message) applyEpoch.current = null;
+    setAnnotationError(message);
+  }
 
   const remainingPoints =
     8192 - strokes.reduce((count, stroke) => count + stroke.points.length, 0);
@@ -99,6 +112,7 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
 
   async function start() {
     if (!allowed() || frame || request.current) return;
+    applyEpoch.current = null;
     onEdit();
     const controller = new AbortController();
     request.current = controller;
@@ -129,6 +143,7 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     request.current?.abort();
     request.current = null;
     prepared.current = undefined;
+    applyEpoch.current ??= Symbol();
     setCapturing(false);
     setFrame(undefined);
     setHistory(emptyHistory);
@@ -156,6 +171,7 @@ export function useCommentAnnotation(selection: object, onEdit: () => void) {
     undo,
     redo,
     capturing,
+    captureApplyGuard,
     error,
     setError,
     start,

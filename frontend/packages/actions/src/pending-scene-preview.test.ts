@@ -888,7 +888,28 @@ it("applies only the exact current Before proposal without acknowledging any Aft
       actions.dispatchPendingSceneApply(stamp, target, send, refresh, access);
     await dispatch(retired);
     await dispatch(presentation, { ...selection });
+    let mayDispatch = true;
+    const startCapture = store.subscribe((state) => {
+      if (state.sceneReviewNotice?.kind === "pending") mayDispatch = false;
+    });
+    const guardedSend = vi.fn(async () => {
+      throw new ApiError("Unexpected Apply", 503);
+    });
+    // The pending notice synchronously notifies subscribers before the POST.
+    await actions.dispatchPendingSceneApply(
+      presentation,
+      selection,
+      guardedSend,
+      refresh,
+      access,
+      () => mayDispatch,
+    );
+    startCapture();
+    expect(mayDispatch).toBe(false);
+    expect(guardedSend).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+    expect(store.getState().sceneReviewNotice).toBeNull();
+    // Ordinary Before Apply still works without a drawn frame or capture guard.
     const pending = dispatch();
     await dispatch();
     expect(send).toHaveBeenCalledExactlyOnceWith(pair);

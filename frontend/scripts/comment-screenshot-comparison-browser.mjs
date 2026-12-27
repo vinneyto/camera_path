@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import tailwind from "@tailwindcss/postcss";
 import { chromium } from "playwright";
@@ -19,9 +20,12 @@ const {
   layout,
   lane,
   capture,
+  etag,
+  revision,
 } = JSON.parse(process.env.CP_SCREENSHOT_CONFIG);
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 assert.ok(process.env.CP_SCREENSHOT_TOKEN);
+assert.ok(lane !== "apply" || (layout === "mobile" && !capture));
 const root = new URL("../", import.meta.url);
 const { paths } = JSON.parse(
   await readFile(new URL("tsconfig.json", root), "utf8"),
@@ -58,6 +62,16 @@ const errors = [];
 const traces = [];
 const held = Promise.withResolvers();
 const assetRead = Promise.withResolvers();
+const applyPath = `${thread}/scene-diff/apply`;
+const applied = Promise.withResolvers();
+const preflightRead = Promise.withResolvers();
+const releasePreflight = Promise.withResolvers();
+const releaseApply = Promise.withResolvers();
+const earlyApply = Promise.withResolvers();
+let allowApply = false;
+let holdPreflight = false;
+let applyAttempts = 0;
+let handoffEvidence;
 if (lane === "draw") held.resolve();
 let browser;
 let closing = false;
@@ -85,13 +99,29 @@ try {
     const request = route.request();
     const { pathname, search } = new URL(request.url());
     const method = request.method();
+    const applying = method === "POST" && pathname === applyPath;
     if (method !== "GET") {
       writes++;
-      if (!allowPost || capture || method !== "POST" || pathname !== thread) {
+      if (applying) {
+        applyAttempts++;
+        if (!allowApply || lane !== "apply") {
+          earlyApply.resolve();
+          return route.abort();
+        }
+        allowApply = false;
+        assert.equal(request.headers()["if-match"], etag);
+        assert.deepEqual(request.postDataJSON(), { revision });
+      } else if (
+        !allowPost ||
+        capture ||
+        method !== "POST" ||
+        pathname !== thread
+      ) {
         errors.push(`Unexpected write ${method} ${pathname}`);
         return route.abort();
+      } else {
+        allowPost = false;
       }
-      allowPost = false;
     }
     const response = await route.fetch({
       url: `${backend}${pathname}${search}`,
@@ -101,7 +131,21 @@ try {
       },
       maxRetries: 0,
     });
-    if (method === "POST") assert.equal(response.status(), 201);
+    if (applying) {
+      assert.equal(response.status(), 200);
+      applied.resolve(await response.json());
+      await releaseApply.promise;
+    } else if (method === "POST") assert.equal(response.status(), 201);
+    if (
+      holdPreflight &&
+      method === "GET" &&
+      pathname === `${thread}/scene-diff`
+    ) {
+      holdPreflight = false;
+      assert.equal(response.status(), 200);
+      preflightRead.resolve();
+      await releasePreflight.promise;
+    }
     if (lane !== "draw" && pathname === glbPath) {
       assert.equal(response.status(), 200);
       assetRead.resolve();
@@ -125,12 +169,15 @@ try {
   });
   const button = (label) =>
     page.getByRole("button", { name: label, exact: true });
-  const interact = async (locator) => {
-    if (!mobile) return locator.click();
-    await locator.tap({ trial: true });
+  const tap = async (locator) => {
     const { x, y, width, height } = await locator.boundingBox();
     await touch("touchStart", [{ x: x + width / 2, y: y + height / 2 }]);
     await touch("touchEnd", []);
+  };
+  const interact = async (locator) => {
+    if (!mobile) return locator.click();
+    await locator.tap({ trial: true });
+    await tap(locator);
   };
   const canvas = page.locator("canvas[aria-label='Annotation canvas']");
   const raster = page.locator(
@@ -171,6 +218,7 @@ try {
     model,
     mesh: added,
     screenshot: "1",
+    ...(lane === "apply" && { handoff: "1" }),
   });
   await page.goto(
     `${origin}/scripts/scene-review-fixture/http.html?${params}`,
@@ -419,10 +467,11 @@ try {
     await expectX(1.25);
     await pressed("After");
   } else {
+    if (lane === "apply")
+      assert.equal(await button("Apply changes").isEnabled(), true);
     const shot = await begin();
-    await page
-      .getByText("Capturing scene…", { exact: true })
-      .waitFor({ timeout: 4000 });
+    const pendingText = page.getByText("Capturing scene…", { exact: true });
+    await pendingText.waitFor({ timeout: 4000 });
     assert.equal(
       await canvas.count(),
       0,
@@ -432,7 +481,131 @@ try {
       await page.evaluate(() => window.readReviewFrame().meshReady),
       false,
     );
-    if (lane === "held") {
+    if (lane === "apply") {
+      const apply = button("Apply changes");
+      const disabled = await apply.isDisabled();
+      // Tap the real button's center without Playwright waiting for enablement.
+      await tap(apply);
+      if (!disabled) {
+        const post = await Promise.race([
+          earlyApply.promise.then(() => true),
+          pendingText.waitFor({ state: "hidden" }).then(() => false),
+        ]);
+        assert.fail(
+          `Pending-capture Apply enabled; POST attempted before capture ended: ${post} (${applyAttempts})`,
+        );
+      }
+      assert.equal(applyAttempts, 0);
+      // A timed-out capture blocks Apply until the editor retries or cancels.
+      await page
+        .getByRole("alert")
+        .filter({ hasText: "Could not capture the scene frame." })
+        .waitFor();
+      assert.equal(await apply.isDisabled(), true);
+      await tap(apply);
+      assert.equal(applyAttempts, 0);
+      const retry = await begin();
+      held.resolve();
+      await finish("After", retry);
+      assert.equal(
+        await apply.count(),
+        0,
+        "Apply must be absent while drawing",
+      );
+      await closeShot("After");
+      await frame();
+      assert.equal(await apply.isEnabled(), true);
+
+      // Capture must also retire an Apply which started just before Screenshot.
+      // Close drawing while the old exact preflight is still held; reopening
+      // eligibility is not authorization for the earlier click to send.
+      holdPreflight = true;
+      const preflight = page.waitForResponse(
+        (res) =>
+          res.request().method() === "GET" &&
+          new URL(res.url()).pathname === `${thread}/scene-diff`,
+      );
+      await interact(apply);
+      await preflightRead.promise;
+      await finish("After", await begin());
+      await closeShot("After");
+      releasePreflight.resolve();
+      // Wait until the released response has reached the browser before checking
+      // that the retired click did not dispatch.
+      assert.equal(await (await preflight).finished(), null);
+      await frame();
+      await frame();
+      const blockedApplyPosts = applyAttempts;
+      assert.equal(blockedApplyPosts, 0);
+
+      const { visibleModels: preview } = await page.evaluate(() =>
+        window.readReviewFrame(),
+      );
+      assert.deepEqual(
+        preview.map(({ id }) => id).sort(),
+        [model, added].sort(),
+      );
+      assert.ok(preview.every(({ meshCount }) => meshCount > 0));
+      const start = await page.evaluate(() => window.reviewFrames.length);
+      allowApply = true;
+      await interact(apply);
+      await page
+        .getByText("Applying scene proposal…", { exact: true })
+        .waitFor();
+      await page.waitForFunction(
+        (from) =>
+          window.reviewFrames
+            .slice(from)
+            .some((frame) => frame.frameKind === "held"),
+        start,
+      );
+      const receipt = await Promise.race([
+        applied.promise,
+        delay(10000, undefined, { ref: false }).then(() => {
+          throw new Error(`Apply did not reach HTTP 200: ${errors.join("; ")}`);
+        }),
+      ]);
+      const beforeRelease = await page.evaluate(() => window.readReviewFrame());
+      assert.equal(beforeRelease.held, true);
+      assert.equal(beforeRelease.x, 1.25);
+      assert.deepEqual(beforeRelease.visibleModels, preview);
+      releaseApply.resolve();
+      await page
+        .getByText("Scene proposal applied.", { exact: true })
+        .waitFor();
+      await page.waitForFunction(() => {
+        const live = window.readReviewFrame();
+        return !live.held && live.meshReady && live.meshOwners === 1;
+      });
+      const frames = await page.evaluate(
+        (from) => window.reviewFrames.slice(from),
+        start,
+      );
+      const handoff = frames.filter((frame) => frame.frameKind);
+      assert.equal(handoff[0]?.frameKind, "held");
+      const successor = handoff.find(
+        (frame) => frame.frameKind === "successor",
+      );
+      assert.ok(successor, "No completed authoritative successor frame");
+      assert.equal(successor.revision, receipt.applied_scene_revision);
+      for (const rendered of frames) {
+        assert.equal(rendered.x, 1.25);
+        assert.deepEqual(
+          rendered.visibleModels.map(({ id }) => id).sort(),
+          [model, added].sort(),
+        );
+        assert.ok(
+          rendered.visibleModels.every(({ meshCount }) => meshCount > 0),
+        );
+      }
+      assert.equal(applyAttempts, 1);
+      handoffEvidence = {
+        blockedApplyPosts,
+        heldFrames: handoff.filter((frame) => frame.frameKind === "held")
+          .length,
+        successorRevision: successor.revision,
+      };
+    } else if (lane === "held") {
       held.resolve();
       await finish("After", shot);
       assert.equal(
@@ -441,14 +614,21 @@ try {
       );
       await closeShot("After");
     } else {
+      if (mobile && capture) {
+        assert.equal(await button("Apply changes").isDisabled(), true);
+        await png("after-capture-pending");
+        assert.equal(await pendingText.isVisible(), true);
+      }
       await interact(button("Before"));
       await pressed("Before");
       await button("Screenshot").waitFor();
       await expectX(-1.25);
       assert.equal(await canvas.count(), 0);
+      await png("retired-before");
       const replacement = await begin();
       held.resolve();
       await finish("Before", replacement);
+      await png("retired-before-drawing");
       await closeShot("Before");
       await frame();
       assert.equal(
@@ -456,14 +636,28 @@ try {
         0,
         "late retired request reopened the annotation",
       );
+      await interact(button("After"));
+      await pressed("After");
+      await expectX(1.25);
     }
   }
-  assert.equal(writes, attachments.length);
+  assert.equal(writes, attachments.length + (lane === "apply" ? 1 : 0));
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ layout, lane, traces, writes, attachments }));
+  console.log(
+    JSON.stringify({
+      layout,
+      lane,
+      traces,
+      writes,
+      attachments,
+      handoffEvidence,
+    }),
+  );
 } finally {
   closing = true;
   held.resolve();
+  releasePreflight.resolve();
+  releaseApply.resolve();
   await Promise.allSettled([...pending]);
   await browser?.close();
   await server.close();

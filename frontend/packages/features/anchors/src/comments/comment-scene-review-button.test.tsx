@@ -72,13 +72,37 @@ it("accepts one native activation even before React can disable Apply", async ()
     expect(apply.disabled).toBe(false); // The next activation is in the same turn.
     apply.click();
   });
-  expect(confirm).toHaveBeenCalledExactlyOnceWith(presentation, selection);
+  expect(confirm).toHaveBeenCalledExactlyOnceWith(
+    presentation,
+    selection,
+    undefined,
+  );
   expect(apply.disabled).toBe(true);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 
   await act(async () => held.resolve());
   expect(apply.disabled).toBe(false);
+});
+
+it("does not start preflight if capture starts before Apply can rerender", () => {
+  confirm.mockResolvedValue(undefined);
+  const mayDispatch = vi.fn(() => false);
+  render(
+    <CommentSceneReviewButton
+      selection={selection}
+      disabled={false}
+      canApply
+      captureApplyGuard={() => mayDispatch}
+    />,
+  );
+  const apply = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Apply changes",
+  });
+  expect(apply.disabled).toBe(false);
+  apply.click();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(mayDispatch).toHaveBeenCalledOnce();
 });
 
 it("keeps conflict status but no Apply control in a public thread", () => {

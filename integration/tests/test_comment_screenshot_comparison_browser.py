@@ -20,6 +20,17 @@ from test_library import upload
 @pytest.mark.parametrize("layout", ["desktop", "mobile"])
 @pytest.mark.parametrize("lane", ["draw", "held", "retired"])
 def test_comment_screenshot_comparison(editor, layout, lane):
+    _exercise_comparison(editor, layout, lane)
+
+
+@pytest.mark.skipif(
+    os.environ.get("CP_TEST_COMPARISON_SCREENSHOT") != "1", reason="requires Chromium"
+)
+def test_mobile_apply_after_screenshot(editor):
+    _exercise_comparison(editor, "mobile", "apply")
+
+
+def _exercise_comparison(editor, layout, lane):
     project = editor.project(f"Synthetic screenshot comparison — {layout}")
     model = project.mutate(
         "POST",
@@ -62,7 +73,7 @@ def test_comment_screenshot_comparison(editor, layout, lane):
     ).json()
     saved = project.get("/scene-objects")
     counts = comment_counts(editor)
-    capture = os.environ.get("CP_COMPARISON_SCREENSHOT_DIR") if lane == "draw" else None
+    capture = os.environ.get("CP_COMPARISON_SCREENSHOT_DIR") if lane != "apply" else None
     result = subprocess.run(
         ["node", "scripts/comment-screenshot-comparison-browser.mjs"],
         cwd=ROOT / "frontend",
@@ -84,6 +95,8 @@ def test_comment_screenshot_comparison(editor, layout, lane):
                     "layout": layout,
                     "lane": lane,
                     "capture": capture,
+                    "etag": saved.headers["etag"],
+                    "revision": draft["revision"],
                 }
             ),
         },
@@ -92,6 +105,34 @@ def test_comment_screenshot_comparison(editor, layout, lane):
     receipt = json.loads(result.stdout.splitlines()[-1])
     print(receipt)
     current = project.get("/scene-objects")
+    if lane == "apply":
+        assert receipt["writes"] == 1 and not receipt["attachments"]
+        initial_revision = int(saved.headers["etag"].strip('"'))
+        expected = {
+            "revision": draft["revision"],
+            "reviewed_scene_revision": initial_revision,
+            "applied_scene_revision": initial_revision + 1,
+        }
+        witness = receipt["handoffEvidence"]
+        assert witness["blockedApplyPosts"] == 0
+        assert witness["heldFrames"] > 0
+        assert witness["successorRevision"] == expected["applied_scene_revision"]
+        exact = project.get(path).json()
+        assert exact["state"] == "applied" and exact["operations"] == []
+        assert {k: exact["receipt"][k] for k in expected} == expected
+        assert current.headers["etag"] == f'"{initial_revision + 1}"'
+        objects = {row["id"]: row for row in current.json()}
+        assert set(objects) == {model["id"], added}
+        assert objects[model["id"]]["position"] == [1.25, 0, 0]
+        assert objects[added]["position"] == [0, -1.2, 0]
+        assert objects[added]["library_asset_id"] == asset["id"]
+        assert objects[added]["library_asset_file_id"] == asset["primary_file_id"]
+        assert not project.get("/comment-pins").json()
+        assert len(project.get(thread).json()["messages"]) == 1
+        assert comment_counts(editor) == counts
+        assert editor.llm.requests == []
+        print(f"Independent HTTP readback: {expected}, exact moved and added placements")
+        return
     assert current.json() == saved.json()
     assert project.get(path).json() == draft
     replies = project.get(thread).json()["messages"][1:]

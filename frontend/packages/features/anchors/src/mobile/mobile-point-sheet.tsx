@@ -101,6 +101,8 @@ export function MobilePointSheet({
   const canCompare =
     canReview && !!pin && hasProposal && !drawing && editDraft === null;
   const comparisonDisabled = busy || Boolean(submission.attempt?.pending);
+  const applyDisabled =
+    comparisonDisabled || annotation.capturing || Boolean(annotation.error);
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,
@@ -350,7 +352,8 @@ export function MobilePointSheet({
               <CommentSceneReviewButton
                 selection={selection}
                 canApply={canEdit}
-                disabled={comparisonDisabled}
+                disabled={applyDisabled}
+                captureApplyGuard={annotation.captureApplyGuard}
               />
             )}
           {canEdit && (
