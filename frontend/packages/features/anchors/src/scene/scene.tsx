@@ -40,6 +40,8 @@ export function AnchorsScene() {
   const items = heldOverlay?.items ?? query.data?.data ?? EMPTY;
   const anchorRevision =
     heldOverlay?.etag ?? query.data?.headers.get("ETag") ?? null;
+  // Keep the DOM button's pointer handling, but give held anchors no edit lease.
+  const editRevision = heldOverlay ? null : anchorRevision;
   const drafts = services.reviewAfter?.draftAnchors;
   const overlayDrafts = heldOverlay ? heldOverlay.draftAnchors : drafts;
   const pinRevision = pins?.headers.get("ETag");
@@ -125,8 +127,8 @@ export function AnchorsScene() {
         )}
       <DesktopCommentsScene drag={drag} hiddenIds={hiddenPins} />
       <MobilePointsScene drag={drag} hiddenIds={hiddenPins} />
-      {/* Only the guarded renderer sees the provisional successor. Drei Html
-          uses a separate DOM root and is not governed by the draw guard. */}
+      {/* Only the guarded renderer sees the provisional successor. The held
+          labels and reference colliders stay with the last acknowledged draw. */}
       {orbit && successorAnchors && (
         <>
           {drafts?.map(({ key, data }) => (
@@ -160,6 +162,8 @@ export function AnchorsScene() {
             const id = anchorObjectId(anchor.id);
             const generationPending = generating.has(anchor.id);
             const converting = pending?.marker.id === anchor.id;
+            const referenceable = activeTool === null && !converting;
+            const editable = canEdit && !converting && !heldOverlay;
             function menu(x: number, y: number) {
               viewport.openMenu(
                 [
@@ -177,11 +181,9 @@ export function AnchorsScene() {
               <SceneObject
                 key={anchor.id}
                 sceneObjectID={id}
-                hoverable={activeTool === null && !converting}
+                hoverable={referenceable}
                 selectable={false}
-                clickable={
-                  !successorAnchors && activeTool === null && !converting
-                }
+                clickable={referenceable}
               >
                 {({ hovered, selected }) => (
                   <AnchorMarker
@@ -189,13 +191,13 @@ export function AnchorsScene() {
                     presentation={successorAnchors ? "overlay" : undefined}
                     generationPending={generationPending}
                     hovered={hovered}
-                    selectable={activeTool === null && !converting}
+                    selectable={referenceable}
                     selected={selected}
                     markerButton={
                       canEdit && !converting
                         ? {
                             ...(!generationPending && !playing
-                              ? drag.interaction(anchor.id, anchorRevision, {
+                              ? drag.interaction(anchor.id, editRevision, {
                                   base: anchor.surface_position,
                                   kind: "anchor",
                                   marker: anchor,
@@ -224,7 +226,7 @@ export function AnchorsScene() {
                               : {}),
                             onClick: (event) => {
                               event.stopPropagation();
-                              if (activeTool === null)
+                              if (referenceable)
                                 referenceChatObject(anchor.label);
                             },
                             onPointerOver: (event) => {
@@ -240,18 +242,18 @@ export function AnchorsScene() {
                             onContextMenu: (event) => {
                               event.stopPropagation();
                               event.preventDefault();
-                              if (activeTool === null)
+                              if (editable && referenceable)
                                 menu(event.clientX, event.clientY);
                             },
                           }
                         : undefined
                     }
                     onContextMenu={
-                      !successorAnchors && canEdit && !converting
+                      editable
                         ? (event) => {
                             event.stopPropagation();
                             event.nativeEvent.preventDefault();
-                            if (activeTool === null)
+                            if (referenceable)
                               menu(
                                 event.nativeEvent.clientX,
                                 event.nativeEvent.clientY,

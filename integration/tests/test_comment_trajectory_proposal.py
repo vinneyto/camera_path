@@ -319,6 +319,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
     capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
     pipeline_only = case == "pipeline-lag"
     mixed = case in {"mixed", "submission-mixed"}
+    mixed_submission = case == "submission-mixed"
     if capture and case == "draft-held":
         pytest.skip("draft-held verifies a real Apply, not publication captures")
     if capture and (
@@ -348,6 +349,14 @@ def test_trajectory_proposal_browser(editor, case, layout):
     independent = cube([-2.5, 0.6, -2.5], "#299c7c")
     cube([4, 1, 0], "#2777ab")
     cube([4.3, 0.4, -1.6], "#c96d3c")
+    held_anchor = None
+    if mixed_submission:
+        held_anchor = project.mutate(
+            "POST",
+            "/anchors",
+            201,
+            json={"label": "Held anchor", "surface_position": [-2, 1, 1], "lift": 1.5},
+        ).json()
     if case in {"saved", "superseded", "mixed"}:
         cube([4, 1, 4], "#a979d7" if layout == "mobile" else "#df304a")
     main_pin = project.mutate(
@@ -355,11 +364,15 @@ def test_trajectory_proposal_browser(editor, case, layout):
     ).json()["pin"]["id"]
     diff = pin_thread(main_pin) + "/scene-diff"
     other = new_diff(project)
+    # Leave canvases clear of the DOM button at the stem probes.
+    probe_lift = {"lift": 1.5} if mixed_submission else {}
     independent_anchors = (
-        [create_anchor({"label": "Peer anchor", "surface_position": [-1, 1, 0]})] if mixed else []
+        [create_anchor({"label": "Peer anchor", "surface_position": [-1, 1, 0], **probe_lift})]
+        if mixed
+        else []
     )
     selected_anchors = (
-        [create_anchor({"label": "Selected anchor", "surface_position": [1, 1, 0]})]
+        [create_anchor({"label": "Selected anchor", "surface_position": [1, 1, 0], **probe_lift})]
         if mixed
         else []
     )
@@ -401,6 +414,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
         "etag": canonical.headers["etag"],
         "independent": independent,
         "independentX": -1.5,
+        "heldAnchor": held_anchor,
         "capture": capture,
     }
     subprocess.run(

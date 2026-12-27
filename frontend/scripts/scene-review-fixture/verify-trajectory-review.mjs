@@ -20,6 +20,7 @@ export async function verifyTrajectoryReview({
     trajectoryCase,
     independent,
     independentX,
+    heldAnchor,
     capture,
     layout,
     nextProject,
@@ -486,6 +487,24 @@ export async function verifyTrajectoryReview({
 
     if (submission) {
       const step = () => page.evaluate(() => window.stepSubmissionFrame());
+      const readChat = () =>
+        page.evaluate(() => window.readReviewChatMessage());
+      const probePick = (point) =>
+        page.evaluate((point) => window.probeSubmissionPick(point), point);
+      const heldStem = [-2, 1.75, 1];
+      const successorStem = [1, 1.75, 0];
+      const peerStem = [-1, 1.75, 0];
+      async function clickStem(phase, point, id, label) {
+        const hit = await probePick(point);
+        assert.equal(hit.onCanvas, true, `${phase}: hit must bypass the DOM`);
+        assert.equal(hit.id, id, `${phase}: wrong canvas pick`);
+        if (id) assert.equal(hit.part, "anchor-selection-collider");
+        await page.evaluate(() => window.clearSubmissionChat());
+        await page.mouse.click(hit.x, hit.y);
+        const message = await readChat();
+        assert.equal(message, label ? `@${label} ` : "", phase);
+        return { ...hit, message };
+      }
       allowApply = true;
       await apply.click();
       await applyResponse.promise;
@@ -494,6 +513,10 @@ export async function verifyTrajectoryReview({
       );
       await page.evaluate(() => window.setSubmissionLoop("never"));
       const heldOverlay = mixedSubmission && (await anchorOverlay());
+      const heldID = mixedSubmission && `anchor:${heldAnchor.id}`;
+      let heldPick;
+      let retiredPick;
+      let earlyPick;
       if (heldOverlay) {
         assert.ok(
           !heldOverlay.some(({ label }) => label === "Selected anchor"),
@@ -506,6 +529,13 @@ export async function verifyTrajectoryReview({
         assert.ok(
           heldOverlay.some(({ hit }) => hit),
           "held overlay includes a real saved hit target",
+        );
+        assert.equal((await frame()).successorStaged, false);
+        heldPick = await clickStem(
+          "held before staging",
+          heldStem,
+          heldID,
+          heldAnchor.label,
         );
       }
       applyAcknowledgment.resolve();
@@ -595,6 +625,41 @@ export async function verifyTrajectoryReview({
           committedAnchorHandles.filter(([x]) => x === 1),
           [],
         );
+        retiredPick = await clickStem(
+          "held after rejected draw",
+          heldStem,
+          heldID,
+          heldAnchor.label,
+        );
+        assert.deepEqual(retiredPick, heldPick, "same held canvas target");
+        // The marked anchor is a reference in either surface, not an edit.
+        const heldButton = button(`Anchor: ${heldAnchor.label}`);
+        await heldButton.click({ button: "right" });
+        assert.equal(
+          await page
+            .getByText(`Delete anchor ${heldAnchor.label}`, { exact: true })
+            .count(),
+          0,
+        );
+        const bounds = await heldButton.boundingBox();
+        assert.ok(bounds);
+        const x = bounds.x + bounds.width / 2;
+        const y = bounds.y + bounds.height / 2;
+        const heldCamera = (await frame()).camera;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 18);
+        assert.equal(
+          await page.evaluate(() => window.readPlacementTool()),
+          null,
+        );
+        await page.mouse.up();
+        assert.deepEqual((await frame()).camera, heldCamera);
+        earlyPick = await clickStem(
+          "successor before acknowledgment",
+          successorStem,
+          null,
+        );
       }
       if (projectReadBarrier) {
         releaseSubmissionBody();
@@ -634,24 +699,53 @@ export async function verifyTrajectoryReview({
             successor.anchorRings.filter(([x]) => x === -1),
             [[-1, 1, 0]],
           );
+          assert.deepEqual(
+            successor.anchorRings.filter(([x]) => x === -2),
+            [[-2, 1, 1]],
+            "one rendered ring for the retained anchor",
+          );
+          assert.deepEqual(
+            successor.anchorHandles.filter(([x]) => x === -2),
+            [[-2, 2.6, 1]],
+            "one held hit geometry owner during the first successor draw",
+          );
           const savedButton = button("Anchor: Selected anchor");
           await savedButton.waitFor();
           await marker("Peer anchor").waitFor();
           assert.equal(await marker("Selected anchor").count(), 1);
           assert.equal(await savedButton.count(), 1);
           assert.equal(await button("Anchor: Peer anchor").count(), 0);
-          await savedButton.click();
-          assert.equal(
-            await page.evaluate(() => window.readReviewChatMessage()),
-            "@Selected anchor ",
+          const anchors = await fetch(`${backend}${projectPath}/anchors`, {
+            headers: auth,
+          });
+          assert.equal(anchors.status, 200);
+          assert.equal(anchors.headers.get("etag"), nextTag);
+          const [selected] = (await anchors.json()).filter(
+            ({ label }) => label === "Selected anchor",
           );
+          assert.ok(selected, "the new pick is the exact saved API record");
+          const savedPick = await clickStem(
+            "saved after acknowledgment",
+            successorStem,
+            `anchor:${selected.id}`,
+            selected.label,
+          );
+          const peerPick = await clickStem("peer stays draft", peerStem, null);
+          await savedButton.click();
+          assert.equal(await readChat(), "@Selected anchor ");
           frames.anchorSubmission = {
             heldOverlay,
+            heldPick,
+            retiredPick,
+            earlyPick,
+            savedPick,
+            peerPick,
             retiredOverlayUnchanged: true,
             committedOverlayUnchanged: true,
             firstNativeAnchorPosition: [1, 1, 0],
             savedHandler: true,
             peerStillDraft: true,
+            heldAuthoringBlocked: true,
           };
         }
       }

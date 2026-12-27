@@ -76,7 +76,9 @@ export function AnchorMarkerContent({
 
   const interactive =
     groupProps.onContextMenu !== undefined || onPointerDown !== undefined;
-  const geometry = presentation !== "overlay";
+  // The held overlay can still be hit without painting its ring a second time.
+  // The draw-only successor never contributes hit geometry.
+  const pickGeometry = presentation !== "geometry";
   const appearance = selectAnchorMarkerAppearance({
     hovered,
     selected,
@@ -85,16 +87,16 @@ export function AnchorMarkerContent({
 
   return (
     <group {...groupProps} position={position}>
-      {geometry && !previewComment && (
+      {presentation !== "overlay" && !previewComment && (
         <SurfaceTargetRing
           highlighted={appearance.highlighted}
           position={surfaceOffset}
         />
       )}
-      {geometry && selectable && (
+      {pickGeometry && selectable && (
         <AnchorSelectionCollider surfaceOffset={surfaceOffset} />
       )}
-      {geometry && (interactive || selectable) && (
+      {pickGeometry && (interactive || selectable) && (
         <mesh
           name="anchor-height-handle"
           position={ANCHOR_MARKER_HIT_POSITION}
@@ -110,7 +112,12 @@ export function AnchorMarkerContent({
               ANCHOR_MARKER_HIT_SEGMENTS,
             ]}
           />
-          <meshBasicMaterial depthWrite={false} opacity={0} transparent />
+          <meshBasicMaterial
+            visible={presentation !== "overlay"}
+            depthWrite={false}
+            opacity={0}
+            transparent
+          />
         </mesh>
       )}
       {presentation !== "geometry" && (

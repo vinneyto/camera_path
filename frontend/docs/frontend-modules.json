@@ -9230,13 +9230,13 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 236,
+              "line": 238,
               "column": 33,
               "expression": "hoverObject"
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 239,
+              "line": 241,
               "column": 31,
               "expression": "hoverObject"
             }
@@ -9278,7 +9278,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 228,
+              "line": 230,
               "column": 33,
               "expression": "referenceChatObject"
             }
@@ -9536,7 +9536,7 @@
           "usages": [
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 64,
+              "line": 66,
               "column": 20,
               "expression": "useDeleteAnchorMutation"
             }
@@ -9602,7 +9602,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 61,
+              "line": 63,
               "column": 48,
               "expression": "useEditorActions"
             },
@@ -9874,7 +9874,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 59,
+              "line": 61,
               "column": 53,
               "expression": "useAuth()"
             },
@@ -10182,7 +10182,7 @@
             },
             {
               "file": "packages/features/anchors/src/scene/scene.tsx",
-              "line": 60,
+              "line": 62,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -15099,7 +15099,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 47,
+              "line": 49,
               "column": 32,
               "expression": "enterSceneGroup"
             }
@@ -15159,7 +15159,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 38,
+              "line": 40,
               "column": 21,
               "expression": "referenceChatObject"
             }
@@ -15231,7 +15231,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 45,
+              "line": 47,
               "column": 9,
               "expression": "selectObject"
             }
@@ -15843,7 +15843,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 18,
+              "line": 19,
               "column": 5,
               "expression": "useEditorActions"
             },
@@ -15887,7 +15887,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 21,
+              "line": 22,
               "column": 19,
               "expression": "useAnchors()"
             }
@@ -15941,7 +15941,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 20,
+              "line": 21,
               "column": 23,
               "expression": "useAuth()"
             }
@@ -16109,7 +16109,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 22,
+              "line": 24,
               "column": 18,
               "expression": "useSceneModels()"
             },
@@ -16152,7 +16152,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 23,
+              "line": 25,
               "column": 26,
               "expression": "useCameraState()"
             }
@@ -16249,7 +16249,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 24,
+              "line": 26,
               "column": 26,
               "expression": "useEditorTool()"
             }
@@ -16299,7 +16299,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 25,
+              "line": 27,
               "column": 17,
               "expression": "useMobilePointSelection()"
             }
@@ -16486,7 +16486,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-select-effect.tsx",
-              "line": 26,
+              "line": 28,
               "column": 18,
               "expression": "useSceneReviewActive()"
             }
