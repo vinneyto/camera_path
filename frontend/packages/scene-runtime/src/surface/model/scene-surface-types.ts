@@ -18,6 +18,11 @@ export interface SceneSurfaceHit {
   position: SceneSurfacePoint;
   /** Project instance that owns the intersected surface, if attributable. */
   sceneObjectId?: string;
+  /** A saved group contact; position above remains the actual raycast point. */
+  groupCommentPlacement?: {
+    assembledPosition: SceneSurfacePoint;
+    isCurrent: () => boolean;
+  };
   /** Some splat raycasters return depth only. Resolve a local normal only for tools that need it. */
   resolveSurfaceNormal?: () => SceneSurfacePoint | null;
 }
@@ -59,6 +64,8 @@ export interface SceneSurfaceProps extends Omit<
   sceneObjectId?: string;
   /** Controls R3F pointer events; the object remains available to scene raycasts. */
   raycastable?: boolean;
+  /** R3F comment gestures only; never registers a canonical placement raycast target. */
+  commentPickable?: boolean;
   /** Preload and report readiness without attaching the same Object3D twice. */
   renderObject?: boolean;
   /** Identifies a cloud transferred between placement preview and project scene. */

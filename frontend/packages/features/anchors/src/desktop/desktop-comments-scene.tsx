@@ -3,8 +3,10 @@
 import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useCommentPins } from "@camera-path/api/resources/use-comment-pins";
+import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
 import { SurfaceTargetRing } from "@camera-path/scene-runtime/three/surface-target-ring";
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
+import { useGroupPresentationOffsets } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useCameraState,
   useDesktopCommentSelection,
@@ -29,6 +31,7 @@ export function DesktopCommentsScene({
   const { playing } = usePlaybackState();
   const { activeTool } = useEditorTool();
   const selection = useDesktopCommentSelection();
+  const offsets = useGroupPresentationOffsets();
   const { selectDesktopComment, selectSceneTarget } = useEditorActions();
   const show = !mobile && cameraMode === "orbit" && !playing;
   const query = useCommentPins(show);
@@ -62,7 +65,12 @@ export function DesktopCommentsScene({
         </Suspense>
       )}
       {selection?.kind === "surface" && (
-        <MobilePointMarker position={selection.hit.position} />
+        <MobilePointMarker
+          position={mapGroupPresentationPoint(
+            selection.hit.position,
+            offsets?.get(selection.hit.sceneObjectId ?? ""),
+          )}
+        />
       )}
       {pins
         .filter(({ id }) => !hiddenIds?.has(id) || id === pendingPin?.id)
@@ -74,13 +82,18 @@ export function DesktopCommentsScene({
             position={
               drag?.preview?.id === pin.id
                 ? drag.preview.position
-                : pin.position
+                : mapGroupPresentationPoint(
+                    pin.position,
+                    offsets?.get(pin.scene_object_id ?? ""),
+                  )
             }
             previewAnchor={
               drag?.preview?.id === pin.id && drag.preview.icon === "anchor"
             }
             dragPointer={
-              canEdit
+              // Conversion still uses canonical coordinates. A displaced pin
+              // remains openable but isn't a drag handle until reassembled.
+              canEdit && !offsets?.get(pin.scene_object_id ?? "")?.lengthSq()
                 ? drag?.interaction(
                     pin.id,
                     query.data?.headers.get("ETag") ?? null,

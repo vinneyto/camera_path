@@ -161,6 +161,51 @@ it("keeps a valid hit with no attributable object as an unassociated draft", () 
   });
 });
 
+it("keeps group hover in displayed space and commits the same owner's assembled release point", () => {
+  const { result, select, surface } = mount();
+  const oldContact = vi.fn(() => true);
+  const newContact = vi.fn(() => true);
+  const down: SceneSurfaceHit = {
+    ...meshHit,
+    sceneObjectId: "saved-placement",
+    groupCommentPlacement: {
+      assembledPosition: [0, 0, 3],
+      isCurrent: oldContact,
+    },
+  };
+  const up: SceneSurfaceHit = {
+    ...down,
+    position: [1, 2, 4],
+    groupCommentPlacement: {
+      assembledPosition: [0, 0, 4],
+      isCurrent: newContact,
+    },
+  };
+  surface("pointermove", down);
+  expect(result.current.preview?.position).toEqual(down.position);
+  surface("pointerdown", down, { buttons: 1 });
+  surface("pointerup", { ...up, sceneObjectId: "other-instance" });
+  expect(select).not.toHaveBeenCalled();
+
+  surface("pointerdown", down, { buttons: 1 });
+  oldContact.mockReturnValue(false);
+  surface("pointerup", up);
+  expect(select).not.toHaveBeenCalled();
+
+  oldContact.mockReturnValue(true);
+  surface("pointerdown", down, { buttons: 1 });
+  surface("pointerup", up);
+  expect(select).toHaveBeenCalledExactlyOnceWith({
+    kind: "surface",
+    placementCurrent: newContact,
+    hit: {
+      sceneObjectId: "saved-placement",
+      position: [0, 0, 4],
+      normal: down.normal,
+    },
+  });
+});
+
 it("uses the estimated surface normal rather than the depth ray for the preview", () => {
   const { result, surface } = mount();
   surface("pointermove", {

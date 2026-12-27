@@ -235,6 +235,15 @@ export function useCommentSubmission<T extends Target>(
     if (!allowed() || !ownsScope()) return "blocked";
     const ordinary = !replay && !reviewedScope;
     const initiatingSelection = selectionLifetime.current;
+    function groupContactCurrent() {
+      return (
+        selection.kind !== "surface" ||
+        !selection.placementCurrent ||
+        (initiatingSelection?.selection === selection &&
+          selectionLifetime.current === initiatingSelection &&
+          selection.placementCurrent())
+      );
+    }
     function ownsOrdinaryDraft() {
       const active = composer.current;
       return (
@@ -246,6 +255,11 @@ export function useCommentSubmission<T extends Target>(
     }
     if (ordinary && !ownsOrdinaryDraft()) return "blocked";
     const previous = current.current;
+    if (!groupContactCurrent()) {
+      if (replay && previous) track({ ...previous, retired: true });
+      return "surface-changed";
+    }
+    const retiredContact = new Error("Group comment contact retired");
     let assertDispatch = replay ? previous?.assertDispatch : undefined;
     if (selection.kind === "surface" && selection.browserDraft) {
       try {
@@ -296,6 +310,7 @@ export function useCommentSubmission<T extends Target>(
     track(pending);
     try {
       const saved = await mutation.submit(submission, () => {
+        if (!groupContactCurrent()) throw retiredContact;
         assertDispatch?.();
         assertRepairOpen?.();
         if (
@@ -335,6 +350,7 @@ export function useCommentSubmission<T extends Target>(
       if (current.current !== pending || !ownsScope()) return "blocked";
       if (error instanceof CommentDispatchBlockedError) {
         track(replay && previous ? { ...previous, retired: true } : previous);
+        if (error.cause === retiredContact) return "surface-changed";
         throw error;
       }
       if (error instanceof SceneWriteRetiredError) {

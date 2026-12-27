@@ -255,7 +255,7 @@ export async function verifyExplodedGroup({
 
   // Explicit authoring stays canonical without retiring focus or committing
   // the temporarily displayed pose. Back in inspection, the spread is intact.
-  await page.evaluate(() => window.groupFixture.setActiveTool("comment"));
+  await page.evaluate(() => window.groupFixture.setActiveTool("anchor-height"));
   await handle.waitFor({ state: "detached" });
   await assertRestored(assembled);
   await focusPath(["outer"]);

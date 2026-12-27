@@ -33,6 +33,7 @@ export function SceneSurface({
   onSurfacePointerUp,
   onWheel,
   raycastable = true,
+  commentPickable,
   renderObject = true,
   resourceKey,
   retry,
@@ -109,22 +110,23 @@ export function SceneSurface({
     if (typeof onPointerUp === "function") onPointerUp(event);
   }
 
-  const interactionProps = raycastable
-    ? {
-        onClick: handleClick,
-        onContextMenu,
-        onDoubleClick,
-        onPointerCancel,
-        onPointerDown: handlePointerDown,
-        onPointerEnter,
-        onPointerLeave,
-        onPointerMove: handlePointerMove,
-        onPointerOut,
-        onPointerOver,
-        onPointerUp: handlePointerUp,
-        onWheel,
-      }
-    : {};
+  const interactionProps =
+    raycastable || commentPickable
+      ? {
+          onClick: handleClick,
+          onContextMenu,
+          onDoubleClick,
+          onPointerCancel,
+          onPointerDown: handlePointerDown,
+          onPointerEnter,
+          onPointerLeave,
+          onPointerMove: handlePointerMove,
+          onPointerOut,
+          onPointerOver,
+          onPointerUp: handlePointerUp,
+          onWheel,
+        }
+      : {};
 
   return cloud && renderObject ? (
     <primitive

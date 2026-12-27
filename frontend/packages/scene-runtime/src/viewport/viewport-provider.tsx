@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Vector3 } from "three";
 import { useOptionalEditorStoreApi } from "@camera-path/store/store-provider";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { SceneEvents } from "./scene-events";
@@ -35,6 +36,7 @@ interface ViewportServices {
   commentComposer: ViewportCommentComposer;
   sceneEdits: ViewportSceneEdits;
   anchorPlacement: ViewportAnchorPlacement;
+  setGroupPresentationOffsets: (offsets: GroupPresentationOffsets) => void;
   setPointFrame: (frame: PointFrame | null) => void;
   setDesktopCommentFrame: (frame: DesktopCommentFrame | null) => void;
   openMenu: (items: Items, position: ContextMenuPosition) => void;
@@ -43,6 +45,9 @@ interface ViewportServices {
   setMessage: (id: string, message: ViewportMessage | null) => void;
 }
 const Context = createContext<ViewportServices | null>(null);
+type GroupPresentationOffsets = ReadonlyMap<string, Vector3> | undefined;
+const GroupPresentationContext =
+  createContext<GroupPresentationOffsets>(undefined);
 export interface PointFrame {
   position: Vec3;
   /** Bounds in layout viewport CSS pixels. */
@@ -70,6 +75,8 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
   const store = useOptionalEditorStoreApi();
   const review = useSceneReview();
   const [events] = useState(() => new SceneEvents());
+  const [offsets, setGroupPresentationOffsets] =
+    useState<GroupPresentationOffsets>();
   const [pointFrame, setPointFrame] = useState<PointFrame | null>(null);
   const [desktopCommentFrame, setDesktopCommentFrame] =
     useState<DesktopCommentFrame | null>(null);
@@ -104,6 +111,7 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     commentComposer: new ViewportCommentComposer(),
     sceneEdits: new ViewportSceneEdits(),
     anchorPlacement: new ViewportAnchorPlacement(),
+    setGroupPresentationOffsets,
     setPointFrame,
     setDesktopCommentFrame,
     openMenu: (items, position) => {
@@ -144,7 +152,9 @@ export function ViewportProvider({ children }: { children: ReactNode }) {
     <Context.Provider value={services}>
       <PointFrameContext.Provider value={pointFrame}>
         <DesktopCommentFrameContext.Provider value={desktopCommentFrame}>
-          {children}
+          <GroupPresentationContext.Provider value={offsets}>
+            {children}
+          </GroupPresentationContext.Provider>
         </DesktopCommentFrameContext.Provider>
       </PointFrameContext.Provider>
       <div className="pointer-events-none absolute bottom-3 left-3 z-10 space-y-1">
@@ -182,6 +192,9 @@ export function useViewportServices() {
 }
 export function usePointFrame() {
   return useContext(PointFrameContext);
+}
+export function useGroupPresentationOffsets() {
+  return useContext(GroupPresentationContext);
 }
 export function useDesktopCommentFrame() {
   return useContext(DesktopCommentFrameContext);

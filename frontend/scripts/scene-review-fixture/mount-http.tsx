@@ -31,6 +31,8 @@ import { ThemeProvider } from "@camera-path/ui-kit/theme/theme-provider";
 import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
+import { useClearSceneSelectionOnEscape } from "@host/ui/project-workspace/ui/use-clear-scene-selection-on-escape";
+import { GroupCommentProbe } from "./group-comment-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
@@ -41,6 +43,7 @@ const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
+const groupComments = params.has("groupComments");
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -268,6 +271,10 @@ function ReviewScene() {
     </div>
   );
 }
+function GroupCommentScene() {
+  useClearSceneSelectionOnEscape();
+  return <ReviewScene />;
+}
 function Fixture() {
   const [activeProject, setProject] = useState(projectId);
   useLayoutEffect(() => {
@@ -283,7 +290,7 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
-                  ...(placement ? [grid] : []),
+                  ...(placement || groupComments ? [grid] : []),
                   {
                     project: {
                       scene: [
@@ -291,12 +298,13 @@ function Fixture() {
                         SceneModels,
                         CameraViewScene,
                         FrameProbe,
+                        ...(groupComments ? [GroupCommentProbe] : []),
                       ],
                     },
                   },
                 ]}
               >
-                <ReviewScene />
+                {groupComments ? <GroupCommentScene /> : <ReviewScene />}
               </SlotProvider>
             </ProjectProviders>
           </UserSettingsStoreProvider>

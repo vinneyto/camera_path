@@ -75,10 +75,15 @@ export function useMobilePointGesture(
   }, [canvas, enabled, events]);
 
   useSceneEvent("surfacePointerDown", ({ hit, event }) => {
+    const placement = hit.groupCommentPlacement;
     gesture.current?.hit(event.nativeEvent, {
       kind: "surface",
+      ...(placement && { placementCurrent: placement.isCurrent }),
       modelId: hit.sceneObjectId ?? null,
-      hit: { position: hit.position, normal: hit.normal },
+      hit: {
+        position: placement?.assembledPosition ?? hit.position,
+        normal: hit.normal,
+      },
     });
   });
   useSceneEvent("controlsChange", () => gesture.current?.cancel());

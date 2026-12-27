@@ -8,8 +8,12 @@ export type SceneSelectionTarget =
 export type DesktopCommentPanelSide = "left" | "right";
 export const MAX_COMMENT_TEXT_LENGTH = 2000;
 type BrowserCommentDraft = { readonly id: string; readonly text: string };
+type GroupSurfaceDraft = {
+  /** Client-only validity of the exact assembled point picked on a group part. */
+  placementCurrent?: () => boolean;
+};
 export type DesktopCommentSelection =
-  | {
+  | (GroupSurfaceDraft & {
       kind: "surface";
       browserDraft?: BrowserCommentDraft;
       hit: {
@@ -17,15 +21,15 @@ export type DesktopCommentSelection =
         normal: Vec3 | null;
         sceneObjectId: string | null;
       };
-    }
+    })
   | { kind: "comment"; id: string };
 export type MobilePointSelection =
-  | {
+  | (GroupSurfaceDraft & {
       kind: "surface";
       browserDraft?: BrowserCommentDraft;
       modelId: string | null;
       hit: { position: Vec3; normal: Vec3 | null };
-    }
+    })
   | { kind: "comment"; id: string };
 export type SceneWidgetMode = "position" | "rotation";
 export type CameraMode = "orbit" | "trajectory";

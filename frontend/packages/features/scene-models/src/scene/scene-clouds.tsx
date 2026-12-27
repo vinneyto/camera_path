@@ -17,7 +17,9 @@ import { GlbSceneObject } from "./glb-scene-object";
 import { sceneModelSourceKey } from "./scene-model-source-key";
 import { SceneGroupSelection } from "./scene-group-selection";
 import { CloudLoadingRing } from "./cloud-loading-ring";
-import { offsetWorldMatrix } from "./offset-world-matrix";
+import { offsetWorldMatrix } from "@camera-path/scene-runtime/interaction/offset-world-matrix";
+import { mapGroupPresentationPoint } from "@camera-path/scene-runtime/interaction/map-group-presentation-point";
+import type { SceneSurfacePointerHandler } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 
 interface SceneCloudsProps {
   readOnly?: boolean;
@@ -28,6 +30,7 @@ interface SceneCloudsProps {
   meshBoundsBeforeFrame?: boolean;
   transformInteraction?: SceneObjectTransformInteraction;
   explodedOffsets?: ReadonlyMap<string, Vector3>;
+  groupCommentPlacement?: () => (() => boolean) | undefined;
   scope?: ReturnType<typeof createSceneGroupScope>;
   selectedGroupId?: string | null;
   transformGroupEditable?: boolean;
@@ -74,6 +77,7 @@ export function SceneClouds({
   meshBoundsBeforeFrame,
   transformInteraction,
   explodedOffsets,
+  groupCommentPlacement,
   scope,
   selectedGroupId,
   transformGroupEditable = false,
@@ -232,6 +236,38 @@ export function SceneClouds({
         interactive &&
         shown &&
         occludeCommentPlacement;
+      const commentPickable = Boolean(
+        groupCommentPlacement && live && shown && interactive,
+      );
+      function savedCommentContact(
+        handler: SceneSurfacePointerHandler | undefined,
+      ): SceneSurfacePointerHandler | undefined {
+        if (!handler || !commentPickable) return handler;
+        return (hit, event) => {
+          const isCurrent = groupCommentPlacement?.();
+          if (!isCurrent) {
+            blockCommentPlacement(event);
+            return;
+          }
+          // Resolve ownership from the placement, not the intersected mesh,
+          // asset, or group selection ID. Only then change coordinate spaces.
+          handler(
+            {
+              ...hit,
+              sceneObjectId: cloud.id,
+              groupCommentPlacement: {
+                isCurrent,
+                assembledPosition: mapGroupPresentationPoint(
+                  hit.position,
+                  offset,
+                  "assembled",
+                ),
+              },
+            },
+            event,
+          );
+        };
+      }
       const Component = cloud.primitive
         ? PrimitiveSceneObject
         : cloud.format === "glb"
@@ -269,7 +305,8 @@ export function SceneClouds({
           })}
           resourceKey={key}
           retry={forIncoming?.retry}
-          raycastable={live && shown && interactive}
+          raycastable={live && shown && interactive && !explodedOffsets}
+          commentPickable={commentPickable}
           commentPlacementOccluder={
             occludes
               ? {
@@ -312,7 +349,20 @@ export function SceneClouds({
                   forIncoming?.onError(cloud.id, error);
                 }
           }
-          {...(live ? surfaceEvents : {})}
+          {...(live
+            ? {
+                ...surfaceEvents,
+                onSurfacePointerDown: savedCommentContact(
+                  surfaceEvents.onSurfacePointerDown,
+                ),
+                onSurfacePointerMove: savedCommentContact(
+                  surfaceEvents.onSurfacePointerMove,
+                ),
+                onSurfacePointerUp: savedCommentContact(
+                  surfaceEvents.onSurfacePointerUp,
+                ),
+              }
+            : {})}
         />
       );
     });

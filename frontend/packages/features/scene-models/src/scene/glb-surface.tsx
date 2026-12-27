@@ -33,6 +33,7 @@ type GlbSurfaceProps = Pick<
     | "onProgress"
     | "onError"
     | "raycastable"
+    | "commentPickable"
     | "sceneObjectId"
     | "onSurfacePointerDown"
     | "onSurfacePointerMove"
@@ -57,6 +58,7 @@ export function GlbSurface({
   onProgress,
   onError,
   raycastable,
+  commentPickable,
   onSurfacePointerDown,
   onSurfacePointerMove,
   onSurfacePointerUp,
@@ -213,8 +215,9 @@ export function GlbSurface({
       setMeshPlacementTargets(outlineTarget.root, raycastable === true);
   }, [outlineTarget, raycastable]);
 
+  const pointerEvents = raycastable || commentPickable;
   function surfaceHandler(handler: GlbSurfaceProps["onSurfacePointerDown"]) {
-    if (!raycastable || !handler) return undefined;
+    if (!pointerEvents || !handler) return undefined;
     return (event: ThreeEvent<PointerEvent>) => {
       event.stopPropagation();
       handler(meshSurfaceHit(event, sceneObjectId), event);
@@ -228,8 +231,8 @@ export function GlbSurface({
       onPointerDown={surfaceHandler(onSurfacePointerDown)}
       onPointerMove={surfaceHandler(onSurfacePointerMove)}
       onPointerUp={surfaceHandler(onSurfacePointerUp)}
-      onPointerOut={raycastable ? onPointerOut : undefined}
-      onPointerCancel={raycastable ? onPointerCancel : undefined}
+      onPointerOut={pointerEvents ? onPointerOut : undefined}
+      onPointerCancel={pointerEvents ? onPointerCancel : undefined}
     >
       {selected && hasUrl && outlineTarget?.fileKey === fileKey && (
         <MeshSelectionOutline color={accentColor} target={outlineTarget.root} />

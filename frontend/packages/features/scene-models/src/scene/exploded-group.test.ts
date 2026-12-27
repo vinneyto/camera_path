@@ -5,7 +5,7 @@ import { createSceneGroupScope } from "@camera-path/types/create-scene-group-sco
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { resolveExplodedGroup } from "./resolve-exploded-group";
 import { explodedGroupOffsets } from "./exploded-group-offsets";
-import { offsetWorldMatrix } from "./offset-world-matrix";
+import { offsetWorldMatrix } from "@camera-path/scene-runtime/interaction/offset-world-matrix";
 
 function member(
   id: string,
