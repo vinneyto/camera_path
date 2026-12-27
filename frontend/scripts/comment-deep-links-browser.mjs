@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -341,6 +341,73 @@ async function retainedWorkspace(qa, before, first) {
   return after.owner;
 }
 
+async function observePinFlightBody(page) {
+  const header = "x-camera-path-test-flight";
+  const id = randomUUID();
+  const consumed = Promise.withResolvers();
+  await page.exposeBinding("reportPinFlightBody", ({ frame }, report) => {
+    if (frame === page.mainFrame() && report.id === id)
+      consumed.resolve(report);
+  });
+  await page.evaluate(
+    ({ header, id }) => {
+      const body = Object.getOwnPropertyDescriptor(Response.prototype, "body");
+      Object.defineProperty(Response.prototype, "body", {
+        ...body,
+        get() {
+          const stream = body.get.call(this);
+          if (!stream || this.headers.get(header) !== id) return stream;
+          Object.defineProperty(Response.prototype, "body", body);
+          // Observe what Next reads from this exact replay, without reading,
+          // teeing, replacing the response or changing the native read promise.
+          const getReader = stream.getReader;
+          stream.getReader = function (...args) {
+            delete stream.getReader;
+            const reader = getReader.apply(this, args);
+            const read = reader.read;
+            const chunks = [];
+            let bytes = 0;
+            reader.read = function (...args) {
+              const result = read.apply(this, args);
+              void result
+                .then(async ({ done, value }) => {
+                  if (!done) {
+                    chunks.push(value.slice());
+                    bytes += value.byteLength;
+                    return;
+                  }
+                  delete reader.read;
+                  const payload = new Uint8Array(bytes);
+                  let offset = 0;
+                  for (const chunk of chunks) {
+                    payload.set(chunk, offset);
+                    offset += chunk.byteLength;
+                  }
+                  const hash = await crypto.subtle.digest("SHA-256", payload);
+                  await window.reportPinFlightBody({
+                    id,
+                    bytes,
+                    sha256: Array.from(new Uint8Array(hash), (byte) =>
+                      byte.toString(16).padStart(2, "0"),
+                    ).join(""),
+                  });
+                })
+                .catch((error) =>
+                  window.reportPinFlightBody({ id, error: String(error) }),
+                );
+              return result;
+            };
+            return reader;
+          };
+          return stream;
+        },
+      });
+    },
+    { header, id },
+  );
+  return { header, id, consumed: consumed.promise };
+}
+
 async function heldPinFlight(qa, pin) {
   const { page, mark } = qa;
   const target = new RegExp(`^${RegExp.escape(url(comment(pin.id)))}\\?`);
@@ -381,15 +448,15 @@ async function heldPinFlight(qa, pin) {
         return;
       }
       held.resolve(route);
-      const response = await release.promise;
+      const fulfillment = await release.promise;
       try {
-        if (response) await route.fulfill({ response });
+        if (fulfillment) await route.fulfill(fulfillment);
         else await route.abort();
         handling.resolve(null);
       } catch (error) {
         mark("B Flight handler failed", { message: error.message });
         try {
-          if (response) await route.abort();
+          if (fulfillment) await route.abort();
         } catch (abortError) {
           error = new AggregateError(
             [error, abortError],
@@ -419,13 +486,18 @@ async function heldPinFlight(qa, pin) {
       response.headers()["content-type"] ?? "",
       /^text\/x-component(?:;|$)/,
     );
+    const payload = await response.body();
+    assert.ok(payload.length > 0);
+    const expectedHash = createHash("sha256").update(payload).digest("hex");
+    const witness = await observePinFlightBody(page);
     mark("upstream B Flight 200; browser response still held");
     return async () => {
       const completed = Promise.withResolvers();
-      let status;
+      let status, replayId, delivery;
       const onResponse = (flight) => {
         if (flight.request() !== request) return;
         status = flight.status();
+        replayId = flight.headers()[witness.header];
         mark("exact B Flight response headers", { status });
       };
       const onFinished = (finished) => {
@@ -443,7 +515,10 @@ async function heldPinFlight(qa, pin) {
       try {
         if (request.failure()) onFailed(request);
         mark("release held B Flight");
-        release.resolve(response);
+        release.resolve({
+          response,
+          headers: { ...response.headers(), [witness.header]: witness.id },
+        });
         await Promise.all([
           bounded(() => "fulfill B Flight route", handling.promise).then(
             (error) => {
@@ -452,17 +527,32 @@ async function heldPinFlight(qa, pin) {
             },
           ),
           bounded(
-            () => "complete exact B browser Flight",
-            completed.promise,
-          ).then((failure) => {
-            assert.equal(
-              failure,
-              null,
-              `The intercepted B Flight failed: ${failure}`,
-            );
-            assert.equal(status, 200);
-            mark("exact B browser Flight completed", { status });
-          }),
+            () => "complete exact B browser Flight and consume its body to EOF",
+            completed.promise.then(async (failure) => {
+              if (failure) mark("exact B Flight requestfailed", { failure });
+              assert.equal(status, 200);
+              assert.equal(replayId, witness.id);
+              // Chromium can report net::ERR_ABORTED when its fetch stream has
+              // already reached clean EOF (Chromium issue 568852319). Never let
+              // headers or another request stand in for the exact body at EOF.
+              assert.ok(
+                failure === null || failure === "net::ERR_ABORTED",
+                `The intercepted B Flight failed: ${failure}`,
+              );
+              const body = await witness.consumed;
+              assert.equal(body.error, undefined);
+              assert.equal(body.bytes, payload.length);
+              assert.equal(body.sha256, expectedHash);
+              delivery = {
+                status,
+                browserTerminal: failure ? "requestfailed" : "requestfinished",
+                failure,
+                bytes: body.bytes,
+                sha256: body.sha256,
+              };
+              mark("exact B browser Flight completed", delivery);
+            }),
+          ),
         ]);
       } finally {
         page.off("response", onResponse);
@@ -479,7 +569,7 @@ async function heldPinFlight(qa, pin) {
         1,
         "Only the intercepted B Flight may drive this transition",
       );
-      return status;
+      return delivery;
     };
   };
 }
@@ -615,7 +705,8 @@ async function sameUrlTraversalLane(options, mark) {
       sequence: heldNavigation.sequence,
     });
     const afterTraversal = await liveSelection();
-    const flightStatus = await release();
+    const flightDelivery = await release();
+    const flightStatus = flightDelivery.status;
     await page.evaluate(() => window.editor.waitForFrame());
     const owner = await retainedWorkspace(qa, before, first);
     await thread(cfg.a);
@@ -653,6 +744,7 @@ async function sameUrlTraversalLane(options, mark) {
         toIndex: restored.currentIndex,
         entryCount: restored.entries.length,
         flightStatus,
+        flightDelivery,
         owner,
         savedAssetRequests: 1,
         projectAssetRefetches: 0,
@@ -698,13 +790,13 @@ async function historyLane(options, mark) {
     const readFlight = mobile ? null : await heldPinFlight(qa, cfg.b);
     qa.mark("press B marker");
     await press(marker(cfg.b));
-    let flightStatus;
+    let flightDelivery;
     if (readFlight) {
       const release = await readFlight();
       qa.mark("verify B thread under A address, with no B history entry yet");
       await thread(cfg.b, comment(cfg.a.id));
       assert.equal(await historyLength(), len + 1);
-      flightStatus = await release();
+      flightDelivery = await release();
     }
     qa.mark("verify committed B route, thread and history entry");
     await thread(cfg.b);
@@ -812,7 +904,8 @@ async function historyLane(options, mark) {
       savedAssetRequests: 1,
       projectAssetRefetches: 0,
       owner,
-      normalHeldFlightStatus: flightStatus,
+      normalHeldFlightStatus: flightDelivery?.status,
+      normalHeldFlightDelivery: flightDelivery,
       unsavedPlacementLeftUrlUnchanged: true,
     });
     console.log(JSON.stringify(receipts.at(-1)));
