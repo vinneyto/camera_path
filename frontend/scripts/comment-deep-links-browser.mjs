@@ -12,6 +12,8 @@ const url = (path) => cfg.origin + path;
 const assetPath = new URL(cfg.assetPath, cfg.origin).pathname;
 const shots = [];
 const receipts = [];
+const stepTimeout = 25_000;
+const cleanupTimeout = 10_000;
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || undefined,
   args: [
@@ -20,7 +22,22 @@ const browser = await chromium.launch({
     "--disable-dev-shm-usage",
   ],
 });
-await mkdir(cfg.output, { recursive: true });
+async function bounded(label, work, timeout = stepTimeout) {
+  let timer;
+  try {
+    return await Promise.race([
+      work,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${label()}: timed out after ${timeout} ms`)),
+          timeout,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function screenshot(page, file) {
   const png = await page.screenshot({
@@ -36,14 +53,74 @@ async function screenshot(page, file) {
   });
 }
 
-async function openBrowser({ mobile = false, editor = false } = {}) {
-  const context = await browser.newContext({
-    viewport: mobile
-      ? { width: 393, height: 852 }
-      : { width: 1180, height: 800 },
-    isMobile: mobile,
-    hasTouch: mobile,
+async function inContext(options, mark, run) {
+  const { mobile = false } = options;
+  mark("create isolated Chromium context");
+  const context = await bounded(
+    () => "create Chromium context",
+    browser.newContext({
+      viewport: mobile
+        ? { width: 393, height: 852 }
+        : { width: 1180, height: 800 },
+      isMobile: mobile,
+      hasTouch: mobile,
+    }),
+  ).catch((cause) => {
+    throw new ContextCleanupError("Could not establish Chromium context", {
+      cause,
+    });
   });
+  let qa;
+  let phase = "configure context";
+  const pending = (async () => {
+    qa = await openBrowser(context, options, (next, detail) => {
+      phase = next;
+      mark(next, detail);
+    });
+    await run(qa);
+  })();
+  try {
+    await bounded(() => phase, pending, 90_000);
+  } catch (error) {
+    mark("lane assertion or wait failed", {
+      at: phase,
+      message: error.message,
+    });
+    throw error;
+  } finally {
+    const drainFlight = qa?.drainFlight?.();
+    try {
+      await bounded(
+        () => "unroute/drain B Flight handler",
+        drainFlight,
+        cleanupTimeout,
+      );
+    } finally {
+      try {
+        await bounded(
+          () => "close browser context",
+          context.close(),
+          cleanupTimeout,
+        );
+        // A watchdog is not cancellation. Closing the target must settle the
+        // old lane before another context can start.
+        await bounded(
+          () => "drain lane after context close",
+          Promise.allSettled([pending, drainFlight]),
+          cleanupTimeout,
+        );
+      } catch (error) {
+        throw new ContextCleanupError("Could not retire Chromium context", {
+          cause: error,
+        });
+      }
+    }
+  }
+}
+
+class ContextCleanupError extends Error {}
+
+async function openBrowser(context, { mobile = false, editor = false }, mark) {
   if (editor) {
     await context.addCookies([
       {
@@ -58,7 +135,7 @@ async function openBrowser({ mobile = false, editor = false } = {}) {
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
-  page.setDefaultTimeout(25_000);
+  page.setDefaultTimeout(stepTimeout);
   const requests = [],
     responses = [],
     errors = [];
@@ -68,6 +145,10 @@ async function openBrowser({ mobile = false, editor = false } = {}) {
       method: r.method(),
       type: r.resourceType(),
       rsc: r.headers().rsc === "1",
+      prefetch: Boolean(
+        r.headers()["next-router-prefetch"] ||
+        r.headers()["next-router-segment-prefetch"],
+      ),
     }),
   );
   page.on("response", (r) =>
@@ -133,6 +214,7 @@ async function openBrowser({ mobile = false, editor = false } = {}) {
     page,
     context,
     cdp,
+    mark,
     requests,
     responses,
     errors,
@@ -149,11 +231,13 @@ async function openBrowser({ mobile = false, editor = false } = {}) {
 }
 
 async function loadedSubject(qa) {
-  const response = qa.page.waitForResponse(
-    (r) => new URL(r.url()).pathname === assetPath && r.status() === 200,
-  );
-  assert.equal((await qa.page.goto(url(base))).status(), 200);
-  const asset = await response;
+  const [asset, landing] = await Promise.all([
+    qa.page.waitForResponse(
+      (r) => new URL(r.url()).pathname === assetPath && r.status() === 200,
+    ),
+    qa.page.goto(url(base)),
+  ]);
+  assert.equal(landing.status(), 200);
   assert.equal((await asset.body()).subarray(0, 4).toString(), "glTF");
   await qa.ready();
   await qa.marker(cfg.a).waitFor();
@@ -257,74 +341,184 @@ async function retainedWorkspace(qa, before, first) {
   return after.owner;
 }
 
-async function heldPinFlight(page, pin) {
-  const path = comment(pin.id);
-  const matches = (request) =>
-    new URL(request.url()).pathname === path && request.headers().rsc === "1";
+async function heldPinFlight(qa, pin) {
+  const { page, mark } = qa;
+  const target = new RegExp(`^${RegExp.escape(url(comment(pin.id)))}\\?`);
   const held = Promise.withResolvers();
-  await page.route(
-    (target) => target.pathname === path && target.searchParams.has("_rsc"),
-    (route) => held.resolve(route),
-    { times: 1 },
+  const release = Promise.withResolvers();
+  const handling = Promise.withResolvers();
+  let candidates = 0;
+  let draining;
+  qa.drainFlight = () =>
+    (draining ??= (async () => {
+      // Release the gate *before* waiting for the registered handler. On a
+      // failure before fulfillment, the handler aborts the paused request.
+      release.resolve(null);
+      await page.unrouteAll({ behavior: "wait" });
+      if (candidates) {
+        const error = await handling.promise;
+        if (error) throw error;
+      }
+    })());
+  mark("arm B Flight interception");
+  await bounded(
+    () => "install B Flight interception",
+    page.route(target, async (route, request) => {
+      const headers = request.headers();
+      if (
+        draining ||
+        request.method() !== "GET" ||
+        headers.rsc !== "1" ||
+        !new URL(request.url()).searchParams.has("_rsc") ||
+        headers["next-router-prefetch"] ||
+        headers["next-router-segment-prefetch"]
+      ) {
+        await route.fallback();
+        return;
+      }
+      if (++candidates !== 1) {
+        await route.fallback();
+        return;
+      }
+      held.resolve(route);
+      const response = await release.promise;
+      try {
+        if (response) await route.fulfill({ response });
+        else await route.abort();
+        handling.resolve(null);
+      } catch (error) {
+        mark("B Flight handler failed", { message: error.message });
+        try {
+          if (response) await route.abort();
+        } catch (abortError) {
+          error = new AggregateError(
+            [error, abortError],
+            "Fulfill and abort B Flight both failed",
+          );
+        }
+        handling.resolve(error);
+      }
+    }),
   );
-  const requested = page.waitForRequest(matches);
   return async () => {
-    await requested;
-    const route = await held.promise;
+    mark("wait for intercepted B navigation request");
+    const route = await bounded(
+      () => "intercept B navigation Flight",
+      held.promise,
+    ).catch((error) => {
+      mark("B navigation was not intercepted", {
+        recentFlight: qa.requests.filter((r) => r.rsc).slice(-8),
+      });
+      throw error;
+    });
     const request = route.request();
-    assert.ok(matches(request));
-    const response = await route.fetch({ timeout: 25_000 });
+    mark("fetch upstream B Flight");
+    const response = await route.fetch({ timeout: stepTimeout });
     assert.equal(response.status(), 200);
+    assert.match(
+      response.headers()["content-type"] ?? "",
+      /^text\/x-component(?:;|$)/,
+    );
+    mark("upstream B Flight 200; browser response still held");
     return async () => {
-      const delivered = page.waitForResponse(
-        (res) => res.request() === request,
+      const completed = Promise.withResolvers();
+      let status;
+      const onResponse = (flight) => {
+        if (flight.request() !== request) return;
+        status = flight.status();
+        mark("exact B Flight response headers", { status });
+      };
+      const onFinished = (finished) => {
+        if (finished === request) completed.resolve(null);
+      };
+      const onFailed = (failed) => {
+        if (failed === request)
+          completed.resolve(failed.failure()?.errorText ?? "requestfailed");
+      };
+      // Playwright's Response.finished() need not settle on requestfailed.
+      // Listen before release and correlate all events to the intercepted Request.
+      page.on("response", onResponse);
+      page.on("requestfinished", onFinished);
+      page.on("requestfailed", onFailed);
+      try {
+        if (request.failure()) onFailed(request);
+        mark("release held B Flight");
+        release.resolve(response);
+        await Promise.all([
+          bounded(() => "fulfill B Flight route", handling.promise).then(
+            (error) => {
+              if (error) throw error;
+              mark("B Flight route fulfillment returned");
+            },
+          ),
+          bounded(
+            () => "complete exact B browser Flight",
+            completed.promise,
+          ).then((failure) => {
+            assert.equal(
+              failure,
+              null,
+              `The intercepted B Flight failed: ${failure}`,
+            );
+            assert.equal(status, 200);
+            mark("exact B browser Flight completed", { status });
+          }),
+        ]);
+      } finally {
+        page.off("response", onResponse);
+        page.off("requestfinished", onFinished);
+        page.off("requestfailed", onFailed);
+      }
+      await bounded(
+        () => "unroute/drain B Flight handler",
+        qa.drainFlight(),
+        cleanupTimeout,
       );
-      await route.fulfill({ response });
-      const flight = await delivered;
-      assert.equal(await flight.finished(), null);
-      assert.equal(flight.status(), 200);
-      return flight.status();
+      assert.equal(
+        candidates,
+        1,
+        "Only the intercepted B Flight may drive this transition",
+      );
+      return status;
     };
   };
 }
 
-async function sameUrlTraversalLane() {
-  const qa = await openBrowser({
-    editor: Boolean(process.env.CP_COMMENT_DEEP_LINKS_TOKEN),
-  });
-  const { page, marker, thread, close, closed } = qa;
-  const entries = async () => {
-    const { currentIndex, entries } = await qa.cdp.send(
-      "Page.getNavigationHistory",
-    );
-    return {
-      currentIndex,
-      entries: entries.map(({ id, url }) => ({ id, url })),
-    };
-  };
-  const liveSelection = () =>
-    page.evaluate(() => ({
-      url: location.href,
-      length: history.length,
-      marker: document
-        .querySelector('button[data-scene-marker][aria-expanded="true"]')
-        ?.getAttribute("aria-label"),
-      transcript: document.querySelector('[aria-label="Comment history"]')
-        ?.innerText,
-    }));
-  const navigationWitness = () =>
-    page.evaluate(() => {
-      const current = window.navigation.currentEntry;
+async function sameUrlTraversalLane(options, mark) {
+  return inContext(options, mark, async (qa) => {
+    const { page, marker, thread, close, closed } = qa;
+    const entries = async () => {
+      const { currentIndex, entries } = await qa.cdp.send(
+        "Page.getNavigationHistory",
+      );
       return {
-        current: { index: current.index, key: current.key },
-        sequence: window.navigation.entries().map(({ index, key, url }) => ({
-          index,
-          key,
-          url,
-        })),
+        currentIndex,
+        entries: entries.map(({ id, url }) => ({ id, url })),
       };
-    });
-  try {
+    };
+    const liveSelection = () =>
+      page.evaluate(() => ({
+        url: location.href,
+        length: history.length,
+        marker: document
+          .querySelector('button[data-scene-marker][aria-expanded="true"]')
+          ?.getAttribute("aria-label"),
+        transcript: document.querySelector('[aria-label="Comment history"]')
+          ?.innerText,
+      }));
+    const navigationWitness = () =>
+      page.evaluate(() => {
+        const current = window.navigation.currentEntry;
+        return {
+          current: { index: current.index, key: current.key },
+          sequence: window.navigation.entries().map(({ index, key, url }) => ({
+            index,
+            key,
+            url,
+          })),
+        };
+      });
+    qa.mark("load and pick the saved model");
     await loadedSubject(qa);
     const before = qa.requests.length;
     const start = await entries();
@@ -350,11 +544,12 @@ async function sameUrlTraversalLane() {
     const secondAEntryId = secondA.entries[secondA.currentIndex].id;
     assert.equal(secondA.entries[firstA.currentIndex].id, firstAEntryId);
     assert.notEqual(firstAEntryId, secondAEntryId);
-    const readFlight = await heldPinFlight(page, cfg.b);
+    const readFlight = await heldPinFlight(qa, cfg.b);
     await marker(cfg.b).click();
     const release = await readFlight();
     await thread(cfg.b, comment(cfg.a.id));
     assert.deepEqual(await entries(), secondA);
+    qa.mark("B selected under newer A entry; traverse to older A");
     const beforePop = await liveSelection();
     const heldNavigation = await navigationWitness();
     // CDP may include entries (such as about:blank) before the project landing.
@@ -441,6 +636,7 @@ async function sameUrlTraversalLane() {
     assert.deepEqual(await readPops(), nativePops);
     assert.equal(afterPop.url, url(comment(cfg.a.id)));
     assert.equal(afterPop.length, beforePop.length);
+    qa.mark("older A and workspace retained after B delivery; capture");
     await screenshot(page, "desktop-same-url-restored-a.png");
     receipts.push({
       sameUrlTraversal: {
@@ -463,22 +659,22 @@ async function sameUrlTraversalLane() {
       },
     });
     assert.deepEqual(qa.errors, []);
-  } finally {
-    await qa.context.close();
-  }
+  });
 }
 
-async function historyLane(mobile) {
-  const qa = await openBrowser({ mobile, editor: true });
-  const { page, marker, press, thread, close, closed, historyLength, named } =
-    qa;
-  try {
+async function historyLane(options, mark) {
+  return inContext(options, mark, async (qa) => {
+    const { mobile = false } = options;
+    const { page, marker, press, thread, close, closed, historyLength, named } =
+      qa;
+    qa.mark("load and pick the saved model");
     const subject = await loadedSubject(qa);
     const len = await historyLength();
     const startIndex = (await qa.cdp.send("Page.getNavigationHistory"))
       .currentIndex;
     const before = qa.requests.length;
     const first = await page.evaluate(() => window.editor.ready());
+    qa.mark("capture project and open A");
     await screenshot(
       page,
       mobile ? "touch-project.png" : "desktop-project.png",
@@ -499,22 +695,29 @@ async function historyLane(mobile) {
       assert.equal(await historyLength(), len + 1);
       await screenshot(page, "desktop-comment-a.png");
     }
-    const readFlight = mobile ? null : await heldPinFlight(page, cfg.b);
+    const readFlight = mobile ? null : await heldPinFlight(qa, cfg.b);
+    qa.mark("press B marker");
     await press(marker(cfg.b));
     let flightStatus;
     if (readFlight) {
       const release = await readFlight();
+      qa.mark("verify B thread under A address, with no B history entry yet");
       await thread(cfg.b, comment(cfg.a.id));
       assert.equal(await historyLength(), len + 1);
       flightStatus = await release();
     }
+    qa.mark("verify committed B route, thread and history entry");
     await thread(cfg.b);
     assert.equal(await historyLength(), len + (mobile ? 3 : 2));
     assert.equal(
       (await qa.cdp.send("Page.getNavigationHistory")).currentIndex,
       startIndex + (mobile ? 3 : 2),
     );
-    if (!mobile) await screenshot(page, "desktop-comment-b.png");
+    if (!mobile) {
+      qa.mark("capture committed B");
+      await screenshot(page, "desktop-comment-b.png");
+    }
+    qa.mark("close B and verify native Back/Forward");
     await close();
     await closed();
     const finalLength = len + (mobile ? 4 : 3);
@@ -554,6 +757,7 @@ async function historyLane(mobile) {
       }
     }
 
+    qa.mark("verify unsaved draft and retained workspace");
     if (mobile) {
       await qa.cdp.send("Input.dispatchTouchEvent", {
         type: "touchStart",
@@ -613,6 +817,7 @@ async function historyLane(mobile) {
     });
     console.log(JSON.stringify(receipts.at(-1)));
     if (!mobile) {
+      qa.mark("editor direct open, reload and close");
       assert.equal((await page.goto(url(comment(cfg.a.id)))).status(), 200);
       await qa.ready();
       await thread(cfg.a);
@@ -623,6 +828,7 @@ async function historyLane(mobile) {
       await close();
       await closed();
       receipts.push({ editorDirectReloadAndClose: true });
+      qa.mark("standalone agent viewer");
       const agent = `${base}/agent-viewer`;
       assert.equal((await page.goto(url(agent))).status(), 200);
       await page.waitForFunction(() => !!window.scene);
@@ -634,16 +840,22 @@ async function historyLane(mobile) {
       assert.deepEqual(qa.errors, []);
       receipts.push({ ancillary: "authorized standalone agent-viewer" });
     }
-  } finally {
-    await qa.context.close();
-  }
+  });
 }
 
-async function guestDirectLane() {
-  const qa = await openBrowser();
-  const { context, page, thread, ready, closed, historyLength, close, named } =
-    qa;
-  try {
+async function guestDirectLane(options, mark) {
+  return inContext(options, mark, async (qa) => {
+    const {
+      context,
+      page,
+      thread,
+      ready,
+      closed,
+      historyLength,
+      close,
+      named,
+    } = qa;
+    qa.mark("anonymous direct B, public/private authorization and reload");
     const direct = comment(cfg.b.id);
     assert.equal((await page.goto(url(direct))).status(), 200);
     await ready();
@@ -678,6 +890,7 @@ async function guestDirectLane() {
     await page.goBack();
     await thread(cfg.b);
 
+    qa.mark("deleted, missing and foreign pin isolation");
     for (const id of [cfg.deleted, cfg.missingPin, cfg.foreign.id]) {
       const wrong = comment(id);
       assert.equal((await page.goto(url(wrong))).status(), 200);
@@ -699,6 +912,9 @@ async function guestDirectLane() {
         ),
       );
     }
+    qa.mark(
+      "navigate to independent project without leaking the previous selection",
+    );
     await page.goto(url(direct));
     await thread(cfg.b);
     await page.evaluate(() => {
@@ -717,13 +933,16 @@ async function guestDirectLane() {
     await qa.marker(cfg.foreign).click();
     await thread(cfg.foreign, `${otherBase}/comment/${cfg.foreign.id}`);
 
+    qa.mark("missing project and scoped thread 404");
     const absent = `/projects/${cfg.missingProject}/comment/${cfg.a.id}`;
     const missingApi = `/api/v1/projects/${cfg.missingProject}`;
-    const missingRead = page.waitForResponse(
-      (r) => new URL(r.url()).pathname === missingApi && r.status() === 404,
-    );
-    assert.equal((await page.goto(url(absent))).status(), 200);
-    await missingRead;
+    const [, absentPage] = await Promise.all([
+      page.waitForResponse(
+        (r) => new URL(r.url()).pathname === missingApi && r.status() === 404,
+      ),
+      page.goto(url(absent)),
+    ]);
+    assert.equal(absentPage.status(), 200);
     await page
       .getByText(/404|not found/i)
       .first()
@@ -744,6 +963,7 @@ async function guestDirectLane() {
       404,
     );
 
+    qa.mark("settings and viewer sibling routes");
     const settings = `${base}/settings`;
     assert.equal((await page.goto(url(settings))).status(), 200);
     await named("heading", "Project settings").waitFor();
@@ -768,27 +988,48 @@ async function guestDirectLane() {
       ancillary: ["viewer redirect", "settings"],
     });
     console.log(JSON.stringify(receipts.at(-1)));
-  } finally {
-    await context.close();
-  }
+  });
 }
 
 try {
+  await mkdir(cfg.output, { recursive: true });
   const failures = [];
   const lanes = [
-    ["same URL traversal", sameUrlTraversalLane],
-    ["desktop", () => historyLane(false)],
-    ["touch", () => historyLane(true)],
-    ["public direct", guestDirectLane],
+    [
+      "same URL traversal",
+      { editor: Boolean(process.env.CP_COMMENT_DEEP_LINKS_TOKEN) },
+      sameUrlTraversalLane,
+    ],
+    ["desktop", { editor: true }, historyLane],
+    ["touch", { editor: true, mobile: true }, historyLane],
+    ["public direct", {}, guestDirectLane],
   ];
-  for (const [label, run] of process.argv.includes("--same-url-only")
+  for (const [label, options, run] of process.argv.includes("--same-url-only")
     ? lanes.slice(0, 1)
     : lanes) {
+    const started = performance.now();
+    const firstReceipt = receipts.length;
+    let phase;
+    const mark = (next, detail = {}) => {
+      phase = next;
+      console.log(
+        JSON.stringify({
+          lane: label,
+          phase,
+          elapsedMs: Math.round(performance.now() - started),
+          ...detail,
+        }),
+      );
+    };
     try {
-      await run();
+      mark("start");
+      await run(options, mark);
+      mark("passed", { receipts: receipts.slice(firstReceipt) });
     } catch (error) {
+      mark("failed", { at: phase });
       console.error(label, error);
       failures.push(error);
+      if (error instanceof ContextCleanupError) break;
     }
   }
   if (failures.length)
@@ -807,5 +1048,5 @@ try {
     ) + "\n",
   );
 } finally {
-  await browser.close();
+  await bounded(() => "close Chromium", browser.close(), cleanupTimeout);
 }
