@@ -1,10 +1,11 @@
 import type {
   CommentSceneProposal,
-  CompiledTrajectory,
+  ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
 } from "@camera-path/types/api";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
@@ -13,8 +14,8 @@ import type { CommentSceneProposalStatus } from "@camera-path/store/editor-store
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
   before: readonly SceneObject[];
-  beforeTrajectory?: CompiledTrajectory;
-  afterTrajectory?: CompiledTrajectory;
+  beforeTrajectory?: ProjectedCompiledTrajectory;
+  afterTrajectory?: ProjectedCompiledTrajectory;
   beforePipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterPipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterRecreatedIds: ReadonlySet<string>;
@@ -71,7 +72,7 @@ export function composeCommentSceneDiffs(
   const measureImpact = pending.some(({ projection }) => projection != null);
   let after = canonical;
   let afterIds = originalIds;
-  let afterTrajectory: CompiledTrajectory | undefined;
+  let afterTrajectory: ProjectedCompiledTrajectory | undefined;
   const afterPipelines = new Map<string, ProjectedPipelineDraft | null>();
   const pipelineIds = new Set<string>();
 
@@ -231,12 +232,17 @@ export function composeCommentSceneDiffs(
       projection,
       camera_projection: camera,
     } = proposal;
-    const route = operations.find((op) => op.op === "set_trajectory");
+    const timelines = operations.some(isTimelineProposalOperation);
+    const trajectory =
+      operations.some((op) => op.op === "set_trajectory") || timelines;
     const pipeline = operations.find((op) => op.op === "set_pipeline_draft");
     if (
       camera === null ||
       (camera && sceneEtag !== `"${camera.scene_revision}"`) ||
-      !!route !== !!camera?.trajectory ||
+      trajectory !== !!camera?.trajectory ||
+      (timelines &&
+        (!camera?.trajectory?.before.lidar_timeline ||
+          !camera.trajectory.after.lidar_timeline)) ||
       !!pipeline !== !!camera?.pipeline ||
       (camera?.trajectory &&
         (camera.trajectory.before.project_id !== projectId ||
@@ -254,7 +260,7 @@ export function composeCommentSceneDiffs(
       continue;
     }
     if (
-      (route && afterTrajectory) ||
+      (trajectory && afterTrajectory) ||
       (pipeline && pipelineIds.has(pipeline.job_id))
     ) {
       status.set(pin_id, {

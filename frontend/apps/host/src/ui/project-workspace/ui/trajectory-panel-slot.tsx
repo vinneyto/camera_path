@@ -2,16 +2,19 @@
 import { Slot } from "@camera-path/slots";
 
 import { useEditorActions, useSeekPlayback } from "@camera-path/actions";
+import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { usePlaybackState } from "@camera-path/store";
 import { useTrajectorySelection } from "@camera-path/store/use-trajectory-selection";
 
 import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import { Button } from "@camera-path/ui-kit";
+import { EditableProvider } from "@camera-path/ui-kit/editable-provider";
 import { TimelineStack } from "@camera-path/ui-kit/timeline/timeline-stack";
 import { X } from "lucide-react";
 export function TrajectoryPanelSlot() {
   const { trajectory, readOnly } = useDisplayedTrajectory();
+  const { canEdit } = useAuth();
   const playback = usePlaybackState();
   const selected = useTrajectorySelection();
   const select = useEditorActions().selectObject;
@@ -47,16 +50,19 @@ export function TrajectoryPanelSlot() {
               </Button>
             </div>
           </div>
-          {!readOnly && (
-            <div className="overflow-hidden rounded-md border bg-card">
+          <div className="overflow-hidden rounded-md border bg-card">
+            <EditableProvider
+              key={readOnly ? "comparison" : "saved"}
+              editable={canEdit && !readOnly}
+            >
               <TimelineStack
                 pathPosition={playback.pathPosition}
                 onScrub={(position) => void seek(position)}
               >
                 <Slot name="timeline.tracks" />
               </TimelineStack>
-            </div>
-          )}
+            </EditableProvider>
+          </div>
         </section>
       )}
     </div>

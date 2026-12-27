@@ -210,6 +210,11 @@ async function run() {
     return verifyStructuralReview({ browser, origin, renderer, token, config });
   }
   if (trajectory) {
+    if (config.trajectoryCase === "timelines") {
+      const { verifyTimelineReview } =
+        await import("./scene-review-fixture/verify-timeline-review.mjs");
+      return verifyTimelineReview({ browser, origin, token, config });
+    }
     const { verifyTrajectoryReview } =
       await import("./scene-review-fixture/verify-trajectory-review.mjs");
     return verifyTrajectoryReview({ browser, origin, token, config });

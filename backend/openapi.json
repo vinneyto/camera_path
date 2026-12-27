@@ -2142,12 +2142,16 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "add_keyframe": "#/components/schemas/SceneDiffAddKeyframe",
+                  "add_timeline": "#/components/schemas/SceneDiffAddTimeline",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "remove_keyframe": "#/components/schemas/SceneDiffRemoveKeyframe",
+                  "remove_timeline": "#/components/schemas/SceneDiffRemoveTimeline",
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
@@ -2193,6 +2197,18 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddKeyframe"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveKeyframe"
                 }
               ]
             },
@@ -2294,12 +2310,16 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "add_keyframe": "#/components/schemas/SceneDiffAddKeyframe",
+                  "add_timeline": "#/components/schemas/SceneDiffAddTimeline",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "remove_keyframe": "#/components/schemas/SceneDiffRemoveKeyframe",
+                  "remove_timeline": "#/components/schemas/SceneDiffRemoveTimeline",
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
@@ -2345,6 +2365,18 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddKeyframe"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveKeyframe"
                 }
               ]
             },
@@ -4830,6 +4862,26 @@
         "title": "JobSummary",
         "type": "object"
       },
+      "KeyedTimelineTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "aim",
+              "orientation",
+              "depth_of_field",
+              "speed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "KeyedTimelineTarget",
+        "type": "object"
+      },
       "Lease": {
         "additionalProperties": false,
         "properties": {
@@ -5470,6 +5522,29 @@
           }
         },
         "title": "LidarTimeline",
+        "type": "object"
+      },
+      "LidarTimelineTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Exact ID of the saved LiDAR presence entry.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "lidar",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LidarTimelineTarget",
         "type": "object"
       },
       "LoginRequest": {
@@ -6218,6 +6293,75 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProjectedCompiledTrajectory": {
+        "properties": {
+          "arc_length_table": {
+            "items": {
+              "$ref": "#/components/schemas/ArcLengthSample"
+            },
+            "title": "Arc Length Table",
+            "type": "array"
+          },
+          "camera_track": {
+            "$ref": "#/components/schemas/CompiledCameraTrack"
+          },
+          "duration_seconds": {
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "lidar_timeline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LidarTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "motion_profile": {
+            "$ref": "#/components/schemas/CompiledMotionProfile"
+          },
+          "position_segments": {
+            "items": {
+              "$ref": "#/components/schemas/CubicBezier3D"
+            },
+            "title": "Position Segments",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "total_length": {
+            "title": "Total Length",
+            "type": "number"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "revision",
+          "position_segments",
+          "arc_length_table",
+          "total_length",
+          "duration_seconds",
+          "motion_profile",
+          "camera_track"
+        ],
+        "title": "ProjectedCompiledTrajectory",
+        "type": "object"
+      },
       "ProjectedFile": {
         "additionalProperties": false,
         "properties": {
@@ -6531,10 +6675,10 @@
         "additionalProperties": false,
         "properties": {
           "after": {
-            "$ref": "#/components/schemas/CompiledTrajectory"
+            "$ref": "#/components/schemas/ProjectedCompiledTrajectory"
           },
           "before": {
-            "$ref": "#/components/schemas/CompiledTrajectory"
+            "$ref": "#/components/schemas/ProjectedCompiledTrajectory"
           }
         },
         "required": [
@@ -6559,6 +6703,209 @@
           "prompt"
         ],
         "title": "PromptInput",
+        "type": "object"
+      },
+      "ProposalAimKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "aim": {
+            "discriminator": {
+              "mapping": {
+                "follow_path": "#/components/schemas/FollowPathAim",
+                "look_at_point": "#/components/schemas/LookAtPointAim"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FollowPathAim"
+              },
+              {
+                "$ref": "#/components/schemas/LookAtPointAim"
+              }
+            ],
+            "title": "Aim"
+          },
+          "id": {
+            "description": "Fresh canonical UUIDv4 to persist for this entry.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "kind": {
+            "const": "aim",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path_position": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Path Position",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "path_position",
+          "aim",
+          "kind"
+        ],
+        "title": "ProposalAimKeyframe",
+        "type": "object"
+      },
+      "ProposalDepthOfFieldKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "bokeh_scale": {
+            "default": 6.0,
+            "minimum": 0.0,
+            "title": "Bokeh Scale",
+            "type": "number"
+          },
+          "focus": {
+            "discriminator": {
+              "mapping": {
+                "center_weighted_9": "#/components/schemas/CenterWeightedDepthOfFieldFocus",
+                "scene_point": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CenterWeightedDepthOfFieldFocus"
+              },
+              {
+                "$ref": "#/components/schemas/ScenePointDepthOfFieldFocus"
+              }
+            ],
+            "title": "Focus"
+          },
+          "focus_range_scale": {
+            "default": 0.25,
+            "exclusiveMinimum": 0.0,
+            "title": "Focus Range Scale",
+            "type": "number"
+          },
+          "id": {
+            "description": "Fresh canonical UUIDv4 to persist for this entry.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "depth_of_field",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path_position": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Path Position",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "path_position",
+          "kind"
+        ],
+        "title": "ProposalDepthOfFieldKeyframe",
+        "type": "object"
+      },
+      "ProposalLidarTimeline": {
+        "additionalProperties": false,
+        "properties": {
+          "horizontal_resolution": {
+            "default": 512,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Horizontal Resolution",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Fresh canonical UUIDv4 to persist for this entry.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "lidar",
+            "title": "Kind",
+            "type": "string"
+          },
+          "vertical_fov_deg": {
+            "default": 60.0,
+            "exclusiveMaximum": 180.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Vertical Fov Deg",
+            "type": "number"
+          },
+          "vertical_resolution": {
+            "default": 32,
+            "maximum": 256.0,
+            "minimum": 1.0,
+            "title": "Vertical Resolution",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "ProposalLidarTimeline",
+        "type": "object"
+      },
+      "ProposalOrientationKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Fresh canonical UUIDv4 to persist for this entry.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "kind": {
+            "const": "orientation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "orientation": {
+            "$ref": "#/components/schemas/CameraOrientation"
+          },
+          "path_position": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Path Position",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "path_position",
+          "orientation",
+          "kind"
+        ],
+        "title": "ProposalOrientationKeyframe",
         "type": "object"
       },
       "ProposalPipelineDefinition": {
@@ -6612,6 +6959,51 @@
           "passes"
         ],
         "title": "ProposalPipelineDefinition",
+        "type": "object"
+      },
+      "ProposalSpeedKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Fresh canonical UUIDv4 to persist for this entry.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "interpolation_to_next": {
+            "default": "smoothstep",
+            "enum": [
+              "smoothstep",
+              "linear",
+              "hold"
+            ],
+            "title": "Interpolation To Next",
+            "type": "string"
+          },
+          "kind": {
+            "const": "speed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "path_position": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Path Position",
+            "type": "number"
+          },
+          "speed": {
+            "exclusiveMinimum": 0.0,
+            "title": "Speed",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "path_position",
+          "speed",
+          "kind"
+        ],
+        "title": "ProposalSpeedKeyframe",
         "type": "object"
       },
       "ProposalSpiralSegment": {
@@ -7123,12 +7515,16 @@
             "items": {
               "discriminator": {
                 "mapping": {
+                  "add_keyframe": "#/components/schemas/SceneDiffAddKeyframe",
+                  "add_timeline": "#/components/schemas/SceneDiffAddTimeline",
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
                   "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
                   "group_objects": "#/components/schemas/SceneDiffGroupObjects",
+                  "remove_keyframe": "#/components/schemas/SceneDiffRemoveKeyframe",
+                  "remove_timeline": "#/components/schemas/SceneDiffRemoveTimeline",
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
@@ -7174,6 +7570,18 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetPipelineDraft"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveTimeline"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffAddKeyframe"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffRemoveKeyframe"
                 }
               ]
             },
@@ -7269,6 +7677,96 @@
           "position"
         ],
         "title": "ResolvedScenePointDepthOfFieldFocus",
+        "type": "object"
+      },
+      "SceneDiffAddKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "keyframe": {
+            "description": "Add a keyframe to a currently present keyed track.",
+            "discriminator": {
+              "mapping": {
+                "aim": "#/components/schemas/ProposalAimKeyframe",
+                "depth_of_field": "#/components/schemas/ProposalDepthOfFieldKeyframe",
+                "orientation": "#/components/schemas/ProposalOrientationKeyframe",
+                "speed": "#/components/schemas/ProposalSpeedKeyframe"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProposalAimKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalOrientationKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalDepthOfFieldKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalSpeedKeyframe"
+              }
+            ],
+            "title": "Keyframe"
+          },
+          "op": {
+            "const": "add_keyframe",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "keyframe"
+        ],
+        "title": "SceneDiffAddKeyframe",
+        "type": "object"
+      },
+      "SceneDiffAddTimeline": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "add_timeline",
+            "title": "Op",
+            "type": "string"
+          },
+          "timeline": {
+            "description": "Add an absent track with its first keyframe, or static LiDAR settings.",
+            "discriminator": {
+              "mapping": {
+                "aim": "#/components/schemas/ProposalAimKeyframe",
+                "depth_of_field": "#/components/schemas/ProposalDepthOfFieldKeyframe",
+                "lidar": "#/components/schemas/ProposalLidarTimeline",
+                "orientation": "#/components/schemas/ProposalOrientationKeyframe",
+                "speed": "#/components/schemas/ProposalSpeedKeyframe"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProposalAimKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalOrientationKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalDepthOfFieldKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalSpeedKeyframe"
+              },
+              {
+                "$ref": "#/components/schemas/ProposalLidarTimeline"
+              }
+            ],
+            "title": "Timeline"
+          }
+        },
+        "required": [
+          "op",
+          "timeline"
+        ],
+        "title": "SceneDiffAddTimeline",
         "type": "object"
       },
       "SceneDiffAsset": {
@@ -7863,6 +8361,78 @@
           "scene_revision"
         ],
         "title": "SceneDiffProjection",
+        "type": "object"
+      },
+      "SceneDiffRemoveKeyframe": {
+        "additionalProperties": false,
+        "properties": {
+          "keyframe_id": {
+            "description": "Exact keyframe ID in the named project track.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Keyframe Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "remove_keyframe",
+            "title": "Op",
+            "type": "string"
+          },
+          "timeline": {
+            "enum": [
+              "aim",
+              "orientation",
+              "depth_of_field",
+              "speed"
+            ],
+            "title": "Timeline",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "timeline",
+          "keyframe_id"
+        ],
+        "title": "SceneDiffRemoveKeyframe",
+        "type": "object"
+      },
+      "SceneDiffRemoveTimeline": {
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "const": "remove_timeline",
+            "title": "Op",
+            "type": "string"
+          },
+          "timeline": {
+            "description": "Remove only this project-scoped track, including its own keys and defaults.",
+            "discriminator": {
+              "mapping": {
+                "aim": "#/components/schemas/KeyedTimelineTarget",
+                "depth_of_field": "#/components/schemas/KeyedTimelineTarget",
+                "lidar": "#/components/schemas/LidarTimelineTarget",
+                "orientation": "#/components/schemas/KeyedTimelineTarget",
+                "speed": "#/components/schemas/KeyedTimelineTarget"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KeyedTimelineTarget"
+              },
+              {
+                "$ref": "#/components/schemas/LidarTimelineTarget"
+              }
+            ],
+            "title": "Timeline"
+          }
+        },
+        "required": [
+          "op",
+          "timeline"
+        ],
+        "title": "SceneDiffRemoveTimeline",
         "type": "object"
       },
       "SceneDiffSetPipelineDraft": {

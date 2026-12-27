@@ -1,5 +1,5 @@
 import type {
-  CompiledTrajectory,
+  ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
 } from "@camera-path/types/api";
@@ -32,7 +32,7 @@ export type SceneReviewBase = Readonly<{
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
-  trajectory?: CompiledTrajectory;
+  trajectory?: ProjectedCompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
 }>;

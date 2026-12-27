@@ -9,6 +9,7 @@ export function useDisplayedTrajectory() {
   const preview = usePreviewTrajectory();
   return {
     trajectory: preview ? (preview as CompiledTrajectory) : saved.data?.data,
+    lidarTimeline: preview?.lidar_timeline,
     readOnly: preview !== undefined,
     error: preview ? null : saved.error,
   };

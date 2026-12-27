@@ -3,6 +3,7 @@ import {
   getListSceneObjectsQueryKey,
   getProject,
   getCompiledTrajectory,
+  getLidarTimeline,
   listCommentPins,
   listSceneObjects,
 } from "../client/generated/client";
@@ -18,6 +19,7 @@ export async function readSceneReviewCanonical(
     signal?: AbortSignal;
     permission: () => boolean;
     includeTrajectory?: boolean;
+    includeLidar?: boolean;
   },
 ) {
   const { signal, permission } = options;
@@ -27,7 +29,9 @@ export async function readSceneReviewCanonical(
   const threadKey = projectKeys.commentThread(projectId, pinId);
   const keys = [sceneKey, pinKey, detailKey, threadKey];
   const trajectoryKey = projectKeys.trajectory(projectId);
+  const lidarKey = projectKeys.lidar(projectId);
   if (options.includeTrajectory) keys.push(trajectoryKey);
+  if (options.includeLidar) keys.push(lidarKey);
   const cancel = () =>
     Promise.all(
       keys.map((queryKey) => client.cancelQueries({ queryKey, exact: true })),
@@ -39,7 +43,7 @@ export async function readSceneReviewCanonical(
   assertPermission();
   await cancel();
   assertPermission();
-  const [scene, pins, detail, thread, trajectory] = await Promise.all([
+  const [scene, pins, detail, thread, trajectory, lidar] = await Promise.all([
     listSceneObjects(projectId, { signal }),
     listCommentPins(projectId, { signal }),
     getProject(projectId, { signal }),
@@ -47,6 +51,7 @@ export async function readSceneReviewCanonical(
     options.includeTrajectory
       ? getCompiledTrajectory(projectId, { signal })
       : undefined,
+    options.includeLidar ? getLidarTimeline(projectId, { signal }) : undefined,
   ]);
   const etag = scene.headers.get("ETag");
   const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
@@ -66,6 +71,8 @@ export async function readSceneReviewCanonical(
         trajectory.data.project_id !== projectId ||
         trajectory.data.revision !== Number(revision) ||
         trajectory.headers.get("ETag") !== etag)) ||
+    (lidar !== undefined &&
+      (lidar.status !== 200 || lidar.headers.get("ETag") !== etag)) ||
     [pins, detail, thread].some(
       (response) => response.headers.get("ETag") !== etag,
     )
@@ -87,6 +94,7 @@ export async function readSceneReviewCanonical(
     objects: scene.data,
     pins: pins.data,
     ...(trajectory && { trajectory: trajectory.data }),
+    ...(lidar && { lidar: lidar.data }),
     async publish({ retainMountedScene = false } = {}) {
       // A stream may have started newer queries while these no-store reads ran.
       // Never let an earlier in-flight request overwrite this verified set.
@@ -105,6 +113,7 @@ export async function readSceneReviewCanonical(
       assertPermission();
       client.setQueryData(pinKey, pins);
       if (trajectory) client.setQueryData(trajectoryKey, trajectory);
+      if (lidar) client.setQueryData(lidarKey, lidar);
       assertPermission();
       const current = client.getQueryData<typeof scene>(sceneKey);
       const canonical =

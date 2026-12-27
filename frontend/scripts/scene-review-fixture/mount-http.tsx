@@ -19,6 +19,11 @@ import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { slots as cameraView } from "@camera-path/feature-camera-view";
 import { slots as trajectory } from "@camera-path/feature-trajectory";
+import { slots as aim } from "@camera-path/feature-camera-aim";
+import { slots as orientation } from "@camera-path/feature-camera-orientation";
+import { slots as depthOfField } from "@camera-path/feature-depth-of-field";
+import { slots as speed } from "@camera-path/feature-speed-track";
+import { slots as lidar } from "@camera-path/feature-lidar";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
@@ -40,6 +45,7 @@ const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
 const traceStructural = params.has("structural");
 const trajectoryReview = params.has("trajectory");
+const timelineReview = params.has("timelines");
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -295,6 +301,9 @@ function Fixture() {
                   playback,
                   ...(placement || trajectoryReview ? [grid] : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
+                  ...(timelineReview
+                    ? [speed, aim, orientation, depthOfField, lidar]
+                    : []),
                   {
                     project: {
                       scene: [

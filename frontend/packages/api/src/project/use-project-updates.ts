@@ -25,6 +25,7 @@ export function useProjectUpdates(projectId: string, enabled: boolean) {
       projectKeys.scenePoints(projectId),
       projectKeys.segments(projectId),
       projectKeys.trajectory(projectId),
+      projectKeys.lidar(projectId),
     ];
     let source: EventSource;
     let retry: ReturnType<typeof setTimeout> | undefined;
