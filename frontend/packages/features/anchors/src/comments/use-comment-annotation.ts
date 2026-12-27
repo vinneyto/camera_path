@@ -19,7 +19,7 @@ interface StrokeHistory {
 
 const emptyHistory: StrokeHistory = { strokes: [], undone: [] };
 
-export function useCommentAnnotation(onEdit: () => void) {
+export function useCommentAnnotation(selection: object, onEdit: () => void) {
   const { frameCapture, closeMenu } = useViewportServices();
   const allowed = useSceneWriteGuard();
   const [frame, setFrame] = useState<CapturedSceneFrame>();
@@ -106,7 +106,7 @@ export function useCommentAnnotation(onEdit: () => void) {
     setError(undefined);
     closeMenu();
     try {
-      const capture = await frameCapture.request(controller.signal);
+      const capture = await frameCapture.request(controller.signal, selection);
       if (!controller.signal.aborted && allowed()) setFrame(capture);
     } catch (error) {
       if (!controller.signal.aborted) {

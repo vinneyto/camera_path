@@ -65,6 +65,7 @@ const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
 const traceStructural = params.has("structural");
 const trajectoryReview = params.has("trajectory");
+const screenshotReview = params.has("screenshot");
 const submissionProbe = params.has("submission");
 const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
@@ -159,7 +160,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement && !trajectoryReview) return;
+    if (!placement && !trajectoryReview && !screenshotReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -226,6 +227,61 @@ function FrameProbe() {
       },
     });
   }, [scene, camera, gl, reviewAfter, setActiveTool, store, frameCapture]);
+  useLayoutEffect(() => {
+    if (!screenshotReview) return;
+    const witnesses = [-1.25, 1.25].map((x) => new Vector3(x, 0, 0.51));
+    const projected = () =>
+      witnesses.map((point) => {
+        const { x, y } = point.clone().project(camera);
+        return [(x + 1) / 2, (1 - y) / 2];
+      });
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const ctx = sample.getContext("2d", { willReadFrequently: true })!;
+    const frames: unknown[] = [];
+    let active = false;
+    let last = gl.info.render.frame;
+    Object.assign(window, {
+      screenshotWitnesses: projected,
+      startScreenshotTrace: () => {
+        frames.length = 0;
+        active = true;
+      },
+      finishScreenshotTrace: () => {
+        active = false;
+        return frames;
+      },
+      screenshotView: () => frameCapture.readView(),
+      screenshotComparisonRevision: () => ({
+        preview: store.getState().pendingScenePreview?.etag,
+        scene: getProjectRevision(activeProject),
+      }),
+    });
+    return afterRender(() => {
+      if (!active || gl.info.render.frame === last) return;
+      last = gl.info.render.frame;
+      const { domElement: canvas } = gl;
+      frames.push({
+        view: frameCapture.readView(),
+        frameKind: frameKind.current,
+        samples: projected().map(([x, y]) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.drawImage(
+            canvas,
+            Math.floor(x * canvas.width),
+            Math.floor(y * canvas.height),
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+          );
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+        }),
+      });
+    });
+  }, [activeProject, afterRender, camera, frameCapture, gl, store]);
   useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {

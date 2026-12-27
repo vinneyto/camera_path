@@ -64,6 +64,10 @@ export function createPendingScenePreviewActions(
     | undefined;
   let refreshingRoute:
     { basis: PreviewBasis; selection: SavedReviewSelection | null } | undefined;
+  // Keep the user's choice across a read gap (including a comment attachment
+  // receipt). This is only a preference, never a presentation or Apply handle.
+  let beforePreference:
+    { selection: SavedReviewSelection; access: ScenePreviewAccess } | undefined;
   let drawn:
     | {
         presentation: ScenePresentation;
@@ -231,6 +235,7 @@ export function createPendingScenePreviewActions(
     refresh?: { discovery: Discovery; access: ScenePreviewAccess };
   } = {}) {
     const state = store.getState();
+    if (resetPresence) beforePreference = undefined;
     const retained = refresh && retainRoute(state, refresh);
     if (!retained) refreshingRoute = undefined;
     // Retire acquired bytes and cancel transport before renderer teardown.
@@ -449,6 +454,9 @@ export function createPendingScenePreviewActions(
       status.get(before.id)?.state === "included"
         ? before
         : null;
+    beforePreference = effectiveBefore
+      ? { selection: effectiveBefore, access }
+      : undefined;
     const counterfactual = effectiveBefore
       ? composeCommentSceneDiffs(
           access.projectId,
@@ -591,7 +599,8 @@ export function createPendingScenePreviewActions(
       base.etag !== `"${discovery.scene_revision}"`
     )
       return false;
-    const before = store.getState().pendingScenePreview?.before ?? null;
+    const before =
+      beforePreference?.access === access ? beforePreference.selection : null;
     const proposals = discovery.proposals.filter(({ pin_id, revision }) => {
       const conflict = rejected.get(pin_id);
       if (!conflict) return true;
@@ -840,6 +849,8 @@ export function createPendingScenePreviewActions(
       );
     },
     checkPendingScenePreview(state = store.getState()) {
+      if (beforePreference && !isSelected(state, beforePreference.selection))
+        beforePreference = undefined;
       const preview = state.pendingScenePreview;
       if (!preview) return;
       if (!current()) {

@@ -71,7 +71,7 @@ export function MobilePointSheet({
   const [confirmDelete, setConfirmDelete] = useState(false);
   useOnSceneWriteRetirement(() => setConfirmDelete(false));
   const draft = useCommentDraftRevision();
-  const annotation = useCommentAnnotation(draft.change);
+  const annotation = useCommentAnnotation(selection, draft.change);
   const drawing = canEdit && Boolean(annotation.frame);
   const mutating = comment.isPending || object.isPending;
   const sending = submission.isSubmitting(selection);
@@ -100,11 +100,7 @@ export function MobilePointSheet({
   const trajectoryPreview = usePendingScenePreview();
   const canCompare =
     canReview && !!pin && hasProposal && !drawing && editDraft === null;
-  const comparisonDisabled =
-    busy ||
-    annotation.capturing ||
-    Boolean(annotation.error) ||
-    Boolean(submission.attempt?.pending);
+  const comparisonDisabled = busy || Boolean(submission.attempt?.pending);
   usePointSheetPosition(
     ref,
     surface?.hit.position ?? pin?.position,

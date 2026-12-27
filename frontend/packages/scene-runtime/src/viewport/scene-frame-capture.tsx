@@ -12,6 +12,15 @@ import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
+import type {
+  CommentFrameScope,
+  ScenePixelRequest,
+} from "./viewport-frame-capture";
+
+type ReadyPixels = Readonly<{
+  request: ScenePixelRequest;
+  presentation: ScenePresentation;
+}>;
 
 export function SceneFrameCapture({
   after,
@@ -19,6 +28,7 @@ export function SceneFrameCapture({
   readOnlyReview = false,
   pixelsReadyFor,
   canCopyPixels,
+  readCommentScope,
   canSubmitSuccessor,
   onReviewFrame,
   readyHandoff,
@@ -27,8 +37,12 @@ export function SceneFrameCapture({
   after?: ScenePresentation;
   trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
   readOnlyReview?: boolean;
-  pixelsReadyFor?: object;
-  canCopyPixels?: (request: object) => boolean;
+  pixelsReadyFor?: ReadyPixels;
+  canCopyPixels?: (
+    ready: ReadyPixels,
+    trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
+  ) => boolean;
+  readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   /** Present only while this committed successor still owns the handoff. */
   canSubmitSuccessor?: () => boolean;
   onReviewFrame?: (
@@ -45,12 +59,14 @@ export function SceneFrameCapture({
   const registerAfterRender = pipeline?.registerAfterRender;
   const registerFrameGuard = pipeline?.registerFrameGuard;
   const webGpuRenderer = pipeline?.renderer;
+  const readyRequest = pixelsReadyFor?.request;
+  const readyPresentation = pixelsReadyFor?.presentation;
   const rendererUsable = useRef<() => boolean>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
     trajectory: typeof trajectory;
     readOnlyReview: boolean;
-    pixelsReadyFor?: object;
+    pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
   const reportReviewFrame = useEffectEvent(
@@ -58,7 +74,11 @@ export function SceneFrameCapture({
       onReviewFrame?.(stamp, drawnTrajectory),
   );
   const canCopy = useEffectEvent(
-    (request: object) => canCopyPixels?.(request) ?? true,
+    (ready: ReadyPixels, drawnTrajectory: typeof trajectory) =>
+      canCopyPixels?.(ready, drawnTrajectory) ?? true,
+  );
+  const readComment = useEffectEvent((selection?: object) =>
+    readCommentScope?.(selection),
   );
   const reportHandoffFrame = useEffectEvent(
     (stamp: ScenePresentation, displayed: boolean) =>
@@ -96,8 +116,15 @@ export function SceneFrameCapture({
     submitWebGl ? 1 : 0,
   );
   useLayoutEffect(() => {
-    if (pixelsReadyFor || readyHandoff) get().invalidate();
-  }, [after, canSubmitSuccessor, get, pixelsReadyFor, readyHandoff]);
+    if (readyRequest || readyHandoff) get().invalidate();
+  }, [
+    after,
+    canSubmitSuccessor,
+    get,
+    readyRequest,
+    readyPresentation,
+    readyHandoff,
+  ]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
     const lossError = "The scene graphics context was lost.";
@@ -108,6 +135,7 @@ export function SceneFrameCapture({
         if (!webGpuRenderer && gl.getContext().isContextLost())
           return lossError;
       },
+      (selection) => readComment(selection),
     );
     rendererUsable.current = () => {
       if (!frameCapture.ownsRenderer(disconnect) || get().gl !== gl)
@@ -152,12 +180,14 @@ export function SceneFrameCapture({
           presented.readyHandoff,
           presented.after === presented.readyHandoff,
         );
+      const request = frameCapture.readPixelRequest();
+      const candidate = presented.pixelsReadyFor;
       if (
-        presented.after ||
         presented.readOnlyReview ||
-        !presented.pixelsReadyFor ||
-        presented.pixelsReadyFor !== frameCapture.readPixelRequest() ||
-        !canCopy(presented.pixelsReadyFor)
+        !request ||
+        candidate?.request !== request ||
+        presented.after !== request.comment?.presentation ||
+        !canCopy(candidate, presented.trajectory)
       )
         return;
       frameCapture.accept(() => {

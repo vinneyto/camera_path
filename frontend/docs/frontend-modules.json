@@ -224,7 +224,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 949,
+              "line": 960,
               "column": 14,
               "expression": "publicOwner.files.acquire"
             },
@@ -704,7 +704,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 606,
+              "line": 615,
               "column": 13,
               "expression": "publicOwner.files.blocked"
             }
@@ -764,31 +764,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 280,
+            "line": 285,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 304,
+              "line": 309,
               "column": 23,
               "expression": "candidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 317,
+              "line": 322,
               "column": 28,
               "expression": "candidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 728,
+              "line": 737,
               "column": 46,
               "expression": "candidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 737,
+              "line": 746,
               "column": 9,
               "expression": "candidate"
             }
@@ -866,7 +866,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 660,
+            "line": 669,
             "column": 5
           },
           "usages": [
@@ -908,19 +908,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 226,
+            "line": 230,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 660,
+              "line": 669,
               "column": 5,
               "expression": "clearPendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 857,
+              "line": 868,
               "column": 11,
               "expression": "clearPendingScenePreview"
             }
@@ -932,25 +932,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 259,
+            "line": 264,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 689,
+              "line": 698,
               "column": 5,
               "expression": "clearSceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 722,
+              "line": 731,
               "column": 32,
               "expression": "clearSceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 729,
+              "line": 738,
               "column": 9,
               "expression": "clearSceneApplyHandoff"
             }
@@ -962,7 +962,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 689,
+            "line": 698,
             "column": 5
           },
           "usages": [
@@ -1064,19 +1064,19 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 193,
+              "line": 197,
               "column": 20,
               "expression": "composeCommentSceneDiffs"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 453,
+              "line": 461,
               "column": 9,
               "expression": "composeCommentSceneDiffs"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 624,
+              "line": 633,
               "column": 22,
               "expression": "composeCommentSceneDiffs"
             }
@@ -1094,7 +1094,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 670,
+              "line": 679,
               "column": 14,
               "expression": "publicOwner.files.confirm"
             }
@@ -1586,7 +1586,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 842,
+            "line": 851,
             "column": 5
           },
           "usages": [
@@ -1610,7 +1610,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 808,
+            "line": 817,
             "column": 5
           },
           "usages": [
@@ -1634,7 +1634,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 661,
+            "line": 670,
             "column": 5
           },
           "usages": [
@@ -1652,7 +1652,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 690,
+            "line": 699,
             "column": 5
           },
           "usages": [
@@ -1670,7 +1670,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 915,
+            "line": 926,
             "column": 5
           },
           "usages": [
@@ -1688,7 +1688,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 811,
+            "line": 820,
             "column": 5
           },
           "usages": [
@@ -1706,7 +1706,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 890,
+            "line": 901,
             "column": 5
           },
           "usages": [
@@ -1724,7 +1724,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 672,
+            "line": 681,
             "column": 5
           },
           "usages": [
@@ -1754,7 +1754,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 754,
+            "line": 763,
             "column": 5
           },
           "usages": [
@@ -2018,67 +2018,67 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 370,
+            "line": 375,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 284,
+              "line": 289,
               "column": 19,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 528,
+              "line": 536,
               "column": 19,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 695,
+              "line": 704,
               "column": 21,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 758,
+              "line": 767,
               "column": 21,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 813,
+              "line": 822,
               "column": 21,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 845,
+              "line": 856,
               "column": 12,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 881,
+              "line": 892,
               "column": 10,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 898,
+              "line": 909,
               "column": 10,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 939,
+              "line": 950,
               "column": 9,
               "expression": "current"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 955,
+              "line": 966,
               "column": 21,
               "expression": "current"
             }
@@ -2228,31 +2228,31 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 314,
+              "line": 319,
               "column": 7,
               "expression": "editor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 329,
+              "line": 334,
               "column": 9,
               "expression": "editor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 539,
+              "line": 547,
               "column": 7,
               "expression": "editor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 678,
+              "line": 687,
               "column": 33,
               "expression": "editor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 812,
+              "line": 821,
               "column": 12,
               "expression": "editor"
             }
@@ -2396,7 +2396,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 973,
+              "line": 984,
               "column": 9,
               "expression": "publicOwner.files.fail"
             },
@@ -2474,25 +2474,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 391,
+            "line": 396,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 435,
+              "line": 440,
               "column": 13,
               "expression": "fileFor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 776,
+              "line": 785,
               "column": 25,
               "expression": "fileFor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 964,
+              "line": 975,
               "column": 20,
               "expression": "fileFor"
             }
@@ -2606,7 +2606,7 @@
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 568,
+              "line": 576,
               "column": 11,
               "expression": "foldCommentSceneDiff"
             },
@@ -2642,13 +2642,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 523,
+            "line": 531,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 991,
+              "line": 1002,
               "column": 5,
               "expression": "getPendingReviewedPair"
             }
@@ -2660,7 +2660,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 991,
+            "line": 1002,
             "column": 5
           },
           "usages": [
@@ -2966,49 +2966,49 @@
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 159,
+              "line": 163,
               "column": 8,
               "expression": "access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 375,
+              "line": 380,
               "column": 8,
               "expression": "snapshot.access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 587,
+              "line": 595,
               "column": 8,
               "expression": "access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 665,
+              "line": 674,
               "column": 12,
               "expression": "access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 677,
+              "line": 686,
               "column": 10,
               "expression": "access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 717,
+              "line": 726,
               "column": 35,
               "expression": "access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 798,
+              "line": 807,
               "column": 10,
               "expression": "draft.access.isCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 849,
+              "line": 860,
               "column": 12,
               "expression": "held.basis.access.isCurrent"
             },
@@ -3164,25 +3164,25 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 161,
+              "line": 165,
               "column": 8,
               "expression": "isPinCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 548,
+              "line": 556,
               "column": 8,
               "expression": "isPinCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 852,
+              "line": 863,
               "column": 12,
               "expression": "isPinCurrent"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 883,
+              "line": 894,
               "column": 10,
               "expression": "isPinCurrent"
             }
@@ -3194,25 +3194,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 409,
+            "line": 414,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 431,
+              "line": 436,
               "column": 9,
               "expression": "isSavedFile"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 740,
+              "line": 749,
               "column": 49,
               "expression": "isSavedFile"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 961,
+              "line": 972,
               "column": 46,
               "expression": "isSavedFile"
             }
@@ -3224,37 +3224,43 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 384,
+            "line": 389,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 448,
+              "line": 453,
               "column": 7,
               "expression": "isSelected"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 547,
+              "line": 555,
               "column": 8,
               "expression": "isSelected"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 853,
+              "line": 852,
+              "column": 32,
+              "expression": "isSelected"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 864,
               "column": 31,
               "expression": "isSelected"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 858,
+              "line": 869,
               "column": 37,
               "expression": "isSelected"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 882,
+              "line": 893,
               "column": 10,
               "expression": "isSelected"
             }
@@ -3674,25 +3680,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 323,
+            "line": 328,
             "column": 11
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 344,
+              "line": 349,
               "column": 9,
               "expression": "ownsCandidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 350,
+              "line": 355,
               "column": 12,
               "expression": "ownsCandidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 361,
+              "line": 366,
               "column": 11,
               "expression": "ownsCandidate"
             }
@@ -3974,7 +3980,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 873,
+            "line": 884,
             "column": 5
           },
           "usages": [
@@ -3992,43 +3998,43 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 578,
+            "line": 586,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 768,
+              "line": 777,
               "column": 18,
               "expression": "providePendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 780,
+              "line": 789,
               "column": 16,
               "expression": "providePendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 834,
+              "line": 843,
               "column": 7,
               "expression": "providePendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 873,
+              "line": 884,
               "column": 5,
               "expression": "providePendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 974,
+              "line": 985,
               "column": 9,
               "expression": "providePendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 982,
+              "line": 993,
               "column": 7,
               "expression": "providePendingScenePreview"
             }
@@ -4076,25 +4082,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 442,
+            "line": 447,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 655,
+              "line": 664,
               "column": 5,
               "expression": "publish"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 859,
+              "line": 870,
               "column": 9,
               "expression": "publish"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 888,
+              "line": 899,
               "column": 7,
               "expression": "publish"
             }
@@ -4184,25 +4190,25 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 153,
+              "line": 157,
               "column": 18,
               "expression": "readBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 371,
+              "line": 376,
               "column": 18,
               "expression": "readBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 585,
+              "line": 593,
               "column": 23,
               "expression": "readBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 850,
+              "line": 861,
               "column": 50,
               "expression": "readBase"
             }
@@ -4334,19 +4340,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 309,
+            "line": 314,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 744,
+              "line": 753,
               "column": 41,
               "expression": "recoverAssets"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 752,
+              "line": 761,
               "column": 14,
               "expression": "recoverAssets"
             }
@@ -4544,7 +4550,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 338,
+              "line": 343,
               "column": 13,
               "expression": "refreshAssets"
             }
@@ -4730,19 +4736,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 610,
+            "line": 619,
             "column": 5
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 621,
+              "line": 630,
               "column": 39,
               "expression": "removeFile"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 623,
+              "line": 632,
               "column": 7,
               "expression": "removeFile"
             }
@@ -4802,13 +4808,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 147,
+            "line": 151,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 234,
+              "line": 239,
               "column": 33,
               "expression": "retainRoute"
             }
@@ -5078,31 +5084,31 @@
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 168,
+              "line": 172,
               "column": 8,
               "expression": "samePendingSceneBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 376,
+              "line": 381,
               "column": 8,
               "expression": "samePendingSceneBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 588,
+              "line": 596,
               "column": 8,
               "expression": "samePendingSceneBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 803,
+              "line": 812,
               "column": 22,
               "expression": "samePendingSceneBase"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 850,
+              "line": 861,
               "column": 12,
               "expression": "samePendingSceneBase"
             }
@@ -5120,7 +5126,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 295,
+              "line": 300,
               "column": 10,
               "expression": "sameSceneApplyHandoffBase"
             }
@@ -5132,25 +5138,25 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 93,
+            "line": 97,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 112,
+              "line": 116,
               "column": 22,
               "expression": "sameTrajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 206,
+              "line": 210,
               "column": 8,
               "expression": "sameTrajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 491,
+              "line": 499,
               "column": 9,
               "expression": "sameTrajectory"
             }
@@ -5288,7 +5294,7 @@
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 182,
+              "line": 186,
               "column": 7,
               "expression": "sceneProposalAssetReferences"
             },
@@ -5384,13 +5390,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 138,
+            "line": 142,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 154,
+              "line": 158,
               "column": 23,
               "expression": "selectedTrajectoryReview"
             }
@@ -5804,19 +5810,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 105,
+            "line": 109,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 249,
+              "line": 254,
               "column": 26,
               "expression": "transitionTrajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 508,
+              "line": 516,
               "column": 10,
               "expression": "transitionTrajectory"
             }
@@ -6044,19 +6050,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 301,
+            "line": 306,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 520,
+              "line": 528,
               "column": 5,
               "expression": "updateHandoffCandidate"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 719,
+              "line": 728,
               "column": 11,
               "expression": "updateHandoffCandidate"
             }
@@ -6140,19 +6146,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 422,
+            "line": 427,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 567,
+              "line": 575,
               "column": 11,
               "expression": "withCurrentLeases"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 806,
+              "line": 815,
               "column": 14,
               "expression": "withCurrentLeases"
             }
@@ -6164,19 +6170,19 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 266,
+            "line": 271,
             "column": 3
           },
           "usages": [
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 253,
+              "line": 258,
               "column": 13,
               "expression": "withSuccessor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 306,
+              "line": 311,
               "column": 43,
               "expression": "withSuccessor"
             }
@@ -7126,511 +7132,505 @@
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 110,
+              "line": 114,
               "column": 22,
               "expression": "state.pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 111,
+              "line": 115,
               "column": 23,
               "expression": "previous?.trajectoryPinId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 112,
+              "line": 116,
               "column": 37,
               "expression": "previous?.presentation.trajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 115,
+              "line": 119,
               "column": 25,
               "expression": "state.sceneInteraction"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 117,
+              "line": 121,
               "column": 29,
               "expression": "state.trajectoryWriteEpoch"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 123,
+              "line": 127,
               "column": 14,
               "expression": "interaction"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 125,
+              "line": 129,
               "column": 13,
               "expression": "interaction.hoveredObjectId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 127,
+              "line": 131,
               "column": 17,
               "expression": "interaction.hoveredObjectId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 129,
+              "line": 133,
               "column": 13,
               "expression": "interaction.selectedTarget?.kind"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 130,
+              "line": 134,
               "column": 13,
               "expression": "interaction.selectedTarget.id"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 132,
+              "line": 136,
               "column": 17,
               "expression": "interaction.selectedTarget"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 234,
+              "line": 239,
               "column": 45,
               "expression": "state"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 242,
+              "line": 247,
               "column": 7,
               "expression": "state"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 244,
+              "line": 249,
               "column": 7,
               "expression": "pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 245,
+              "line": 250,
               "column": 7,
               "expression": "sceneApplyHandoff?.successor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 246,
+              "line": 251,
               "column": 25,
               "expression": "pendingSceneProposalPins.size"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 252,
+              "line": 257,
               "column": 28,
               "expression": "sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 253,
+              "line": 258,
               "column": 27,
               "expression": "sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 262,
+              "line": 267,
               "column": 9,
-              "expression": "store.getState().sceneApplyHandoff"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 298,
-              "column": 12,
-              "expression": "pendingScenePreview?.presentation"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 302,
-              "column": 20,
               "expression": "store.getState().sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
               "line": 303,
+              "column": 12,
+              "expression": "pendingScenePreview?.presentation"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 307,
+              "column": 20,
+              "expression": "store.getState().sceneApplyHandoff"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 308,
               "column": 10,
               "expression": "active"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 305,
+              "line": 310,
               "column": 23,
               "expression": "active.successor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 306,
+              "line": 311,
               "column": 57,
               "expression": "active"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 312,
+              "line": 317,
               "column": 7,
               "expression": "store.getState().sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 324,
+              "line": 329,
               "column": 30,
               "expression": "store.getState().sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 330,
+              "line": 335,
               "column": 9,
               "expression": "currentHandoff?.held"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 331,
+              "line": 336,
               "column": 9,
               "expression": "currentHandoff.successor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 448,
+              "line": 453,
               "column": 18,
               "expression": "store.getState()"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 467,
+              "line": 475,
               "column": 20,
               "expression": "store.getState().sceneReviewNotice"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 469,
+              "line": 477,
               "column": 7,
               "expression": "notice?.kind"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 470,
+              "line": 478,
               "column": 7,
               "expression": "notice.pinId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 471,
+              "line": 479,
               "column": 8,
               "expression": "notice.pair.etag"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 472,
+              "line": 480,
               "column": 20,
               "expression": "notice.pinId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 472,
+              "line": 480,
               "column": 48,
               "expression": "notice.pair.revision"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 485,
+              "line": 493,
               "column": 22,
               "expression": "store.getState().pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 490,
+              "line": 498,
               "column": 9,
               "expression": "previous?.trajectoryPinId"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 491,
+              "line": 499,
               "column": 24,
               "expression": "previous?.presentation.trajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 492,
+              "line": 500,
               "column": 13,
               "expression": "previous?.presentation.trajectory"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 529,
+              "line": 537,
               "column": 21,
               "expression": "state.pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 533,
+              "line": 541,
               "column": 20,
               "expression": "preview?.status.get"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 543,
-              "column": 7,
-              "expression": "preview?.presentation"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 544,
-              "column": 8,
-              "expression": "preview.before"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 544,
-              "column": 26,
-              "expression": "preview.before"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 547,
-              "column": 19,
-              "expression": "state"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 549,
-              "column": 7,
-              "expression": "state.sceneReview"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 550,
-              "column": 7,
-              "expression": "state.camera.cameraMode"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
               "line": 551,
               "column": 7,
-              "expression": "state.playback.playing"
+              "expression": "preview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
               "line": 552,
+              "column": 8,
+              "expression": "preview.before"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 552,
+              "column": 26,
+              "expression": "preview.before"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 555,
+              "column": 19,
+              "expression": "state"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 557,
+              "column": 7,
+              "expression": "state.sceneReview"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 558,
+              "column": 7,
+              "expression": "state.camera.cameraMode"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 559,
+              "column": 7,
+              "expression": "state.playback.playing"
+            },
+            {
+              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
+              "line": 560,
               "column": 7,
               "expression": "state.tool.activeTool"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 594,
-              "column": 20,
-              "expression": "store.getState().pendingScenePreview?.before"
-            },
-            {
-              "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 681,
+              "line": 690,
               "column": 23,
               "expression": "store.getState().pendingSceneProposalPins"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 684,
+              "line": 693,
               "column": 23,
               "expression": "current.size"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 685,
+              "line": 694,
               "column": 33,
               "expression": "current.has"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 700,
+              "line": 709,
               "column": 9,
               "expression": "store.getState().pendingScenePreview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 727,
+              "line": 736,
               "column": 22,
               "expression": "store.getState().sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 728,
+              "line": 737,
               "column": 11,
               "expression": "active?.successor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 732,
+              "line": 741,
               "column": 22,
               "expression": "store.getState().sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 736,
+              "line": 745,
               "column": 9,
               "expression": "active?.successor"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 744,
+              "line": 753,
               "column": 55,
               "expression": "active"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 745,
+              "line": 754,
               "column": 16,
               "expression": "active.assetRecovery"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 747,
+              "line": 756,
               "column": 35,
               "expression": "active"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 799,
+              "line": 808,
               "column": 9,
               "expression": "store.getState().pendingScenePreview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 842,
+              "line": 851,
               "column": 38,
               "expression": "store.getState()"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 879,
+              "line": 890,
               "column": 23,
               "expression": "state.pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 882,
+              "line": 893,
               "column": 21,
               "expression": "state"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 884,
+              "line": 895,
               "column": 9,
               "expression": "preview?.status.get"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 885,
+              "line": 896,
               "column": 30,
               "expression": "preview.before"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 885,
+              "line": 896,
               "column": 62,
               "expression": "preview.before"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 896,
+              "line": 907,
               "column": 23,
               "expression": "state.pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 899,
+              "line": 910,
               "column": 9,
               "expression": "preview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 900,
+              "line": 911,
               "column": 9,
               "expression": "state.sceneReview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 901,
+              "line": 912,
               "column": 9,
               "expression": "state.sceneApplyHandoff"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 902,
+              "line": 913,
               "column": 9,
               "expression": "state.tool.activeTool"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 903,
+              "line": 914,
               "column": 9,
               "expression": "state.playback.playing"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 904,
+              "line": 915,
               "column": 9,
               "expression": "state.camera.cameraMode"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 912,
+              "line": 923,
               "column": 27,
               "expression": "preview.before"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 912,
+              "line": 923,
               "column": 45,
               "expression": "preview.rendered"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 913,
+              "line": 924,
               "column": 50,
               "expression": "preview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 917,
+              "line": 928,
               "column": 23,
               "expression": "store.getState().pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 918,
+              "line": 929,
               "column": 11,
               "expression": "preview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 918,
+              "line": 929,
               "column": 53,
               "expression": "preview.rendered"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 920,
+              "line": 931,
               "column": 37,
               "expression": "preview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 940,
+              "line": 951,
               "column": 9,
               "expression": "store.getState().pendingScenePreview?.presentation"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 956,
+              "line": 967,
               "column": 23,
               "expression": "store.getState().pendingScenePreview"
             },
             {
               "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-              "line": 959,
+              "line": 970,
               "column": 9,
               "expression": "preview?.presentation"
             },
@@ -14995,6 +14995,7 @@
         "apps/host/src/ui/scene-editor/ui/editor-window.tsx",
         "apps/host/src/ui/scene-editor/ui/frame-surface.ts",
         "apps/host/src/ui/scene-editor/ui/read-canonical-viewport-frame.ts",
+        "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
         "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-hover-effect.tsx",
         "apps/host/src/ui/scene-editor/ui/scene-input-surface.tsx",
@@ -15267,13 +15268,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 726,
+            "line": 735,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 411,
+              "line": 451,
               "column": 17,
               "expression": "completeSceneApplyHandoff"
             }
@@ -15285,13 +15286,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 951,
+            "line": 962,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 363,
+              "line": 382,
               "column": 30,
               "expression": "failPendingSceneAsset"
             }
@@ -15303,13 +15304,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 731,
+            "line": 740,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 357,
+              "line": 376,
               "column": 15,
               "expression": "failSceneApplyAsset"
             }
@@ -15321,13 +15322,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 923,
+            "line": 934,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 330,
+              "line": 349,
               "column": 26,
               "expression": "publicSceneAssetAuthorization"
             }
@@ -15339,13 +15340,13 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 930,
+            "line": 941,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 335,
+              "line": 354,
               "column": 19,
               "expression": "readPendingSceneAsset"
             }
@@ -15357,31 +15358,31 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 791,
+            "line": 800,
             "column": 5
           },
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 124,
+              "line": 134,
               "column": 7,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 132,
+              "line": 142,
               "column": 7,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 170,
+              "line": 180,
               "column": 22,
               "expression": "readPendingSceneRenderObjects"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 171,
+              "line": 181,
               "column": 15,
               "expression": "readPendingSceneRenderObjects"
             }
@@ -15393,7 +15394,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 751,
+            "line": 760,
             "column": 5
           },
           "usages": [
@@ -15411,7 +15412,7 @@
           "package": "@camera-path/actions",
           "definition": {
             "file": "packages/actions/src/create-pending-scene-preview-actions.ts",
-            "line": 874,
+            "line": 885,
             "column": 5
           },
           "usages": [
@@ -15495,19 +15496,19 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 204,
+              "line": 214,
               "column": 7,
               "expression": "invalidateSceneReviewFrame"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 205,
+              "line": 215,
               "column": 30,
               "expression": "invalidateSceneReviewFrame"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 342,
+              "line": 361,
               "column": 44,
               "expression": "invalidateSceneReviewFrame"
             }
@@ -15525,7 +15526,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 420,
+              "line": 460,
               "column": 17,
               "expression": "recordSceneReviewFrame"
             }
@@ -15561,7 +15562,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 362,
+              "line": 381,
               "column": 15,
               "expression": "setSceneReviewNotice"
             }
@@ -15825,7 +15826,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 98,
+              "line": 107,
               "column": 7,
               "expression": "useEditorActions"
             },
@@ -15929,7 +15930,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 69,
+              "line": 76,
               "column": 40,
               "expression": "useAuth()"
             },
@@ -15995,7 +15996,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 32,
+              "line": 33,
               "column": 27,
               "expression": "useCompiledTrajectoryResource()"
             }
@@ -16049,7 +16050,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 36,
+              "line": 37,
               "column": 22,
               "expression": "useListAnchors(projectId, {\n    query: {\n      enabled: needsAnchors && !!handoff?.successor,\n      // The scheduler reads live query evidence; even an error retaining the\n      // same data must retire the React-side candidate.\n      notifyOnChangeProps: [\"status\", \"data\", \"fetchStatus\"],\n    },\n  })"
             }
@@ -16115,7 +16116,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 31,
+              "line": 32,
               "column": 24,
               "expression": "useSceneModels()"
             }
@@ -16134,7 +16135,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 72,
+              "line": 79,
               "column": 23,
               "expression": "useCameraState()"
             },
@@ -16206,7 +16207,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 206,
+              "line": 216,
               "column": 17,
               "expression": "useEditorStoreApi()"
             }
@@ -16231,7 +16232,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 63,
+              "line": 69,
               "column": 26,
               "expression": "useEditorTool()"
             },
@@ -16318,7 +16319,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 61,
+              "line": 67,
               "column": 19,
               "expression": "usePendingScenePreview()"
             },
@@ -16373,6 +16374,12 @@
               "expression": "useProjectId()"
             },
             {
+              "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
+              "line": 64,
+              "column": 21,
+              "expression": "useProjectId()"
+            },
+            {
               "file": "apps/host/src/ui/scene-editor/ui/scene-review-controls.tsx",
               "line": 37,
               "column": 21,
@@ -16380,7 +16387,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/use-canonical-viewport-frame.ts",
-              "line": 34,
+              "line": 35,
               "column": 21,
               "expression": "useProjectId()"
             },
@@ -16405,7 +16412,7 @@
           "usages": [
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 62,
+              "line": 68,
               "column": 24,
               "expression": "useSceneApplyHandoff()"
             },
@@ -16461,7 +16468,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 60,
+              "line": 66,
               "column": 23,
               "expression": "useSceneReview()"
             },
@@ -16574,7 +16581,7 @@
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 200,
+              "line": 210,
               "column": 27,
               "expression": "useUserSettings()"
             }
@@ -16590,13 +16597,19 @@
             "column": 1
           },
           "statePaths": [
+            "$",
             "camera.cameraMode",
             "desktopCommentDraft",
             "desktopCommentDraft.browserDraft",
             "mobilePointSelection",
             "mobilePointSelection.browserDraft",
             "mobilePointSelection.kind",
+            "pendingScenePreview",
+            "pendingScenePreview.etag",
             "pendingScenePreview.presentation",
+            "pendingScenePreview.status.size",
+            "pendingSceneProposalPins",
+            "pendingSceneProposalPins.size",
             "playback.playing",
             "sceneApplyHandoff",
             "sceneApplyHandoff.assetRetry",
@@ -16821,98 +16834,230 @@
               "expression": "state.desktopCommentDraft"
             },
             {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 13,
+              "column": 19,
+              "expression": "state.pendingScenePreview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 20,
+              "column": 17,
+              "expression": "state"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 21,
+              "column": 5,
+              "expression": "state.sceneReview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 22,
+              "column": 5,
+              "expression": "state.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 23,
+              "column": 6,
+              "expression": "state.tool.activeTool"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 23,
+              "column": 40,
+              "expression": "state.tool.activeTool"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 25,
+              "column": 6,
+              "expression": "preview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 25,
+              "column": 17,
+              "expression": "preview.etag"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 26,
+              "column": 6,
+              "expression": "state.pendingSceneProposalPins.size"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 26,
+              "column": 46,
+              "expression": "preview?.status.size"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 30,
+              "column": 24,
+              "expression": "preview?.presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 36,
+              "column": 9,
+              "expression": "current.sceneWriteEpoch"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 36,
+              "column": 37,
+              "expression": "state.sceneWriteEpoch"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 37,
+              "column": 10,
+              "expression": "current.sceneReview"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 38,
+              "column": 10,
+              "expression": "current.sceneApplyHandoff"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 39,
+              "column": 9,
+              "expression": "current.tool.activeTool"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 39,
+              "column": 37,
+              "expression": "state.tool.activeTool"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 40,
+              "column": 9,
+              "expression": "current.pendingScenePreview?.presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 40,
+              "column": 55,
+              "expression": "presentation"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 41,
+              "column": 9,
+              "expression": "current.pendingSceneProposalPins"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 41,
+              "column": 46,
+              "expression": "state.pendingSceneProposalPins"
+            },
+            {
+              "file": "apps/host/src/ui/scene-editor/ui/read-comment-frame-scope.ts",
+              "line": 42,
+              "column": 20,
+              "expression": "current"
+            },
+            {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 236,
+              "line": 255,
               "column": 9,
               "expression": "state.sceneApplyHandoff"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 238,
+              "line": 257,
               "column": 9,
               "expression": "state.sceneApplyHandoff.held"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 239,
+              "line": 258,
               "column": 9,
               "expression": "state.sceneApplyHandoff.successor"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 243,
+              "line": 262,
               "column": 12,
               "expression": "state.sceneReview"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 245,
+              "line": 264,
               "column": 10,
               "expression": "state.sceneReview?.after"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 246,
+              "line": 265,
               "column": 11,
               "expression": "state.pendingScenePreview?.presentation"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 250,
+              "line": 269,
               "column": 21,
               "expression": "state.sceneApplyHandoff"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 253,
+              "line": 272,
               "column": 7,
               "expression": "current?.successor"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 254,
+              "line": 273,
               "column": 7,
               "expression": "current.held"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 255,
+              "line": 274,
               "column": 7,
               "expression": "current.assetRetry"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 256,
+              "line": 275,
               "column": 7,
               "expression": "state.pendingScenePreview?.presentation"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 356,
+              "line": 375,
               "column": 15,
               "expression": "state.sceneApplyHandoff?.successor"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 360,
+              "line": 379,
               "column": 28,
               "expression": "state.sceneReview?.after"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 361,
+              "line": 380,
               "column": 17,
               "expression": "active"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 361,
+              "line": 380,
               "column": 27,
               "expression": "active"
             },
             {
               "file": "apps/host/src/ui/scene-editor/ui/scene-contents.tsx",
-              "line": 362,
+              "line": 381,
               "column": 36,
               "expression": "active.intent"
             }

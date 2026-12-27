@@ -3,7 +3,11 @@ import { Slot } from "@camera-path/slots";
 
 import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
 import { useEditorActions } from "@camera-path/actions";
-import { useEditorTool, useUserSettings } from "@camera-path/store";
+import {
+  useEditorTool,
+  useProjectId,
+  useUserSettings,
+} from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
 import { usePendingScenePreview } from "@camera-path/store/use-pending-scene-preview";
 import { useSceneApplyHandoff } from "@camera-path/store/use-scene-apply-handoff";
@@ -40,6 +44,7 @@ import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+import { readCommentFrameScope } from "./read-comment-frame-scope";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
@@ -56,6 +61,7 @@ export function SceneContents({
 }) {
   const camera = useThree((s) => s.camera);
   const { orbitCamera, frameCapture } = useViewportServices();
+  const projectId = useProjectId();
   const lighting = selectSceneLighting(dark);
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
@@ -66,6 +72,7 @@ export function SceneContents({
     frameCapture.readPixelRequest,
     () => undefined,
   );
+  const commentPresentation = pixelRequest?.comment?.presentation;
   const { canEdit, userId, loading } = useAuth();
   const review = canEdit ? ownedReview : null;
   const handoff = canEdit ? ownedHandoff : null;
@@ -76,6 +83,8 @@ export function SceneContents({
     capture,
     successorCurrent,
     evidenceCurrent,
+    authoritativeScene,
+    captureHasCamera,
     authoritativeTrajectory,
     authoritativeAnchors,
   } = useCanonicalViewportFrame({
@@ -105,7 +114,8 @@ export function SceneContents({
   // even when excluding the only draft leaves the canonical scene unchanged.
   const normalPreview =
     canShowPending &&
-    (pending.before ||
+    (pending.presentation === commentPresentation ||
+      pending.before ||
       pending.presentation.trajectory ||
       pending.presentation.draftAnchors?.length ||
       pending.pipelines?.size ||
@@ -230,6 +240,15 @@ export function SceneContents({
       presentedBounds,
       !!panorama && panoramas.get(presented)?.owner === panorama.owner,
     );
+  const comparisonCaptureReady =
+    !!commentPresentation &&
+    after === commentPresentation &&
+    !handoff &&
+    !review &&
+    !!authoritativeScene &&
+    (!captureHasCamera ||
+      (!!authoritativeTrajectory &&
+        frameTrajectory === authoritativeTrajectory));
 
   function ownsPresentation(stamp: ScenePresentation) {
     const state = store.getState();
@@ -393,9 +412,30 @@ export function SceneContents({
             after={after}
             trajectory={frameTrajectory ?? null}
             readOnlyReview={!!review}
-            pixelsReadyFor={capture && assetsReady ? pixelRequest : undefined}
-            canCopyPixels={(request) =>
-              !!capture && request === pixelRequest && ownsPresentation(capture)
+            readCommentScope={(selection) =>
+              canEdit
+                ? readCommentFrameScope(store, projectId, selection)
+                : undefined
+            }
+            pixelsReadyFor={
+              pixelRequest &&
+              presented &&
+              (capture || comparisonCaptureReady) &&
+              assetsReady
+                ? { request: pixelRequest, presentation: presented }
+                : undefined
+            }
+            canCopyPixels={({ request, presentation }, drawnTrajectory) =>
+              request === pixelRequest &&
+              assetsReady &&
+              (!request.comment || canEdit) &&
+              presentation === presented &&
+              drawnTrajectory === (frameTrajectory ?? null) &&
+              (capture
+                ? ownsPresentation(capture)
+                : comparisonCaptureReady &&
+                  ownsPresentation(presentation) &&
+                  evidenceCurrent())
             }
             canSubmitSuccessor={
               showingSuccessor && successor
