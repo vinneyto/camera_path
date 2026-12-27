@@ -87,6 +87,9 @@ try {
     errors.push(error.message);
     console.error(error.message);
   });
+  page.on("console", (message) => {
+    if (message.type() === "error") console.error(message.text());
+  });
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -163,7 +166,14 @@ try {
   });
   const url = `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: "unused", renderer: "webgl", modelCache: "1" })}`;
   await page.goto(url, { waitUntil: "commit", timeout: 90000 });
-  await page.waitForFunction(() => window.frameCacheFixture?.());
+  await page.bringToFront();
+  await page.waitForFunction(
+    () =>
+      window.readReviewFrame?.()?.backend === "webgl" &&
+      window.frameCacheFixture?.(),
+    null,
+    { timeout: 65000 },
+  );
   await page.waitForFunction(
     (ids) => ids.every((id) => window.readReviewFrame().ids.includes(id)),
     [...first, ...duplicates],
@@ -200,47 +210,60 @@ try {
       (points) => window.projectCacheProbe(points),
       points,
     );
-    const data = await page.locator("canvas").screenshot();
-    const pixels = await page.evaluate(
-      async ({ png, coords, checks }) => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${png}`;
-        await image.decode();
-        const canvas = new OffscreenCanvas(image.width, image.height);
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(image, 0, 0);
-        return checks.map(([index, channel, expected]) => {
-          const [x, y] = coords[index];
-          const { data } = ctx.getImageData(x - 15, y - 15, 31, 31);
-          let count = 0;
-          for (let i = 0; i < data.length; i += 4) {
-            const values = data.slice(i, i + 3);
-            if (
-              values[channel] > 45 &&
-              values.every(
-                (v, j) => channel === j || values[channel] > 1.65 * v,
+    const sample = (data) =>
+      page.evaluate(
+        async ({ png, coords, checks }) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(image, 0, 0);
+          return checks.map(([index, channel, expected]) => {
+            const [x, y] = coords[index];
+            const { data } = ctx.getImageData(x - 15, y - 15, 31, 31);
+            let count = 0;
+            for (let i = 0; i < data.length; i += 4) {
+              const values = data.slice(i, i + 3);
+              if (
+                values[channel] > 45 &&
+                values.every(
+                  (v, j) => channel === j || values[channel] > 1.65 * v,
+                )
               )
-            )
-              count++;
-          }
-          return { index, channel, expected, count };
-        });
-      },
-      { png: data.toString("base64"), coords, checks },
-    );
+                count++;
+            }
+            return { index, channel, expected, count };
+          });
+        },
+        { png: data.toString("base64"), coords, checks },
+      );
+    let data, pixels;
+    const deadline = Date.now() + 10000;
+    do {
+      data = await page.locator("canvas").screenshot();
+      pixels = await sample(data);
+      // Spark initializes a placed instance before its first sorted draw.
+      if (pixels.every(({ count, expected }) => count >= 12 === expected))
+        break;
+    } while (Date.now() < deadline);
     console.log(
       JSON.stringify({
         label,
         transferCounts: counts(),
         loaderCounts: await loader(),
+        placedInstances: (await frame()).visibleModels.filter(
+          (placement) => placement.meshCount || placement.gaussianOwner,
+        ),
         pixels,
       }),
     );
+    if (captures) await writeFile(`${captures}/${label}-canvas.png`, data);
     for (const { count, expected } of pixels)
       assert.equal(count >= 12, expected, JSON.stringify(pixels));
     if (captures) {
       await page.screenshot({ path: `${captures}/${label}.png` });
-      imageNames.push(`${label}.png`);
+      imageNames.push(`${label}-canvas.png`, `${label}.png`);
     }
   };
 
@@ -271,6 +294,12 @@ try {
     [2, 0, true],
     [3, 1, true],
   ]);
+  assert.deepEqual(
+    concurrent,
+    [1, 1, 0],
+    "one transfer for concurrent placements",
+  );
+  assert.deepEqual(await loader(), { glb: 2, splat: 2 });
   await before.click();
   await draw(first, duplicates);
   assert.deepEqual(
@@ -302,6 +331,14 @@ try {
   await expectPoll(renewed);
   await after.click();
   await draw([...first, ...duplicates]);
+  const remounted = ordered(first, (await frame()).visibleModels);
+  assert.notEqual(remounted[0].owner, firstOwners[0].owner);
+  assert.notEqual(remounted[1].gaussianOwner, firstOwners[1].gaussianOwner);
+  assert.deepEqual(
+    counts(),
+    [1, 1, 0],
+    "fresh placements reuse retained source bytes",
+  );
   await before.click();
   await draw(duplicates, first);
   await button("Apply changes").click();
@@ -312,11 +349,6 @@ try {
     [1, 1, true],
   ]);
   assert.deepEqual(writes, [["POST", applyPath]]);
-  assert.deepEqual(
-    concurrent,
-    [1, 1, 0],
-    "one transfer for concurrent placements",
-  );
   assert.deepEqual(
     counts(),
     [1, 1, 0],
@@ -414,6 +446,22 @@ try {
         2,
       ),
     );
+} catch (error) {
+  if (page && !page.isClosed()) {
+    console.error(
+      "Fixture state at failure:",
+      await page
+        .evaluate(() => ({
+          ready: document.readyState,
+          canvases: document.querySelectorAll("canvas").length,
+          frame: window.readReviewFrame?.(),
+          cameraProbe: typeof window.frameCacheFixture,
+          counts: window.readLoaderCounts?.(),
+        }))
+        .catch(() => undefined),
+    );
+  }
+  throw error;
 } finally {
   initial.resolve();
   held?.resolve();

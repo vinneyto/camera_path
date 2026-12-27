@@ -105,17 +105,10 @@ class PassJobService:
                     raise invalid(
                         ["definition", "passes"], "Add at least one pass before starting."
                     )
-                row = JobRecord(
-                    id=str(uuid4()),
-                    name=data.name,
-                    definition=definition,
-                    request_key=key,
-                    status=JobStatus.QUEUED if start else JobStatus.DRAFT,
-                    created_at=datetime.now(UTC),
-                )
-                job = StoredPassJob(row, data.definition, self._initial_execution(data.definition))
-                job.save()
-                session.add(row)
+                row = self.add_draft(session, str(uuid4()), data.definition, name=data.name)
+                row.request_key = key
+                if start:
+                    row.status = JobStatus.QUEUED
                 job_id = row.id
                 if chat_origin is not None:
                     project_id, message_id = chat_origin
@@ -129,6 +122,27 @@ class PassJobService:
                     await session.flush()
                     session.add(ChatJobRecord(job_id=job_id, message_id=message_id))
         return await self.jobs.get_pass_job(job_id, request)
+
+    @classmethod
+    def add_draft(
+        cls,
+        session: AsyncSession,
+        job_id: str,
+        definition: JobDefinition,
+        *,
+        name: str | None = None,
+    ) -> JobRecord:
+        """Store a validated definition in the caller's transaction, without admission."""
+        row = JobRecord(
+            id=job_id,
+            name=name,
+            definition=definition.model_dump(mode="json", by_alias=True, exclude_none=True),
+            status=JobStatus.DRAFT,
+            created_at=datetime.now(UTC),
+        )
+        StoredPassJob(row, definition, cls._initial_execution(definition)).save()
+        session.add(row)
+        return row
 
     async def replace(self, job_id: UUID, definition: JobDefinition, request: Request) -> PassJob:
         async with self.sessions.begin() as session:

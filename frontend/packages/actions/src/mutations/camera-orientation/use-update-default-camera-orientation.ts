@@ -11,6 +11,7 @@ export function useUpdateDefaultCameraOrientation(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (orientation: CameraOrientation) =>
       projectApi.updateDefaultCameraOrientation(projectId, orientation),
     onSuccess: () =>

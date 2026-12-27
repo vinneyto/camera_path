@@ -1,0 +1,168 @@
+import { useListAnchors } from "@camera-path/api/client/generated/client";
+import {
+  useCompiledTrajectoryResource,
+  useSceneModels,
+} from "@camera-path/api/resources";
+import { useProjectId } from "@camera-path/store";
+import type {
+  PendingScenePreview,
+  SceneApplyHandoff,
+  ScenePresentation,
+  SceneReview,
+} from "@camera-path/store/editor-store";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { readCanonicalViewportFrame } from "./read-canonical-viewport-frame";
+
+export function useCanonicalViewportFrame({
+  pixelRequest,
+  handoff,
+  pending,
+  review,
+  orbit,
+}: {
+  pixelRequest?: Readonly<{ requiresPresentation: boolean }>;
+  handoff: SceneApplyHandoff | null;
+  pending: PendingScenePreview | null;
+  review: SceneReview | null;
+  orbit: boolean;
+}) {
+  const sceneObjects = useSceneModels();
+  const savedTrajectory = useCompiledTrajectoryResource();
+  const client = useQueryClient();
+  const projectId = useProjectId();
+  const needsAnchors = handoff?.heldAnchors !== undefined;
+  const anchorList = useListAnchors(projectId, {
+    query: {
+      enabled: needsAnchors && !!handoff?.successor,
+      // The scheduler reads live query evidence; even an error retaining the
+      // same data must retire the React-side candidate.
+      notifyOnChangeProps: ["status", "data", "fetchStatus"],
+    },
+  });
+  const evidence = readCanonicalViewportFrame(client, projectId, needsAnchors);
+  const saved = savedTrajectory.data?.data;
+  const { revision, scene, trajectory, anchors } = evidence;
+  const etag = scene?.headers.get("ETag");
+  const [lastPairedCamera, setLastPairedCamera] = useState<typeof trajectory>();
+  if (!handoff && etag && trajectory && lastPairedCamera !== trajectory)
+    setLastPairedCamera(trajectory);
+  const successor = handoff?.successor;
+  const successorHasCamera = !!(
+    handoff?.held.trajectory ||
+    successor?.trajectory ||
+    handoff?.heldTrajectory?.position_segments.length ||
+    saved?.position_segments.length
+  );
+  const successorCurrent =
+    !!successor &&
+    pending?.presentation === successor &&
+    etag === pending.etag &&
+    (!needsAnchors || !!anchors) &&
+    (!successorHasCamera || !!trajectory);
+
+  const [cameraRequest, setCameraRequest] = useState<object>();
+  // Ordinary orbit annotations without a route need only the saved objects.
+  // An explicit canonical request or a camera comparison cannot downgrade to
+  // that path if a later error or discovery update retires the route.
+  const captureHasCamera =
+    !!pixelRequest &&
+    (pixelRequest.requiresPresentation ||
+      cameraRequest === pixelRequest ||
+      !orbit ||
+      !!pending?.presentation.trajectory ||
+      !!saved?.position_segments.length ||
+      (!!lastPairedCamera?.position_segments.length && !trajectory));
+  if (cameraRequest !== (captureHasCamera ? pixelRequest : undefined))
+    setCameraRequest(captureHasCamera ? pixelRequest : undefined);
+  const objects = scene?.data;
+  const capture = useMemo<ScenePresentation | undefined>(
+    () =>
+      pixelRequest &&
+      !review &&
+      !handoff &&
+      scene &&
+      (!captureHasCamera || trajectory)
+        ? { objects: scene.data, trajectory }
+        : undefined,
+    [pixelRequest, review, handoff, scene, captureHasCamera, trajectory],
+  );
+
+  const demand = !review && (handoff ? successor : pixelRequest);
+  const needsTrajectory = handoff ? successorHasCamera : captureHasCamera;
+  const { refetch: refetchScene, fetchStatus: sceneFetch } = sceneObjects;
+  const { refetch: refetchRoute, fetchStatus: routeFetch } = savedTrajectory;
+  const { refetch: refetchAnchors, fetchStatus: anchorFetch } = anchorList;
+  const attempts = useRef(
+    new WeakMap<
+      object,
+      {
+        revision: number;
+        scene?: boolean;
+        route?: boolean;
+        anchors?: boolean;
+      }
+    >(),
+  );
+  useEffect(() => {
+    if (!demand) return;
+    // A local write can update just one query. Attempt a catch-up read for
+    // each lagging resource once per demand and revision. Never cancel an
+    // ordinary read or use its fetching status as evidence of freshness.
+    const previous = attempts.current.get(demand);
+    const tried = previous?.revision === revision ? previous : { revision };
+    attempts.current.set(demand, tried);
+    if (!objects && sceneFetch === "idle" && !tried.scene) {
+      tried.scene = true;
+      void refetchScene({ cancelRefetch: false });
+    }
+    if (
+      needsTrajectory &&
+      !trajectory &&
+      routeFetch === "idle" &&
+      !tried.route
+    ) {
+      tried.route = true;
+      void refetchRoute({ cancelRefetch: false });
+    }
+    if (needsAnchors && !anchors && anchorFetch === "idle" && !tried.anchors) {
+      tried.anchors = true;
+      void refetchAnchors({ cancelRefetch: false });
+    }
+  }, [
+    demand,
+    revision,
+    objects,
+    trajectory,
+    anchors,
+    sceneFetch,
+    routeFetch,
+    refetchScene,
+    refetchRoute,
+    needsTrajectory,
+    needsAnchors,
+    anchorFetch,
+    refetchAnchors,
+  ]);
+
+  // Check again at the actual draw/copy, not only at React render time. A
+  // newer announcement or failed read can arrive before the GPU callback.
+  function evidenceCurrent() {
+    const current = readCanonicalViewportFrame(client, projectId, needsAnchors);
+    return (
+      current.scene === scene &&
+      current.trajectory === trajectory &&
+      current.anchors === anchors
+    );
+  }
+  return {
+    sceneObjects,
+    savedTrajectory,
+    capture,
+    successorCurrent,
+    evidenceCurrent,
+    authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
+    authoritativeAnchors: anchors,
+  };
+}

@@ -17,7 +17,12 @@ export interface SceneServices {
   capturePresentation?: ScenePresentation;
   applyHandoff?: {
     heldBase?: SceneReviewBase;
-    heldAnchors?: readonly Anchor[];
+    heldAnchorOverlay?: {
+      items: readonly Anchor[];
+      etag: string;
+      draftAnchors?: ScenePresentation["draftAnchors"];
+    };
+    successorAnchors?: { items: readonly Anchor[]; etag: string };
     successor?: ScenePresentation;
     successorObjects?: readonly SceneObject[];
     successorPanorama?: ScenePanorama;
