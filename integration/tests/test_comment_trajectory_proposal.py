@@ -1,0 +1,310 @@
+"""Whole trajectory and inert pass definitions through the real proposal API."""
+
+import json
+import os
+import sqlite3
+import subprocess
+from contextlib import closing
+from uuid import uuid4
+
+import pytest
+from conftest import ROOT
+from test_comment_scene_diff import add_model, new_diff, replace
+from test_comment_threads import CREATE, note, pin_thread
+
+
+def anchors(project, *, z=0):
+    return [
+        project.mutate(
+            "POST", "/anchors", 201, json={"label": f"A{x}", "surface_position": [x, 1, z]}
+        ).json()["id"]
+        for x in (-3, 3)
+    ]
+
+
+def trajectory(anchor_ids, *, segment_id=None):
+    return {
+        "op": "set_trajectory",
+        "segments": [
+            {"id": segment_id or str(uuid4()), "kind": "spline", "anchor_ids": anchor_ids}
+        ],
+    }
+
+
+def pipeline(project_id, *, job_id=None, mode="create", prompt="A blue cube"):
+    return {
+        "op": "set_pipeline_draft",
+        "mode": mode,
+        "job_id": job_id or str(uuid4()),
+        "definition": {
+            "project_id": project_id,
+            "passes": [
+                {"id": "image", "type": "generate_image", "input": {"prompt": prompt}},
+                {
+                    "id": "model",
+                    "type": "generate_3dgs",
+                    "input": {"image": {"$ref": "image.image"}},
+                },
+            ],
+        },
+    }
+
+
+def assert_no_attempts(editor):
+    with closing(sqlite3.connect(editor.directory / "db.sqlite3")) as db:
+        assert db.execute("SELECT count(*) FROM inference_attempts").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_trajectory_and_pipeline_are_inert_until_exact_apply(editor, existing):
+    project = editor.project()
+    route = trajectory(anchors(project))
+    job = pipeline(project.id)
+    saved_job = None
+    if existing:
+        project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors(project, z=3)})
+        saved_job = editor.request(
+            "POST",
+            "/api/v1/jobs",
+            201,
+            json={"definition": pipeline(project.id, prompt="Saved input")["definition"]},
+        ).json()
+        job.update(job_id=saved_job["id"], mode="replace")
+    diff = new_diff(project)
+    before = project.get("/trajectory/compiled")
+    before_jobs = editor.request("GET", "/api/v1/jobs").json()
+    draft = replace(editor, project, diff, route, job).json()
+    assert project.get(diff).json() == draft
+    projection = draft["camera_projection"]
+    assert projection["trajectory"]["before"] == before.json()
+    assert projection["trajectory"]["after"]["position_segments"][0]["p0"] == [-3, 1, 0]
+    assert projection["pipeline"]["before"] == (
+        {
+            "job_id": saved_job["id"],
+            "name": saved_job["name"],
+            "definition": saved_job["definition"],
+        }
+        if saved_job
+        else None
+    )
+    assert projection["pipeline"]["after"]["definition"]["passes"] == job["definition"]["passes"]
+    assert project.get("/trajectory/compiled").content == before.content
+    assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
+    guest = editor.request("GET", project.path + "/public-comment-scene-diffs", auth=False).json()
+    assert guest["proposals"] == []
+
+    project.mutate("PATCH", "", json={"name": "Advanced project revision"})
+    editor.request(
+        "POST",
+        project.path + diff + "/apply",
+        409,
+        headers={"If-Match": before.headers["etag"]},
+        json={"revision": 1},
+    )
+    assert project.get("/trajectory").json()["segments"] != route["segments"]
+    assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
+    current = project.get(diff).json()["camera_projection"]
+    assert current["scene_revision"] > projection["scene_revision"]
+    applied = project.mutate("POST", diff + "/apply", json={"revision": 1}).json()
+    assert applied["applied_scene_revision"] == current["scene_revision"] + 1
+    assert project.get(diff).json()["receipt"] == applied
+    compiled = project.get("/trajectory/compiled").json()
+    assert compiled == {
+        **current["trajectory"]["after"],
+        "revision": applied["applied_scene_revision"],
+    }
+    saved = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()
+    assert saved["status"] == "draft" and saved["started_at"] is None and saved["assets"] == []
+    assert saved["definition"] == current["pipeline"]["after"]["definition"]
+    assert saved["execution"]["asset_bindings"] == {}
+    assert all(state["status"] == "pending" for state in saved["execution"]["passes"].values())
+    assert_no_attempts(editor)
+
+
+def test_trajectory_and_pipeline_conflicts_leave_all_resources_unchanged(editor):
+    project = editor.project()
+    diff = new_diff(project)
+    route = trajectory(anchors(project))
+    job = pipeline(project.id)
+    box = add_model(str(uuid4()))
+    missing = {"op": "delete_model", "object_id": str(uuid4())}
+    editor.request(
+        "PUT",
+        project.path + diff,
+        409,
+        json={"revision": 0, "operations": [trajectory([str(uuid4()), str(uuid4())]), job]},
+    )
+    draft = replace(editor, project, diff, route, job, box, missing).json()
+    canonical = project.get("/scene-objects")
+    project.mutate("POST", diff + "/apply", 409, json={"revision": 1})
+    assert project.get(diff).json() == draft
+    assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
+    assert project.get("/scene-objects").content == canonical.content
+    assert project.get("/trajectory").json() == {"segments": []}
+    editor.request("GET", f"/api/v1/jobs/{job['job_id']}", 404)
+    assert_no_attempts(editor)
+
+
+def test_pipeline_definition_change_fences_apply_without_a_project_revision(editor):
+    project = editor.project()
+    diff = new_diff(project)
+    route = trajectory(anchors(project))
+    canonical = project.get("/trajectory/compiled")
+    new = pipeline(project.id, prompt="Current saved settings")
+    target = editor.request(
+        "POST", "/api/v1/jobs", 201, json={"definition": new["definition"]}
+    ).json()
+    job_url = f"/api/v1/jobs/{target['id']}"
+    command = pipeline(project.id, job_id=target["id"], mode="replace")
+    body = {"revision": 0, "operations": [route, command]}
+    editor.request(
+        "PUT",
+        project.path + diff,
+        422,
+        json={
+            **body,
+            "operations": [route, {**command, "execution": {"passes": {}}}],
+        },
+    )
+    other_project = editor.project()
+    foreign_job = pipeline(other_project.id)
+    foreign_job = editor.request(
+        "POST", "/api/v1/jobs", 201, json={"definition": foreign_job["definition"]}
+    ).json()
+    editor.request(
+        "PUT",
+        project.path + diff,
+        409,
+        json={
+            **body,
+            "operations": [route, {**command, "job_id": foreign_job["id"]}],
+        },
+    )
+    editor.request("PUT", project.path + diff, 200, json=body)
+    changed = pipeline(project.id, prompt="Edited independently")
+    editor.request("PUT", job_url + "/definition", json=changed["definition"])
+    assert project.get(diff).json()["camera_projection"] is None
+    assert project.get("/trajectory/compiled").headers["etag"] == canonical.headers["etag"]
+    project.mutate("POST", diff + "/apply", 409, json={"revision": 1})
+    assert project.get("/trajectory/compiled").content == canonical.content
+    assert (
+        editor.request("GET", job_url).json()["definition"]["passes"]
+        == changed["definition"]["passes"]
+    )
+    assert project.get(diff).json()["state"] == "draft"
+    assert_no_attempts(editor)
+
+
+def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
+    project = editor.project()
+    diff = new_diff(project)
+    saved_anchors = anchors(project)
+    editor.request(
+        "PUT",
+        project.path + diff,
+        422,
+        json={
+            "revision": 0,
+            "operations": [{"op": "set_trajectory", "segments": []}],
+        },
+    )
+    draft = replace(editor, project, diff, trajectory(saved_anchors)).json()
+    public = editor.request("GET", project.path + "/public-comment-scene-diffs", auth=False).json()
+    assert [item["camera_projection"] for item in public["proposals"]] == [
+        draft["camera_projection"]
+    ]
+    project.mutate("PATCH", f"/anchors/{saved_anchors[0]}", json={"lift": 1})
+    assert project.get(diff).json()["camera_projection"] is None
+    project.mutate("POST", diff + "/apply", 409, json={"revision": 1})
+    assert project.get("/trajectory").json() == {"segments": []}
+
+
+@pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
+@pytest.mark.parametrize("case", ["empty", "saved", "stale"])
+def test_trajectory_proposal_browser(editor, case):
+    project = editor.project("Synthetic camera route comparison")
+    route = trajectory(anchors(project))
+    title = "Review the camera route"
+    job = pipeline(project.id, prompt="Proposed input for a blue camera scene")
+    if case != "empty":
+        project.mutate("POST", "/segments/spline", 201, json={"anchor_ids": anchors(project, z=4)})
+        previous_job = pipeline(project.id, prompt="Saved baseline input")
+        baseline = editor.request(
+            "POST", "/api/v1/jobs", 201, json={"definition": previous_job["definition"]}
+        ).json()
+        job.update(job_id=baseline["id"], mode="replace")
+
+    def cube(position, color):
+        return project.mutate(
+            "POST",
+            "/scene-objects",
+            201,
+            json={"primitive": json.dumps({"type": "cube", "color": color}), "position": position},
+        ).json()["id"]
+
+    independent = cube([-2.5, 0.6, -2.5], "#299c7c")
+    cube([4, 1, 0], "#2777ab")
+    cube([4.3, 0.4, -1.6], "#c96d3c")
+    main_pin = project.mutate(
+        "POST", CREATE, 201, json=note(title, position=[2.5, 0.3, -1])
+    ).json()["pin"]["id"]
+    diff = pin_thread(main_pin) + "/scene-diff"
+    other = new_diff(project)
+    other_draft = replace(
+        editor,
+        project,
+        other,
+        {
+            "op": "update_model",
+            "object_id": independent,
+            "changes": {"position": [-1.5, 0.6, -2.5]},
+        },
+    ).json()
+    canonical = project.get("/scene-objects")
+    before_route = project.get("/trajectory").content
+    before_jobs = editor.request("GET", "/api/v1/jobs").json()
+    draft = replace(editor, project, diff, route, job).json()
+    reviewed = draft["camera_projection"]
+    assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
+    assert project.get("/trajectory").content == before_route
+    assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
+    capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
+    config = {
+        "project": project.id,
+        "backend": editor.url,
+        "title": title,
+        "trajectoryCase": case,
+        "applyPath": project.path + diff + "/apply",
+        "etag": canonical.headers["etag"],
+        "independent": independent,
+        "independentX": -1.5,
+        "capture": capture,
+    }
+    subprocess.run(
+        ["node", "scripts/scene-review-http-browser.mjs"],
+        cwd=ROOT / "frontend",
+        check=True,
+        timeout=160,
+        env={
+            **os.environ,
+            "CP_REVIEW_HTTP_TOKEN": editor.token,
+            "CP_REVIEW_HTTP_CONFIG": json.dumps(config),
+        },
+    )
+    assert project.get(other).json() == other_draft
+    assert project.get("/scene-objects").content == canonical.content
+    if case == "stale" or capture:
+        assert project.get("/trajectory").content == before_route
+        assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
+        assert project.get(diff).json()["state"] == "draft"
+        return
+    receipt = project.get(diff).json()["receipt"]
+    assert receipt["applied_scene_revision"] == reviewed["scene_revision"] + 1
+    assert project.get("/trajectory/compiled").json() == {
+        **reviewed["trajectory"]["after"],
+        "revision": receipt["applied_scene_revision"],
+    }
+    committed = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()
+    assert committed["definition"] == reviewed["pipeline"]["after"]["definition"]
+    assert committed["status"] == "draft" and committed["assets"] == []
+    assert_no_attempts(editor)

@@ -497,10 +497,13 @@ it.each([
       actions.completeSceneApplyHandoff(unverified);
       expect(handoff()?.successor).toBe(current);
       actions.completeSceneApplyHandoff(current);
+      const create = other.operations[0];
+      if (create?.op !== "create_model")
+        throw new Error("Expected the fixture model");
       expect(current.objects.map(({ id }) => id)).toEqual([
         objectId,
         "mesh",
-        other.operations[0]!.object_id,
+        create.object_id,
       ]);
     } else if (ending.startsWith("asset ")) {
       expect(handoff()?.successor).toBe(unverified);

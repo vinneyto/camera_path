@@ -135,6 +135,7 @@ export function foldCommentSceneDiff(
   }
 
   for (const [index, op] of operations.entries()) {
+    if (op.op === "set_trajectory" || op.op === "set_pipeline_draft") continue;
     const id = op.object_id;
     const target = objects.get(id);
     try {

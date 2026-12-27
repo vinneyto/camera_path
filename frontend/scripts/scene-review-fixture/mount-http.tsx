@@ -17,12 +17,14 @@ import {
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
+import { slots as cameraView } from "@camera-path/feature-camera-view";
+import { slots as trajectory } from "@camera-path/feature-trajectory";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { SlotProvider } from "@camera-path/slots";
+import { Slot, SlotProvider } from "@camera-path/slots";
 import { useProjectId } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
@@ -37,6 +39,7 @@ const projectId = params.get("project")!;
 const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
 const traceStructural = params.has("structural");
+const trajectoryReview = params.has("trajectory");
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -88,7 +91,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement) return;
+    if (!placement && !trajectoryReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -189,6 +192,12 @@ function FrameProbe() {
             : "fallback"
           : "webgl",
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
+        ...(trajectoryReview && {
+          forward: camera.getWorldDirection(new Vector3()).toArray(),
+          cameraMode: store.getState().camera.cameraMode,
+          playback: store.getState().playback,
+          selectedTrajectory: store.getState().previewTrajectorySelected,
+        }),
         target: orbitTarget,
         viewMatrix: frameCapture.readView()?.view_matrix,
         meshReady,
@@ -258,6 +267,7 @@ function ReviewScene() {
         } as CSSProperties
       }
     >
+      {trajectoryReview && <Slot name="project.root" />}
       <ProjectScene
         rendererBackend={
           params.get("renderer") === "webgpu" ? "webgpu" : "webgl"
@@ -283,13 +293,14 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
-                  ...(placement ? [grid] : []),
+                  ...(placement || trajectoryReview ? [grid] : []),
+                  ...(trajectoryReview ? [cameraView, trajectory] : []),
                   {
                     project: {
                       scene: [
                         SceneSkybox,
                         SceneModels,
-                        CameraViewScene,
+                        ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                       ],
                     },

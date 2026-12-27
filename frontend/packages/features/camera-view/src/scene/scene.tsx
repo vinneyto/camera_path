@@ -1,5 +1,5 @@
 "use client";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorTool, usePlaybackState } from "@camera-path/store";
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -16,7 +16,7 @@ import { TrajectoryCameraControl } from "./trajectory-camera-control";
 import { useEditorOrbitCamera } from "./use-editor-orbit-camera";
 import { useStopOrbitControlsInertia } from "./use-stop-orbit-controls-inertia";
 export function CameraViewScene() {
-  const trajectory = useCompiledTrajectoryResource().data?.data;
+  const { trajectory } = useDisplayedTrajectory();
   const playback = usePlaybackState();
   const tool = useEditorTool().activeTool;
   const canOrbit = tool === null || tool === "comment";

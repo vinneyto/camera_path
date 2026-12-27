@@ -1,4 +1,5 @@
 import { readDesktopCommentSelection } from "@camera-path/store";
+import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import type {
   EditorState,
   EditorStoreApi,
@@ -75,6 +76,38 @@ export function createPendingScenePreviewActions(
     Map<string, PublicScenePreviewAsset>
   >();
 
+  function transitionTrajectory(next: ScenePresentation["trajectory"]) {
+    const state = store.getState();
+    const previous = state.pendingScenePreview?.presentation.trajectory;
+    if (
+      previous === next ||
+      (previous && next && JSON.stringify(previous) === JSON.stringify(next))
+    )
+      return {};
+    const available = !!next?.position_segments.length;
+    const interaction = state.sceneInteraction;
+    return {
+      trajectoryWriteEpoch: state.trajectoryWriteEpoch + 1,
+      playback: { elapsed: 0, pathPosition: 0, playing: false },
+      ...(!available && {
+        camera: { cameraMode: "orbit" as const },
+        previewTrajectorySelected: false,
+        sceneInteraction: {
+          ...interaction,
+          hoveredObjectId:
+            interaction.hoveredObjectId === trajectoryObjectId
+              ? null
+              : interaction.hoveredObjectId,
+          selectedTarget:
+            interaction.selectedTarget?.kind === "object" &&
+            interaction.selectedTarget.id === trajectoryObjectId
+              ? null
+              : interaction.selectedTarget,
+        },
+      }),
+    };
+  }
+
   function clearPendingScenePreview({ resetPresence = false } = {}) {
     // Retire acquired bytes and cancel transport before renderer teardown.
     // A PNG may already have an owner even if the fold never published.
@@ -89,6 +122,7 @@ export function createPendingScenePreviewActions(
       (resetPresence && pendingSceneProposalPins.size)
     )
       store.setState({
+        ...transitionTrajectory(undefined),
         ...(resetPresence && { pendingSceneProposalPins: new Set<string>() }),
         pendingScenePreview: null,
         sceneApplyHandoff: sceneApplyHandoff
@@ -309,6 +343,9 @@ export function createPendingScenePreviewActions(
         status.get(notice.pinId)?.revision !== notice.pair.revision);
     const presentation: ScenePresentation = {
       objects: counterfactual?.before ?? combined.after,
+      trajectory: counterfactual
+        ? counterfactual.beforeTrajectory
+        : combined.afterTrajectory,
       recreatedIds:
         counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
       draftPlacements:
@@ -322,11 +359,13 @@ export function createPendingScenePreviewActions(
         ),
       );
     store.setState({
+      ...transitionTrajectory(presentation.trajectory),
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
         presentation,
         status,
+        pipelines: counterfactual?.beforePipelines ?? combined.afterPipelines,
         before: effectiveBefore,
         rendered: false,
       },
@@ -372,6 +411,7 @@ export function createPendingScenePreviewActions(
       etag: draft.base.etag,
       revision: proposal.revision,
       ...(proposal.projection && { structural: true as const }),
+      ...(proposal.camera_projection && { camera: proposal.camera_projection }),
       // Receipt readback must match the admitted standalone draft, never the overlay.
       objects: standalone
         ? withCurrentLeases(standalone, draft.base, draft.assets)

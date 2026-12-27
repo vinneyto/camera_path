@@ -17,13 +17,15 @@ import { POINTER_BUTTON } from "@camera-path/ui-kit/constants";
 interface TrajectoryLineProps {
   dark: boolean;
   interactive: boolean;
+  previewSelected?: boolean;
   trajectory: Pick<CompiledTrajectory, "position_segments">;
-  onOpenMenu: (position: ContextMenuPosition) => void;
+  onOpenMenu?: (position: ContextMenuPosition) => void;
 }
 
 export function TrajectoryLine({
   dark,
   interactive,
+  previewSelected,
   trajectory,
   onOpenMenu,
 }: TrajectoryLineProps) {
@@ -31,7 +33,7 @@ export function TrajectoryLine({
   if (points.length < TRAJECTORY_LINE_MIN_POINTS) return null;
 
   function handleContextMenu(event: ThreeEvent<MouseEvent>) {
-    if (!interactive) return;
+    if (!interactive || !onOpenMenu) return;
     event.stopPropagation();
     event.nativeEvent.preventDefault();
     onOpenMenu({
@@ -41,7 +43,12 @@ export function TrajectoryLine({
   }
 
   function handlePointerDown(event: ThreeEvent<PointerEvent>) {
-    if (!interactive || event.button !== POINTER_BUTTON.secondary) return;
+    if (
+      !interactive ||
+      !onOpenMenu ||
+      event.button !== POINTER_BUTTON.secondary
+    )
+      return;
     event.stopPropagation();
     event.nativeEvent.preventDefault();
   }
@@ -54,7 +61,11 @@ export function TrajectoryLine({
     >
       {({ hovered, selected }) => (
         <ScreenSpaceLine
-          {...selectTrajectoryLineAppearance({ dark, hovered, selected })}
+          {...selectTrajectoryLineAppearance({
+            dark,
+            hovered,
+            selected: previewSelected ?? selected,
+          })}
           depthTest={false}
           depthWrite={false}
           onContextMenu={handleContextMenu}

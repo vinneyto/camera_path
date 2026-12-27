@@ -12,6 +12,7 @@ import type { DesktopCommentSelection } from "@camera-path/types/editor-state";
 import { useCommentSceneReview } from "@camera-path/actions/use-comment-scene-review";
 import { Button } from "@camera-path/ui-kit";
 import { useRef, useState } from "react";
+import { PipelineDraftComparison } from "./pipeline-draft-comparison";
 
 type Selection = Extract<DesktopCommentSelection, { kind: "comment" }>;
 
@@ -34,6 +35,7 @@ export function CommentSceneReviewButton({
   const { activeTool } = useEditorTool();
   const status = preview?.status.get(selection.id);
   const stamp = preview?.presentation;
+  const pipeline = preview?.pipelines?.get(selection.id);
   const [checking, setChecking] = useState(false);
   const applying = useRef(false);
   const blocked =
@@ -80,6 +82,12 @@ export function CommentSceneReviewButton({
     return null;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1.5">
+      {canApply && pipeline !== undefined && (
+        <PipelineDraftComparison
+          draft={pipeline}
+          before={preview?.before === selection}
+        />
+      )}
       {conflict && !rejection?.conflict && (
         <p role="status" className="w-full text-xs text-destructive">
           <strong>Conflict:</strong> {conflict}

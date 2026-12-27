@@ -1,5 +1,5 @@
 "use client";
-import { useCompiledTrajectoryResource } from "@camera-path/api/resources";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useCameraState, usePlaybackState } from "@camera-path/store";
 
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -8,7 +8,7 @@ import { useLayoutEffect } from "react";
 import { DepthOfField } from "./depth-of-field";
 import { DepthOfFieldFocusHelper } from "./depth-of-field-focus-helper";
 export function DepthOfFieldScene() {
-  const trajectory = useCompiledTrajectoryResource().data?.data;
+  const { trajectory } = useDisplayedTrajectory();
   const playback = usePlaybackState();
   const mode = useCameraState().cameraMode;
   const { depthSupported, radius, requestDepth } = useSceneServices();

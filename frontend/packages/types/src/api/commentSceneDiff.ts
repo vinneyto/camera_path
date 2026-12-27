@@ -5,6 +5,7 @@
  * Create camera-path projects, author scene and trajectory data, edit playback timelines, and run the trajectory agent. Canonical operations use project revision ETags for optimistic concurrency.
  * OpenAPI spec version: 1.0.0
  */
+import type { CameraProposalProjection } from './cameraProposalProjection';
 import type { CommentSceneDiffReceipt } from './commentSceneDiffReceipt';
 import type { CommentSceneDiffState } from './commentSceneDiffState';
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
@@ -14,13 +15,17 @@ import type { SceneDiffDeleteLight } from './sceneDiffDeleteLight';
 import type { SceneDiffDeleteModel } from './sceneDiffDeleteModel';
 import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
 import type { SceneDiffProjection } from './sceneDiffProjection';
+import type { SceneDiffSetPipelineDraft } from './sceneDiffSetPipelineDraft';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
+import type { SceneDiffSetTrajectory } from './sceneDiffSetTrajectory';
 import type { SceneDiffUngroupObjects } from './sceneDiffUngroupObjects';
 import type { SceneDiffUpdateLight } from './sceneDiffUpdateLight';
 import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 
 export interface CommentSceneDiff {
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb)[];
+  /** Exact camera-route and/or private pipeline-draft Before/After. Omitted on other drafts; null when camera or pipeline dependencies no longer match. */
+  camera_projection?: CameraProposalProjection | null;
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb | SceneDiffSetTrajectory | SceneDiffSetPipelineDraft)[];
   /** Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files. */
   projection?: SceneDiffProjection | null;
   receipt: CommentSceneDiffReceipt | null;

@@ -11,6 +11,8 @@ import {
   applyCommentSceneDiff,
   getCommentSceneDiff,
   getLibraryAsset,
+  getGetJobQueryKey,
+  getListJobsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
@@ -56,6 +58,14 @@ export function useCommentSceneReview() {
     try {
       const proposal = await getProposal(projectId, selection.id, signal);
       if (!permission() || signal.aborted) return;
+      if (
+        proposal.operations.some(
+          ({ op }) => op === "set_trajectory" || op === "set_pipeline_draft",
+        )
+      )
+        throw new Error(
+          "Review this proposal with the Before/After comparison.",
+        );
       if (
         proposal.state !== "draft" ||
         !Number.isSafeInteger(proposal.revision) ||
@@ -198,6 +208,15 @@ export function useCommentSceneReview() {
       return;
     }
     if (
+      JSON.stringify(diff.camera_projection) !== JSON.stringify(pair.camera)
+    ) {
+      rejected(
+        "The trajectory or pipeline no longer matches the reviewed definition.",
+        true,
+      );
+      return;
+    }
+    if (
       pair.structural
         ? !diff.projection ||
           pair.etag !== `"${diff.projection.scene_revision}"`
@@ -237,7 +256,7 @@ export function useCommentSceneReview() {
         client,
         pair.projectId,
         pair.pinId,
-        { permission, signal },
+        { permission, signal, includeTrajectory: !!pair.camera?.trajectory },
       );
       if (!permission()) return "uncertain";
       // A draft read before the canonical observation could miss an Apply
@@ -278,12 +297,28 @@ export function useCommentSceneReview() {
         canonical.revision < receipt.applied_scene_revision ||
         pinVisible ||
         (canonical.revision === receipt.applied_scene_revision &&
-          !matchesReviewedScene(pair.objects, canonical.objects))
+          (!matchesReviewedScene(pair.objects, canonical.objects) ||
+            (pair.camera?.trajectory &&
+              JSON.stringify(canonical.trajectory) !==
+                JSON.stringify({
+                  ...pair.camera.trajectory.after,
+                  revision: canonical.revision,
+                }))))
       )
         return "uncertain";
       const base = await canonical.publish();
       if (!permission()) return "uncertain";
       onVerifiedApply?.(base);
+      if (pair.camera?.pipeline) {
+        void client.invalidateQueries({
+          queryKey: getListJobsQueryKey(),
+          exact: true,
+        });
+        void client.invalidateQueries({
+          queryKey: getGetJobQueryKey(pair.camera.pipeline.after.job_id),
+          exact: true,
+        });
+      }
       return "applied";
     };
     if (selection) {

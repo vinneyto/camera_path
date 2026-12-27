@@ -13,6 +13,7 @@ export function useLidarTimeline(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: async (settings: LidarSettings | null): Promise<void> => {
       const response =
         settings === null

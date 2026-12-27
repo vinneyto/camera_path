@@ -10,6 +10,7 @@ export function useDeleteCameraOrientationKeyframe(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: (id: string) =>
       projectApi.deleteCameraOrientationKeyframe(projectId, id),
     onSuccess: () =>

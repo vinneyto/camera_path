@@ -14,7 +14,9 @@ export function sceneDiffImpact(
 ): SceneDiffImpact {
   const saved = new Map(before.map((object) => [object.id, object]));
   const displayed = new Map(after.map((object) => [object.id, object]));
-  const roots = new Set(operations.map((op) => op.object_id));
+  const roots = new Set(
+    operations.flatMap((op) => ("object_id" in op ? [op.object_id] : [])),
+  );
   const lineage = new Set<string>();
   const membership = new Set<string>();
   const sortSlots = new Set<number>();

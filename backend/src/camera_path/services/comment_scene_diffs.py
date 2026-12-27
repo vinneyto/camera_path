@@ -25,6 +25,11 @@ from camera_path.repositories.exceptions import (
     ReferenceConflictError,
     RevisionConflictError,
 )
+from camera_path.services.camera_proposal import (
+    CameraProposalProjection,
+    CameraProposalResolver,
+    StoredCameraProposal,
+)
 from camera_path.services.comment_events import CommentEvent
 from camera_path.services.comment_pins import scoped_pin
 from camera_path.services.public_scene_preview import (
@@ -47,6 +52,7 @@ from camera_path.services.scene_diff_glb import (
     source_file,
 )
 from camera_path.services.scene_diff_operations import (
+    CAMERA_COMMANDS,
     STRUCTURAL_COMMANDS,
     NewPlacementId,
     SceneDiffCreateLight,
@@ -58,6 +64,7 @@ from camera_path.services.scene_diff_operations import (
     SceneDiffGroupObjects,
     SceneDiffObject,
     SceneDiffOperation,
+    SceneDiffSetPipelineDraft,
     SceneDiffSetSkybox,
     SceneDiffUngroupObjects,
     remove_unreferenced_placement,
@@ -93,7 +100,13 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
         seen = set()
         skybox_seen = False
         decompose_seen = False
+        camera_seen = set()
         for command in self.operations:
+            if isinstance(command, CAMERA_COMMANDS):
+                if command.op in camera_seen:
+                    raise ValueError(f"A proposal may use {command.op} once")
+                camera_seen.add(command.op)
+                continue
             if isinstance(command, SceneDiffSetSkybox):
                 if skybox_seen:
                     raise ValueError("A proposal may set the skybox once")
@@ -132,6 +145,11 @@ class CommentSceneDiff(SceneDiffObject):
         default=None,
         description="Server-resolved After delta for structural proposals. Omitted on ordinary "
         "drafts; null on a structural draft that no longer matches the saved graph or files.",
+    )
+    camera_projection: CameraProposalProjection | None = Field(
+        default=None,
+        description="Exact camera-route and/or private pipeline-draft Before/After. Omitted on "
+        "other drafts; null when camera or pipeline dependencies no longer match.",
     )
 
 
@@ -173,8 +191,15 @@ def commands(row: Draft) -> list[SceneDiffOperation]:
 
 def stored_projection(row: Draft) -> StoredSceneProjection | None:
     data = row.operations
-    if isinstance(data, dict):
+    if isinstance(data, dict) and "projection" in data:
         return StoredSceneProjection.model_validate(data["projection"])
+    return None
+
+
+def stored_camera(row: Draft) -> StoredCameraProposal | None:
+    data = row.operations
+    if isinstance(data, dict) and "camera" in data:
+        return StoredCameraProposal.model_validate(data["camera"])
     return None
 
 
@@ -313,8 +338,9 @@ def check_apply_revision(
 
 
 class CommentSceneDiffs:
-    def __init__(self, scene: SceneObjectService) -> None:
+    def __init__(self, scene: SceneObjectService, camera: CameraProposalResolver) -> None:
         self.scene = scene
+        self.camera = camera
         self.sessions = scene.repository.sessions
         self.executor = SceneDiffExecutor(scene.repository)
         self.glbs = ProposalGlbLibrary(self.sessions, self.scene.storage)
@@ -323,11 +349,28 @@ class CommentSceneDiffs:
         async with self.sessions() as session:
             await session.execute(text("BEGIN"))
             row, revision = await self._read(session, project_id, pin_id)
+            fields = {}
             if row is not None and (stored := stored_projection(row)) is not None:
-                return present(
-                    row, projection=await self._review(session, project_id, revision, row, stored)
+                fields["projection"] = await self._review(
+                    session, project_id, revision, row, stored
                 )
-            return present(row)
+            if row is not None and (camera := stored_camera(row)) is not None:
+                fields["camera_projection"] = await self._review_camera(
+                    session,
+                    project_id,
+                    revision,
+                    commands(row),
+                    camera,
+                )
+            return present(row, **fields)
+
+    async def _review_camera(self, session, project_id, revision, operations, stored):
+        try:
+            return (await self.camera.resolve(session, project_id, operations, stored)).present(
+                revision
+            )
+        except ReferenceConflictError:
+            return None
 
     async def _review(
         self,
@@ -401,6 +444,14 @@ class CommentSceneDiffs:
                 for _, row in rows
                 if row is not None
             ]
+            if public:
+                # Job definitions can contain private prompts and Library input references.
+                # Mixed drafts are atomic: never show a guest a partial proposal.
+                drafts = [
+                    draft
+                    for draft in drafts
+                    if not any(isinstance(op, SceneDiffSetPipelineDraft) for op in draft[1])
+                ]
             versions = [
                 (stored, resolved) for _, _, stored, resolved in drafts if stored is not None
             ]
@@ -440,6 +491,14 @@ class CommentSceneDiffs:
                         if ids is not None and occupied.isdisjoint(ids)
                         else None
                     )
+                if (camera := stored_camera(row)) is not None:
+                    fields["camera_projection"] = await self._review_camera(
+                        session,
+                        project_id,
+                        revision,
+                        operations,
+                        camera,
+                    )
                 proposals.append(
                     CommentSceneProposal(
                         pin_id=row.pin_id,
@@ -467,12 +526,20 @@ class CommentSceneDiffs:
                 (proposal, pair, panorama)
                 for proposal in proposals
                 if "projection" not in proposal.model_fields_set
+                and (
+                    "camera_projection" not in proposal.model_fields_set
+                    or proposal.camera_projection is not None
+                )
                 for pair, panorama in preview_references(proposal.operations)
             ]
             refs.extend(
                 (proposal, (ref.asset_id, ref.file_id), ref.format == "png")
                 for proposal in proposals
                 if proposal.projection is not None
+                and (
+                    "camera_projection" not in proposal.model_fields_set
+                    or proposal.camera_projection is not None
+                )
                 for ref in proposal.projection.required_files
             )
             assets = {}
@@ -499,6 +566,14 @@ class CommentSceneDiffs:
             row, scene_revision = await self._read(session, project_id, pin_id, public=True)
             if row is None or row.applied_scene_revision is not None or row.revision != revision:
                 raise KeyError("Pending proposal not found")
+            operations = commands(row)
+            if any(isinstance(op, SceneDiffSetPipelineDraft) for op in operations):
+                raise KeyError("Pending proposal not found")
+            if (camera := stored_camera(row)) is not None and (
+                await self._review_camera(session, project_id, scene_revision, operations, camera)
+                is None
+            ):
+                raise KeyError("Pending proposal file not found")
             pair = (asset_id, file_id)
             if (stored := stored_projection(row)) is not None:
                 if pair not in projection_pairs(stored) or (
@@ -512,7 +587,7 @@ class CommentSceneDiffs:
                 }
             else:
                 formats = {
-                    panorama for ref, panorama in preview_references(commands(row)) if ref == pair
+                    panorama for ref, panorama in preview_references(operations) if ref == pair
                 }
             if formats:
                 file = (await ready_preview_files(session, [pair])).get(pair)
@@ -556,7 +631,7 @@ class CommentSceneDiffs:
     async def replace(
         self, project_id: str, pin_id: str, data: ReplaceCommentSceneDiff
     ) -> CommentSceneDiff:
-        raw = data.model_dump(mode="json", exclude_unset=True)["operations"]
+        raw = data.model_dump(mode="json", exclude_unset=True, by_alias=True)["operations"]
         # Execute the same deserialized commands now and at Apply, including normalizers
         # used by the legacy command types. Only a structural draft needs a dry run.
         operations = (
@@ -583,6 +658,17 @@ class CommentSceneDiffs:
             revision = self._check_replace_revision(row, data.revision)
             fields = {}
             payload = raw
+            if any(isinstance(op, CAMERA_COMMANDS) for op in data.operations):
+                camera = await self.camera.resolve(
+                    session, project_id, operation_list.validate_python(raw)
+                )
+                serialized = camera.model_dump(mode="json", by_alias=True)
+                payload = {"commands": raw, "camera": serialized}
+                # The route uses exclude_unset for legacy fields. Publish the exact
+                # stored shape on both the replacement response and subsequent reads.
+                fields["camera_projection"] = StoredCameraProposal.model_validate(
+                    serialized
+                ).present(current)
             if operations is not None:
                 before = await snapshot(session, project_id)
                 resolved = None
@@ -608,7 +694,9 @@ class CommentSceneDiffs:
                 finally:
                     await dry_run.rollback()
                 stored = StoredSceneProjection(basis=before.basis, changes=changes)
-                payload = {"commands": raw, "projection": stored.model_dump(mode="json")}
+                if isinstance(payload, list):
+                    payload = {"commands": raw}
+                payload["projection"] = stored.model_dump(mode="json")
                 if resolved is not None:
                     payload["decomposition"] = resolved.model_dump(mode="json")
                 fields["projection"] = SceneDiffProjection(scene_revision=current, **dict(changes))
@@ -703,6 +791,8 @@ class CommentSceneDiffs:
         bounds_dirty = False
         for index, op in enumerate(operations, 1):
             try:
+                if isinstance(op, CAMERA_COMMANDS):
+                    continue  # Disjoint from placements; camera state has its own projection.
                 if isinstance(op, SceneDiffSetSkybox):
                     await self._set_skybox(session, project_id, op, validated)
                 elif isinstance(op, SceneDiffDecomposeGlb):
@@ -744,6 +834,9 @@ class CommentSceneDiffs:
             require_project_revision(expected, current)
             operations = commands(row)
             stored = stored_projection(row)
+            camera = stored_camera(row)
+            if camera is None and any(isinstance(op, CAMERA_COMMANDS) for op in operations):
+                raise ReferenceConflictError("The camera proposal has no reviewed projection")
             resolved = stored_decomposition(row)
             if stored is not None:
                 before = await snapshot(session, project_id)
@@ -760,6 +853,8 @@ class CommentSceneDiffs:
                     raise ReferenceConflictError(
                         "The structural proposal no longer matches the scene"
                     )
+            if camera is not None:
+                await self.camera.apply(session, project_id, operations, camera)
             bounds_dirty = await self._execute(
                 session,
                 project_id,

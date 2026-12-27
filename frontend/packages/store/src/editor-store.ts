@@ -1,4 +1,8 @@
-import type { SceneObject } from "@camera-path/types/api";
+import type {
+  CompiledTrajectory,
+  ProjectedPipelineDraft,
+  SceneObject,
+} from "@camera-path/types/api";
 import type {
   CameraMode,
   DesktopCommentSelection,
@@ -28,6 +32,7 @@ export type SceneReviewBase = Readonly<{
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
+  trajectory?: CompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
 }>;
@@ -52,6 +57,7 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
+  pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;
 export type SceneReview = Readonly<{
@@ -87,6 +93,8 @@ export interface EditorState {
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
+  previewTrajectorySelected: boolean;
+  trajectoryWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
   tool: ToolState;
@@ -116,6 +124,8 @@ export function createEditorStore(): EditorStoreApi {
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,
+    previewTrajectorySelected: false,
+    trajectoryWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },

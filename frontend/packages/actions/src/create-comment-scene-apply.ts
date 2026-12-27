@@ -5,6 +5,7 @@ import type {
 } from "@camera-path/store/editor-store";
 import type {
   CommentSceneDiffReceipt,
+  CameraProposalProjection,
   SceneObject,
 } from "@camera-path/types/api";
 import type { ScenePreviewAccess } from "./scene-preview-types";
@@ -15,6 +16,7 @@ export type ReviewedScenePair = Readonly<{
   etag: string;
   revision: number;
   structural?: true;
+  camera?: CameraProposalProjection;
   objects: readonly SceneObject[];
 }>;
 

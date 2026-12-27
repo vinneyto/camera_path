@@ -140,8 +140,8 @@ export function SceneReviewControls({
                 disabled={
                   busy ||
                   pointComparison === "disabled" ||
-                  playing ||
-                  cameraMode !== "orbit" ||
+                  ((playing || cameraMode !== "orbit") &&
+                    !preview?.presentation.trajectory) ||
                   activeTool !== null ||
                   pendingStatus?.state !== "included"
                 }

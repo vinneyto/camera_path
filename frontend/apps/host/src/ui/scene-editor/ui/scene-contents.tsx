@@ -1,8 +1,10 @@
 "use client";
 import { Slot } from "@camera-path/slots";
 
-import { useCompiledTrajectoryQuery } from "@camera-path/api/project";
-import { useSceneModels } from "@camera-path/api/resources";
+import {
+  useDisplayedTrajectory,
+  useSceneModels,
+} from "@camera-path/api/resources";
 import { useEditorActions } from "@camera-path/actions";
 import { useEditorTool, useUserSettings } from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
@@ -23,7 +25,7 @@ import { readScenePanorama } from "@camera-path/scene-runtime/viewport/read-scen
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
-import { useCameraState, useProjectId } from "@camera-path/store";
+import { useCameraState } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
 import { useThree } from "@react-three/fiber";
 import {
@@ -86,7 +88,10 @@ export function SceneContents({
     !pixelRequest &&
     !!pending;
   const normalPreview =
-    canShowPending && pending.presentation.objects !== sceneObjects.data?.data
+    canShowPending &&
+    (pending.presentation.trajectory ||
+      pending.pipelines?.size ||
+      pending.presentation.objects !== sceneObjects.data?.data)
       ? pending.presentation
       : undefined;
   const successor = handoff?.successor;
@@ -178,8 +183,7 @@ export function SceneContents({
       invalidateSceneReviewFrame(pending.presentation);
   }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
-  const query = useCompiledTrajectoryQuery(useProjectId());
-  const trajectory = query.data ?? null;
+  const { trajectory } = useDisplayedTrajectory();
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
@@ -336,7 +340,7 @@ export function SceneContents({
           },
         }}
       >
-        <TrajectoryPoseProvider trajectory={trajectory}>
+        <TrajectoryPoseProvider trajectory={trajectory ?? null}>
           <SceneFrameCapture
             after={after}
             readOnlyReview={!!review}
