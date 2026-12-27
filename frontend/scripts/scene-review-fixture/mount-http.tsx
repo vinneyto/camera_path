@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { Raycaster, Texture, Vector2, Vector3, type Object3D } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,8 +40,23 @@ import { AnchorReviewProbe } from "./anchor-review-probe";
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
-const traceHandoff = params.has("handoff");
-const traceStructural = params.has("structural");
+const modelCache = params.has("modelCache");
+const traceHandoff = params.has("handoff") || modelCache;
+const traceStructural = params.has("structural") || modelCache;
+if (modelCache) {
+  const counts = { glb: 0, splat: 0 };
+  const parse = GLTFLoader.prototype.parseAsync;
+  GLTFLoader.prototype.parseAsync = function (...args) {
+    counts.glb++;
+    return parse.apply(this, args);
+  };
+  const create = SparkGaussianRenderingBackend.prototype.createCloud;
+  SparkGaussianRenderingBackend.prototype.createCloud = function (...args) {
+    counts.splat++;
+    return create.apply(this, args);
+  };
+  Object.assign(window, { readLoaderCounts: () => ({ ...counts }) });
+}
 const reviewFrames: unknown[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -78,13 +95,47 @@ function owningPlacement(mesh: Object3D) {
 function FrameProbe() {
   const activeProject = useProjectId();
   const { scene, camera, gl } = useThree();
-  const { frameCapture } = useViewportServices();
+  const { frameCapture, orbitCamera } = useViewportServices();
   const { selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
   const { orbitTarget, reviewAfter } = useSceneServices();
+  useLayoutEffect(() => {
+    if (!modelCache) return;
+    Object.assign(window, {
+      refreshModelCacheScene: () =>
+        client.invalidateQueries({
+          queryKey: getListSceneObjectsQueryKey(activeProject),
+          exact: true,
+        }),
+      frameCacheFixture: () => {
+        if (!orbitCamera.current) return false;
+        orbitCamera.current.set(
+          {
+            position: [0, 0, 8],
+            target: [0, 0, 0],
+            fov: 36,
+            zoom: 1,
+            near: 0.1,
+            far: 100,
+          },
+          () => orbitCamera.takeOwnership(),
+        );
+        return true;
+      },
+      projectCacheProbe: (points: Vec3[]) =>
+        points.map((point) => {
+          const v = new Vector3(...point).project(camera);
+          const { width, height } = gl.domElement.getBoundingClientRect();
+          return [
+            Math.round(((v.x + 1) * width) / 2),
+            Math.round(((1 - v.y) * height) / 2),
+          ];
+        }),
+    });
+  }, [activeProject, camera, gl, orbitCamera]);
   const drawing = useRef(false);
   useFrame(() => {
     drawing.current = traceHandoff;

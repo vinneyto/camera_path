@@ -40,6 +40,7 @@ import { selectSceneLighting } from "../selectors/select-scene-lighting";
 import { useSceneReviewLifetime } from "./use-scene-review-lifetime";
 import { areSceneAssetsReady } from "./are-scene-assets-ready";
 import { hasVisibleSceneLights } from "@camera-path/types/has-visible-scene-lights";
+import { useProjectModelSources } from "./use-project-model-sources";
 const PICK_LAYERS = [DEPTH_OF_FIELD_AUTOFOCUS_LAYER] as const;
 const EMPTY_BOUNDS = {};
 export function SceneContents({
@@ -56,6 +57,8 @@ export function SceneContents({
   const camera = useThree((s) => s.camera);
   const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
+  const projectId = useProjectId();
+  const modelSources = useProjectModelSources(projectId);
   const sceneObjects = useSceneModels();
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
@@ -183,7 +186,7 @@ export function SceneContents({
       invalidateSceneReviewFrame(pending.presentation);
   }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
-  const query = useCompiledTrajectoryQuery(useProjectId());
+  const query = useCompiledTrajectoryQuery(projectId);
   const trajectory = query.data ?? null;
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
   const [bounds, setBounds] = useState<
@@ -253,7 +256,7 @@ export function SceneContents({
     ? Math.max(...Object.values(bounds).map((b) => b.radius))
     : null;
   return (
-    <SceneSurfaceProvider backend={backend}>
+    <SceneSurfaceProvider backend={backend} modelSources={modelSources}>
       <SceneServicesProvider
         value={{
           backend,
