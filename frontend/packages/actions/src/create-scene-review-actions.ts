@@ -44,7 +44,16 @@ export function createSceneReviewActions(store: EditorStoreApi) {
   const apply = createCommentSceneApply((notice) =>
     store.setState({ sceneReviewNotice: notice }),
   );
-  const checking = new Map<string, SceneApplyAccess>();
+  const checking = new Map<
+    string,
+    {
+      access: SceneApplyAccess;
+      owner: NonNullable<typeof scope>;
+      etag: string;
+      revision: number;
+      unsubscribe: () => void;
+    }
+  >();
   const pending = createPendingScenePreviewActions(
     store,
     () => scope?.readBase(),
@@ -354,16 +363,28 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       access: SceneApplyAccess,
       selection: SavedReviewSelection,
     ) {
-      if (apply.isBlocked() || getSceneReviewEditor(pair.projectId) !== access)
+      const owner = scope;
+      if (
+        owner?.projectId !== pair.projectId ||
+        apply.isBlocked() ||
+        getSceneReviewEditor(pair.projectId) !== access
+      )
         return;
       const key = commentSceneProposalKey(
         pair.projectId,
         pair.pinId,
         pair.proposalId,
       );
-      if (checking.get(key) === access) return;
-      checking.set(key, access);
-      const owner = scope;
+      const previous = checking.get(key);
+      // Peer pins share a preflight only for the same owner and reviewed pair.
+      if (
+        previous?.access === access &&
+        previous.owner === owner &&
+        previous.etag === pair.etag &&
+        previous.revision === pair.revision
+      )
+        return;
+      previous?.unsubscribe();
       const layout =
         store.getState().mobilePointSelection === selection
           ? "mobile"
@@ -372,14 +393,23 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       const unsubscribe = store.subscribe((state) => {
         if (selected(state, layout) !== selection) retired = true;
       });
+      const check = {
+        access,
+        owner,
+        etag: pair.etag,
+        revision: pair.revision,
+        unsubscribe,
+      };
+      checking.set(key, check);
       return {
         isCurrent: () =>
           !retired &&
+          checking.get(key) === check &&
           scope === owner &&
           selected(store.getState(), layout) === selection,
         release() {
           unsubscribe();
-          if (checking.get(key) === access) checking.delete(key);
+          if (checking.get(key) === check) checking.delete(key);
         },
       };
     },

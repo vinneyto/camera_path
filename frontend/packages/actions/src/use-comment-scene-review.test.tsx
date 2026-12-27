@@ -80,11 +80,13 @@ function fixture(shared = false) {
   actions.connectSceneReviewAuthority(pair.projectId, client);
   const objects: SceneObject[] = [];
   const base = { etag: pair.etag, objects };
-  actions.connectSceneReview(pair.projectId, () => base);
+  const replaceViewport = () =>
+    actions.connectSceneReview(pair.projectId, () => base);
+  replaceViewport();
   actions.selectMobilePoint(pin);
   const begin = () => actions.beginSceneReview(pair.projectId, "mobile", pin);
   const peer = { kind: "comment", id: "pin-b" } as const;
-  if (shared) {
+  const publishShared = (revision = pair.revision) =>
     actions.providePendingScenePreview(
       base,
       {
@@ -93,6 +95,7 @@ function fixture(shared = false) {
         proposals: [
           {
             ...draft,
+            revision,
             operations: [
               {
                 op: "create_model",
@@ -109,7 +112,8 @@ function fixture(shared = false) {
       new Map(),
       actions.getSceneReviewEditor(pair.projectId)!,
     );
-  } else {
+  if (shared) publishShared();
+  else {
     actions.provideSceneReview(begin()!, base, objects, pair.revision);
     actions.recordSceneReviewFrame(store.getState().sceneReview!.after!);
   }
@@ -130,6 +134,8 @@ function fixture(shared = false) {
     begin,
     client,
     actions,
+    publishShared,
+    replaceViewport,
     notice: () => store.getState().sceneReviewNotice?.kind,
     confirm: () =>
       after
@@ -177,6 +183,82 @@ describe("scene Apply reconciliation proofs", () => {
     await first;
     expect(send).not.toHaveBeenCalled();
     expect(selected()).toBe("pin-a");
+  });
+
+  it.each([
+    ["proposal revision", "old-first"],
+    ["proposal revision", "successor-first"],
+    ["viewport owner", "old-first"],
+    ["viewport owner", "successor-first"],
+  ])("retires an old preflight on a new %s (%s)", async (change, order) => {
+    const {
+      actions,
+      selectPeer,
+      confirm,
+      publishShared,
+      replaceViewport,
+      notice,
+    } = fixture(true);
+    selectPeer(); // Use the selected peer, not the discovery representative.
+    expect(publishShared(1)).toBe(true);
+    const editorAccess = actions.getSceneReviewEditor(pair.projectId);
+    const previous = { ...draft, revision: 1, proposal_id: "shared" };
+    const revision = change === "proposal revision" ? 2 : 1;
+    const current = { ...previous, revision };
+    const oldGet =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    const newGet =
+      Promise.withResolvers<ReturnType<typeof ok<CommentSceneDiff>>>();
+    getProposal
+      .mockReturnValueOnce(oldGet.promise)
+      .mockReturnValueOnce(newGet.promise)
+      .mockResolvedValue(ok(current));
+    readCanonical.mockRejectedValue(new Error("unavailable"));
+
+    const oldAttempt = confirm();
+    expect(getProposal).toHaveBeenCalledOnce();
+    if (change === "viewport owner") replaceViewport();
+    expect(publishShared(revision)).toBe(true);
+    expect(actions.getSceneReviewEditor(pair.projectId)).toBe(editorAccess);
+
+    const successor = confirm();
+    expect(getProposal.mock.calls.map(([, id]) => id)).toEqual([
+      "pin-b",
+      "pin-b",
+    ]);
+    expect(send).not.toHaveBeenCalled();
+    if (order === "old-first") {
+      oldGet.resolve(ok(previous));
+      await oldAttempt;
+      expect(notice()).toBeUndefined();
+    }
+
+    // In the old-first case this also checks that stale cleanup did not
+    // delete the successor's reservation while its GET is still held.
+    await confirm();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+    expect(send).not.toHaveBeenCalled();
+    newGet.resolve(ok(current));
+    await successor;
+    if (order === "successor-first") {
+      oldGet.resolve(ok(previous));
+      await oldAttempt;
+    }
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      pair.projectId,
+      "pin-b",
+      { proposal_id: "shared", revision },
+      { headers: { "If-Match": pair.etag } },
+    );
+    expect(notice()).toBe("uncertain");
+
+    // Replacing a viewport cannot retire a POST that may have committed.
+    replaceViewport();
+    expect(publishShared(revision)).toBe(true);
+    await confirm();
+    expect(getProposal).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it("retries a lost selected-peer Apply through an authorized survivor, and verifies stable identity", async () => {
