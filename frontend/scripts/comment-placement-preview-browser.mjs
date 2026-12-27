@@ -136,15 +136,32 @@ try {
     }, mobile);
     await waitForPreview();
   }
-  const waitForPreview = () =>
-    page.waitForFunction(
-      ({ targets, sort }) =>
-        targets.every(({ point, id }) => {
-          const observed = window.placementSample?.(point);
-          return observed?.ids[0] === id && observed.sort === sort - 1;
-        }),
-      { targets, sort },
-    );
+  async function waitForPreview() {
+    const witnesses = [...targets, independent];
+    try {
+      await page.waitForFunction(
+        ({ witnesses, sort }) =>
+          witnesses.every(({ point, id }) => {
+            const observed = window.placementSample?.(point);
+            return observed?.ids[0] === id && observed.sort === sort - 1;
+          }),
+        { witnesses, sort },
+      );
+    } catch (error) {
+      const observed = await page.evaluate(
+        (witnesses) =>
+          witnesses.map(({ point, id }) => ({
+            expected: id,
+            ...window.placementSample?.(point),
+          })),
+        witnesses,
+      );
+      throw new Error(
+        `Pending scene expected saved sort ${sort - 1}: ${JSON.stringify(observed)}`,
+        { cause: error },
+      );
+    }
+  }
   await page.goto(`${origin}/scripts/scene-review-fixture/http.html?${query}`, {
     waitUntil: "commit",
   });

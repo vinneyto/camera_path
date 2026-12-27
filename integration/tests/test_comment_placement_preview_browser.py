@@ -67,13 +67,15 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
             },
         ).json()
 
-    removed = model([0, -15, 0])
-    project.mutate("PATCH", f"/scene-objects/{removed['id']}", 200, json={"visible": False})
     behind = model([-2.7, 0, 0], scale=[1.55, 1.55, 1.0])
-    saved = model([0, 1.8, 0], "#4ecd85", scale=[1.5, 1.4, 1.0])
     parent = model([0.1, -3.4, 2], scale=[0.6, 0.6, 0.6])
     child = model([0, 0, 0], "#4aa3ff", parent_id=parent["id"], scale=[2, 2, 2])
     independent = model([0, -6, 1], "#ff697d")
+    # A's deletion reindexes the ordinary green control, but must not claim
+    # B or C's saved sort slots. The proposal IDs (and fold order) are random.
+    removed = model([0, -15, 0])
+    project.mutate("PATCH", f"/scene-objects/{removed['id']}", 200, json={"visible": False})
+    saved = model([0, 1.8, 0], "#4ecd85", scale=[1.5, 1.4, 1.0])
     original = upload(editor, triangle(0.35, [0.5, 0.5, 0.5, 1]), "glb")
     replacement = upload(editor, triangle(0.9, [0.56, 0.17, 0.73, 1]), "glb")
     swapped = project.mutate(
