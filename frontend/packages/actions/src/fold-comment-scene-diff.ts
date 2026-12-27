@@ -135,6 +135,7 @@ export function foldCommentSceneDiff(
   }
 
   for (const [index, op] of operations.entries()) {
+    if (op.op === "set_trajectory" || op.op === "set_pipeline_draft") continue;
     if (op.op === "create_anchor") {
       // This operation has no placement identity and cannot change the graph.
       visit?.(op, index, undefined);

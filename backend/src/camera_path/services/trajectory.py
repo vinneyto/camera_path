@@ -1,3 +1,5 @@
+from sqlalchemy import text
+
 from camera_path.models import (
     AimTimeline,
     CameraTrack,
@@ -183,4 +185,10 @@ class TrajectoryService(ServiceBase):
         return await self._save_trajectory(draft, expected)
 
     async def compile(self, project_id: str) -> CompiledTrajectory:
-        return self.compile_draft(await self.repository.get(project_id))
+        # Compiled output and its ETag are a single readback resource. SQLite
+        # does not begin a transaction on SELECT in legacy transaction mode.
+        await self.repository.initialize()
+        async with self.repository.session_factory() as session:
+            await session.execute(text("BEGIN"))
+            project = await self.repository._load(session, project_id, include_chat=False)
+        return self.compile_draft(project)

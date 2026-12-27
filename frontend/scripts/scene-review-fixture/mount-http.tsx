@@ -2,29 +2,53 @@ import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
-import { Raycaster, Texture, Vector2, Vector3, type Object3D } from "three";
+import {
+  Matrix4,
+  MeshBasicMaterial,
+  Raycaster,
+  Texture,
+  Vector2,
+  Vector3,
+  type Object3D,
+} from "three";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import {
+  getProjectRevision,
+  orvalFetch,
+} from "@camera-path/api/client/orval-fetch";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
+  getGetCompiledTrajectoryQueryKey,
   getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
+  listSceneObjects,
   type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
+import { slots as cameraView } from "@camera-path/feature-camera-view";
+import { slots as trajectory } from "@camera-path/feature-trajectory";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
-import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
+import {
+  CLICKABLE,
+  SELECTABLE,
+  configureInteractiveRaycasterLayers,
+  useOptionalRenderPipeline,
+} from "@camera-path/render-pipeline";
+import { findInteractiveSceneObject } from "@camera-path/scene-runtime/interaction/find-interactive-scene-object";
+import { raycastSceneAtPointer } from "@camera-path/scene-runtime/interaction/raycast-scene-at-pointer";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
-import { SlotProvider } from "@camera-path/slots";
+import { Slot, SlotProvider } from "@camera-path/slots";
 import { useProjectId } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
@@ -40,7 +64,9 @@ const projectId = params.get("project")!;
 const model = params.get("model")!;
 const traceHandoff = params.has("handoff");
 const traceStructural = params.has("structural");
-const reviewFrames: unknown[] = [];
+const trajectoryReview = params.has("trajectory");
+const submissionProbe = params.has("submission");
+const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
@@ -61,6 +87,11 @@ Object.assign(window, {
       queryKey: getListSceneObjectsQueryKey(projectId),
       exact: true,
     }),
+  refreshReviewTrajectory: () =>
+    client.invalidateQueries({
+      queryKey: getGetCompiledTrajectoryQueryKey(projectId),
+      exact: true,
+    }),
   refreshReviewAnchors: async () => {
     const queryKey = getListAnchorsQueryKey(projectId);
     await client.invalidateQueries({ queryKey, exact: true });
@@ -78,16 +109,45 @@ function owningPlacement(mesh: Object3D) {
 function FrameProbe() {
   const activeProject = useProjectId();
   const { scene, camera, gl } = useThree();
+  const get = useThree((state) => state.get);
   const { frameCapture } = useViewportServices();
-  const { selectObject, setActiveTool } = useEditorActions();
+  const { changeChatMessage, selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
-  const { orbitTarget, reviewAfter } = useSceneServices();
+  const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
+    useSceneServices();
+  const pose = useTrajectoryPose();
+  const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
+  const committedSuccessor =
+    !!reviewAfter && reviewAfter === applyHandoff?.successor;
+  useLayoutEffect(() => {
+    if (!submissionProbe) return;
+    const { set, setFrameloop } = get();
+    let mode: "never" | "demand" | undefined;
+    // Canvas.configure reapplies its own frameloop prop on parent commits.
+    set({ setFrameloop: (requested) => setFrameloop(mode ?? requested) });
+    Object.assign(window, {
+      setSubmissionLoop: (next: NonNullable<typeof mode>) => {
+        mode = next;
+        setFrameloop(next);
+        if (next === "demand") get().invalidate();
+      },
+    });
+    return () => set({ setFrameloop });
+  }, [get]);
+  const frameKind = useRef<string>(undefined);
   const drawing = useRef(false);
   useFrame(() => {
     drawing.current = traceHandoff;
+    frameKind.current = capturePresentation
+      ? "capture"
+      : reviewAfter && reviewAfter === applyHandoff?.successor
+        ? "successor"
+        : applyHandoff?.heldBase
+          ? "held"
+          : undefined;
   });
   const trace = useRef<{ preview: boolean; tool: string | null }[] | null>(
     null,
@@ -99,7 +159,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement) return;
+    if (!placement && !trajectoryReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -112,6 +172,36 @@ function FrameProbe() {
         store.getState().mobilePointSelection,
       readPlacementTool: () => store.getState().tool.activeTool,
       setFixtureTool: setActiveTool,
+      captureReviewPixels: async (witness?: Vec3) => {
+        const { frame, pixels } = await frameCapture.requestPresentedPixels(
+          new AbortController().signal,
+        );
+        const { view_matrix, projection_matrix } = frame.sceneView;
+        const view = new Matrix4().fromArray(view_matrix);
+        const point =
+          witness &&
+          new Vector3(...witness)
+            .applyMatrix4(view)
+            .applyMatrix4(new Matrix4().fromArray(projection_matrix));
+        const sample =
+          point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1
+            ? Array.from(
+                pixels
+                  .getContext("2d")!
+                  .getImageData(
+                    Math.floor(((point.x + 1) * pixels.width) / 2),
+                    Math.floor(((1 - point.y) * pixels.height) / 2),
+                    1,
+                    1,
+                  ).data,
+              )
+            : undefined;
+        return {
+          png: pixels.toDataURL(),
+          cameraZ: view.invert().elements[14],
+          sample,
+        };
+      },
       placementSample: (point: Vec3) => {
         const ndc = new Vector3(...point).project(camera);
         const bounds = gl.domElement.getBoundingClientRect();
@@ -135,7 +225,7 @@ function FrameProbe() {
         };
       },
     });
-  }, [scene, camera, gl, reviewAfter, setActiveTool, store]);
+  }, [scene, camera, gl, reviewAfter, setActiveTool, store, frameCapture]);
   useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
@@ -167,6 +257,23 @@ function FrameProbe() {
         position?: number[];
         gaussianOwner?: string;
       }[] = [];
+      const anchorRings: number[][] = [];
+      const anchorHandles: number[][] = [];
+      if (submissionProbe)
+        scene.traverseVisible((object) => {
+          const position = () =>
+            object.getWorldPosition(new Vector3()).toArray();
+          if (object.name === "anchor-height-handle")
+            anchorHandles.push(position());
+          else if (
+            "material" in object &&
+            object.material instanceof MeshBasicMaterial &&
+            object.material.map?.image instanceof HTMLImageElement &&
+            new URL(object.material.map.image.src).pathname ===
+              "/anchor-target.png"
+          )
+            anchorRings.push(position());
+        });
       if (traceHandoff)
         scene.traverseVisible((object) => {
           const id = object.userData.sceneObjectID;
@@ -200,6 +307,15 @@ function FrameProbe() {
             : "fallback"
           : "webgl",
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
+        ...(trajectoryReview && {
+          frameKind: frameKind.current,
+          poseZ: pose.current?.position[2],
+          trajectoryRevision: drawnTrajectory?.revision,
+          forward: camera.getWorldDirection(new Vector3()).toArray(),
+          cameraMode: store.getState().camera.cameraMode,
+          playback: store.getState().playback,
+          selectedTrajectory: store.getState().previewTrajectorySelected,
+        }),
         target: orbitTarget,
         viewMatrix: frameCapture.readView()?.view_matrix,
         meshReady,
@@ -214,6 +330,12 @@ function FrameProbe() {
               }
             : null,
         held: !!store.getState().sceneApplyHandoff,
+        successorStaged: !!store.getState().sceneApplyHandoff?.successor,
+        ...(submissionProbe && {
+          committedSuccessor,
+          anchorRings,
+          anchorHandles,
+        }),
         applyEnabled: Array.from(document.querySelectorAll("button")).some(
           (button) =>
             !button.disabled && button.textContent?.trim() === "Apply changes",
@@ -224,16 +346,83 @@ function FrameProbe() {
     };
     Object.assign(window, {
       readReviewFrame: read,
+      readReviewChatMessage: () => store.getState().chatComposer.message,
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),
     });
+    const drawCount = () =>
+      pipeline?.renderer.info.render.calls ?? gl.info.render.frame;
+    let drawn = drawCount();
     const stop = traceHandoff
       ? afterRender(() => {
-          if (!drawing.current) return;
+          const current = drawCount();
+          if (!drawing.current || drawn === current) return;
+          drawn = current;
           drawing.current = false;
           reviewFrames.push(read());
         })
       : undefined;
+    if (submissionProbe) {
+      const ray = new Raycaster();
+      configureInteractiveRaycasterLayers(ray);
+      const stepSubmissionFrame = () => {
+        const before = drawCount();
+        get().advance(get().clock.elapsedTime + 1 / 60);
+        return {
+          draws: drawCount() - before,
+          sequence: frameCapture.readFrame()?.sequence,
+        };
+      };
+      Object.assign(window, {
+        probeSubmissionPick: (point: Vec3) => {
+          const { camera } = get();
+          camera.updateWorldMatrix(true, false);
+          const ndc = new Vector3(...point).project(camera);
+          const rect = gl.domElement.getBoundingClientRect();
+          const x = rect.left + ((ndc.x + 1) * rect.width) / 2;
+          const y = rect.top + ((1 - ndc.y) * rect.height) / 2;
+          const hits = raycastSceneAtPointer(ray, get(), rect, {
+            clientX: x,
+            clientY: y,
+          });
+          const owner = findInteractiveSceneObject(hits, [
+            CLICKABLE,
+            SELECTABLE,
+          ]);
+          return {
+            x,
+            y,
+            onCanvas: document.elementFromPoint(x, y) === gl.domElement,
+            id: owner?.userData.sceneObjectID ?? null,
+            part: hits[0]?.object.name ?? null,
+          };
+        },
+        clearSubmissionChat: () => changeChatMessage(""),
+        readSubmissionWitness: () => ({
+          calls: drawCount(),
+          sequence: frameCapture.readFrame()?.sequence,
+          lastDraw: reviewFrames.at(-1)?.frameKind,
+        }),
+        stepSubmissionFrame,
+        observeSubmissionRevision: () =>
+          orvalFetch(
+            `/api/v1/projects/${activeProject}/scene-objects?submission=1`,
+            { method: "GET" },
+          ),
+        stepAfterRendererSwap: () => {
+          frameCapture.connect(() => get().invalidate());
+          return stepSubmissionFrame();
+        },
+        stepAfterSceneRefresh: async () => {
+          const scene = await listSceneObjects(activeProject);
+          client.setQueryData(
+            getListSceneObjectsQueryKey(activeProject),
+            scene,
+          );
+          return { ...stepSubmissionFrame(), etag: scene.headers.get("etag") };
+        },
+      });
+    }
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -246,9 +435,16 @@ function FrameProbe() {
     backend,
     afterRender,
     frameCapture,
+    changeChatMessage,
     selectObject,
     store,
     activeProject,
+    pose,
+    drawnTrajectory,
+    committedSuccessor,
+    get,
+    gl,
+    pipeline,
   ]);
   return null;
 }
@@ -269,6 +465,7 @@ function ReviewScene() {
         } as CSSProperties
       }
     >
+      {trajectoryReview && <Slot name="project.root" />}
       <ProjectScene
         rendererBackend={
           params.get("renderer") === "webgpu" ? "webgpu" : "webgl"
@@ -294,13 +491,16 @@ function Fixture() {
                 features={[
                   anchors,
                   playback,
-                  ...(placement || anchorReview ? [grid] : []),
+                  ...(placement || trajectoryReview || anchorReview
+                    ? [grid]
+                    : []),
+                  ...(trajectoryReview ? [cameraView, trajectory] : []),
                   {
                     project: {
                       scene: [
                         SceneSkybox,
                         SceneModels,
-                        CameraViewScene,
+                        ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                         ...(anchorReview ? [AnchorReviewProbe] : []),
                       ],

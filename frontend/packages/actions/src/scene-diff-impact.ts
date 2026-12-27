@@ -19,7 +19,7 @@ export function sceneDiffImpact(
   const membership = new Set<string>();
   const sortSlots = new Set<number>();
   for (const op of operations) {
-    if (op.op === "create_anchor") continue;
+    if (!("object_id" in op)) continue;
     roots.add(op.object_id);
     if (op.op === "group_objects") op.object_ids.forEach((id) => roots.add(id));
     const parent =

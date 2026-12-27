@@ -1,4 +1,9 @@
-import type { AnchorCreate, SceneObject } from "@camera-path/types/api";
+import type {
+  AnchorCreate,
+  CompiledTrajectory,
+  ProjectedPipelineDraft,
+  SceneObject,
+} from "@camera-path/types/api";
 import type { Anchor } from "@camera-path/types/project";
 import type {
   CameraMode,
@@ -34,6 +39,7 @@ export type ProposedSceneAnchor = Readonly<{
 // Object identity is the presentation generation, including each After toggle.
 export type ScenePresentation = Readonly<{
   objects: readonly SceneObject[];
+  trajectory?: CompiledTrajectory;
   recreatedIds?: ReadonlySet<string>;
   draftPlacements?: ReadonlyMap<string, string>;
   draftAnchors?: readonly ProposedSceneAnchor[];
@@ -45,6 +51,8 @@ export type SceneReviewAfter = ScenePresentation &
 /** Display-only bridge; neither presentation is a reviewed Apply handle. */
 export type SceneApplyHandoff = Readonly<{
   held: ScenePresentation;
+  /** Route sampled from the held draw, not from canonical revision evidence. */
+  heldTrajectory: CompiledTrajectory | null;
   base: SceneReviewBase;
   heldAnchors?: readonly Anchor[];
   successor?: ScenePresentation;
@@ -60,6 +68,9 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
+  /** The admitted pin supplying this side's trajectory comparison, if any. */
+  trajectoryPinId?: string;
+  pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;
 export type SceneReview = Readonly<{
@@ -97,6 +108,8 @@ export interface EditorState {
   sceneApplyHandoff: SceneApplyHandoff | null;
   sceneReviewNotice: SceneReviewNotice | null;
   sceneWriteEpoch: number;
+  previewTrajectorySelected: boolean;
+  trajectoryWriteEpoch: number;
   camera: { cameraMode: CameraMode };
   playback: PlaybackState;
   tool: ToolState;
@@ -126,6 +139,8 @@ export function createEditorStore(): EditorStoreApi {
     sceneApplyHandoff: null,
     sceneReviewNotice: null,
     sceneWriteEpoch: 0,
+    previewTrajectorySelected: false,
+    trajectoryWriteEpoch: 0,
     camera: { cameraMode: "orbit" },
     playback: { elapsed: 0, pathPosition: 0, playing: false },
     tool: { activeTool: null, pendingCloud: null },

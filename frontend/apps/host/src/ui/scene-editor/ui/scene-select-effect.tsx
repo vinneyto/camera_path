@@ -3,6 +3,7 @@ import { useEditorActions } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useAnchors, useSceneModels } from "@camera-path/api/resources";
 import { SceneSelect } from "@camera-path/scene-runtime/interaction/scene-select";
+import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import {
   useCameraState,
@@ -19,6 +20,7 @@ export function SceneSelectEffect() {
   const { canvasSelection } = useViewportServices();
   const { canEdit } = useAuth();
   const anchors = useAnchors();
+  const heldAnchors = useSceneServices().applyHandoff?.heldAnchorOverlay;
   const models = useSceneModels();
   const { cameraMode } = useCameraState();
   const { activeTool } = useEditorTool();
@@ -32,7 +34,7 @@ export function SceneSelectEffect() {
       }
       onActivate={(id) => {
         if (!canEdit) return;
-        const anchor = anchors.data?.data.find(
+        const anchor = (heldAnchors?.items ?? anchors.data?.data)?.find(
           (item) => anchorObjectId(item.id) === id,
         );
         if (anchor) referenceChatObject(anchor.label);

@@ -17,8 +17,33 @@ import { createSceneGroupScope } from "@camera-path/types/create-scene-group-sco
 import type { SceneObject } from "@camera-path/types/api";
 import { appendChatReference } from "./append-chat-reference";
 import { createSceneReviewActions } from "./create-scene-review-actions";
+import { readPreviewTrajectory } from "@camera-path/store/read-preview-trajectory";
+import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 /** Stable, ordinary Zustand actions, owned by the same project lifetime as the store. */
 export function createEditorActions(store: EditorStoreApi) {
+  function enteringTrajectorySelection(
+    state: ReturnType<EditorStoreApi["getState"]>,
+  ) {
+    const owner =
+      state.tool.activeTool === null &&
+      !state.sceneApplyHandoff &&
+      readPreviewTrajectory(state)
+        ? state.pendingScenePreview?.trajectoryPinId
+        : undefined;
+    const mobile = state.mobilePointSelection;
+    const desktop = state.sceneInteraction.selectedTarget;
+    return {
+      mobilePointSelection:
+        mobile?.kind === "comment" && mobile.id === owner ? mobile : null,
+      desktopCommentDraft: null,
+      sceneInteraction: {
+        ...state.sceneInteraction,
+        selectedTarget:
+          desktop?.kind !== "comment" || desktop.id === owner ? desktop : null,
+      },
+    };
+  }
+
   function selectSceneTarget({
     target,
     ifCurrentTarget,
@@ -364,6 +389,21 @@ export function createEditorActions(store: EditorStoreApi) {
       ifCurrentId,
       name,
     }: SceneObjectUpdate & { name?: string }) => {
+      const state = store.getState();
+      const preview = readPreviewTrajectory(state);
+      if (
+        preview &&
+        (id === trajectoryObjectId || ifCurrentId === trajectoryObjectId)
+      ) {
+        if (state.tool.activeTool === null)
+          store.setState({
+            previewTrajectorySelected:
+              id === trajectoryObjectId && !!preview.position_segments.length,
+          });
+        return;
+      }
+      if (state.previewTrajectorySelected)
+        store.setState({ previewTrajectorySelected: false });
       selectSceneTarget({
         target: id === null ? null : { kind: "object", id },
         ifCurrentTarget:
@@ -374,29 +414,22 @@ export function createEditorActions(store: EditorStoreApi) {
       });
     },
     setCameraMode: (cameraMode: CameraMode) =>
-      store.setState((state) =>
-        state.sceneReview
-          ? state
-          : {
-              camera: { cameraMode },
-              ...(cameraMode === "trajectory"
-                ? {
-                    tool: { activeTool: null, pendingCloud: null },
-                    mobilePointSelection: null,
-                    desktopCommentDraft: null,
-                    sceneInteraction: {
-                      ...state.sceneInteraction,
-                      hoveredObjectId: null,
-                      selectedTarget:
-                        state.sceneInteraction.selectedTarget?.kind ===
-                        "comment"
-                          ? null
-                          : state.sceneInteraction.selectedTarget,
-                    },
-                  }
-                : {}),
-            },
-      ),
+      store.setState((state) => {
+        if (state.sceneReview) return state;
+        if (cameraMode === "orbit") return { camera: { cameraMode } };
+        const preview = readPreviewTrajectory(state);
+        if (preview && !preview.position_segments.length) return state;
+        const selection = enteringTrajectorySelection(state);
+        return {
+          ...selection,
+          camera: { cameraMode },
+          tool: { activeTool: null, pendingCloud: null },
+          sceneInteraction: {
+            ...selection.sceneInteraction,
+            hoveredObjectId: null,
+          },
+        };
+      }),
     setActiveTool: (activeTool: EditorTool | null) =>
       store.setState((state) =>
         state.sceneReview
@@ -586,30 +619,20 @@ export function createEditorActions(store: EditorStoreApi) {
         playback: { ...state.playback, pathPosition, elapsed },
       })),
     setPlaying: (playing: boolean) =>
-      store.setState((state) =>
-        state.sceneReview
-          ? state
-          : {
-              playback: { ...state.playback, playing },
-              ...(playing
-                ? {
-                    mobilePointSelection: null,
-                    desktopCommentDraft: null,
-                    sceneInteraction: {
-                      ...state.sceneInteraction,
-                      selectedTarget:
-                        state.sceneInteraction.selectedTarget?.kind ===
-                        "comment"
-                          ? null
-                          : state.sceneInteraction.selectedTarget,
-                    },
-                    ...(state.tool.activeTool === "comment"
-                      ? { tool: { ...state.tool, activeTool: null } }
-                      : {}),
-                  }
-                : {}),
-            },
-      ),
+      store.setState((state) => {
+        if (state.sceneReview) return state;
+        const playback = { ...state.playback, playing };
+        if (!playing) return { playback };
+        const preview = readPreviewTrajectory(state);
+        if (preview && !preview.position_segments.length) return state;
+        return {
+          ...enteringTrajectorySelection(state),
+          playback,
+          ...(state.tool.activeTool === "comment"
+            ? { tool: { ...state.tool, activeTool: null } }
+            : {}),
+        };
+      }),
   };
 }
 export type EditorActions = ReturnType<typeof createEditorActions>;

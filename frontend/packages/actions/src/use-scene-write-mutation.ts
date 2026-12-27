@@ -32,6 +32,7 @@ export function useSceneWriteMutation<
     UseMutationOptions<Data, Error, Variables, Context>,
     "mutationFn"
   > & {
+    writeScope?: "trajectory";
     mutationFn: (
       input: Variables,
       context: MutationFunctionContext,
@@ -39,15 +40,15 @@ export function useSceneWriteMutation<
     ) => Promise<Data>;
   },
 ): UseMutationResult<Data, Error, Variables, Context> {
-  const allowed = useSceneWriteGuard();
-  const { onMutate } = options;
+  const { writeScope, onMutate, ...mutationOptions } = options;
+  const allowed = useSceneWriteGuard(writeScope);
   const mutation = useMutation<
     Data,
     Error,
     SceneWriteAttempt<Variables>,
     Context
   >({
-    ...options,
+    ...mutationOptions,
     retry: false,
     mutationFn: (attempt, context) => {
       // TanStack may start later (microtask, async onMutate or a paused queue).

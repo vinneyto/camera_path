@@ -59,6 +59,7 @@ export function inspectSource(
         "useDesktopCommentSelection",
         "useDesktopCommentPanelSide",
         "useSceneInteraction",
+        "useTrajectorySelection",
         "useSceneReviewActive",
         "useSceneReviewAvailable",
         "useSceneReviewNotice",

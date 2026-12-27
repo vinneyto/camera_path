@@ -9,6 +9,7 @@ export function useDeleteSpeedTimeline(explicitProjectId?: string) {
   const projectId = useProjectId(explicitProjectId);
   const queryClient = useQueryClient();
   return useSceneWriteMutation({
+    writeScope: "trajectory",
     mutationFn: async () => {
       const response = await deleteSpeedTimeline(projectId);
       if (response.status !== 204)

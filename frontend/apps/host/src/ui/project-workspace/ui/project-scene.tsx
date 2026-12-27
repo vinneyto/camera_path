@@ -15,7 +15,10 @@ export function ProjectScene({
 }) {
   const review = useSceneReview();
   return (
-    <div className="group/project-scene relative min-h-0 flex-1">
+    <div
+      data-project-scene
+      className="group/project-scene relative min-h-0 flex-1"
+    >
       <SceneViewportContainer
         rendererBackend={rendererBackend}
         bottomOverlayHeight={bottomOverlayHeight}
@@ -25,7 +28,7 @@ export function ProjectScene({
         data-project-timeline
         inert={!!review}
         // Keep the timeline measured so drawing does not reframe the camera.
-        className="absolute bottom-3 left-3 right-3 group-has-[[data-scene-annotation]]/project-scene:invisible"
+        className="absolute bottom-[calc(var(--mobile-trajectory-sheet-inset,0px)+var(--spacing)*3)] left-3 right-3 group-has-[[data-scene-annotation]]/project-scene:invisible"
         style={{ zIndex: FLOATING_PANEL_Z_INDEX }}
       >
         <TrajectoryPanelSlot />
