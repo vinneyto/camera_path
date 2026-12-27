@@ -54,7 +54,9 @@ export function SceneReviewControls({
   const pointComparison = mobile ? pointFrame?.comparison : undefined;
   const pendingStatus = selection && preview?.status.get(selection.id);
   const mobileTrajectory =
-    mobile && !!selection && selection.id === preview?.trajectoryPinId;
+    mobile &&
+    !!selection &&
+    preview?.trajectoryOwner?.pinIds.includes(selection.id);
   const compact = mobileTrajectory && (playing || cameraMode !== "orbit");
   const canShow =
     !!editorReview ||

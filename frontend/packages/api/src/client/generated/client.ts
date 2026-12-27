@@ -73,6 +73,7 @@ import type {
   CommentWorkflowUpdate,
   CompiledTrajectory,
   CompleteRequest,
+  CreateCommentSceneProposal,
   DeleteScenePointParams,
   DepthOfFieldKeyframe,
   DepthOfFieldKeyframeCreate,
@@ -164,6 +165,7 @@ import type {
 
 import { orvalFetch } from '../orval-fetch';
 import { orvalFetchWithReviewedRevision } from '../orval-fetch';
+import { orvalFetchProposalOnly } from '../orval-fetch';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
@@ -14579,7 +14581,7 @@ export const getGetCommentSceneDiffUrl = (projectId: string,
 }
 
 /**
- * Read the thread's one private draft or its terminal Apply receipt. A pin without a proposal returns state none and revision 0. No project ETag is returned.
+ * Read the linked private draft or shared terminal Apply receipt through an active peer pin. A pin without a proposal returns state none and revision 0. No project ETag is returned.
  * @summary Read a comment thread's scene diff
  */
 export const getCommentSceneDiff = async (projectId: string,
@@ -14733,7 +14735,7 @@ export const getReplaceCommentSceneDiffUrl = (projectId: string,
 }
 
 /**
- * Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.
+ * Replace the shared ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Use one create_anchor operation per new anchor. Its data is the standalone anchor create payload; only editor Apply creates saved anchors and assigns their IDs. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.
  * @summary Replace a comment thread's scene diff (supports create_anchor)
  */
 export const replaceCommentSceneDiff = async (projectId: string,
@@ -14874,7 +14876,7 @@ export const getApplyCommentSceneDiffUrl = (projectId: string,
 }
 
 /**
- * Explicit editor-session-only Apply using the ETag of the reviewed canonical scene and exact proposal revision in the body. The ordered operations and terminal marker commit together. An identical retry returns the original receipt and applied ETag without a write. Refetch canonical state separately; it can advance after the receipt.
+ * Explicit editor-session-only Apply through any active linked pin, using the ETag of the reviewed canonical scene and exact proposal revision in the body. Supply the reviewed proposal ID to also verify identity. The ordered operations and shared terminal receipt commit together. An identical retry returns the original receipt and ETag without a write. Refetch canonical state separately; it can advance after the receipt.
  * @summary Apply the reviewed comment scene diff as an editor
  */
 export const applyCommentSceneDiff = async (projectId: string,
@@ -15130,7 +15132,7 @@ export const getListPendingCommentSceneDiffsUrl = (projectId: string,) => {
 }
 
 /**
- * Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.
+ * Read one row per active, unapplied proposal, ordered by its first active pin ID, with its stable proposal ID and all active peer pins, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.
  * @summary List pending comment scene proposals as an editor
  */
 export const listPendingCommentSceneDiffs = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPendingCommentSceneDiffsResponse> => {
@@ -15222,6 +15224,140 @@ export function useListPendingCommentSceneDiffs<TData = Awaited<ReturnType<typeo
 
 
 
+
+export type createCommentSceneProposalResponse201 = {
+  data: CommentSceneDiff
+  status: 201
+}
+
+export type createCommentSceneProposalResponse401 = {
+  data: void
+  status: 401
+}
+
+export type createCommentSceneProposalResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type createCommentSceneProposalResponse409 = {
+  data: void
+  status: 409
+}
+
+export type createCommentSceneProposalResponse413 = {
+  data: void
+  status: 413
+}
+
+export type createCommentSceneProposalResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type createCommentSceneProposalResponse503 = {
+  data: void
+  status: 503
+}
+
+export type createCommentSceneProposalResponseSuccess = (createCommentSceneProposalResponse201) & {
+  headers: Headers;
+};
+export type createCommentSceneProposalResponseError = (createCommentSceneProposalResponse401 | createCommentSceneProposalResponse404 | createCommentSceneProposalResponse409 | createCommentSceneProposalResponse413 | createCommentSceneProposalResponse422 | createCommentSceneProposalResponse503) & {
+  headers: Headers;
+};
+
+export type createCommentSceneProposalResponse = (createCommentSceneProposalResponseSuccess | createCommentSceneProposalResponseError)
+
+export const getCreateCommentSceneProposalUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/comment-scene-diffs`
+}
+
+/**
+ * Atomically create an unapplied proposal and link it to 1–64 distinct active pins in this project. A missing, foreign, or suspended pin rejects the whole request; an already-linked pin conflicts. Pins retain their positions and saved object associations. Uses existing private comment authoring credentials and does not change the canonical scene or require a project ETag.
+ * @summary Create one scene proposal for existing comment pins
+ */
+export const createCommentSceneProposal = async (projectId: string,
+    createCommentSceneProposalBody: CreateCommentSceneProposal, options?: Parameters<typeof orvalFetchProposalOnly>[1]): Promise<createCommentSceneProposalResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchProposalOnly<createCommentSceneProposalResponse>(getCreateCommentSceneProposalUrl(projectId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createCommentSceneProposalBody)
+  }
+);}
+
+
+
+
+
+export const getCreateCommentSceneProposalMutationKey = () => ['createCommentSceneProposal'] as const;
+
+export const getCreateCommentSceneProposalMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentSceneProposal>>, TError,CreateCommentSceneProposalMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchProposalOnly>}
+): UseMutationOptions<Awaited<ReturnType<typeof createCommentSceneProposal>>, TError,CreateCommentSceneProposalMutationVariables, TContext> => {
+
+const mutationKey = getCreateCommentSceneProposalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createCommentSceneProposal>>, CreateCommentSceneProposalMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  createCommentSceneProposal(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateCommentSceneProposalMutationResult = NonNullable<Awaited<ReturnType<typeof createCommentSceneProposal>>>
+    export type CreateCommentSceneProposalMutationBody = CreateCommentSceneProposal
+    export type CreateCommentSceneProposalMutationError = void | ErrorResponse
+    export type CreateCommentSceneProposalMutationVariables = {projectId: string;data: CreateCommentSceneProposal}
+
+    /**
+ * @summary Create one scene proposal for existing comment pins
+ */
+export const useCreateCommentSceneProposal = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createCommentSceneProposal>>, TError,CreateCommentSceneProposalMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchProposalOnly>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createCommentSceneProposal>>,
+        TError,
+        CreateCommentSceneProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateCommentSceneProposalMutationOptions(options), queryClient);
+    }
 
 export type setProjectCoverResponse200 = {
   data: ProjectMetadata
@@ -17162,7 +17298,7 @@ export const getListPublicPendingScenePreviewsUrl = (projectId: string,) => {
 }
 
 /**
- * Return active unapplied proposals in pin ID order at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.
+ * Return active unapplied proposals once per stable proposal ID, with active peer pins, at the observed scene revision, and only the exact ready model or panorama dependencies for read-only rendering. This response does not write or authorize applying anything.
  * @summary Discover a public project's pending scene previews
  */
 export const listPublicPendingScenePreviews = async (projectId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listPublicPendingScenePreviewsResponse> => {

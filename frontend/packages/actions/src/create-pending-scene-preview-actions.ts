@@ -19,6 +19,8 @@ import {
   composeCommentSceneDiffs,
   type CommentSceneComposition,
 } from "./compose-comment-scene-diffs";
+import { commentSceneProposalKey } from "./comment-scene-proposal-key";
+import { indexCommentSceneProposals } from "./index-comment-scene-proposals";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
 import { samePendingSceneBase } from "./same-pending-scene-base";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
@@ -56,6 +58,7 @@ export function createPendingScenePreviewActions(
   let snapshot:
     | (PreviewBasis & {
         discovery: Discovery;
+        index: ReturnType<typeof indexCommentSceneProposals>;
         assets: ReadonlyMap<string, ScenePreviewAsset>;
         combined: CommentSceneComposition;
         failedAssets: readonly SceneObject[];
@@ -64,6 +67,15 @@ export function createPendingScenePreviewActions(
     | undefined;
   let refreshingRoute:
     { basis: PreviewBasis; selection: SavedReviewSelection | null } | undefined;
+  let refreshingBefore:
+    | {
+        access: ScenePreviewAccess;
+        selection: SavedReviewSelection;
+        key: string;
+        revision: number;
+        etag: string;
+      }
+    | undefined;
   let drawn:
     | {
         presentation: ScenePresentation;
@@ -108,7 +120,7 @@ export function createPendingScenePreviewActions(
   ) {
     const state = store.getState();
     const previous = state.pendingScenePreview;
-    const sameOwner = previous?.trajectoryPinId === owner;
+    const sameOwner = previous?.trajectoryOwner?.key === owner;
     if (sameOwner && sameTrajectory(previous?.presentation.trajectory, next))
       return {};
     const available = !!next?.position_segments.length;
@@ -136,11 +148,12 @@ export function createPendingScenePreviewActions(
   }
 
   function selectedTrajectoryReview(state: EditorState) {
-    const pinId = state.pendingScenePreview?.trajectoryPinId;
+    const pins = state.pendingScenePreview?.trajectoryOwner?.pinIds;
     const mobile = state.mobilePointSelection;
     const desktop = readDesktopCommentSelection(state);
-    if (mobile?.kind === "comment" && mobile.id === pinId) return mobile;
-    if (desktop?.kind === "comment" && desktop.id === pinId) return desktop;
+    if (mobile?.kind === "comment" && pins?.includes(mobile.id)) return mobile;
+    if (desktop?.kind === "comment" && pins?.includes(desktop.id))
+      return desktop;
     return null;
   }
 
@@ -157,8 +170,7 @@ export function createPendingScenePreviewActions(
       !source ||
       source.access !== access ||
       !access.isCurrent() ||
-      !preview?.trajectoryPinId ||
-      !isPinCurrent(preview.trajectoryPinId) ||
+      !preview?.trajectoryOwner ||
       !preview.presentation.trajectory ||
       state.sceneApplyHandoff ||
       state.sceneReview ||
@@ -169,14 +181,31 @@ export function createPendingScenePreviewActions(
       base.etag !== `"${discovery.scene_revision}"`
     )
       return;
-    const proposals = discovery.proposals.filter(({ pin_id, revision }) => {
-      const conflict = rejected.get(pin_id);
-      return conflict?.etag !== base.etag || conflict.revision !== revision;
-    });
-    const owner = proposals.find(
-      ({ pin_id }) => pin_id === preview.trajectoryPinId,
+    const index = indexCommentSceneProposals(
+      access.projectId,
+      discovery.proposals,
     );
-    if (!owner?.camera_projection?.trajectory) return;
+    const proposals = index.entries
+      .filter(({ key, proposal }) => {
+        const conflict = rejected.get(key);
+        return (
+          conflict?.etag !== base.etag ||
+          conflict.revision !== proposal.revision
+        );
+      })
+      .map(({ proposal }) => proposal);
+    const entry = index.entries.find(
+      ({ key }) => key === preview.trajectoryOwner?.key,
+    );
+    if (!entry) return;
+    const owner = entry.proposal;
+    if (
+      !owner.camera_projection?.trajectory ||
+      (selection
+        ? !entry.pinIds.includes(selection.id) || !isPinCurrent(selection.id)
+        : !entry.pinIds.some(isPinCurrent))
+    )
+      return;
     if (
       "preview_assets" in discovery &&
       sceneProposalAssetReferences(owner).some(
@@ -216,7 +245,7 @@ export function createPendingScenePreviewActions(
         objects: base.objects,
         trajectory: preview.presentation.trajectory,
       },
-      trajectoryPinId: preview.trajectoryPinId,
+      trajectoryOwner: { key: entry.key, pinIds: entry.pinIds },
       before: preview.before,
       status: new Map(),
       rendered: false,
@@ -231,6 +260,37 @@ export function createPendingScenePreviewActions(
     refresh?: { discovery: Discovery; access: ScenePreviewAccess };
   } = {}) {
     const state = store.getState();
+    const before = state.pendingScenePreview?.before;
+    const selected = before && snapshot?.index.byPin.get(before.id);
+    const previous =
+      (before &&
+        selected &&
+        snapshot && {
+          access: snapshot.access,
+          selection: before,
+          key: selected.key,
+          revision: selected.proposal.revision,
+          etag: snapshot.base.etag,
+        }) ||
+      refreshingBefore;
+    const next =
+      refresh &&
+      previous &&
+      indexCommentSceneProposals(
+        refresh.access.projectId,
+        refresh.discovery.proposals,
+      ).byPin.get(previous.selection.id);
+    // Keep only the user's comparison choice, not a stale frame, lease or Apply authority.
+    refreshingBefore =
+      refresh &&
+      previous &&
+      previous.access === refresh.access &&
+      isSelected(state, previous.selection) &&
+      next?.key === previous.key &&
+      next.proposal.revision === previous.revision &&
+      previous.etag === `"${refresh.discovery.scene_revision}"`
+        ? previous
+        : undefined;
     const retained = refresh && retainRoute(state, refresh);
     if (!retained) refreshingRoute = undefined;
     // Retire acquired bytes and cancel transport before renderer teardown.
@@ -287,8 +347,14 @@ export function createPendingScenePreviewActions(
       !verified ||
       !draft ||
       draft.access !== job.access ||
-      draft.discovery.proposals.some(
-        ({ pin_id }) => pin_id === job.pair.pinId,
+      draft.index.entries.some(
+        ({ key }) =>
+          key ===
+          commentSceneProposalKey(
+            job.pair.projectId,
+            job.pair.pinId,
+            job.pair.proposalId,
+          ),
       ) ||
       draft.discovery.scene_revision < Number(verified.etag.slice(1, -1)) ||
       (draft.base.etag === verified.etag &&
@@ -441,7 +507,7 @@ export function createPendingScenePreviewActions(
 
   function publish(before: SavedReviewSelection | null) {
     if (!snapshot) return;
-    const { access, base, discovery, assets, combined } = snapshot;
+    const { access, base, discovery, assets, combined, index } = snapshot;
     const status = combined.status;
     const effectiveBefore =
       before &&
@@ -475,19 +541,20 @@ export function createPendingScenePreviewActions(
       : combined.afterTrajectory;
     // Composition admits at most one trajectory proposal. An omitted
     // counterfactual does not own the canonical trajectory shown in its place.
-    const trajectoryPinId = trajectory
-      ? discovery.proposals.find(
-          (proposal) =>
+    const route = trajectory
+      ? index.entries.find(
+          ({ proposal }) =>
             proposal.camera_projection?.trajectory &&
             status.get(proposal.pin_id)?.state === "included",
-        )?.pin_id
+        )
       : undefined;
+    const trajectoryOwner = route && { key: route.key, pinIds: route.pinIds };
     const previous = store.getState().pendingScenePreview;
     // Keep an active playback loop on the same input across equivalent reads.
     const presentation: ScenePresentation = {
       objects: counterfactual?.before ?? combined.after,
       trajectory:
-        previous?.trajectoryPinId === trajectoryPinId &&
+        previous?.trajectoryOwner?.key === trajectoryOwner?.key &&
         sameTrajectory(previous?.presentation.trajectory, trajectory)
           ? previous?.presentation.trajectory
           : trajectory,
@@ -505,13 +572,13 @@ export function createPendingScenePreviewActions(
         ),
       );
     store.setState({
-      ...transitionTrajectory(presentation.trajectory, trajectoryPinId),
+      ...transitionTrajectory(presentation.trajectory, trajectoryOwner?.key),
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
         presentation,
         status,
-        trajectoryPinId,
+        trajectoryOwner,
         pipelines: counterfactual?.beforePipelines ?? combined.afterPipelines,
         before: effectiveBefore,
         rendered: false,
@@ -527,9 +594,8 @@ export function createPendingScenePreviewActions(
     const state = store.getState();
     const draft = current();
     const preview = state.pendingScenePreview;
-    const proposal = draft?.discovery.proposals.find(
-      ({ pin_id }) => pin_id === selection.id,
-    );
+    const entry = draft?.index.byPin.get(selection.id);
+    const proposal = entry?.proposal;
     const status = preview?.status.get(selection.id);
     const standalone = draft?.combined.standalone.get(selection.id);
     // The presentation identifies a current generation, not a render receipt.
@@ -538,6 +604,7 @@ export function createPendingScenePreviewActions(
       !draft ||
       editor(draft.access.projectId) !== draft.access ||
       !!handoff ||
+      !entry ||
       !proposal ||
       (proposal.projection !== undefined && !standalone) ||
       preview?.presentation !== presentation ||
@@ -555,6 +622,10 @@ export function createPendingScenePreviewActions(
     return {
       projectId: draft.access.projectId,
       pinId: selection.id,
+      ...(proposal.proposal_id !== undefined && {
+        proposalId: proposal.proposal_id,
+        pinIds: entry.pinIds,
+      }),
       etag: draft.base.etag,
       revision: proposal.revision,
       ...(proposal.projection && { structural: true as const }),
@@ -591,15 +662,34 @@ export function createPendingScenePreviewActions(
       base.etag !== `"${discovery.scene_revision}"`
     )
       return false;
-    const before = store.getState().pendingScenePreview?.before ?? null;
-    const proposals = discovery.proposals.filter(({ pin_id, revision }) => {
-      const conflict = rejected.get(pin_id);
-      if (!conflict) return true;
-      if (conflict.etag === base.etag && conflict.revision === revision)
-        return false;
-      rejected.delete(pin_id);
-      return true;
-    });
+    const index = indexCommentSceneProposals(
+      access.projectId,
+      discovery.proposals,
+    );
+    const savedSide = refreshingBefore;
+    const selected = savedSide && index.byPin.get(savedSide.selection.id);
+    const before =
+      store.getState().pendingScenePreview?.before ??
+      (savedSide?.access === access &&
+      savedSide.etag === base.etag &&
+      selected?.key === savedSide.key &&
+      selected.proposal.revision === savedSide.revision
+        ? savedSide.selection
+        : null);
+    refreshingBefore = undefined;
+    const proposals = index.entries
+      .filter(({ key, proposal }) => {
+        const conflict = rejected.get(key);
+        if (!conflict) return true;
+        if (
+          conflict.etag === base.etag &&
+          conflict.revision === proposal.revision
+        )
+          return false;
+        rejected.delete(key);
+        return true;
+      })
+      .map(({ proposal }) => proposal);
     const blockedPublic =
       "preview_assets" in discovery
         ? publicOwner?.access === access
@@ -632,18 +722,19 @@ export function createPendingScenePreviewActions(
       },
     );
     const status = new Map(combined.status);
-    for (const { pin_id, revision } of discovery.proposals) {
-      const conflict = rejected.get(pin_id);
+    for (const [pinId, { key, proposal }] of index.byPin) {
+      const conflict = rejected.get(key);
       if (conflict)
-        status.set(pin_id, {
+        status.set(pinId, {
           state: "canonical-conflict",
-          revision,
+          revision: proposal.revision,
           reason: conflict.reason,
         });
     }
     snapshot = {
       base,
       discovery,
+      index,
       assets,
       usable,
       access,
@@ -679,7 +770,9 @@ export function createPendingScenePreviewActions(
       )
         return;
       const current = store.getState().pendingSceneProposalPins;
-      const next = new Set(proposals.map(({ pin_id }) => pin_id));
+      const next = new Set(
+        indexCommentSceneProposals(access.projectId, proposals).byPin.keys(),
+      );
       if (
         next.size !== current.size ||
         [...next].some((id) => !current.has(id))
@@ -811,19 +904,24 @@ export function createPendingScenePreviewActions(
     recordPendingApplyConflict(pair: ReviewedScenePair, reason: string) {
       if (!editor(pair.projectId)) return;
       const draft = current();
+      const key = commentSceneProposalKey(
+        pair.projectId,
+        pair.pinId,
+        pair.proposalId,
+      );
       if (
         draft &&
         (draft.base.etag !== pair.etag ||
-          !draft.discovery.proposals.some(
-            ({ pin_id, revision }) =>
-              pin_id === pair.pinId && revision === pair.revision,
+          !draft.index.entries.some(
+            (entry) =>
+              entry.key === key && entry.proposal.revision === pair.revision,
           ))
       ) {
         // Discovery already presented a different pair while Apply was in flight.
         store.setState({ sceneReviewNotice: null });
         return;
       }
-      rejected.set(pair.pinId, {
+      rejected.set(key, {
         etag: pair.etag,
         revision: pair.revision,
         reason,
@@ -840,6 +938,8 @@ export function createPendingScenePreviewActions(
       );
     },
     checkPendingScenePreview(state = store.getState()) {
+      if (refreshingBefore && !isSelected(state, refreshingBefore.selection))
+        refreshingBefore = undefined;
       const preview = state.pendingScenePreview;
       if (!preview) return;
       if (!current()) {
@@ -848,9 +948,10 @@ export function createPendingScenePreviewActions(
           !held ||
           !held.basis.access.isCurrent() ||
           !samePendingSceneBase(held.basis.base, readBase()) ||
-          !preview.trajectoryPinId ||
-          !isPinCurrent(preview.trajectoryPinId) ||
-          (held.selection && !isSelected(state, held.selection)) ||
+          !preview.trajectoryOwner?.pinIds.some(isPinCurrent) ||
+          (held.selection &&
+            (!isSelected(state, held.selection) ||
+              !isPinCurrent(held.selection.id))) ||
           state.sceneReview ||
           state.tool.activeTool !== null
         )

@@ -64,7 +64,10 @@ it.each(["Camera View", "Play"])(
             >["presentation"]["trajectory"]
           >,
         },
-        trajectoryPinId: route.id,
+        trajectoryOwner: {
+          key: "route-proposal",
+          pinIds: ["other-peer", route.id],
+        },
         before: null,
         rendered: false,
       },

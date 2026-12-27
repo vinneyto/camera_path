@@ -408,6 +408,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
         "title": title,
         "pin": main_pin,
         "trajectoryCase": case,
+        "proposalId": draft["proposal_id"],
         "layout": layout,
         "nextProject": next_project.id if next_project else None,
         "applyPath": project.path + diff + "/apply",

@@ -294,7 +294,12 @@ export async function verifyAnchorReview({
       assert.equal(status, 200);
       assert.equal(receipt.reviewed_scene_revision, Number(etag.slice(1, -1)));
       assert.deepEqual(writes, [
-        { path: applyPath, method: "POST", etag, body: { revision } },
+        {
+          path: applyPath,
+          method: "POST",
+          etag,
+          body: { proposal_id: config.proposalId, revision },
+        },
       ]);
       if (onlyBefore) {
         // A normal anchor-list refresh can win the race with the POST response.

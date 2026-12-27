@@ -28,18 +28,22 @@ export function createEditorActions(store: EditorStoreApi) {
       state.tool.activeTool === null &&
       !state.sceneApplyHandoff &&
       readPreviewTrajectory(state)
-        ? state.pendingScenePreview?.trajectoryPinId
+        ? state.pendingScenePreview?.trajectoryOwner
         : undefined;
     const mobile = state.mobilePointSelection;
     const desktop = state.sceneInteraction.selectedTarget;
     return {
       mobilePointSelection:
-        mobile?.kind === "comment" && mobile.id === owner ? mobile : null,
+        mobile?.kind === "comment" && owner?.pinIds.includes(mobile.id)
+          ? mobile
+          : null,
       desktopCommentDraft: null,
       sceneInteraction: {
         ...state.sceneInteraction,
         selectedTarget:
-          desktop?.kind !== "comment" || desktop.id === owner ? desktop : null,
+          desktop?.kind !== "comment" || owner?.pinIds.includes(desktop.id)
+            ? desktop
+            : null,
       },
     };
   }

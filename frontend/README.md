@@ -50,14 +50,17 @@ does not save scene transforms or use undo history.
 ## Pending scene changes from comments
 
 Editors and signed-out viewers of public projects see **After** by default:
-compatible pending proposals are composed in pin-ID order. This changes rendering,
+compatible pending proposals are composed in proposal-ID order (pin-ID order on
+older APIs). A proposal linked to several saved threads is composed only once.
+This changes rendering,
 not the saved scene. Each proposal is included or skipped as a whole; a skipped
 proposal shows **Conflict** in its thread. Editors also see a red dot on its pin.
 Signed-out viewers get the saved conversation, annotated screenshots, raster
 previews and file downloads, but not the composer or **Apply changes**. Against
 an older API, the signed-out view falls back to the public first note and saved scene.
 
-Open a saved pin to compare just that pin's change. **Before** omits its
+Open any linked saved pin to compare the same proposal without leaving its thread.
+**Before** omits the proposal's
 contribution from the compatible set. If another accepted operation depends on
 it (for example, deleting a parent after the selected change moves its child),
 Before skips that operation but keeps unrelated edits from the same proposal.
@@ -68,8 +71,9 @@ can receive the comment; a preview-only or changed surface blocks placement,
 including on saved geometry hidden behind it. Other geometry tools and comment
 screenshots keep their existing saved-scene behavior.
 
-**Apply changes** in the thread saves only that pin's reviewed change and keeps
-the thread and files. Editors can activate it directly from either comparison
+**Apply changes** in any linked thread saves the exact reviewed proposal. The
+other linked threads see the same saved result and retain their conversations
+and files. Editors can activate it directly from either comparison
 side, without a confirmation dialog or a switch to After. It requires fresh
 matching scene/proposal revisions and a compatible proposal, not an After
 frame. If a comparison was already on screen, it stays visible during Apply
@@ -78,8 +82,8 @@ is not another review or a way to edit the scene. If the result cannot be
 verified, **Retry refresh** only reads the result. If a saved asset fails to
 load after Apply, the editor refreshes its download once; **Retry assets**
 repeats only that read and load without applying the proposal again. The header
-trash button deletes the thread and its pending proposal, not any saved scene
-changes.
+trash button deletes that thread, not shared changes linked to other active
+threads or any saved scene changes.
 
 ## Comment annotations
 

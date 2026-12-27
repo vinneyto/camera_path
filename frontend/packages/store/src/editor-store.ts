@@ -68,8 +68,8 @@ export type PendingScenePreview = Readonly<{
   presentation: ScenePresentation;
   status: ReadonlyMap<string, CommentSceneProposalStatus>;
   before: SavedReviewSelection | null;
-  /** The admitted pin supplying this side's trajectory comparison, if any. */
-  trajectoryPinId?: string;
+  /** One admitted trajectory proposal, accessible from any of its active peers. */
+  trajectoryOwner?: { key: string; pinIds: readonly string[] };
   pipelines?: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   rendered: boolean;
 }>;
@@ -80,6 +80,7 @@ export type SceneReview = Readonly<{
         Readonly<{
           base: SceneReviewBase;
           revision?: number;
+          proposalId?: string;
         }>)
     | null;
   after: SceneReviewAfter | null;

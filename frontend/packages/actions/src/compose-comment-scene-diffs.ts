@@ -6,6 +6,10 @@ import type {
 } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import {
+  indexCommentSceneProposals,
+  type DiscoveredSceneProposal,
+} from "./index-comment-scene-proposals";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
@@ -47,7 +51,7 @@ type Standalone = {
 export function composeCommentSceneDiffs(
   projectId: string,
   canonical: readonly SceneObject[],
-  proposals: readonly CommentSceneProposal[],
+  proposals: readonly DiscoveredSceneProposal[],
   assets: ReadonlyMap<string, ScenePreviewAsset>,
   {
     beforePinId,
@@ -59,22 +63,26 @@ export function composeCommentSceneDiffs(
     sceneEtag?: string;
   } = {},
 ): CommentSceneComposition {
-  const pending = proposals
-    .filter(({ state, receipt }) => state === "draft" && receipt === null)
-    .sort((a, b) => (a.pin_id < b.pin_id ? -1 : a.pin_id > b.pin_id ? 1 : 0));
+  const index = indexCommentSceneProposals(projectId, proposals);
+  const pending = index.entries.filter(
+    ({ proposal }) => proposal.state === "draft" && proposal.receipt === null,
+  );
   const status = new Map<string, CommentSceneProposalStatus>();
-  const standaloneByPin = new Map<string, Standalone>();
+  const standaloneByProposal = new Map<string, Standalone>();
   const canonicalById = new Map(canonical.map((object) => [object.id, object]));
   const originalIds = new Map(canonical.map(({ id }) => [id, Symbol()]));
   const origins = new Map<symbol, string>();
   const accepted: {
-    proposal: CommentSceneProposal;
+    key: string;
+    proposal: DiscoveredSceneProposal;
     trace: Target[];
     births: symbol[];
     impacts: SceneDiffImpact[];
     projected?: Projected;
   }[] = [];
-  const measureImpact = pending.some(({ projection }) => projection != null);
+  const measureImpact = pending.some(
+    ({ proposal }) => proposal.projection != null,
+  );
   let after = canonical;
   let afterIds = originalIds;
   let afterTrajectory: CompiledTrajectory | undefined;
@@ -152,11 +160,12 @@ export function composeCommentSceneDiffs(
   }
 
   function projectedFold(
-    proposal: CommentSceneProposal,
+    proposal: DiscoveredSceneProposal,
+    key: string,
     ids: Identities,
     births: symbol[],
   ) {
-    const { operations, projection, pin_id, revision } = proposal;
+    const { operations, projection, revision } = proposal;
     if (projection === null)
       return "This proposal no longer matches the saved scene or files.";
     try {
@@ -166,7 +175,7 @@ export function composeCommentSceneDiffs(
         if (ids.has(id)) continue;
         const birth = Symbol();
         ids.set(id, birth);
-        origins.set(birth, JSON.stringify([pin_id, revision, id]));
+        origins.set(birth, JSON.stringify([key, revision, id]));
       }
       return foldCommentSceneDiff(
         projectId,
@@ -229,9 +238,8 @@ export function composeCommentSceneDiffs(
       );
   }
 
-  for (const proposal of pending) {
+  for (const { key, proposal } of pending) {
     const {
-      pin_id,
       revision,
       operations,
       projection,
@@ -251,7 +259,7 @@ export function composeCommentSceneDiffs(
         (camera?.pipeline?.after.job_id !== pipeline.job_id ||
           camera?.pipeline?.after.definition.project_id !== projectId))
     ) {
-      status.set(pin_id, {
+      status.set(key, {
         state: "canonical-conflict",
         revision,
         reason:
@@ -263,7 +271,7 @@ export function composeCommentSceneDiffs(
       (route && afterTrajectory) ||
       (pipeline && pipelineIds.has(pipeline.job_id))
     ) {
-      status.set(pin_id, {
+      status.set(key, {
         state: "preview-conflict",
         revision,
         reason:
@@ -279,18 +287,18 @@ export function composeCommentSceneDiffs(
         op.op === "set_skybox" ||
         op.op === "group_objects"
       )
-        origins.set(births[index]!, JSON.stringify([pin_id, revision, index]));
+        origins.set(births[index]!, JSON.stringify([key, revision, index]));
     });
     const standaloneIds = new Map(originalIds);
     const standalone =
       projection !== undefined
-        ? projectedFold(proposal, standaloneIds, births)
+        ? projectedFold(proposal, key, standaloneIds, births)
         : tryFold(canonical, operations, (op, index, object) => {
             trace[index] = target(standaloneIds, op, object);
             advance(standaloneIds, op, births[index]!);
           });
     if (typeof standalone === "string") {
-      status.set(pin_id, {
+      status.set(key, {
         state: "canonical-conflict",
         revision,
         reason: standalone,
@@ -333,7 +341,7 @@ export function composeCommentSceneDiffs(
     )
       impacts.push(sceneDiffImpact(after, combined, operations));
     if (typeof combined === "string" || collides()) {
-      status.set(pin_id, {
+      status.set(key, {
         state: "preview-conflict",
         revision,
         reason: typeof combined === "string" ? combined : conflict,
@@ -345,12 +353,12 @@ export function composeCommentSceneDiffs(
     if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
     if (pipeline && camera?.pipeline) {
       pipelineIds.add(pipeline.job_id);
-      afterPipelines.set(pin_id, camera.pipeline.after);
+      afterPipelines.set(key, camera.pipeline.after);
     }
-    accepted.push({ proposal, trace, births, impacts, projected });
-    status.set(pin_id, { state: "included", revision });
+    accepted.push({ key, proposal, trace, births, impacts, projected });
+    status.set(key, { state: "included", revision });
     if (projected)
-      standaloneByPin.set(pin_id, {
+      standaloneByProposal.set(key, {
         objects: standalone,
         recreatedIds: recreated(standaloneIds),
       });
@@ -360,42 +368,36 @@ export function composeCommentSceneDiffs(
   let beforeIds = afterIds;
   let beforeTrajectory = afterTrajectory;
   const beforePipelines = new Map(afterPipelines);
-  const afterAnchors = accepted.flatMap(({ proposal }) =>
-    collectProposedAnchors(proposal.pin_id, proposal),
+  const afterAnchors = accepted.flatMap(({ key, proposal }) =>
+    collectProposedAnchors(key, proposal),
   );
   let beforeAnchors = afterAnchors;
-  if (
-    beforePinId !== undefined &&
-    status.get(beforePinId)?.state === "included"
-  ) {
+  const beforeKey =
+    beforePinId === undefined ? undefined : index.byPin.get(beforePinId)?.key;
+  if (beforeKey !== undefined && status.get(beforeKey)?.state === "included") {
     // Replay only the admitted drafts. A dependent legacy operation can now
     // be impossible; leave it out without dropping its draft's unrelated edits.
     // A structural draft is always replayed or omitted as one delta.
     before = canonical;
     beforeIds = new Map(originalIds);
     beforeAnchors = [];
-    for (const { proposal, trace, births, projected } of accepted) {
-      if (proposal.pin_id === beforePinId) {
+    for (const { key, proposal, trace, births, projected } of accepted) {
+      if (key === beforeKey) {
         if (proposal.camera_projection?.trajectory)
           beforeTrajectory = proposal.camera_projection.trajectory.before;
         if (proposal.camera_projection?.pipeline)
-          beforePipelines.set(
-            beforePinId,
-            proposal.camera_projection.pipeline.before,
-          );
+          beforePipelines.set(key, proposal.camera_projection.pipeline.before);
         continue;
       }
       if (projected) {
         const remaining = mergeProjection(before, beforeIds, projected);
         if (typeof remaining !== "string") {
           before = remaining;
-          beforeAnchors.push(
-            ...collectProposedAnchors(proposal.pin_id, proposal),
-          );
+          beforeAnchors.push(...collectProposedAnchors(key, proposal));
         } else if (proposal.camera_projection) {
           if (proposal.camera_projection.trajectory)
             beforeTrajectory = undefined;
-          beforePipelines.delete(proposal.pin_id);
+          beforePipelines.delete(key);
         }
         continue;
       }
@@ -414,17 +416,15 @@ export function composeCommentSceneDiffs(
         if (typeof remaining === "string") {
           if (proposal.camera_projection.trajectory)
             beforeTrajectory = undefined;
-          beforePipelines.delete(proposal.pin_id);
+          beforePipelines.delete(key);
         } else {
           before = remaining;
           beforeIds = ids;
-          beforeAnchors.push(
-            ...collectProposedAnchors(proposal.pin_id, proposal),
-          );
+          beforeAnchors.push(...collectProposedAnchors(key, proposal));
         }
         continue;
       }
-      beforeAnchors.push(...collectProposedAnchors(proposal.pin_id, proposal));
+      beforeAnchors.push(...collectProposedAnchors(key, proposal));
       for (const [index, op] of proposal.operations.entries()) {
         const remaining = tryFold(before, [op], (_, __, object) => {
           assertSameTarget(trace[index]!, target(beforeIds, op, object));
@@ -452,20 +452,27 @@ export function composeCommentSceneDiffs(
     }
     return result;
   }
+  function byPin<T>(values: ReadonlyMap<string, T>) {
+    const result = new Map<string, T>();
+    for (const [pinId, { key }] of index.byPin)
+      if (values.has(key)) result.set(pinId, values.get(key)!);
+    return result;
+  }
+
   return {
     before,
     after,
     beforeTrajectory,
     afterTrajectory,
-    beforePipelines,
-    afterPipelines,
+    beforePipelines: byPin(beforePipelines),
+    afterPipelines: byPin(afterPipelines),
     beforeRecreatedIds: recreated(beforeIds),
     afterRecreatedIds: recreated(afterIds),
     beforePlacements: placements(beforeIds),
     afterPlacements: placements(afterIds),
     beforeAnchors,
     afterAnchors,
-    status,
-    standalone: standaloneByPin,
+    status: byPin(status),
+    standalone: byPin(standaloneByProposal),
   };
 }

@@ -155,6 +155,7 @@ def test_structural_proposal_browser(editor, case):
         "applyPath": apply_path,
         "etag": etag,
         "revision": revision,
+        "proposalId": draft.json()["proposal_id"],
         "sceneBody": scene.text,
         "draftBody": draft.text,
         "otherDraftPath": project.path + other_path,

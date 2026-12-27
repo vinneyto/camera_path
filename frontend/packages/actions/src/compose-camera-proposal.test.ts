@@ -46,6 +46,8 @@ const job = {
 };
 const camera: CommentSceneProposal = {
   pin_id: "a",
+  proposal_id: "a",
+  pin_ids: ["a"],
   revision: 1,
   receipt: null,
   state: "draft",
@@ -85,6 +87,8 @@ const peer: SceneObject = {
 };
 const independent: CommentSceneProposal = {
   pin_id: "c",
+  proposal_id: "c",
+  pin_ids: ["c"],
   revision: 1,
   receipt: null,
   state: "draft",
@@ -144,7 +148,11 @@ it("switches route and pipeline together without reverting a compatible independ
   const result = composeCommentSceneDiffs(
     "project",
     [peer],
-    [independent, camera, { ...camera, pin_id: "b" }],
+    [
+      independent,
+      camera,
+      { ...camera, pin_id: "b", proposal_id: "b", pin_ids: ["b"] },
+    ],
     new Map(),
     { sceneEtag: '"3"', beforePinId: "a" },
   );

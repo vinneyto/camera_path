@@ -19,6 +19,7 @@ import {
   orvalFetch,
 } from "@camera-path/api/client/orval-fetch";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
@@ -29,6 +30,7 @@ import {
   getListSceneObjectsQueryKey,
   listSceneObjects,
   type listAnchorsResponse,
+  type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
 import { slots as playback } from "@camera-path/feature-playback";
@@ -49,7 +51,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { Slot, SlotProvider } from "@camera-path/slots";
-import { useProjectId } from "@camera-path/store";
+import { readDesktopCommentSelection, useProjectId } from "@camera-path/store";
 import { useEditorStoreApi } from "@camera-path/store/store-provider";
 import { createUserSettingsStore } from "@camera-path/store/user-settings-store";
 import { UserSettingsStoreProvider } from "@camera-path/store/user-settings-store-provider";
@@ -70,6 +72,7 @@ const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
+const shared = params.has("shared");
 const anchorReview = params.has("anchorReview");
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -118,6 +121,7 @@ function FrameProbe() {
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
   const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
     useSceneServices();
+  const sharedPresentation = shared ? reviewAfter : null;
   const pose = useTrajectoryPose();
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const committedSuccessor =
@@ -159,7 +163,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement && !trajectoryReview) return;
+    if (!placement && !trajectoryReview && !shared) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -296,6 +300,11 @@ function FrameProbe() {
             gaussianOwner,
           });
         });
+      const canonicalScene = shared
+        ? client.getQueryData<listSceneObjectsResponse>(
+            getListSceneObjectsQueryKey(activeProject),
+          )
+        : undefined;
       return {
         project: activeProject,
         x,
@@ -342,6 +351,19 @@ function FrameProbe() {
         ),
         acknowledgedAfter,
         revision: getProjectRevision(activeProject),
+        ...(shared && {
+          selected: readDesktopCommentSelection(store.getState()),
+          canonicalRevision: canonicalScene?.headers.get("ETag"),
+          files: (
+            sharedPresentation?.objects ??
+            (canonicalScene?.status === 200 ? canonicalScene.data : [])
+          )
+            .filter(({ id }) => id === model)
+            .map(({ library_asset_file_id, library_asset_id }) => [
+              library_asset_id,
+              library_asset_file_id,
+            ]),
+        }),
       };
     };
     Object.assign(window, {
@@ -442,6 +464,7 @@ function FrameProbe() {
     pose,
     drawnTrajectory,
     committedSuccessor,
+    sharedPresentation,
     get,
     gl,
     pipeline,
@@ -451,6 +474,7 @@ function FrameProbe() {
 
 const settings = createUserSettingsStore();
 function ReviewScene() {
+  useProjectUpdates(useProjectId(), shared);
   const { elementRef, height } = useElementHeight(true);
   const bottomOverlayHeight = height ? height + 12 : 0;
   return (

@@ -53,6 +53,7 @@ const {
   layout,
   side,
 } = config;
+const reviewedPayload = { proposal_id: config.proposalId, revision };
 assert.equal(new URL(backend).hostname, "127.0.0.1");
 const token = process.env.CP_REVIEW_HTTP_TOKEN;
 assert.ok(token);
@@ -907,7 +908,9 @@ async function run() {
         (await sampleHeld("ordinary draft restored after rejection")).held,
         false,
       );
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 503 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 503 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -964,7 +967,9 @@ async function run() {
         );
       }
       assert.equal(await retry.count(), 0);
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 200 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -1029,7 +1034,9 @@ async function run() {
       assert.ok(afterSwitch.length > 0);
       assert.ok(afterSwitch.every((observed) => !observed.held));
       assert.equal(await retry.count(), 0);
-      assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+      assert.deepEqual(attempts, [
+        { etag, body: reviewedPayload, status: 200 },
+      ]);
       assert.deepEqual(unexpectedWrites, []);
       assert.deepEqual(errors, []);
       return;
@@ -1243,7 +1250,9 @@ async function run() {
             canonicalPanoramaGets[0],
           ]),
         );
-        assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+        assert.deepEqual(attempts, [
+          { etag, body: reviewedPayload, status: 200 },
+        ]);
         assert.deepEqual(unexpectedWrites, []);
       };
       const untilRequested = async (index) => {
@@ -1278,7 +1287,9 @@ async function run() {
           canonicalPanoramaGets,
           Array(2).fill(canonicalPanoramaGets[0]),
         );
-        assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+        assert.deepEqual(attempts, [
+          { etag, body: reviewedPayload, status: 200 },
+        ]);
       } else assertRecovery(1);
       if (await close.isVisible()) await interact(close);
       await interact(other);
@@ -1511,7 +1522,7 @@ async function run() {
       await page.screenshot({
         path: `${captureDir}/desktop-handoff-takeover.png`,
       });
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 200 }]);
     assert.deepEqual(unexpectedWrites, []);
     assert.deepEqual(errors, []);
     return;
@@ -1998,7 +2009,7 @@ async function run() {
   if (mobile) {
     await page.waitForFunction(() => window.readReviewSession() === null);
     await retry.waitFor({ state: "hidden" });
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 200 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 200 }]);
     assert.equal((await (await read(diffPath(pin))).json()).state, "applied");
     const restored = process.env.CP_REVIEW_HTTP_RESTORED_TOKEN;
     assert.ok(restored && restored !== token);
@@ -2017,7 +2028,7 @@ async function run() {
     await rejected.waitFor();
     await primaryDot.waitFor({ state: "attached" });
     assert.equal(await apply.isDisabled(), true);
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 409 }]);
     assert.equal(
       (await (await read(scenePath)).json()).find(({ id }) => id === model)
         .position[0],
@@ -2031,7 +2042,7 @@ async function run() {
     await ready();
     await primaryDot.waitFor({ state: "detached" });
     assert.equal(await rejected.count(), 0);
-    assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+    assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 409 }]);
     console.log(
       "desktop: real 409 prompt and red dot present for the rejected pair, clear on eligible refresh with no additional POST",
     );
@@ -2039,7 +2050,7 @@ async function run() {
     await retry.waitFor();
     assert.deepEqual(attempts.at(-1), {
       etag: interveningEtag,
-      body: { revision },
+      body: reviewedPayload,
     });
     await interact(retry);
     await retry.waitFor();
@@ -2066,7 +2077,7 @@ async function run() {
   assert.equal(attempts.length, mobile ? 1 : 3);
   assert.deepEqual(attempts.at(-1), {
     etag: interveningEtag,
-    body: { revision },
+    body: reviewedPayload,
     status: 200,
   });
   await primary.waitFor({ state: "detached" });

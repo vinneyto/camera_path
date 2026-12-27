@@ -18,6 +18,8 @@ const proposal = (
   object_id = objectId,
 ): CommentSceneProposal => ({
   pin_id,
+  proposal_id: pin_id,
+  pin_ids: [pin_id],
   receipt: null,
   state: "draft",
   revision: 1,
@@ -28,6 +30,77 @@ const proposal = (
       data: { name: pin_id, primitive: { type: "cube" } },
     },
   ],
+});
+
+it("folds a shared version once, omits it from either peer's Before, and keeps the survivor on Before", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor",
+    username: "editor",
+  });
+  actions.connectSceneReviewAuthority("p", client);
+  const access = actions.getSceneReviewEditor("p")!;
+  const base = { etag: '"7"', objects: [] };
+  actions.connectSceneReview("p", () => base);
+  const first = { kind: "comment", id: "a" } as const;
+  const peer = { kind: "comment", id: "b" } as const;
+  const unrelated = { kind: "comment", id: "ordinary" } as const;
+  const shared = {
+    ...proposal(first.id),
+    proposal_id: "shared",
+    pin_ids: [first.id, peer.id],
+  };
+  const discover = (proposals: CommentSceneProposal[]) => ({
+    scene_revision: 7,
+    protected_object_ids: [],
+    proposals,
+  });
+  const preview = () => store.getState().pendingScenePreview!;
+  const publish = (discovery: ReturnType<typeof discover>) =>
+    actions.providePendingScenePreview(base, discovery, new Map(), access);
+  publish(discover([shared, shared]));
+  expect(preview().presentation.objects.map(({ id }) => id)).toEqual([
+    objectId,
+  ]);
+  expect([...preview().status.keys()]).toEqual([first.id, peer.id]);
+  for (const selection of [first, peer]) {
+    actions.selectMobilePoint(selection);
+    actions.setPendingScenePreviewSide(selection, "before");
+    expect(preview().presentation.objects).toEqual([]);
+    expect(
+      actions.getPendingReviewedPair(preview().presentation, selection),
+    ).toMatchObject({
+      pinId: selection.id,
+      proposalId: "shared",
+      revision: 1,
+    });
+    actions.setPendingScenePreviewSide(selection, "after");
+    expect(preview().presentation.objects).toHaveLength(1);
+  }
+  actions.selectMobilePoint(unrelated);
+  expect(
+    actions.getPendingReviewedPair(preview().presentation, unrelated),
+  ).toBeNull();
+  const placements = preview().presentation.draftPlacements;
+  actions.selectMobilePoint(peer);
+  actions.setPendingScenePreviewSide(peer, "before");
+  const retired = preview().presentation;
+  const survivor = discover([
+    { ...shared, pin_id: peer.id, pin_ids: [peer.id] },
+  ]);
+  actions.clearPendingScenePreview({
+    refresh: { discovery: survivor, access },
+  });
+  expect(actions.getPendingReviewedPair(retired, peer)).toBeNull();
+  publish(survivor);
+  expect(store.getState().mobilePointSelection).toBe(peer);
+  expect(preview().before).toBe(peer);
+  expect(preview().presentation.objects).toEqual([]);
+  expect([...preview().status.keys()]).toEqual([peer.id]);
+  actions.setPendingScenePreviewSide(peer, "after");
+  expect(preview().presentation.draftPlacements).toEqual(placements);
 });
 
 describe("proposal conflicts before Apply", () => {

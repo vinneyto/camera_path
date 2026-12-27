@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyCommentSceneDiff,
   createAnchor,
+  createCommentSceneProposal,
   getProjectCover,
   getProject,
   groupSceneObjects,
@@ -223,19 +224,22 @@ describe("generated scene diff writes", () => {
     await expect(
       applyCommentSceneDiff(
         projectId,
-        "pin",
-        { revision: 3 },
+        "peer-b",
+        { proposal_id: "shared-proposal", revision: 3 },
         {
           headers: new Headers({ "If-Match": '"11"' }),
         },
       ),
     ).rejects.toMatchObject({ status: 409 });
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith(`${diff}/apply`, {
-      method: "POST",
-      headers: expect.any(Headers),
-      body: '{"revision":3}',
-      cache: "no-store",
-    });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      diff.replace("comment-pins/pin/", "comment-pins/peer-b/") + "/apply",
+      {
+        method: "POST",
+        headers: expect.any(Headers),
+        body: '{"proposal_id":"shared-proposal","revision":3}',
+        cache: "no-store",
+      },
+    );
     expect(
       Object.fromEntries(new Headers(fetcher.mock.calls[0][1].headers)),
     ).toEqual({
@@ -244,6 +248,45 @@ describe("generated scene diff writes", () => {
     });
     expect(getProjectRevision(projectId)).toBe(12);
   });
+
+  it.each([undefined, 12])(
+    "authors a shared proposal without touching canonical revision %s",
+    async (cachedRevision) => {
+      if (cachedRevision !== undefined)
+        rememberProjectRevision(projectId, cachedRevision);
+      const body = {
+        pin_ids: ["peer-a", "peer-b"],
+        operations: [{ op: "delete_light" as const, object_id: "light" }],
+      };
+      // Even an unexpected upstream ETag must not become canonical authority.
+      const fetcher = vi.fn(async (_url: string, _options: RequestInit) =>
+        Response.json(
+          { proposal_id: "shared-proposal" },
+          {
+            status: 201,
+            headers: { ETag: '"99"' },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      await expect(
+        createCommentSceneProposal(projectId, body),
+      ).resolves.toMatchObject({ status: 201 });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        `/api/v1/projects/${projectId}/comment-scene-diffs`,
+        {
+          method: "POST",
+          headers: expect.any(Headers),
+          body: JSON.stringify(body),
+          cache: "no-store",
+        },
+      );
+      expect(
+        Object.fromEntries(new Headers(fetcher.mock.calls[0][1].headers)),
+      ).toEqual({ "content-type": "application/json" });
+      expect(getProjectRevision(projectId)).toBe(cachedRevision);
+    },
+  );
 
   it.each([undefined, 12])(
     "replaces a proposal without a project precondition or cache change (cached revision: %s)",

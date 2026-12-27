@@ -105,6 +105,7 @@ export * from './compiledMotionProfile';
 export * from './compiledTrajectory';
 export * from './completeRequest';
 export * from './completionAsset';
+export * from './createCommentSceneProposal';
 export * from './cubicBezier3D';
 export * from './deleteScenePointParams';
 export * from './depthOfFieldKeyframe';

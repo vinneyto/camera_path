@@ -306,6 +306,7 @@ def test_anchor_proposal_browser(editor, case):
         "applyPath": p.path + diff + "/apply",
         "etag": anchors.headers["etag"],
         "revision": draft.json()["revision"],
+        "proposalId": draft.json()["proposal_id"],
         "anchorBody": anchors.text,
     }
     subprocess.run(

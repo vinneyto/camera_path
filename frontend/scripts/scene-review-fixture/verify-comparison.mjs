@@ -161,6 +161,7 @@ export async function verifyComparison({
   const exactReads = () =>
     proposalReads.filter((path) => path === diffPath(pin)).length;
   const draft = await (await read(diffPath(pin))).json();
+  const reviewedPayload = { proposal_id: draft.proposal_id, revision };
   const key = !mobile && side === "after" ? "Enter" : undefined;
   const repeatWhileHeld = async () => {
     assert.equal(await apply.isDisabled(), true);
@@ -230,7 +231,7 @@ export async function verifyComparison({
       assert.equal(attempts.length, previousAttempts + 1);
       assert.deepEqual(attempts.at(-1), {
         etag: expectedEtag,
-        body: { revision },
+        body: reviewedPayload,
         status: 200,
       });
       assert.equal((await (await read(diffPath(pin))).json()).state, "applied");
@@ -285,7 +286,7 @@ export async function verifyComparison({
   assert.equal((await frame()).acknowledgedAfter, false);
   await repeatWhileHeld();
   assert.equal(exactReads(), 2);
-  assert.deepEqual(attempts, [{ etag, body: { revision } }]);
+  assert.deepEqual(attempts, [{ etag, body: reviewedPayload }]);
   releaseApply.resolve();
   const rejected = page
     .getByRole("alert")
@@ -293,7 +294,7 @@ export async function verifyComparison({
   await rejected.waitFor();
   await primaryDot.waitFor({ state: "attached" });
   assert.equal(await apply.isDisabled(), true);
-  assert.deepEqual(attempts, [{ etag, body: { revision }, status: 409 }]);
+  assert.deepEqual(attempts, [{ etag, body: reviewedPayload, status: 409 }]);
   assert.deepEqual(await (await read(diffPath(pin))).json(), draft);
   const staleScene = await read(scenePath);
   assert.equal(staleScene.headers.get("etag"), readInterveningEtag());
@@ -315,8 +316,8 @@ export async function verifyComparison({
   await choose(side);
   await commit(freshEtag);
   assert.deepEqual(attempts, [
-    { etag, body: { revision }, status: 409 },
-    { etag: freshEtag, body: { revision }, status: 200 },
+    { etag, body: reviewedPayload, status: 409 },
+    { etag: freshEtag, body: reviewedPayload, status: 200 },
   ]);
   console.log(
     `${layout}/${side}: direct ${key ?? (mobile ? "tap" : "click")}, stale 409, duplicate activation blocked through held preflight and response; one selected commit, other draft survives reload`,

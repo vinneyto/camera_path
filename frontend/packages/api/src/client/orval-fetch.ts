@@ -70,10 +70,20 @@ export function orvalFetchWithReviewedRevision<T>(
   return fetchResource<T>(url, options, false);
 }
 
+export function orvalFetchProposalOnly<T>(
+  url: string,
+  options: RequestInit,
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.delete("If-Match");
+  return fetchResource<T>(url, { ...options, headers }, false, false);
+}
+
 async function fetchResource<T>(
   url: string,
   options: RequestInit,
   useCachedRevision: boolean,
+  rememberRevision = true,
 ): Promise<T> {
   const projectId = /^\/api\/v1\/projects\/([^/]+)/.exec(url)?.[1];
   const method = options.method?.toUpperCase() ?? "GET";
@@ -138,7 +148,7 @@ async function fetchResource<T>(
     );
   }
 
-  if (projectId) {
+  if (projectId && rememberRevision) {
     const etag = response.headers.get("ETag");
     const revision = etag && /^"(\d+)"$/.exec(etag)?.[1];
     if (revision) rememberProjectRevision(projectId, Number(revision));
