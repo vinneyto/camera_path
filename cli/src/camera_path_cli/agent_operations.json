@@ -114,7 +114,7 @@
   "updateDistanceMeasurement": {"method": "PATCH", "path": "projects/{project_id}/distance-measurements/{measurement_id}", "summary": "Update a distance measurement", "path_parameters": ["project_id", "measurement_id"], "revision": true, "body": true},
   "updateLibraryAssetDefaults": {"method": "PATCH", "path": "library/{asset_id}/defaults", "summary": "Update Library Asset Defaults", "path_parameters": ["asset_id"], "body": true},
   "updateMotionProfile": {"method": "PATCH", "path": "projects/{project_id}/motion", "summary": "Update the speed timeline", "path_parameters": ["project_id"], "revision": true, "body": true},
-  "updateProject": {"method": "PATCH", "path": "projects/{project_id}", "summary": "Rename a project", "path_parameters": ["project_id"], "revision": true, "body": true},
+  "updateProject": {"method": "PATCH", "path": "projects/{project_id}", "summary": "Update a project", "path_parameters": ["project_id"], "revision": true, "body": true},
   "updateSceneObject": {"method": "PATCH", "path": "projects/{project_id}/scene-objects/{object_id}", "summary": "Update a scene object", "path_parameters": ["project_id", "object_id"], "revision": true, "body": true},
   "updateScenePoint": {"method": "PATCH", "path": "projects/{project_id}/scene-points/{point_id}", "summary": "Update a scene point", "path_parameters": ["project_id", "point_id"], "revision": true, "body": true},
   "updateSpeedKeyframe": {"method": "PATCH", "path": "projects/{project_id}/motion/keyframes/{keyframe_id}", "summary": "Update a speed keyframe", "path_parameters": ["project_id", "keyframe_id"], "revision": true, "body": true},

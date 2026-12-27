@@ -44,7 +44,7 @@ from camera_path.models import (
     ProjectCoverUpdate,
     ProjectCreate,
     ProjectMetadata,
-    ProjectUpdate,
+    ProjectUpdateBody,
     ScenePoint,
     ScenePointCreate,
     ScenePointUpdate,
@@ -95,6 +95,7 @@ def _metadata(project: Project) -> ProjectMetadata:
         name=project.name,
         cover_version=project.cover_version,
         bbox=project.bbox,
+        viewport_appearance=project.viewport_appearance,
         revision=project.revision,
         anchor_count=len(project.anchors),
         segment_count=len(project.segments),
@@ -151,7 +152,9 @@ async def list_projects(service: ProjectServiceDep) -> list[ProjectMetadata]:
     response_model=ProjectMetadata,
     tags=["Projects"],
     summary="Get project metadata",
-    description="Return project metadata including stored model bounds and its revision ETag.",
+    description=(
+        "Return project metadata including model bounds, viewport appearance and revision ETag."
+    ),
     operation_id="getProject",
     responses=ERROR_RESPONSES,
 )
@@ -217,20 +220,26 @@ async def get_project_cover(project_id: str, version: str, service: ProjectServi
     "/projects/{project_id}",
     response_model=ProjectMetadata,
     tags=["Projects"],
-    summary="Rename a project",
-    description="Rename a project and return the changed metadata resource.",
+    summary="Update a project",
+    description=(
+        "Rename a project or patch its viewport appearance. Omitted fields stay unchanged; "
+        "null clears an individual theme color or resets the vignette."
+    ),
     operation_id="updateProject",
     responses=MUTATION_ERROR_RESPONSES,
 )
 @client_authenticated
 async def update_project(
     project_id: str,
-    data: ProjectUpdate,
+    data: ProjectUpdateBody,
     service: ProjectServiceDep,
+    request: Request,
     response: Response,
     _guard: MutationGuard,
 ) -> ProjectMetadata:
-    project = await service.update_project(project_id, data)
+    project = await service.update_project(
+        project_id, data, expected_revision=request.state.project_write_revision
+    )
     _with_revision(response, project)
     return _metadata(project)
 

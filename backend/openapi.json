@@ -2153,6 +2153,8 @@
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
+                  "set_viewport_background": "#/components/schemas/SceneDiffSetViewportBackground",
+                  "set_viewport_vignette": "#/components/schemas/SceneDiffSetViewportVignette",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -2180,6 +2182,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportBackground"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportVignette"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffGroupObjects"
@@ -2309,6 +2317,8 @@
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
+                  "set_viewport_background": "#/components/schemas/SceneDiffSetViewportBackground",
+                  "set_viewport_vignette": "#/components/schemas/SceneDiffSetViewportVignette",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -2336,6 +2346,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportBackground"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportVignette"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffGroupObjects"
@@ -6200,6 +6216,9 @@
           "segment_count": {
             "title": "Segment Count",
             "type": "integer"
+          },
+          "viewport_appearance": {
+            "$ref": "#/components/schemas/ViewportAppearance"
           }
         },
         "required": [
@@ -6213,17 +6232,19 @@
         "type": "object"
       },
       "ProjectUpdate": {
+        "additionalProperties": false,
+        "minProperties": 1,
         "properties": {
           "name": {
             "maxLength": 128,
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "viewport_appearance": {
+            "$ref": "#/components/schemas/ViewportAppearanceChanges"
           }
         },
-        "required": [
-          "name"
-        ],
         "title": "ProjectUpdate",
         "type": "object"
       },
@@ -7142,6 +7163,8 @@
                   "set_pipeline_draft": "#/components/schemas/SceneDiffSetPipelineDraft",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
                   "set_trajectory": "#/components/schemas/SceneDiffSetTrajectory",
+                  "set_viewport_background": "#/components/schemas/SceneDiffSetViewportBackground",
+                  "set_viewport_vignette": "#/components/schemas/SceneDiffSetViewportVignette",
                   "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
@@ -7169,6 +7192,12 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportBackground"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffSetViewportVignette"
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffGroupObjects"
@@ -8011,6 +8040,53 @@
           "segments"
         ],
         "title": "SceneDiffSetTrajectory",
+        "type": "object"
+      },
+      "SceneDiffSetViewportBackground": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/ViewportBackgroundChanges",
+            "description": "Patch theme colors; null clears a color."
+          },
+          "op": {
+            "const": "set_viewport_background",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "changes"
+        ],
+        "title": "SceneDiffSetViewportBackground",
+        "type": "object"
+      },
+      "SceneDiffSetViewportVignette": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewportVignetteChanges"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Patch vignette fields or reset with null."
+          },
+          "op": {
+            "const": "set_viewport_vignette",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "changes"
+        ],
+        "title": "SceneDiffSetViewportVignette",
         "type": "object"
       },
       "SceneDiffUngroupObjects": {
@@ -9642,6 +9718,174 @@
           "code"
         ],
         "title": "VerifyRequest",
+        "type": "object"
+      },
+      "ViewportAppearance": {
+        "properties": {
+          "background": {
+            "$ref": "#/components/schemas/ViewportBackground"
+          },
+          "vignette": {
+            "$ref": "#/components/schemas/ViewportVignette"
+          }
+        },
+        "title": "ViewportAppearance",
+        "type": "object"
+      },
+      "ViewportAppearanceChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "background": {
+            "$ref": "#/components/schemas/ViewportBackgroundChanges"
+          },
+          "vignette": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ViewportVignetteChanges"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ViewportAppearanceChanges",
+        "type": "object"
+      },
+      "ViewportBackground": {
+        "properties": {
+          "dark": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dark"
+          },
+          "light": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          }
+        },
+        "title": "ViewportBackground",
+        "type": "object"
+      },
+      "ViewportBackgroundChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "dark": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dark"
+          },
+          "light": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          }
+        },
+        "title": "ViewportBackgroundChanges",
+        "type": "object"
+      },
+      "ViewportVignette": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "intensity": {
+            "default": 0.22,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Intensity",
+            "type": "number"
+          },
+          "size": {
+            "default": 0.38,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "number"
+          },
+          "softness": {
+            "default": 1.0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Softness",
+            "type": "number"
+          },
+          "tint": {
+            "default": "#3b2e25",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Tint",
+            "type": "string"
+          }
+        },
+        "title": "ViewportVignette",
+        "type": "object"
+      },
+      "ViewportVignetteChanges": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "intensity": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Intensity",
+            "type": "number"
+          },
+          "size": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Size",
+            "type": "number"
+          },
+          "softness": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Softness",
+            "type": "number"
+          },
+          "tint": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Tint",
+            "type": "string"
+          }
+        },
+        "title": "ViewportVignetteChanges",
         "type": "object"
       },
       "WorkerPassCompletion": {
@@ -12901,7 +13145,7 @@
         ]
       },
       "get": {
-        "description": "Return project metadata including stored model bounds and its revision ETag.",
+        "description": "Return project metadata including model bounds, viewport appearance and revision ETag.",
         "operationId": "getProject",
         "parameters": [
           {
@@ -12973,7 +13217,7 @@
         ]
       },
       "patch": {
-        "description": "Rename a project and return the changed metadata resource.",
+        "description": "Rename a project or patch its viewport appearance. Omitted fields stay unchanged; null clears an individual theme color or resets the vignette.",
         "operationId": "updateProject",
         "parameters": [
           {
@@ -13078,7 +13322,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Rename a project",
+        "summary": "Update a project",
         "tags": [
           "Projects"
         ]

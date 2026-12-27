@@ -57,13 +57,21 @@ class ProjectService(ServiceBase):
     async def get_project(self, project_id: str) -> Project:
         return await self.repository.get(project_id)
 
-    async def update_project(self, project_id: str, data: ProjectUpdate) -> Project:
+    async def update_project(
+        self, project_id: str, data: ProjectUpdate, *, expected_revision: int | None = None
+    ) -> Project:
         draft = await self.repository.get(project_id)
-        expected = draft.revision
-        draft.name = data.name
+        expected = draft.revision if expected_revision is None else expected_revision
+        if "name" in data:
+            draft.name = data["name"]
         async with self._transaction(draft, expected) as session:
             record = await session.get(ProjectRecord, project_id)
             record.name = draft.name
+            if "viewport_appearance" in data:
+                draft.viewport_appearance = draft.viewport_appearance.with_changes(
+                    data["viewport_appearance"]
+                )
+                record.viewport_appearance = draft.viewport_appearance.to_storage()
         return draft
 
     async def delete_project(
@@ -81,6 +89,7 @@ class ProjectService(ServiceBase):
             name=current.name,
             revision=current.revision,
             cover_version=current.cover_version,
+            viewport_appearance=current.viewport_appearance,
         )
         async with self._transaction(draft, expected) as session:
             visible_ids = (

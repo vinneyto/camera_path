@@ -4,7 +4,19 @@ from math import isfinite
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    field_validator,
+    model_validator,
+    with_config,
+)
+from typing_extensions import TypedDict
+
+from camera_path.viewport_appearance import ViewportAppearance, ViewportAppearancePatch
 
 Vec3 = tuple[float, float, float]
 Interpolation = Literal["smoothstep", "linear", "hold"]
@@ -287,6 +299,9 @@ class ChatHistoryMessage(BaseModel):
 class Project(BaseModel):
     cover_version: str | None = None
     bbox: BoundingBox | None = None
+    viewport_appearance: ViewportAppearance = Field(
+        default_factory=ViewportAppearance, exclude=True
+    )
     id: str = Field(default_factory=new_id)
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
     revision: int = 0
@@ -302,8 +317,23 @@ class ProjectCreate(BaseModel):
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
 
 
-class ProjectUpdate(BaseModel):
+class LegacyProjectRename(BaseModel):
     name: str = Field(min_length=1, max_length=128)
+
+
+@with_config(ConfigDict(extra="forbid", json_schema_extra={"minProperties": 1}))
+class ProjectUpdate(TypedDict, total=False):
+    name: Annotated[str, Field(min_length=1, max_length=128)]
+    viewport_appearance: ViewportAppearancePatch
+
+
+def _require_project_update(values: ProjectUpdate) -> ProjectUpdate:
+    if not values:
+        raise ValueError("Provide a name or viewport appearance patch")
+    return values
+
+
+ProjectUpdateBody = Annotated[ProjectUpdate, AfterValidator(_require_project_update)]
 
 
 class ProjectCoverUpdate(BaseModel):
@@ -317,6 +347,7 @@ class ProjectMetadata(BaseModel):
     anchor_count: int
     segment_count: int
     cover_version: str | None = None
+    viewport_appearance: ViewportAppearance = Field(default_factory=ViewportAppearance)
     bbox: BoundingBox | None = Field(
         default=None,
         description="Stored world-space bounds of all model instances; null if empty or unknown.",
