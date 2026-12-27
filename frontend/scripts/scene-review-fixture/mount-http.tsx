@@ -14,10 +14,12 @@ import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import { useDisplayedTrajectory } from "@camera-path/api/resources";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
+  getGetCompiledTrajectoryQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
@@ -68,6 +70,11 @@ Object.assign(window, {
       queryKey: getListSceneObjectsQueryKey(projectId),
       exact: true,
     }),
+  refreshReviewTrajectory: () =>
+    client.invalidateQueries({
+      queryKey: getGetCompiledTrajectoryQueryKey(projectId),
+      exact: true,
+    }),
 });
 
 function owningPlacement(mesh: Object3D) {
@@ -87,6 +94,7 @@ function FrameProbe() {
   const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
     useSceneServices();
   const pose = useTrajectoryPose();
+  const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const frameKind = useRef<string>(undefined);
   const drawing = useRef(false);
   useFrame(() => {
@@ -123,8 +131,10 @@ function FrameProbe() {
       readPlacementTool: () => store.getState().tool.activeTool,
       setFixtureTool: setActiveTool,
       captureReviewPixels: async (witness?: Vec3) => {
-        const { pixels, view_matrix, projection_matrix } =
-          await frameCapture.request(new AbortController().signal);
+        const { frame, pixels } = await frameCapture.requestPresentedPixels(
+          new AbortController().signal,
+        );
+        const { view_matrix, projection_matrix } = frame.sceneView;
         const view = new Matrix4().fromArray(view_matrix);
         const point =
           witness &&
@@ -241,6 +251,7 @@ function FrameProbe() {
         ...(trajectoryReview && {
           frameKind: frameKind.current,
           poseZ: pose.current?.position[2],
+          trajectoryRevision: drawnTrajectory?.revision,
           forward: camera.getWorldDirection(new Vector3()).toArray(),
           cameraMode: store.getState().camera.cameraMode,
           playback: store.getState().playback,
@@ -260,6 +271,7 @@ function FrameProbe() {
               }
             : null,
         held: !!store.getState().sceneApplyHandoff,
+        successorStaged: !!store.getState().sceneApplyHandoff?.successor,
         applyEnabled: Array.from(document.querySelectorAll("button")).some(
           (button) =>
             !button.disabled && button.textContent?.trim() === "Apply changes",
@@ -296,6 +308,7 @@ function FrameProbe() {
     store,
     activeProject,
     pose,
+    drawnTrajectory,
   ]);
   return null;
 }

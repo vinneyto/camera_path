@@ -226,11 +226,16 @@ def test_route_only_is_public_and_saved_anchor_change_blocks_apply(editor):
         ("empty", "desktop"),
         ("saved", "desktop"),
         ("stale", "desktop"),
+        ("split", "desktop"),
+        ("superseded", "desktop"),
         ("saved", "mobile"),
         ("empty", "mobile"),
     ],
 )
 def test_trajectory_proposal_browser(editor, case, layout):
+    capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
+    if capture and case in {"split", "superseded"}:
+        pytest.skip("held-response cases advance the disposable project outside the browser")
     project = editor.project("Synthetic camera route comparison")
     route = trajectory(anchors(project))
     title = "Review the camera route"
@@ -254,7 +259,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
     independent = cube([-2.5, 0.6, -2.5], "#299c7c")
     cube([4, 1, 0], "#2777ab")
     cube([4.3, 0.4, -1.6], "#c96d3c")
-    if case == "saved":
+    if case in {"saved", "superseded"}:
         cube([4, 1, 4], "#a979d7" if layout == "mobile" else "#df304a")
     main_pin = project.mutate(
         "POST", CREATE, 201, json=note(title, position=[2.5, 0.3, -1])
@@ -279,7 +284,6 @@ def test_trajectory_proposal_browser(editor, case, layout):
     assert project.get("/scene-objects").headers["etag"] == canonical.headers["etag"]
     assert project.get("/trajectory").content == before_route
     assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
-    capture = os.environ.get("CP_TRAJECTORY_CAPTURE_DIR")
     next_project = (
         editor.project("Synthetic navigation target")
         if layout == "mobile" and case == "saved"
@@ -312,7 +316,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
     )
     assert project.get(other).json() == other_draft
     assert project.get("/scene-objects").content == canonical.content
-    if case == "stale" or capture or layout == "mobile":
+    if case in {"stale", "split"} or capture or layout == "mobile":
         assert project.get("/trajectory").content == before_route
         assert editor.request("GET", "/api/v1/jobs").json() == before_jobs
         assert project.get(diff).json()["state"] == "draft"
@@ -322,7 +326,7 @@ def test_trajectory_proposal_browser(editor, case, layout):
     assert receipt["applied_scene_revision"] == reviewed["scene_revision"] + 1
     assert project.get("/trajectory/compiled").json() == {
         **reviewed["trajectory"]["after"],
-        "revision": receipt["applied_scene_revision"],
+        "revision": receipt["applied_scene_revision"] + (case == "superseded"),
     }
     committed = editor.request("GET", f"/api/v1/jobs/{job['job_id']}").json()
     assert committed["definition"] == reviewed["pipeline"]["after"]["definition"]

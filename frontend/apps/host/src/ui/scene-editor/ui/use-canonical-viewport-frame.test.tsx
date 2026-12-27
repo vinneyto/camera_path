@@ -1,0 +1,250 @@
+// @vitest-environment happy-dom
+import {
+  getGetCompiledTrajectoryQueryKey,
+  getListSceneObjectsQueryKey,
+  type getCompiledTrajectoryResponseSuccess,
+  type listSceneObjectsResponseSuccess,
+} from "@camera-path/api/client/generated/client";
+import {
+  forgetProjectRevision,
+  rememberAnnouncedProjectRevision,
+} from "@camera-path/api/client/orval-fetch";
+import type { CompiledTrajectory } from "@camera-path/types/api";
+import type {
+  PendingScenePreview,
+  ScenePresentation,
+} from "@camera-path/store/editor-store";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+import { useCanonicalViewportFrame } from "./use-canonical-viewport-frame";
+
+vi.mock("@camera-path/store", async (load) => ({
+  ...(await load<typeof import("@camera-path/store")>()),
+  useProjectId: () => "canonical-frame-test",
+}));
+const projectId = "canonical-frame-test";
+const sceneKey = getListSceneObjectsQueryKey(projectId);
+const routeKey = getGetCompiledTrajectoryQueryKey(projectId);
+const scene = (revision: number): listSceneObjectsResponseSuccess => ({
+  status: 200,
+  headers: new Headers({ ETag: `"${revision}"` }),
+  data: [],
+});
+const route = (
+  revision: number,
+  empty = false,
+): getCompiledTrajectoryResponseSuccess => ({
+  status: 200,
+  headers: new Headers({ ETag: `"${revision}"` }),
+  data: {
+    project_id: projectId,
+    revision,
+    position_segments: empty ? [] : [{}],
+  } as CompiledTrajectory,
+});
+let client: QueryClient;
+function setup(
+  props: Partial<Parameters<typeof useCanonicalViewportFrame>[0]> = {},
+) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise(() => {})),
+  );
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  const initialProps = {
+    orbit: true,
+    handoff: null,
+    pending: null,
+    review: null,
+    ...props,
+  };
+  return {
+    initialProps,
+    ...renderHook(useCanonicalViewportFrame, {
+      initialProps,
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }),
+  };
+}
+afterEach(() => {
+  cleanup();
+  client?.clear();
+  forgetProjectRevision(projectId);
+  vi.unstubAllGlobals();
+});
+
+it.each(["scene first", "route first"])(
+  "holds the painted Apply basis with %s",
+  async (order) => {
+    const { result, initialProps, rerender } = setup();
+    const oldScene = scene(8);
+    const oldRoute = route(8);
+    const newScene = scene(9);
+    const newRoute = route(9, true);
+    act(() => {
+      client.setQueryData(sceneKey, oldScene);
+      client.setQueryData(routeKey, oldRoute);
+    });
+    await waitFor(() =>
+      expect(result.current.authoritativeTrajectory).toBe(oldRoute.data),
+    );
+    const held: ScenePresentation = { objects: oldScene.data };
+    const successor: ScenePresentation = { objects: newScene.data };
+    const pending: PendingScenePreview = {
+      presentation: successor,
+      etag: '"9"',
+      status: new Map(),
+      before: null,
+      rendered: false,
+    };
+    const props = {
+      ...initialProps,
+      handoff: {
+        base: { etag: '"8"', objects: oldScene.data },
+        held,
+        successor,
+      },
+      pending,
+    };
+    const earlierFrame = result.current.evidenceCurrent;
+    rememberAnnouncedProjectRevision(projectId, 9);
+    expect(earlierFrame()).toBe(false);
+    if (order === "scene first") client.setQueryData(sceneKey, newScene);
+    else client.setQueryData(routeKey, newRoute);
+    rerender(props);
+    expect(result.current.heldTrajectory).toBe(oldRoute.data);
+    expect(result.current.successorCurrent).toBe(false);
+    act(() => {
+      if (order === "scene first") client.setQueryData(routeKey, newRoute);
+      else client.setQueryData(sceneKey, newScene);
+    });
+    await waitFor(() => expect(result.current.successorCurrent).toBe(true));
+    expect(result.current.authoritativeTrajectory?.position_segments).toEqual(
+      [],
+    );
+    expect(result.current.heldTrajectory).toBe(oldRoute.data);
+    const successorFrame = result.current.evidenceCurrent;
+    rememberAnnouncedProjectRevision(projectId, 10);
+    expect(successorFrame()).toBe(false);
+    act(() => {
+      client.setQueryData(sceneKey, scene(10));
+      client.setQueryData(routeKey, route(10));
+    });
+    await waitFor(() => expect(result.current.successorCurrent).toBe(false));
+    expect(result.current.heldTrajectory).toBe(oldRoute.data);
+  },
+);
+
+it("distinguishes an empty saved route from pending and failed data", async () => {
+  const first = { requiresPresentation: true };
+  const { result, initialProps, rerender } = setup({ pixelRequest: first });
+  const canonicalScene = scene(8);
+  act(() => client.setQueryData(sceneKey, canonicalScene));
+  await waitFor(() =>
+    expect(result.current.sceneObjects.data).toBe(canonicalScene),
+  );
+  expect(result.current.capture).toBeUndefined();
+  const empty = route(8, true);
+  act(() => client.setQueryData(routeKey, empty));
+  await waitFor(() =>
+    expect(result.current.capture?.trajectory).toBe(empty.data),
+  );
+  const retired = result.current.evidenceCurrent;
+  const routeQuery = client.getQueryCache().find({ queryKey: routeKey })!;
+  act(() =>
+    routeQuery.setState({
+      status: "error",
+      error: new Error("late route failure"),
+    }),
+  );
+  // Synchronous frame fence works even before React delivers the error.
+  expect(retired()).toBe(false);
+  await waitFor(() => expect(result.current.capture).toBeUndefined());
+  const next = { requiresPresentation: true };
+  rerender({ ...initialProps, pixelRequest: next });
+  expect(result.current.capture).toBeUndefined();
+  rememberAnnouncedProjectRevision(projectId, 9);
+  act(() => client.setQueryData(routeKey, empty)); // delayed 200 at 8 is not a recovery
+  expect(result.current.evidenceCurrent()).toBe(false);
+  const recoveredRoute = route(9, true);
+  act(() => {
+    client.setQueryData(routeKey, recoveredRoute);
+    client.setQueryData(sceneKey, scene(9));
+  });
+  await waitFor(() =>
+    expect(result.current.capture?.trajectory).toEqual(recoveredRoute.data),
+  );
+  expect(result.current.evidenceCurrent()).toBe(true);
+  expect(retired()).toBe(false);
+});
+
+it("does not gate a geometry-only Apply or ordinary orbit annotation on an unavailable route", async () => {
+  const ordinary = { requiresPresentation: false };
+  const { result, initialProps, rerender } = setup({ pixelRequest: ordinary });
+  const saved = scene(8);
+  act(() => client.setQueryData(sceneKey, saved));
+  await waitFor(() => expect(result.current.capture?.objects).toBe(saved.data));
+  expect(result.current.capture?.trajectory).toBeUndefined();
+  const successor = { objects: saved.data };
+  rerender({
+    ...initialProps,
+    handoff: {
+      base: { etag: '"7"', objects: [] },
+      held: { objects: [] },
+      successor,
+    },
+    pending: {
+      etag: '"8"',
+      presentation: successor,
+      rendered: false,
+      status: new Map(),
+      before: null,
+    },
+  });
+  expect(result.current.capture).toBeUndefined();
+  expect(result.current.successorCurrent).toBe(true);
+  expect(result.current.authoritativeTrajectory).toBeUndefined();
+});
+
+it("keeps a camera annotation fenced if its pending projection is retired", async () => {
+  const pixels = { requiresPresentation: false };
+  const { result, initialProps, rerender } = setup({
+    pixelRequest: pixels,
+    pending: {
+      etag: '"8"',
+      presentation: { objects: [], trajectory: route(8).data },
+      rendered: false,
+      status: new Map(),
+      before: null,
+    },
+  });
+  act(() => client.setQueryData(sceneKey, scene(8)));
+  await waitFor(() =>
+    expect(result.current.sceneObjects.data?.status).toBe(200),
+  );
+  expect(result.current.capture).toBeUndefined();
+  rerender({ ...initialProps, pending: null });
+  expect(result.current.capture).toBeUndefined();
+  // A route response whose body and strong ETag disagree is not evidence.
+  act(() =>
+    client.setQueryData(routeKey, {
+      ...route(7, true),
+      headers: scene(8).headers,
+    }),
+  );
+  expect(result.current.capture).toBeUndefined();
+  // A distinct ordinary request is not burdened with the retired projection.
+  rerender({
+    ...initialProps,
+    pending: null,
+    pixelRequest: { requiresPresentation: false },
+  });
+  expect(result.current.capture?.trajectory).toBeUndefined();
+  expect(result.current.capture).toBeDefined();
+});

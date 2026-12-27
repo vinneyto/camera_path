@@ -17,6 +17,7 @@ export function SceneFrameCapture({
   after,
   readOnlyReview = false,
   pixelsReadyFor,
+  canCopyPixels,
   onReviewFrame,
   readyHandoff,
   onHandoffFrame,
@@ -24,6 +25,7 @@ export function SceneFrameCapture({
   after?: ScenePresentation;
   readOnlyReview?: boolean;
   pixelsReadyFor?: object;
+  canCopyPixels?: (request: object) => boolean;
   onReviewFrame?: (after: ScenePresentation) => void;
   readyHandoff?: ScenePresentation;
   onHandoffFrame?: (successor: ScenePresentation, displayed: boolean) => void;
@@ -42,6 +44,9 @@ export function SceneFrameCapture({
   }>(undefined);
   const reportReviewFrame = useEffectEvent((stamp: ScenePresentation) =>
     onReviewFrame?.(stamp),
+  );
+  const canCopy = useEffectEvent(
+    (request: object) => canCopyPixels?.(request) ?? true,
   );
   const reportHandoffFrame = useEffectEvent(
     (stamp: ScenePresentation, displayed: boolean) =>
@@ -106,7 +111,8 @@ export function SceneFrameCapture({
         presented.after ||
         presented.readOnlyReview ||
         !presented.pixelsReadyFor ||
-        presented.pixelsReadyFor !== frameCapture.readPixelRequest()
+        presented.pixelsReadyFor !== frameCapture.readPixelRequest() ||
+        !canCopy(presented.pixelsReadyFor)
       )
         return;
       frameCapture.accept(() => {

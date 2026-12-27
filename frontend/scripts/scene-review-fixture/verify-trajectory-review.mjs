@@ -24,6 +24,8 @@ export async function verifyTrajectoryReview({
   } = config;
   const saved = trajectoryCase !== "empty";
   const stale = trajectoryCase === "stale";
+  const split = trajectoryCase === "split";
+  const superseded = trajectoryCase === "superseded" && !capture;
   const mobile = layout === "mobile";
   const label = mobile ? `touch-${trajectoryCase}` : trajectoryCase;
   const viewport = mobile
@@ -48,6 +50,32 @@ export async function verifyTrajectoryReview({
   const applyAcknowledgment = Promise.withResolvers();
   const projectPath = `/api/v1/projects/${project}`;
   const routeId = "trajectory";
+  const discoveryPath = projectPath + "/comment-scene-diffs";
+  let appliedTag;
+  const heldGets = new Map();
+  function holdGet(path, { failure = false, etag } = {}) {
+    const hold = {
+      arrived: Promise.withResolvers(),
+      release: Promise.withResolvers(),
+      failure,
+      etag,
+      finish() {
+        heldGets.delete(path);
+        hold.release.resolve();
+      },
+    };
+    heldGets.set(path, hold);
+    return hold;
+  }
+  async function advance(tag, name) {
+    const changed = await fetch(`${backend}${projectPath}`, {
+      method: "PATCH",
+      headers: { ...auth, "If-Match": tag, "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal(changed.status, 200);
+    return changed.headers.get("etag");
+  }
   page.on("pageerror", (error) => errors.push(error.message));
   async function proxy(route) {
     const request = route.request();
@@ -93,8 +121,25 @@ export async function verifyTrajectoryReview({
     if (method === "GET") {
       const group = path.replace(projectPath, "<project>");
       reads.set(group, (reads.get(group) ?? 0) + 1);
+      const hold = heldGets.get(path);
+      if (hold) {
+        const tag =
+          path === discoveryPath
+            ? `"${(await response.json()).scene_revision}"`
+            : response.headers().etag;
+        if (!hold.etag || hold.etag === tag) {
+          hold.arrived.resolve(tag);
+          await hold.release.promise;
+          if (hold.failure)
+            return route.fulfill({
+              status: 503,
+              json: { detail: "Late fixture route error" },
+            });
+        }
+      }
     } else {
       writes.at(-1).status = response.status();
+      appliedTag = response.headers().etag;
       applyResponse.resolve();
       if (!stale) await applyAcknowledgment.promise;
     }
@@ -118,6 +163,21 @@ export async function verifyTrajectoryReview({
   const toggle = button("View from trajectory camera");
   const orbit = button("Return to orbit camera");
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
+  const queueSplitCapture = () =>
+    page.evaluate(() => {
+      window.reviewFrames.length = 0;
+      window.splitPixels = "waiting";
+      window.splitCapture = window.captureReviewPixels().then(
+        (value) => {
+          window.splitPixels = "copied";
+          return value;
+        },
+        (error) => {
+          window.splitPixels = error.message;
+          return null;
+        },
+      );
+    });
   const waitRoute = (present) =>
     page.waitForFunction(
       ({ independentX, present, routeId }) => {
@@ -390,6 +450,66 @@ export async function verifyTrajectoryReview({
     );
     await toggle.click();
     await checkPose(0, -3.1, -2.9);
+    if (split) {
+      await orbit.click();
+      let tag = etag;
+      for (const sceneFirst of [true, false]) {
+        const name = sceneFirst ? "scene-first" : "route-first";
+        // Advance the actual disposable revision without changing scene bytes,
+        // the saved route, or either proposal. Hold whichever read arrives last.
+        tag = await advance(tag, `Independent ${name} change`);
+        const hold = holdGet(
+          projectPath +
+            (sceneFirst ? "/trajectory/compiled" : "/scene-objects"),
+        );
+        await page.evaluate(async (sceneFirst) => {
+          const scene = window.refreshReviewCanonical;
+          const route = window.refreshReviewTrajectory;
+          void (sceneFirst ? route() : scene());
+          await (sceneFirst ? scene() : route());
+        }, sceneFirst);
+        assert.equal(await hold.arrived.promise, tag);
+        await queueSplitCapture();
+        await page.waitForFunction(() => window.reviewFrames.length >= 8);
+        assert.equal(
+          await page.evaluate(() => window.splitPixels),
+          "waiting",
+          `${name}: must not copy before both canonical revisions match`,
+        );
+        hold.finish();
+        const pixels = await page.evaluate(() => window.splitCapture);
+        assert.match(pixels?.png ?? "", /^data:image\/png;base64,iVBORw0KGgo/);
+        const copied = await page.evaluate(() =>
+          window.reviewFrames.find(({ frameKind }) => frameKind === "capture"),
+        );
+        assert.equal(`"${copied?.trajectoryRevision}"`, tag);
+        frames[name] = { revision: tag, withheldPixels: true };
+      }
+      tag = await advance(tag, "Independent capture failure change");
+      const failedRoute = holdGet(projectPath + "/trajectory/compiled", {
+        failure: true,
+      });
+      await page.evaluate(() => window.refreshReviewCanonical());
+      await queueSplitCapture();
+      assert.equal(await failedRoute.arrived.promise, tag);
+      assert.equal(await page.evaluate(() => window.splitCapture), null);
+      assert.match(
+        await page.evaluate(() => window.splitPixels),
+        /could not capture/i,
+      );
+      await queueSplitCapture();
+      failedRoute.finish();
+      const recovered = await page.evaluate(() => window.splitCapture);
+      assert.match(recovered?.png ?? "", /^data:image\/png;base64,iVBORw0KGgo/);
+      frames.lateError = {
+        revision: tag,
+        expiredRequest: true,
+        nextCopied: true,
+      };
+      assert.deepEqual(writes, []);
+      await writeReceipt();
+      return;
+    }
     if (!stale) {
       const { png, cameraZ, sample } = await page.evaluate((saved) => {
         window.reviewFrames.length = 0;
@@ -452,10 +572,51 @@ export async function verifyTrajectoryReview({
         );
         assert.equal((await frame()).ids.includes(routeId), saved);
         assert.equal((await frame()).poseZ, saved ? 4 : undefined);
+        const discovery =
+          superseded && holdGet(discoveryPath, { etag: appliedTag });
         applyAcknowledgment.resolve();
         await page
           .getByText("Scene proposal applied.", { exact: true })
           .waitFor();
+        let nextRevision;
+        if (discovery) {
+          assert.equal(await discovery.arrived.promise, appliedTag);
+          const nextTag = await advance(
+            appliedTag,
+            "Independent change after confirmed Apply",
+          );
+          nextRevision = Number(nextTag.slice(1, -1));
+          const route = holdGet(projectPath + "/trajectory/compiled");
+          await page.evaluate(async () => {
+            void window.refreshReviewTrajectory();
+            await window.refreshReviewCanonical();
+          });
+          assert.equal(await route.arrived.promise, nextTag);
+          discovery.finish();
+          await page.waitForFunction(() => {
+            const current = window.readReviewFrame?.();
+            return current?.successorStaged || !current?.held;
+          });
+          await page.evaluate(() => (window.reviewFrames.length = 0));
+          await page.waitForFunction(() => window.reviewFrames.length >= 8);
+          const held = await frame();
+          assert.equal(
+            held.held,
+            true,
+            "must not acknowledge a successor with the older compiled route",
+          );
+          assert.equal(held.poseZ, 4);
+          assert.equal(held.applyEnabled, false);
+          assert.equal(
+            await page.evaluate(() =>
+              window.reviewFrames.some(
+                ({ frameKind }) => frameKind === "successor",
+              ),
+            ),
+            false,
+          );
+          route.finish();
+        }
         await page.waitForFunction(() => !window.readReviewFrame?.().held);
         await toggle.and(page.locator("button:enabled")).waitFor();
         const firstSuccessor = await page.evaluate(() =>
@@ -467,6 +628,10 @@ export async function verifyTrajectoryReview({
           firstSuccessor,
           "the canvas must present the exact authoritative successor",
         );
+        if (superseded) {
+          assert.equal(firstSuccessor.trajectoryRevision, nextRevision);
+          frames.superseded = { heldUntilRevision: nextRevision };
+        }
         frames.firstSuccessor = {
           route: firstSuccessor.visibleModels.some(({ id }) => id === routeId),
           poseZ: firstSuccessor.poseZ,
@@ -515,6 +680,7 @@ export async function verifyTrajectoryReview({
     throw error;
   } finally {
     draining = true;
+    for (const hold of heldGets.values()) hold.finish();
     applyResponse.resolve();
     applyAcknowledgment.resolve();
     await Promise.allSettled([...pending]);
