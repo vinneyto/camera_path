@@ -1,0 +1,13 @@
+# Group focus browser fixture
+
+Run from `frontend/` with locked dependencies and an installed Playwright Chromium:
+
+```bash
+CP_TEST_SCENE_GROUPS=1 CP_GROUP_RENDERER=webgl node scripts/scene-groups-browser.mjs
+CP_TEST_SCENE_GROUPS=1 CP_GROUP_RENDERER=webgpu node scripts/scene-groups-browser.mjs
+CP_TEST_SCENE_GROUPS=1 CP_GROUP_RENDERER=webgl CP_GROUP_SPLATS=1 node scripts/scene-groups-browser.mjs
+```
+
+Set `CP_EDITOR_CHROMIUM_PATH` to an existing browser if the pinned binary is unavailable. `CP_GROUP_CAPTURE_DIR` optionally writes canvas PNGs to a private directory. The runner binds only to loopback. It mounts the actual host viewport, scene objects/tree, direct grouping actions, renderer adapters, and native selection handlers. The only model bytes are synthetic GLBs and an optional synthetic three-splat PLY. All API traffic is isolated; the in-browser fixture API serves canonical readbacks and checks actual generated-client POSTs and their `If-Match` headers. Its updates are not a substitute for the backend's real HTTP/SQLite transaction tests.
+
+Checks cover: immutable sheared transform and loaded mesh identity; one group outline and gizmo; real GLB load held across distinct asset owners and one loading ring; nested canvas double-click and one-level Escape; equal matched pixels at different outside depths; normal in-scope pixels; outside non-picking; clean restoration; exact root-scope modifier selection of the group owner (and of the member only after entering the group); refresh after Group/Ungroup of two distinct root placements; and no guest hierarchy mutations. Cross-parent grouping is covered separately by `integration/tests/test_scene_groups.py` against real HTTP/SQLite. Auth discovery and refresh use the mounted provider's real session query against the fixture, including an editor revalidation before grouping and a guest 401. This fixture does not test the actual proposal-adapter HTTP endpoints or publishing a GLB decomposition.

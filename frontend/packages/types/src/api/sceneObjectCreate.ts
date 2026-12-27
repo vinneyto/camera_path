@@ -13,6 +13,8 @@ export interface SceneObjectCreate {
   library_asset_file_id?: string | null;
   library_asset_id?: string | null;
   light?: AmbientSceneLight | PointSceneLight | DirectionalSceneLight | null;
+  /** Column-major local affine transform instead of legacy TRS. */
+  local_matrix?: number[] | null;
   parent_id?: string | null;
   position?: [number, number, number] | null;
   primitive?: string | null;

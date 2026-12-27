@@ -160,6 +160,7 @@ class LibraryAssetRecord(Base):
     job: Mapped[JobRecord | None] = relationship(back_populates="assets", lazy="raise")
     thumbnail_key: Mapped[str | None] = mapped_column(Text)
     bbox: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    glb_decomposition: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
     tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
     files: Mapped[list[LibraryAssetFileRecord]] = relationship(
         lazy="selectin", cascade="all, delete-orphan", order_by="LibraryAssetFileRecord.position"
@@ -292,11 +293,15 @@ class SceneObjectRecord(Base):
         ),
         CheckConstraint("parent_id IS NULL OR parent_id != id", name="ck_scene_objects_parent"),
         CheckConstraint(
+            "(is_group AND primitive IS NULL AND light IS NULL AND library_asset_id IS NULL"
+            " AND library_asset_file_id IS NULL)"
+            " OR (NOT is_group AND ("
             "(light IS NOT NULL AND primitive IS NULL AND library_asset_id IS NULL"
-            " AND library_asset_file_id IS NULL AND parent_id IS NULL)"
+            " AND library_asset_file_id IS NULL AND ((parent_id IS NULL AND local_matrix IS NULL)"
+            " OR COALESCE((light ->> 'type') = 'point', false)))"
             " OR (light IS NULL AND ((primitive IS NOT NULL AND library_asset_id IS NULL"
             " AND library_asset_file_id IS NULL) OR (primitive IS NULL AND library_asset_id"
-            " IS NOT NULL AND library_asset_file_id IS NOT NULL)))",
+            " IS NOT NULL AND library_asset_file_id IS NOT NULL)))))",
             name="ck_scene_objects_source",
         ),
         CheckConstraint(
@@ -321,6 +326,10 @@ class SceneObjectRecord(Base):
     )
     primitive: Mapped[str | None] = mapped_column(Text)
     light: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
+    is_group: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    local_matrix: Mapped[list[float] | None] = mapped_column(JSON(none_as_null=True))
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False)
     visible: Mapped[bool] = mapped_column(nullable=False, default=True)
     position_x: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

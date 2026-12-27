@@ -31,7 +31,7 @@ export function SceneObjectInteractor({
   children,
   ...props
 }: SceneObjectInteractorProps) {
-  const { widget } = useSceneInteraction();
+  const { widget, additionalObjectIds } = useSceneInteraction();
   return (
     <SceneObject
       {...props}
@@ -42,20 +42,23 @@ export function SceneObjectInteractor({
       {(state) => (
         <>
           {children(state)}
-          {editable && state.selected && interaction && (
-            <Widgets
-              sceneObjectID={model.id}
-              mode={widget}
-              transform={model}
-              parentMatrix={parentMatrix}
-              parentRotation={parentRotation}
-              enabled={!interaction.pending}
-              onStart={() => interaction.begin(model.id, model)}
-              onChange={(value) => interaction.change(model.id, value)}
-              onCommit={(value) => interaction.commit(model.id, value)}
-              onCancel={() => interaction.cancel(model.id)}
-            />
-          )}
+          {editable &&
+            state.selected &&
+            additionalObjectIds.length === 0 &&
+            interaction && (
+              <Widgets
+                sceneObjectID={model.id}
+                mode={widget}
+                transform={model}
+                parentMatrix={parentMatrix}
+                parentRotation={parentRotation}
+                enabled={!interaction.pending}
+                onStart={() => interaction.begin(model.id, model)}
+                onChange={(value) => interaction.change(model.id, value)}
+                onCommit={(value) => interaction.commit(model.id, value)}
+                onCancel={() => interaction.cancel(model.id)}
+              />
+            )}
         </>
       )}
     </SceneObject>

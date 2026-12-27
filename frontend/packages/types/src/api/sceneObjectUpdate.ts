@@ -13,6 +13,12 @@ export interface SceneObjectUpdate {
   /** Replace the Library asset of a skybox. */
   library_asset_id?: string | null;
   light?: AmbientSceneLight | PointSceneLight | DirectionalSceneLight | null;
+  /**
+     * Replace the column-major local affine transform; cannot be cleared.
+     * @minItems 16
+     * @maxItems 16
+     */
+  local_matrix?: number[];
   name?: string | null;
   parent_id?: string | null;
   position?: [number, number, number] | null;

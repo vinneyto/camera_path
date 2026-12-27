@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { getProjectRevision } from "@camera-path/api/client/orval-fetch";
+import { useProjectId } from "@camera-path/store";
 import { useEditorActions } from "../../actions-provider";
 import { useSceneWriteGuard } from "../../use-scene-write-guard";
 import { useOnSceneWriteRetirement } from "../../use-on-scene-write-retirement";
@@ -13,8 +15,9 @@ import type {
   SceneObjectTransformInteraction,
 } from "@camera-path/types/scene-object-transform";
 
-export function useSceneObjectTransform() {
+export function useSceneObjectTransform(nativeSceneRevision?: number) {
   const mutation = useSceneObjectActions();
+  const projectId = useProjectId();
   const allowed = useSceneWriteGuard();
   const { setActiveTool, finishObjectTransform, captureSceneEditTool } =
     useEditorActions();
@@ -22,6 +25,7 @@ export function useSceneObjectTransform() {
     id: string;
     saving: boolean;
     reviewed: boolean;
+    basisRevision: number;
     ownsTool(): boolean;
   };
   const session = useRef<Draft | null>(null);
@@ -55,6 +59,8 @@ export function useSceneObjectTransform() {
       id,
       saving: false,
       reviewed,
+      // A TRS drag can also need an affine write under a nonuniform parent.
+      basisRevision: nativeSceneRevision ?? getProjectRevision(projectId) ?? -1,
       ownsTool: captureSceneEditTool(),
     };
     session.current = current;
@@ -107,12 +113,17 @@ export function useSceneObjectTransform() {
       return await mutation.mutateAsync({
         type: "update",
         cloudId: id,
-        changes: {
-          position: transform.position,
-          quaternion: transform.quaternion,
-          ...(review ? { scale: transform.scale } : {}),
-        },
+        changes: transform.local_matrix
+          ? { local_matrix: transform.local_matrix }
+          : {
+              position: transform.position,
+              quaternion: transform.quaternion,
+              ...(review ? { scale: transform.scale } : {}),
+            },
         review,
+        affineBasisRevision: transform.local_matrix
+          ? current.basisRevision
+          : undefined,
       });
     } catch (reason) {
       if (session.current === current)

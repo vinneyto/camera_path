@@ -4,6 +4,7 @@ import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-
 import {
   MeshSelectionOutline,
   registerMeshOutlineDepth,
+  useGroupFocusLayer,
 } from "@camera-path/render-pipeline";
 import type { ThreeEvent } from "@react-three/fiber";
 import {
@@ -38,13 +39,14 @@ type Props = Pick<
   | "onSurfacePointerUp"
   | "onPointerOut"
   | "onPointerCancel"
-> & { parameters: string };
+> & { parameters: string; focusOutside?: boolean };
 
 export function PrimitiveSurface({
   parameters,
   name,
   hovered,
   selected,
+  focusOutside,
   onReady,
   onError,
   raycastable,
@@ -58,6 +60,7 @@ export function PrimitiveSurface({
   const { accentColor } = useUserSettings();
   const group = useRef<Group>(null);
   const [resource, setResource] = useState<Mesh | null>(null);
+  useGroupFocusLayer(resource, focusOutside);
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const reportReady = useEffectEvent((mesh: Mesh) => {
     mesh.geometry.computeBoundingBox();

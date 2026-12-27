@@ -2097,9 +2097,12 @@
                 "mapping": {
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "group_objects": "#/components/schemas/SceneDiffGroupObjects",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
                 },
@@ -2126,11 +2129,31 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffGroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUngroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
                 }
               ]
             },
             "title": "Operations",
             "type": "array"
+          },
+          "projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneDiffProjection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files."
           },
           "receipt": {
             "anyOf": [
@@ -2207,9 +2230,12 @@
                 "mapping": {
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "group_objects": "#/components/schemas/SceneDiffGroupObjects",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
                 },
@@ -2236,6 +2262,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffGroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUngroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
                 }
               ]
             },
@@ -2245,6 +2280,17 @@
           "pin_id": {
             "title": "Pin Id",
             "type": "string"
+          },
+          "projection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneDiffProjection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Server-resolved After delta for structural proposals. Omitted on ordinary drafts; null on a structural draft that no longer matches the saved graph or files."
           },
           "receipt": {
             "anyOf": [
@@ -6098,6 +6144,260 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProjectedFile": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "file_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "File Id",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "ply",
+              "sog",
+              "glb",
+              "png"
+            ],
+            "title": "Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "file_id",
+          "format"
+        ],
+        "title": "ProjectedFile",
+        "type": "object"
+      },
+      "ProjectedSceneObject": {
+        "properties": {
+          "download_url": {
+            "title": "Download Url",
+            "type": "null"
+          },
+          "format": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ply",
+                  "sog",
+                  "glb",
+                  "png"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Format"
+          },
+          "group": {
+            "default": false,
+            "description": "A transform-only container with no Library file or geometry.",
+            "title": "Group",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "library_asset_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Asset File Id"
+          },
+          "library_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Library Asset Id"
+          },
+          "light": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ambient": "#/components/schemas/AmbientSceneLight",
+                    "directional": "#/components/schemas/DirectionalSceneLight",
+                    "point": "#/components/schemas/PointSceneLight"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AmbientSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PointSceneLight"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DirectionalSceneLight"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Light"
+          },
+          "local_matrix": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 16,
+                "minItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Authoritative column-major affine transform, or null to use legacy local TRS.",
+            "title": "Local Matrix"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "position": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Position",
+            "type": "array"
+          },
+          "primitive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primitive"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "quaternion": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quaternion",
+            "type": "array"
+          },
+          "scale": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              }
+            ],
+            "title": "Scale",
+            "type": "array"
+          },
+          "skybox": {
+            "default": false,
+            "description": "A background, not scene geometry.",
+            "title": "Skybox",
+            "type": "boolean"
+          },
+          "sort_order": {
+            "title": "Sort Order",
+            "type": "integer"
+          },
+          "visible": {
+            "title": "Visible",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "parent_id",
+          "library_asset_id",
+          "library_asset_file_id",
+          "sort_order",
+          "visible",
+          "position",
+          "quaternion",
+          "scale",
+          "name",
+          "format"
+        ],
+        "title": "ProjectedSceneObject",
+        "type": "object"
+      },
       "PromptInput": {
         "additionalProperties": false,
         "properties": {
@@ -6510,9 +6810,12 @@
                 "mapping": {
                   "create_light": "#/components/schemas/SceneDiffCreateLight",
                   "create_model": "#/components/schemas/SceneDiffCreateModel",
+                  "decompose_glb": "#/components/schemas/SceneDiffDecomposeGlb",
                   "delete_light": "#/components/schemas/SceneDiffDeleteLight",
                   "delete_model": "#/components/schemas/SceneDiffDeleteModel",
+                  "group_objects": "#/components/schemas/SceneDiffGroupObjects",
                   "set_skybox": "#/components/schemas/SceneDiffSetSkybox",
+                  "ungroup_objects": "#/components/schemas/SceneDiffUngroupObjects",
                   "update_light": "#/components/schemas/SceneDiffUpdateLight",
                   "update_model": "#/components/schemas/SceneDiffUpdateModel"
                 },
@@ -6539,6 +6842,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/SceneDiffSetSkybox"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffGroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffUngroupObjects"
+                },
+                {
+                  "$ref": "#/components/schemas/SceneDiffDecomposeGlb"
                 }
               ]
             },
@@ -6709,6 +7021,55 @@
         "title": "SceneDiffCreateModel",
         "type": "object"
       },
+      "SceneDiffDecomposeGlb": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "description": "Exact GLB placement to retain as a transform-only group.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "decompose_glb",
+            "title": "Op",
+            "type": "string"
+          },
+          "scene_index": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Index"
+          },
+          "wrapper_node_index": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wrapper Node Index"
+          }
+        },
+        "required": [
+          "op",
+          "object_id"
+        ],
+        "title": "SceneDiffDecomposeGlb",
+        "type": "object"
+      },
       "SceneDiffDeleteLight": {
         "additionalProperties": false,
         "properties": {
@@ -6751,6 +7112,48 @@
           "object_id"
         ],
         "title": "SceneDiffDeleteModel",
+        "type": "object"
+      },
+      "SceneDiffGroupObjects": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "Group",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "object_id": {
+            "description": "Fresh placement ID for the new group.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "title": "Object Id",
+            "type": "string"
+          },
+          "object_ids": {
+            "items": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 256,
+            "minItems": 2,
+            "title": "Object Ids",
+            "type": "array"
+          },
+          "op": {
+            "const": "group_objects",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id",
+          "object_ids"
+        ],
+        "title": "SceneDiffGroupObjects",
         "type": "object"
       },
       "SceneDiffLightChanges": {
@@ -7100,6 +7503,45 @@
         "title": "SceneDiffModelData",
         "type": "object"
       },
+      "SceneDiffProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "removed_object_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Object Ids",
+            "type": "array"
+          },
+          "required_files": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectedFile"
+            },
+            "title": "Required Files",
+            "type": "array"
+          },
+          "scene_revision": {
+            "minimum": 0.0,
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "upserts": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectedSceneObject"
+            },
+            "title": "Upserts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "upserts",
+          "removed_object_ids",
+          "required_files",
+          "scene_revision"
+        ],
+        "title": "SceneDiffProjection",
+        "type": "object"
+      },
       "SceneDiffSetSkybox": {
         "additionalProperties": false,
         "properties": {
@@ -7138,6 +7580,29 @@
           "asset"
         ],
         "title": "SceneDiffSetSkybox",
+        "type": "object"
+      },
+      "SceneDiffUngroupObjects": {
+        "additionalProperties": false,
+        "properties": {
+          "object_id": {
+            "description": "Group to remove after promoting its direct children.",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Object Id",
+            "type": "string"
+          },
+          "op": {
+            "const": "ungroup_objects",
+            "title": "Op",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "object_id"
+        ],
+        "title": "SceneDiffUngroupObjects",
         "type": "object"
       },
       "SceneDiffUpdateLight": {
@@ -7222,6 +7687,12 @@
             ],
             "title": "Format"
           },
+          "group": {
+            "default": false,
+            "description": "A transform-only container with no Library file or geometry.",
+            "title": "Group",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7276,6 +7747,23 @@
               }
             ],
             "title": "Light"
+          },
+          "local_matrix": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 16,
+                "minItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Authoritative column-major affine transform, or null to use legacy local TRS.",
+            "title": "Local Matrix"
           },
           "name": {
             "title": "Name",
@@ -7451,6 +7939,23 @@
             ],
             "title": "Light"
           },
+          "local_matrix": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 16,
+                "minItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Column-major local affine transform instead of legacy TRS.",
+            "title": "Local Matrix"
+          },
           "parent_id": {
             "anyOf": [
               {
@@ -7561,6 +8066,32 @@
         "title": "SceneObjectCreate",
         "type": "object"
       },
+      "SceneObjectGroupCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "default": "Group",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "object_ids": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 2,
+            "title": "Object Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "object_ids"
+        ],
+        "title": "SceneObjectGroupCreate",
+        "type": "object"
+      },
       "SceneObjectRef": {
         "additionalProperties": false,
         "properties": {
@@ -7619,6 +8150,16 @@
               }
             ],
             "title": "Light"
+          },
+          "local_matrix": {
+            "description": "Replace the column-major local affine transform; cannot be cleared.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 16,
+            "minItems": 16,
+            "title": "Local Matrix",
+            "type": "array"
           },
           "name": {
             "anyOf": [
@@ -17488,7 +18029,7 @@
         "x-camera-path-auth": "self-issued-local-client"
       },
       "put": {
-        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Commands are type-checked here; their scene and Library references are checked at Apply. An applied draft cannot be replaced.",
+        "description": "Replace the whole ordered draft using its current proposal revision in the body (0 to create). No project If-Match or canonical write. Structural drafts resolve the ordered commands and exact Library references before publishing the After delta. GLB decomposition atomically publishes one managed Library item with the draft. Ordinary drafts still validate references at Apply. An applied draft cannot be replaced.",
         "operationId": "replaceCommentSceneDiff",
         "parameters": [
           {
@@ -17545,14 +18086,7 @@
             "description": "The requested resource was not found."
           },
           "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Revision or reference conflict."
+            "description": "Proposal revision changed or a structural dependency conflicts."
           },
           "413": {
             "description": "The request exceeds 64 KiB."
@@ -17566,6 +18100,9 @@
               }
             },
             "description": "Invalid request or trajectory geometry."
+          },
+          "503": {
+            "description": "GLB or panorama storage is unavailable; no proposal is replaced."
           }
         },
         "security": [
@@ -17849,7 +18386,7 @@
     },
     "/api/v1/projects/{project_id}/comment-scene-diffs": {
       "get": {
-        "description": "Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.",
+        "description": "Read only active, unapplied drafts in ascending pin ID order, without reading thread history. The scene revision was observed with the list; use the canonical scene response's strong ETag for Apply. Structural drafts include their server-resolved After delta or null if its dependencies changed. Proposal replacement does not change the scene revision, so this response has no ETag and is not cacheable.",
         "operationId": "listPendingCommentSceneDiffs",
         "parameters": [
           {
@@ -19681,6 +20218,119 @@
         ]
       }
     },
+    "/api/v1/projects/{project_id}/scene-objects/group": {
+      "post": {
+        "description": "Create a transform-only container for two or more saved spatial objects. Move only top-level selections, preserving world affine transforms and effective visibility. Use the nearest common containing ancestor or root. Refetch the list for moved members.",
+        "operationId": "groupSceneObjects",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneObjectGroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneObject"
+                }
+              }
+            },
+            "description": "The saved group.",
+            "headers": {
+              "ETag": {
+                "description": "Project revision after the operation commits.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Group saved scene objects",
+        "tags": [
+          "Scene objects"
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}/scene-objects/{object_id}": {
       "delete": {
         "description": "Detach an instance without deleting its library file.",
@@ -19789,7 +20439,7 @@
         ]
       },
       "patch": {
-        "description": "Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox.",
+        "description": "Change name, transform, parent, visibility, order, light settings, or the Library asset of a skybox. Changing parent alone retains the local transform. Matrix-backed objects require local_matrix instead of legacy TRS edits.",
         "operationId": "updateSceneObject",
         "parameters": [
           {
@@ -19904,6 +20554,114 @@
           }
         ],
         "summary": "Update a scene object",
+        "tags": [
+          "Scene objects"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/scene-objects/{object_id}/ungroup": {
+      "post": {
+        "description": "Remove only the group and promote its direct children to its parent or root. Preserve world affine transforms, effective visibility and subtrees. Refetch the scene list.",
+        "operationId": "ungroupSceneObjects",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "object_id",
+            "required": true,
+            "schema": {
+              "title": "Object Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "examples": [
+                "\"4\""
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The group was removed.",
+            "headers": {
+              "ETag": {
+                "description": "Project revision after the operation commits.",
+                "schema": {
+                  "examples": [
+                    "\"4\""
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Valid editor session or agent API key required."
+          },
+          "403": {
+            "description": "Destructive permission required for agent keys."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The requested resource was not found."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Revision or reference conflict."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request or trajectory geometry."
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The If-Match header is required."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ungroup a scene container",
         "tags": [
           "Scene objects"
         ]

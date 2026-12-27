@@ -1,5 +1,7 @@
 """One editable proposal per active pin, with a terminal, exactly-once apply receipt."""
 
+from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from typing import Annotated, Literal, overload
 
 from fastapi import HTTPException
@@ -11,7 +13,12 @@ from sqlalchemy.orm import aliased
 from camera_path.persistence.comment_scene_diff import CommentSceneDiffRecord as Draft
 from camera_path.persistence.marker_conversions import ArchivedCommentThreadRecord
 from camera_path.persistence.project_bounds import refresh_project_bbox
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
+from camera_path.persistence.records import (
+    CommentPinRecord,
+    LibraryAssetFileRecord,
+    ProjectRecord,
+    SceneObjectRecord,
+)
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.exceptions import (
     ProjectNotFoundError,
@@ -32,17 +39,36 @@ from camera_path.services.revisions import (
     lock_project_revision,
     require_project_revision,
 )
+from camera_path.services.scene_diff_glb import (
+    ProposalGlbLibrary,
+    ResolvedDecomposition,
+    apply_decomposition,
+    glb_source_identity,
+    source_file,
+)
 from camera_path.services.scene_diff_operations import (
+    STRUCTURAL_COMMANDS,
     NewPlacementId,
     SceneDiffCreateLight,
     SceneDiffCreateModel,
+    SceneDiffDecomposeGlb,
     SceneDiffDeleteLight,
     SceneDiffDeleteModel,
     SceneDiffExecutor,
+    SceneDiffGroupObjects,
     SceneDiffObject,
     SceneDiffOperation,
     SceneDiffSetSkybox,
+    SceneDiffUngroupObjects,
     remove_unreferenced_placement,
+)
+from camera_path.services.scene_diff_projection import (
+    ProjectedFile,
+    SceneDiffProjection,
+    SceneSnapshot,
+    StoredSceneProjection,
+    occupied_placement_ids,
+    snapshot,
 )
 from camera_path.services.scene_objects import SceneObjectService
 
@@ -66,13 +92,20 @@ class ReplaceCommentSceneDiff(SceneDiffObject):
     def fresh_creation_ids_and_one_skybox(self):
         seen = set()
         skybox_seen = False
+        decompose_seen = False
         for command in self.operations:
             if isinstance(command, SceneDiffSetSkybox):
                 if skybox_seen:
                     raise ValueError("A proposal may set the skybox once")
                 skybox_seen = True
+            if isinstance(command, SceneDiffDecomposeGlb):
+                if decompose_seen:
+                    raise ValueError("A proposal may decompose one GLB within its byte budget")
+                decompose_seen = True
             if (
-                isinstance(command, (SceneDiffCreateModel, SceneDiffCreateLight))
+                isinstance(
+                    command, (SceneDiffCreateModel, SceneDiffCreateLight, SceneDiffGroupObjects)
+                )
                 and command.object_id in seen
             ):
                 raise ValueError("Create a placement before any other operation on its ID")
@@ -95,6 +128,11 @@ class CommentSceneDiff(SceneDiffObject):
     revision: Revision
     operations: list[SceneDiffOperation]
     receipt: CommentSceneDiffReceipt | None
+    projection: SceneDiffProjection | None = Field(
+        default=None,
+        description="Server-resolved After delta for structural proposals. Omitted on ordinary "
+        "drafts; null on a structural draft that no longer matches the saved graph or files.",
+    )
 
 
 class CommentSceneProposal(CommentSceneDiff):
@@ -128,7 +166,26 @@ def receipt_for(row: Draft) -> CommentSceneDiffReceipt:
     )
 
 
-def present(row: Draft | None) -> CommentSceneDiff:
+def commands(row: Draft) -> list[SceneDiffOperation]:
+    data = row.operations
+    return operation_list.validate_python(data["commands"] if isinstance(data, dict) else data)
+
+
+def stored_projection(row: Draft) -> StoredSceneProjection | None:
+    data = row.operations
+    if isinstance(data, dict):
+        return StoredSceneProjection.model_validate(data["projection"])
+    return None
+
+
+def stored_decomposition(row: Draft) -> ResolvedDecomposition | None:
+    data = row.operations
+    if isinstance(data, dict) and (resolution := data.get("decomposition")) is not None:
+        return ResolvedDecomposition.model_validate(resolution)
+    return None
+
+
+def present(row: Draft | None, **fields) -> CommentSceneDiff:
     if row is None:
         return CommentSceneDiff(state="none", revision=0, operations=[], receipt=None)
     if row.applied_scene_revision is not None:
@@ -138,9 +195,107 @@ def present(row: Draft | None) -> CommentSceneDiff:
     return CommentSceneDiff(
         state="draft",
         revision=row.revision,
-        operations=operation_list.validate_python(row.operations),
+        operations=commands(row),
         receipt=None,
+        **fields,
     )
+
+
+def authored_removal_ids(operations: Iterable[SceneDiffOperation]) -> Iterable[str]:
+    for op in operations:
+        if isinstance(
+            op, (SceneDiffDeleteModel, SceneDiffDeleteLight, SceneDiffUngroupObjects)
+        ) or (isinstance(op, SceneDiffSetSkybox) and op.asset is None):
+            yield op.object_id
+
+
+def available_projection(
+    stored: StoredSceneProjection,
+    revision: int,
+    protected: set[str],
+    files: dict[tuple[str, str], LibraryAssetFileRecord],
+    resolved: ResolvedDecomposition | None,
+    operations: list[SceneDiffOperation],
+) -> SceneDiffProjection | None:
+    changes = stored.changes
+    if (
+        not review_source_matches(resolved, files)
+        or not protected.isdisjoint(changes.removed_object_ids)
+        # A placement can be removed and re-created with the same ID in one draft.
+        or not protected.isdisjoint(authored_removal_ids(operations))
+        or any(
+            not (file := files.get((ref.asset_id, ref.file_id)))
+            or file.format != ref.format
+            or not preview_file_matches(file, ref.format == "png")
+            for ref in changes.required_files
+        )
+    ):
+        return None
+    return SceneDiffProjection(scene_revision=revision, **dict(changes))
+
+
+async def protected_ids(session: AsyncSession, project_id: str) -> list[str]:
+    return list(
+        await session.scalars(
+            select(SceneObjectRecord.id)
+            .where(
+                SceneObjectRecord.project_id == project_id,
+                or_(
+                    select(CommentPinRecord.scene_object_id)
+                    .where(CommentPinRecord.scene_object_id == SceneObjectRecord.id)
+                    .exists(),
+                    select(ArchivedCommentThreadRecord.scene_object_id)
+                    .where(ArchivedCommentThreadRecord.scene_object_id == SceneObjectRecord.id)
+                    .exists(),
+                ),
+            )
+            .order_by(SceneObjectRecord.id)
+        )
+    )
+
+
+def projection_pairs(stored: StoredSceneProjection) -> list[tuple[str, str]]:
+    return [(ref.asset_id, ref.file_id) for ref in stored.changes.required_files]
+
+
+def review_file_pairs(
+    pairs: Iterable[tuple[str, str]], resolved: ResolvedDecomposition | None
+) -> Iterable[tuple[str, str]]:
+    yield from pairs
+    # A saved source can be an Apply dependency without being a scoped preview download.
+    if resolved is not None:
+        yield resolved.source.pair
+
+
+def review_source_matches(
+    resolved: ResolvedDecomposition | None, files: dict[tuple[str, str], LibraryAssetFileRecord]
+) -> bool:
+    if resolved is None:
+        return True
+    # Deterministic asset/file IDs and checksums can survive deletion and regeneration.
+    source = resolved.source
+    return glb_source_identity(files.get(source.pair)) == source
+
+
+def new_placement_dependencies(
+    before: SceneSnapshot,
+    stored: StoredSceneProjection,
+    operations: list[SceneDiffOperation],
+    resolved: ResolvedDecomposition | None,
+) -> set[str]:
+    # The local basis fences existing placements. In addition to new upserts, an ordered
+    # replay can allocate IDs that it removes again before the final projection. Recover
+    # those IDs from the already persisted commands/resolution, including older drafts.
+    ids = {row.id for row in stored.changes.upserts}
+    ids.update(
+        op.object_id
+        for op in operations
+        if isinstance(op, (SceneDiffCreateModel, SceneDiffCreateLight, SceneDiffGroupObjects))
+        or (isinstance(op, SceneDiffSetSkybox) and op.asset is not None)
+    )
+    if resolved is not None:
+        ids.update(resolved.placement_ids)
+    return ids.difference(before.objects)
 
 
 def check_apply_revision(
@@ -162,11 +317,40 @@ class CommentSceneDiffs:
         self.scene = scene
         self.sessions = scene.repository.sessions
         self.executor = SceneDiffExecutor(scene.repository)
+        self.glbs = ProposalGlbLibrary(self.sessions, self.scene.storage)
 
     async def get(self, project_id: str, pin_id: str) -> CommentSceneDiff:
         async with self.sessions() as session:
-            row, _ = await self._read(session, project_id, pin_id)
+            await session.execute(text("BEGIN"))
+            row, revision = await self._read(session, project_id, pin_id)
+            if row is not None and (stored := stored_projection(row)) is not None:
+                return present(
+                    row, projection=await self._review(session, project_id, revision, row, stored)
+                )
             return present(row)
+
+    async def _review(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        revision: int,
+        row: Draft,
+        stored: StoredSceneProjection,
+    ) -> SceneDiffProjection | None:
+        before = await snapshot(session, project_id)
+        resolved = stored_decomposition(row)
+        operations = commands(row)
+        if before.basis != stored.basis or await occupied_placement_ids(
+            session,
+            project_id,
+            new_placement_dependencies(before, stored, operations, resolved),
+        ):
+            return None
+        protected = set(await protected_ids(session, project_id))
+        files = await ready_preview_files(
+            session, review_file_pairs(projection_pairs(stored), resolved)
+        )
+        return available_projection(stored, revision, protected, files, resolved, operations)
 
     @overload
     async def list_pending(
@@ -211,67 +395,96 @@ class CommentSceneDiffs:
             ).all()
             if not rows:
                 raise ProjectNotFoundError(project_id)
-            proposals = [
-                CommentSceneProposal(
-                    pin_id=row.pin_id,
-                    state="draft",
-                    revision=row.revision,
-                    operations=operation_list.validate_python(row.operations),
-                    receipt=None,
-                )
+            revision = rows[0][0]
+            drafts = [
+                (row, commands(row), stored_projection(row), stored_decomposition(row))
                 for _, row in rows
                 if row is not None
             ]
+            versions = [
+                (stored, resolved) for _, _, stored, resolved in drafts if stored is not None
+            ]
+            protected = await protected_ids(session, project_id)
+            before = await snapshot(session, project_id) if versions else None
+            candidates = {
+                row.pin_id: new_placement_dependencies(before, stored, operations, resolved)
+                for row, operations, stored, resolved in drafts
+                if before is not None and stored is not None and before.basis == stored.basis
+            }
+            occupied = await occupied_placement_ids(
+                session, project_id, (id_ for ids in candidates.values() for id_ in ids)
+            )
+            pairs = [
+                pair
+                for stored, resolved in versions
+                for pair in review_file_pairs(projection_pairs(stored), resolved)
+            ]
+            if public:
+                pairs.extend(
+                    pair
+                    for _, operations, stored, _ in drafts
+                    if stored is None
+                    for pair, _ in preview_references(operations)
+                )
+            ready = await ready_preview_files(session, pairs)
+            proposals = []
+            protected_set = set(protected)
+            for row, operations, stored, resolved in drafts:
+                fields = {}
+                if stored is not None:
+                    ids = candidates.get(row.pin_id)
+                    fields["projection"] = (
+                        available_projection(
+                            stored, revision, protected_set, ready, resolved, operations
+                        )
+                        if ids is not None and occupied.isdisjoint(ids)
+                        else None
+                    )
+                proposals.append(
+                    CommentSceneProposal(
+                        pin_id=row.pin_id,
+                        state="draft",
+                        revision=row.revision,
+                        operations=operations,
+                        receipt=None,
+                        **fields,
+                    )
+                )
             public_removals = (
                 {
-                    op.object_id
+                    object_id
                     for proposal in proposals
-                    for op in proposal.operations
-                    if isinstance(op, (SceneDiffDeleteModel, SceneDiffDeleteLight))
-                    or (isinstance(op, SceneDiffSetSkybox) and op.asset is None)
+                    for object_id in authored_removal_ids(proposal.operations)
                 }
                 if public
                 else None
             )
-            protected = list(
-                await session.scalars(
-                    select(SceneObjectRecord.id)
-                    .where(
-                        SceneObjectRecord.project_id == project_id,
-                        or_(
-                            select(CommentPinRecord.scene_object_id)
-                            .where(CommentPinRecord.scene_object_id == SceneObjectRecord.id)
-                            .exists(),
-                            select(ArchivedCommentThreadRecord.scene_object_id)
-                            .where(
-                                ArchivedCommentThreadRecord.scene_object_id == SceneObjectRecord.id
-                            )
-                            .exists(),
-                        ),
-                    )
-                    .order_by(SceneObjectRecord.id)
-                )
-            )
             if public_removals is None:
                 return PendingCommentSceneDiffs(
-                    scene_revision=rows[0][0], proposals=proposals, protected_object_ids=protected
+                    scene_revision=revision, proposals=proposals, protected_object_ids=protected
                 )
             refs = [
                 (proposal, pair, panorama)
                 for proposal in proposals
+                if "projection" not in proposal.model_fields_set
                 for pair, panorama in preview_references(proposal.operations)
             ]
-            files = await ready_preview_files(session, (pair for _, pair, _ in refs))
+            refs.extend(
+                (proposal, (ref.asset_id, ref.file_id), ref.format == "png")
+                for proposal in proposals
+                if proposal.projection is not None
+                for ref in proposal.projection.required_files
+            )
             assets = {}
             for proposal, pair, panorama in refs:
-                if pair in assets or not (file := files.get(pair)):
+                if pair in assets or not (file := ready.get(pair)):
                     continue
                 if preview_file_matches(file, panorama):
                     assets[pair] = preview_asset(
                         project_id, proposal.pin_id, proposal.revision, file
                     )
             return PublicPendingScenePreviews(
-                scene_revision=rows[0][0],
+                scene_revision=revision,
                 proposals=proposals,
                 protected_object_ids=[obj for obj in protected if obj in public_removals],
                 preview_assets=list(assets.values()),
@@ -283,17 +496,24 @@ class CommentSceneDiffs:
         async with self.sessions() as session:
             # The current active draft and ready file must agree in the same read snapshot.
             await session.execute(text("BEGIN"))
-            row, _ = await self._read(session, project_id, pin_id, public=True)
+            row, scene_revision = await self._read(session, project_id, pin_id, public=True)
             if row is None or row.applied_scene_revision is not None or row.revision != revision:
                 raise KeyError("Pending proposal not found")
             pair = (asset_id, file_id)
-            formats = {
-                panorama
-                for ref, panorama in preview_references(
-                    operation_list.validate_python(row.operations)
-                )
-                if ref == pair
-            }
+            if (stored := stored_projection(row)) is not None:
+                if pair not in projection_pairs(stored) or (
+                    await self._review(session, project_id, scene_revision, row, stored) is None
+                ):
+                    raise KeyError("Pending proposal file not found")
+                formats = {
+                    ref.format == "png"
+                    for ref in stored.changes.required_files
+                    if (ref.asset_id, ref.file_id) == pair
+                }
+            else:
+                formats = {
+                    panorama for ref, panorama in preview_references(commands(row)) if ref == pair
+                }
             if formats:
                 file = (await ready_preview_files(session, [pair])).get(pair)
                 if file is not None and any(preview_file_matches(file, mode) for mode in formats):
@@ -336,22 +556,172 @@ class CommentSceneDiffs:
     async def replace(
         self, project_id: str, pin_id: str, data: ReplaceCommentSceneDiff
     ) -> CommentSceneDiff:
-        async with self.sessions.begin() as session:
+        raw = data.model_dump(mode="json", exclude_unset=True)["operations"]
+        # Execute the same deserialized commands now and at Apply, including normalizers
+        # used by the legacy command types. Only a structural draft needs a dry run.
+        operations = (
+            operation_list.validate_python(raw)
+            if any(isinstance(op, STRUCTURAL_COMMANDS) for op in data.operations)
+            else None
+        )
+        validated = None
+        if operations is not None and (skybox := self._proposed_skybox(operations)) is not None:
+            async with self.sessions() as session:
+                row, _ = await self._read(session, project_id, pin_id)
+                self._check_replace_revision(row, data.revision)
+            validated = await self._prepare_skybox(skybox)
+        async with (
+            self._prepare_decomposition(
+                project_id, pin_id, data.revision, operations, validated
+            ) as prepared,
+            self.sessions.begin() as session,
+        ):
             # The no-op revision lock serializes with Apply, pin deletion and conversion.
-            # No scene operations, bounds changes or project revision advances run on this path.
-            await self._lock(session, project_id, pin_id)
+            # Structural commands execute in a savepoint that is always rolled back.
+            current = await self._lock(session, project_id, pin_id)
             row = await session.get(Draft, pin_id)
-            revision = row.revision if row is not None else 0
-            if data.revision != revision or (
-                row is not None and row.applied_scene_revision is not None
-            ):
-                raise RevisionConflictError("The proposal changed or has already been applied")
+            revision = self._check_replace_revision(row, data.revision)
+            fields = {}
+            payload = raw
+            if operations is not None:
+                before = await snapshot(session, project_id)
+                resolved = None
+                if prepared is not None:
+                    basis, publication = prepared
+                    if before.basis != basis:
+                        raise ReferenceConflictError("The scene changed during GLB preparation")
+                    await self.glbs.insert(session, publication)
+                    resolved = publication.resolved
+                files = await self._projected_files(session, operations, resolved)
+                dry_run = await session.begin_nested()
+                try:
+                    await self._execute(
+                        session,
+                        project_id,
+                        operations,
+                        validated,
+                        structural=True,
+                        resolved=resolved,
+                    )
+                    after = await snapshot(session, project_id)
+                    changes = before.compare(after, files)
+                finally:
+                    await dry_run.rollback()
+                stored = StoredSceneProjection(basis=before.basis, changes=changes)
+                payload = {"commands": raw, "projection": stored.model_dump(mode="json")}
+                if resolved is not None:
+                    payload["decomposition"] = resolved.model_dump(mode="json")
+                fields["projection"] = SceneDiffProjection(scene_revision=current, **dict(changes))
             if row is None:
                 row = Draft(pin_id=pin_id)
                 session.add(row)
             row.revision = revision + 1
-            row.operations = data.model_dump(mode="json", exclude_unset=True)["operations"]
-            return present(row)
+            row.operations = payload
+            return present(row, **fields)
+
+    @asynccontextmanager
+    async def _prepare_decomposition(self, project_id, pin_id, revision, operations, validated):
+        selected = next(
+            (
+                (i, op)
+                for i, op in enumerate(operations or ())
+                if isinstance(op, SceneDiffDecomposeGlb)
+            ),
+            None,
+        )
+        if selected is None:
+            yield None
+            return
+        index, op = selected
+        async with self.sessions.begin() as session:
+            await self._lock(session, project_id, pin_id)
+            self._check_replace_revision(await session.get(Draft, pin_id), revision)
+            basis = (await snapshot(session, project_id)).basis
+            dry_run = await session.begin_nested()
+            try:
+                await self._execute(
+                    session, project_id, operations[:index], validated, structural=True
+                )
+                target, source = await source_file(session, project_id, op.object_id)
+                name = target.name
+            finally:
+                await dry_run.rollback()
+        async with self.glbs.prepare(
+            source, op, name=name, project_id=project_id, pin_id=pin_id
+        ) as prepared:
+            yield basis, prepared
+
+    @staticmethod
+    def _check_replace_revision(row: Draft | None, expected: int) -> int:
+        revision = row.revision if row is not None else 0
+        if expected != revision or (row is not None and row.applied_scene_revision is not None):
+            raise RevisionConflictError("The proposal changed or has already been applied")
+        return revision
+
+    @staticmethod
+    async def _projected_files(
+        session: AsyncSession,
+        operations: list[SceneDiffOperation],
+        resolved: ResolvedDecomposition | None = None,
+    ) -> list[ProjectedFile]:
+        refs = dict(preview_references(operations))
+        if resolved is not None:
+            refs.update((pair, False) for pair in resolved.file_pairs())
+        ready = await ready_preview_files(session, review_file_pairs(refs, resolved))
+        if not review_source_matches(resolved, ready):
+            raise ReferenceConflictError("The structural proposal no longer matches the scene")
+        result = []
+        for pair, panorama in refs.items():
+            file = ready.get(pair)
+            if not file or not preview_file_matches(file, panorama):
+                raise ReferenceConflictError("A proposal file is not ready or has the wrong format")
+            result.append(ProjectedFile(asset_id=pair[0], file_id=pair[1], format=file.format))
+        return result
+
+    @staticmethod
+    def _proposed_skybox(operations: list[SceneDiffOperation]) -> SceneDiffSetSkybox | None:
+        return next(
+            (
+                op
+                for op in operations
+                if isinstance(op, SceneDiffSetSkybox) and op.asset is not None
+            ),
+            None,
+        )
+
+    async def _prepare_skybox(self, skybox):
+        try:
+            return await self.scene._validate_skybox(skybox.asset.asset_id, skybox.asset.file_id)
+        except (KeyError, ValueError, HTTPException) as error:
+            # An identical Apply may have completed during preflight. The locked check
+            # must still recognize that receipt before reporting a dependency failure.
+            return error
+
+    async def _execute(
+        self, session, project_id, operations, validated, *, structural=False, resolved=None
+    ):
+        bounds_dirty = False
+        for index, op in enumerate(operations, 1):
+            try:
+                if isinstance(op, SceneDiffSetSkybox):
+                    await self._set_skybox(session, project_id, op, validated)
+                elif isinstance(op, SceneDiffDecomposeGlb):
+                    if resolved is None:
+                        raise ReferenceConflictError("The GLB decomposition is not prepared")
+                    await apply_decomposition(
+                        session, self.scene.repository, project_id, op, resolved
+                    )
+                    bounds_dirty = True
+                elif await self.executor.execute(session, project_id, op):
+                    bounds_dirty = True
+            except (KeyError, ReferenceConflictError) as error:
+                raise ReferenceConflictError(f"Operation {index}: {error.args[0]}") from error
+            except ValueError as error:
+                message = f"Operation {index}: {error.args[0]}"
+                if structural:
+                    raise ReferenceConflictError(message) from error
+                raise HTTPException(422, message) from error
+        return bounds_dirty
 
     async def apply(
         self, project_id: str, pin_id: str, expected: int, revision: int
@@ -363,26 +733,8 @@ class CommentSceneDiffs:
             if receipt := check_apply_revision(row, revision, expected):
                 return receipt
             require_project_revision(expected, current)
-            skybox = next(
-                (
-                    op
-                    for op in operation_list.validate_python(row.operations)
-                    if isinstance(op, SceneDiffSetSkybox)
-                ),
-                None,
-            )
-        validated = None
-        if skybox is not None and skybox.asset is not None:
-            try:
-                validated = await self.scene._validate_skybox(
-                    skybox.asset.asset_id, skybox.asset.file_id
-                )
-            except KeyError as error:
-                # Another identical Apply may have completed while preflight was
-                # running. The locked check below must still recognize that receipt.
-                validated = error
-            except (ValueError, HTTPException) as error:
-                validated = error
+            skybox = self._proposed_skybox(commands(row))
+        validated = await self._prepare_skybox(skybox) if skybox is not None else None
 
         async with self.sessions.begin() as session:
             current = await self._lock(session, project_id, pin_id)
@@ -390,18 +742,41 @@ class CommentSceneDiffs:
             if receipt := check_apply_revision(row, revision, expected):
                 return receipt
             require_project_revision(expected, current)
-            operations = operation_list.validate_python(row.operations)
-            bounds_dirty = False
-            for index, op in enumerate(operations, 1):
-                try:
-                    if isinstance(op, SceneDiffSetSkybox):
-                        await self._set_skybox(session, project_id, op, validated)
-                    elif await self.executor.execute(session, project_id, op):
-                        bounds_dirty = True
-                except (KeyError, ReferenceConflictError) as error:
-                    raise ReferenceConflictError(f"Operation {index}: {error.args[0]}") from error
-                except ValueError as error:
-                    raise HTTPException(422, f"Operation {index}: {error.args[0]}") from error
+            operations = commands(row)
+            stored = stored_projection(row)
+            resolved = stored_decomposition(row)
+            if stored is not None:
+                before = await snapshot(session, project_id)
+                files = await self._projected_files(session, operations, resolved)
+                if (
+                    before.basis != stored.basis
+                    or files != stored.changes.required_files
+                    or await occupied_placement_ids(
+                        session,
+                        project_id,
+                        new_placement_dependencies(before, stored, operations, resolved),
+                    )
+                ):
+                    raise ReferenceConflictError(
+                        "The structural proposal no longer matches the scene"
+                    )
+            bounds_dirty = await self._execute(
+                session,
+                project_id,
+                operations,
+                validated,
+                structural=stored is not None,
+                resolved=resolved,
+            )
+            if stored is not None:
+                after = await snapshot(session, project_id)
+                if (
+                    before.compare(after, files).model_dump_json()
+                    != stored.changes.model_dump_json()
+                ):
+                    raise ReferenceConflictError(
+                        "The structural proposal no longer resolves as reviewed"
+                    )
             if bounds_dirty:
                 await refresh_project_bbox(session, project_id)
             applied = await advance_project_revision(session, project_id, expected)

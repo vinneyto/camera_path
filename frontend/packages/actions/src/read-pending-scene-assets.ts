@@ -7,32 +7,12 @@ import type {
   PublicPendingScenePreviews,
 } from "@camera-path/types/api";
 import type { ScenePreviewAsset } from "./scene-preview-types";
+import { sceneProposalAssetReferences } from "./scene-proposal-asset-references";
 
 export async function readPendingSceneAssets(
   discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews,
   signal: AbortSignal,
 ) {
-  const ids = new Set<string>();
-  const panoramas = new Map<string, Set<string>>();
-  for (const { operations } of discovery.proposals) {
-    for (const op of operations) {
-      const ref =
-        op.op === "create_model"
-          ? op.data.asset
-          : op.op === "update_model"
-            ? op.changes.asset
-            : op.op === "set_skybox"
-              ? op.asset
-              : null;
-      if (!ref) continue;
-      ids.add(ref.asset_id);
-      if (op.op === "set_skybox") {
-        const files = panoramas.get(ref.asset_id) ?? new Set<string>();
-        files.add(ref.file_id);
-        panoramas.set(ref.asset_id, files);
-      }
-    }
-  }
   const resolved = new Map<string, ScenePreviewAsset>();
   if ("preview_assets" in discovery) {
     for (const {
@@ -56,6 +36,20 @@ export async function readPendingSceneAssets(
     signal.throwIfAborted();
     // Public PNGs are checked by the scoped acquisition owner after confirmation.
     return resolved;
+  }
+  const ids = new Set<string>();
+  const panoramas = new Map<string, Set<string>>();
+  for (const proposal of discovery.proposals) {
+    for (const { asset_id, file_id, panorama } of sceneProposalAssetReferences(
+      proposal,
+    )) {
+      ids.add(asset_id);
+      if (panorama) {
+        const files = panoramas.get(asset_id) ?? new Set<string>();
+        files.add(file_id);
+        panoramas.set(asset_id, files);
+      }
+    }
   }
   await Promise.all(
     [...ids].map(async (id) => {

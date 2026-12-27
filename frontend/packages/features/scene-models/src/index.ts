@@ -1,7 +1,6 @@
 import type { FeatureSlots } from "@camera-path/slots";
 import { ViewerScene } from "./scene/viewer-scene";
 import { SceneModels } from "./scene/scene";
-import { SceneLights } from "./scene/scene-lights";
 import { SceneSkybox } from "./scene/scene-skybox";
 import { CloudPlacementHint } from "./ui/hint";
 import { AddCloudCommand } from "./commands/add-cloud-command";
@@ -14,7 +13,7 @@ import { SceneObjectLifecycleEffect } from "./model/scene-object-lifecycle-effec
 export const slots = {
   project: {
     root: [SceneObjectLifecycleEffect],
-    scene: [SceneSkybox, SceneModels, SceneLights],
+    scene: [SceneSkybox, SceneModels],
     viewerScene: [ViewerScene],
     hints: [CloudPlacementHint],
     toolbar: [SceneObjectsPanel, TransformToolbar],

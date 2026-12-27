@@ -13,10 +13,14 @@ import type { SceneObjectFormat } from './sceneObjectFormat';
 export interface SceneObject {
   download_url: string | null;
   format: SceneObjectFormat;
+  /** A transform-only container with no Library file or geometry. */
+  group?: boolean;
   id: string;
   library_asset_file_id: string | null;
   library_asset_id: string | null;
   light?: AmbientSceneLight | PointSceneLight | DirectionalSceneLight | null;
+  /** Authoritative column-major affine transform, or null to use legacy local TRS. */
+  local_matrix?: number[] | null;
   name: string;
   parent_id: string | null;
   /**

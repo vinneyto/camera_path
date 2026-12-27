@@ -1,9 +1,17 @@
 "use client";
-import { useEditorActions } from "@camera-path/actions";
+import { useEditorActions, useSceneGroupMutation } from "@camera-path/actions";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { useSceneModels } from "@camera-path/api/resources";
-import { useSceneInteraction } from "@camera-path/store";
+import {
+  useCameraState,
+  useEditorTool,
+  usePlaybackState,
+  useSceneInteraction,
+  useSceneReviewActive,
+} from "@camera-path/store";
 import type { SceneObject } from "@camera-path/types/api";
+import { createSceneGroupScope } from "@camera-path/types/create-scene-group-scope";
+import { Button } from "@camera-path/ui-kit";
 import { Layers } from "lucide-react";
 import { AddSceneLightForm } from "./add-scene-light-form";
 import { SceneObjectInspector } from "./scene-object-inspector";
@@ -12,11 +20,38 @@ import { SkyboxAssetForm } from "./skybox-asset-form";
 
 export function SceneObjectsPanel() {
   const { canEdit } = useAuth();
-  const { selectedObjectId } = useSceneInteraction();
-  const { selectObject } = useEditorActions();
+  const { selectedObjectId, additionalObjectIds, groupPath } =
+    useSceneInteraction();
+  const {
+    selectObject,
+    toggleSceneObjectSelection,
+    enterSceneGroup,
+    exitSceneGroup,
+  } = useEditorActions();
+  const review = useSceneReviewActive();
+  const { activeTool } = useEditorTool();
+  const { cameraMode } = useCameraState();
+  const { playing } = usePlaybackState();
   const models = useSceneModels();
+  const groupMutation = useSceneGroupMutation(models.data);
   const objects = models.data?.data ?? [];
-  const selected = objects.find((object) => object.id === selectedObjectId);
+  const scope = createSceneGroupScope(objects, groupPath);
+  const active = objects.find((object) => object.id === scope.activeGroupId);
+  const selectedIds = new Set([selectedObjectId, ...additionalObjectIds]);
+  const selectedRows = objects.filter(
+    (object) =>
+      selectedIds.has(object.id) && scope.selectionId(object.id) === object.id,
+  );
+  const selected = selectedRows.length === 1 ? selectedRows[0] : undefined;
+  const canFocus = !review && !activeTool && !playing && cameraMode === "orbit";
+  const canWriteHierarchy =
+    canFocus && groupMutation.hasListRevision && !groupMutation.isPending;
+  const canGroup =
+    selectedRows.length >= 2 &&
+    selectedRows.every(
+      (object) =>
+        !object.skybox && (!object.light || object.light.type === "point"),
+    );
   const hasSkybox = objects.some((object) => object.skybox);
   const byParent = new Map<string | null, SceneObject[]>();
   for (const object of objects) {
@@ -49,32 +84,107 @@ export function SceneObjectsPanel() {
         {models.isSuccess && objects.length === 0 && (
           <p className="text-muted-foreground">No scene objects.</p>
         )}
-        {canEdit && models.isSuccess && <AddSceneLightForm />}
+        {canEdit && !review && models.isSuccess && <AddSceneLightForm />}
+        {active && (
+          <div className="mb-2 flex items-center justify-between gap-1">
+            <span className="truncate" title={active.name}>
+              Inside {active.name}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canFocus}
+              onClick={exitSceneGroup}
+            >
+              Exit group
+            </Button>
+          </div>
+        )}
         <SceneObjectTree
           byParent={byParent}
           parentId={null}
-          selectedId={selectedObjectId}
-          onSelect={(object) =>
-            selectObject({
-              id: object.id,
-              name:
-                canEdit && !object.light && !object.skybox
-                  ? object.name
-                  : undefined,
-            })
+          selectedIds={new Set(selectedRows.map((object) => object.id))}
+          inScope={(id) => !review && scope.selectionId(id) !== null}
+          onEnter={(object) =>
+            canFocus &&
+            scope.selectionId(object.id) === object.id &&
+            enterSceneGroup(object.id, objects)
           }
-        />
-        {canEdit && models.isSuccess && (!hasSkybox || selected?.skybox) && (
-          <SkyboxAssetForm
-            key={
-              selected?.skybox
-                ? `${selected.id}:${selected.library_asset_id}`
-                : "add-skybox"
+          onSelect={(object, additive) => {
+            const id = scope.selectionId(object.id);
+            if (id === null) return;
+            if (additive && canEdit && canFocus) {
+              toggleSceneObjectSelection(id);
+              return;
             }
-            skybox={selected?.skybox ? selected : undefined}
-          />
+            const row = objects.find((item) => item.id === id);
+            if (!row) return;
+            selectObject({
+              id,
+              name: canEdit && !row.light && !row.skybox ? row.name : undefined,
+            });
+          }}
+        />
+        {(selected?.group || (canEdit && canGroup)) && !review && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {selected?.group && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canFocus}
+                onClick={() => enterSceneGroup(selected.id, objects)}
+              >
+                Enter group
+              </Button>
+            )}
+            {canEdit && selected?.group && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canWriteHierarchy}
+                onClick={() =>
+                  groupMutation.mutate({ type: "ungroup", id: selected.id })
+                }
+              >
+                Ungroup
+              </Button>
+            )}
+            {canEdit && canGroup && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canWriteHierarchy}
+                onClick={() =>
+                  groupMutation.mutate({
+                    type: "group",
+                    ids: selectedRows.map((object) => object.id),
+                  })
+                }
+              >
+                Group
+              </Button>
+            )}
+          </div>
         )}
-        {selected && canEdit && !selected.skybox && (
+        {groupMutation.error && (
+          <p role="alert" className="mt-2 text-destructive">
+            {groupMutation.error.message}
+          </p>
+        )}
+        {canEdit &&
+          !review &&
+          models.isSuccess &&
+          (!hasSkybox || selected?.skybox) && (
+            <SkyboxAssetForm
+              key={
+                selected?.skybox
+                  ? `${selected.id}:${selected.library_asset_id}`
+                  : "add-skybox"
+              }
+              skybox={selected?.skybox ? selected : undefined}
+            />
+          )}
+        {selected && canEdit && !review && !activeTool && !selected.skybox && (
           <SceneObjectInspector
             key={JSON.stringify([
               selected.id,
@@ -82,6 +192,7 @@ export function SceneObjectsPanel() {
               selected.parent_id,
               selected.visible,
               selected.scale,
+              selected.local_matrix,
               selected.light,
               selected.light?.type === "point" ? selected.position : null,
             ])}

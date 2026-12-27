@@ -1,13 +1,25 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import uuid4
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.attributes import flag_modified
 
 from camera_path.persistence.project_bounds import refresh_project_bbox
 from camera_path.persistence.records import CommentPinRecord, ProjectRecord, SceneObjectRecord
 from camera_path.repositories.exceptions import ProjectNotFoundError, ReferenceConflictError
+from camera_path.scene_group_planner import (
+    PlacementMove,
+    SceneGroupNode,
+    plan_group,
+    plan_ungroup,
+)
+from camera_path.scene_transforms import affine_array
+
+_TRS_FIELDS = {"position", "quaternion", "scale"}
+_TRANSFORM_FIELDS = _TRS_FIELDS | {"local_matrix"}
 
 
 class SceneObjectRepository:
@@ -60,10 +72,121 @@ class SceneObjectRepository:
 
     @staticmethod
     def _set_transform(record: SceneObjectRecord, values: dict):
+        if "local_matrix" in values:
+            if values.keys() & _TRS_FIELDS:
+                raise ValueError("Specify local_matrix or legacy TRS fields, not both")
+            matrix = values["local_matrix"]
+            affine_array(matrix)
+            record.local_matrix = list(matrix)
+            flag_modified(record, "local_matrix")
+            values = {"position": matrix[12:15]}
+        elif record.local_matrix is not None and values.keys() & _TRS_FIELDS:
+            raise ValueError("Use local_matrix to update a matrix-backed scene object")
         for field, axes in (("position", "xyz"), ("quaternion", "xyzw"), ("scale", "xyz")):
             if field in values:
                 for axis, value in zip(axes, values[field], strict=True):
                     setattr(record, f"{field}_{axis}", value)
+
+    @staticmethod
+    def _validate_light_transform(objects, light, parent_id, values):
+        if light["type"] != "point":
+            if parent_id is not None or values.keys() & _TRANSFORM_FIELDS:
+                raise ValueError("Ambient and directional lights are untransformed root objects")
+        else:
+            if values.keys() & {"quaternion", "scale"}:
+                raise ValueError("Point lights use a position, not a legacy rotation or scale")
+            if parent_id is not None:
+                parent = next((item for item in objects if item.id == parent_id), None)
+                if parent is None:
+                    raise KeyError("Parent scene object not found in this project")
+                if not parent.is_group:
+                    raise ValueError("Point lights can only be parented directly to scene groups")
+
+    @staticmethod
+    def _group_nodes(objects: list[SceneObjectRecord]) -> list[SceneGroupNode]:
+        return [
+            SceneGroupNode(
+                id=record.id,
+                parent_id=record.parent_id,
+                position=(record.position_x, record.position_y, record.position_z),
+                quaternion=(
+                    record.quaternion_x,
+                    record.quaternion_y,
+                    record.quaternion_z,
+                    record.quaternion_w,
+                ),
+                scale=(record.scale_x, record.scale_y, record.scale_z),
+                local_matrix=record.local_matrix,
+                visible=record.visible,
+                group=record.is_group,
+                spatial=not record.is_skybox
+                and (record.light is None or record.light["type"] == "point"),
+                can_parent=not record.is_skybox and record.light is None,
+            )
+            for record in objects
+        ]
+
+    def _move_members(self, objects, moves: tuple[PlacementMove, ...], parent_id: str | None):
+        by_id = {record.id: record for record in objects}
+        for move in moves:
+            record = by_id[move.object_id]
+            record.parent_id = parent_id
+            record.visible = move.visible
+            self._set_transform(
+                record,
+                {"position": move.position}
+                if move.local_matrix is None
+                else {"local_matrix": move.local_matrix},
+            )
+
+    async def group(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        object_ids: Sequence[str],
+        *,
+        group_id: str | None = None,
+        name: str = "Group",
+        refresh_bounds: bool = True,
+    ) -> SceneObjectRecord:
+        """Apply one plan inside the caller's project write transaction/revision fence."""
+        objects = await self._list(session, project_id)
+        plan = plan_group(self._group_nodes(objects), object_ids)
+        if group_id is not None and await session.get(SceneObjectRecord, group_id) is not None:
+            raise ReferenceConflictError("Scene object ID is already in use")
+        record = await self._insert(
+            session,
+            project_id,
+            "Group",
+            len(objects),
+            {"position": plan.position},
+            id=group_id or str(uuid4()),
+            name=name,
+            parent_id=plan.parent_id,
+            is_group=True,
+            visible=True,
+        )
+        self._move_members(objects, plan.members, record.id)
+        if refresh_bounds:
+            await refresh_project_bbox(session, project_id)
+        else:
+            await session.flush()
+        return record
+
+    async def ungroup(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        group_id: str,
+        *,
+        refresh_bounds: bool = True,
+    ) -> list[str]:
+        """Apply inside the caller's transaction; return active pins detached from the group."""
+        objects = await self._list(session, project_id)
+        plan = plan_ungroup(self._group_nodes(objects), group_id)
+        self._move_members(objects, plan.members, plan.parent_id)
+        await session.flush()
+        return await self.remove(session, project_id, group_id, refresh_bounds=refresh_bounds)
 
     async def add(
         self,
@@ -86,6 +209,45 @@ class SceneObjectRepository:
         objects = await self._list(session, project_id)
         if skybox and any(item.is_skybox for item in objects):
             raise ReferenceConflictError("This project already has a skybox")
+        object_id = placement_id or str(uuid4())
+        self._validate_parent(objects, object_id, parent_id)
+        if light is not None:
+            if light["type"] != "point" and tuple(transform.get("position", ())) == (0, 0, 0):
+                # Legacy proposal creation supplies the default origin for global lights.
+                transform = {key: value for key, value in transform.items() if key != "position"}
+            self._validate_light_transform(objects, light, parent_id, transform)
+        record = await self._insert(
+            session,
+            project_id,
+            asset_name,
+            len(objects),
+            transform,
+            id=object_id,
+            name=name,
+            library_asset_id=asset_id,
+            library_asset_file_id=file_id,
+            primitive=primitive,
+            light=light,
+            parent_id=parent_id,
+            visible=visible,
+        )
+        if refresh_bounds and light is None:
+            await refresh_project_bbox(session, project_id)
+        else:
+            await session.flush()
+        return record
+
+    async def _insert(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        default_name: str,
+        sort_order: int,
+        transform: dict,
+        *,
+        name: str | None,
+        **fields,
+    ) -> SceneObjectRecord:
         # Allocate in the same transaction as creation. Deletion/reordering never rewinds it.
         number = await session.scalar(
             update(ProjectRecord)
@@ -96,24 +258,13 @@ class SceneObjectRepository:
         if number is None:
             raise ProjectNotFoundError(project_id)
         record = SceneObjectRecord(
-            id=placement_id or str(uuid4()),
-            name=name if name is not None else f"{asset_name} {number:02d}",
+            name=name if name is not None else f"{default_name} {number:02d}",
             project_id=project_id,
-            library_asset_id=asset_id,
-            library_asset_file_id=file_id,
-            primitive=primitive,
-            light=light,
-            parent_id=parent_id,
-            sort_order=len(objects),
-            visible=visible,
+            sort_order=sort_order,
+            **fields,
         )
-        self._validate_parent(objects, record.id, parent_id)
         self._set_transform(record, transform)
         session.add(record)
-        if refresh_bounds and light is None:
-            await refresh_project_bbox(session, project_id)
-        else:
-            await session.flush()
         return record
 
     async def update(
@@ -135,13 +286,12 @@ class SceneObjectRepository:
             record.light is None or record.light["type"] != values["light"]["type"]
         ):
             raise ValueError("Light settings must match the existing scene light type")
-        if record.light is not None and (
-            values.get("parent_id") is not None
-            or values.keys() & {"quaternion", "scale"}
-            or ("position" in values and record.light["type"] != "point")
-        ):
-            raise ValueError("Lights are root objects; only point lights have a position")
-        if record.is_skybox and values.keys() & {"parent_id", "position", "quaternion", "scale"}:
+        if record.light is not None:
+            parent = values.get("parent_id")
+            self._validate_light_transform(
+                objects, record.light, parent if parent != record.parent_id else None, values
+            )
+        if record.is_skybox and values.keys() & (_TRANSFORM_FIELDS | {"parent_id"}):
             raise ValueError("A skybox cannot have a parent or transform")
         if "parent_id" in values:
             self._validate_parent(objects, object_id, values["parent_id"])
@@ -167,9 +317,13 @@ class SceneObjectRepository:
                 raise ValueError("Replacement must match the existing Library placement kind")
             record.library_asset_id, record.library_asset_file_id = replacement
         self._set_transform(record, values)
-        if refresh_bounds and record.light is None and (
-            values.keys() & {"parent_id", "position", "quaternion", "scale"}
-            or (replacement is not None and not record.is_skybox)
+        if (
+            refresh_bounds
+            and record.light is None
+            and (
+                values.keys() & (_TRANSFORM_FIELDS | {"parent_id"})
+                or (replacement is not None and not record.is_skybox)
+            )
         ):
             await refresh_project_bbox(session, project_id)
         return record

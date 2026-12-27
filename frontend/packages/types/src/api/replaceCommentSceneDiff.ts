@@ -7,9 +7,12 @@
  */
 import type { SceneDiffCreateLight } from './sceneDiffCreateLight';
 import type { SceneDiffCreateModel } from './sceneDiffCreateModel';
+import type { SceneDiffDecomposeGlb } from './sceneDiffDecomposeGlb';
 import type { SceneDiffDeleteLight } from './sceneDiffDeleteLight';
 import type { SceneDiffDeleteModel } from './sceneDiffDeleteModel';
+import type { SceneDiffGroupObjects } from './sceneDiffGroupObjects';
 import type { SceneDiffSetSkybox } from './sceneDiffSetSkybox';
+import type { SceneDiffUngroupObjects } from './sceneDiffUngroupObjects';
 import type { SceneDiffUpdateLight } from './sceneDiffUpdateLight';
 import type { SceneDiffUpdateModel } from './sceneDiffUpdateModel';
 
@@ -18,7 +21,7 @@ export interface ReplaceCommentSceneDiff {
      * @minItems 1
      * @maxItems 64
      */
-  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox)[];
+  operations: (SceneDiffCreateModel | SceneDiffUpdateModel | SceneDiffDeleteModel | SceneDiffCreateLight | SceneDiffUpdateLight | SceneDiffDeleteLight | SceneDiffSetSkybox | SceneDiffGroupObjects | SceneDiffUngroupObjects | SceneDiffDecomposeGlb)[];
   /**
      * Expected proposal revision, or 0 to create the first draft.
      * @minimum 0

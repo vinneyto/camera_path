@@ -151,7 +151,13 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
             position_x,position_y,position_z,quaternion_x,quaternion_y,quaternion_z,
             quaternion_w,scale_x,scale_y,scale_z
             ) VALUES ('skybox','Skybox','one',2,1,'image','main', 0,0,0, 0,0,0,1, 1,1,1)""")
-        assets = db.execute("SELECT * FROM library_assets ORDER BY id").fetchall()
+        # Compare every predecessor column, even when later revisions add new columns.
+        asset_columns = ", ".join(
+            f'library_assets."{name}"'
+            for _, name, *_ in db.execute("PRAGMA table_info(library_assets)")
+        )
+        select_assets = f"SELECT {asset_columns} FROM library_assets ORDER BY id"
+        assets = db.execute(select_assets).fetchall()
 
     with monkeypatch.context() as migration:
 
@@ -166,6 +172,7 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
         assert "bbox" not in {
             row[1] for row in db.execute("PRAGMA table_info(library_asset_files)")
         }
+        assert db.execute(select_assets).fetchall() == assets
 
     def assert_upgraded():
         with sqlite3.connect(path) as db:
@@ -183,7 +190,7 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
                 ("one", 9, {"min": [0, -2, -3], "max": [4, 2, 1]}),
                 ("primary", 9, None),
             ]
-            assert db.execute("SELECT * FROM library_assets ORDER BY id").fetchall() == assets
+            assert db.execute(select_assets).fetchall() == assets
             assert db.execute("SELECT light FROM scene_objects WHERE id='light'").fetchone() == (
                 light,
             )
@@ -199,5 +206,6 @@ def test_file_bounds_migration_only_backfills_attributable_metadata(tmp_path, mo
         assert db.execute(
             "SELECT COUNT(*) FROM projects WHERE revision=9 AND bbox IS NOT NULL"
         ).fetchone() == (3,)
+        assert db.execute(select_assets).fetchall() == assets
     command.upgrade(config, "head")
     assert_upgraded()

@@ -10,7 +10,7 @@ import {
   type PropsWithChildren,
 } from "react";
 import { Layers, type ToneMapping } from "three";
-import { min, pass as scenePass } from "three/tsl";
+import { color, min, pass as scenePass, vec4 } from "three/tsl";
 import {
   PerspectiveCamera,
   RenderPipeline,
@@ -25,7 +25,13 @@ import { compositePreSplatAreas } from "./composite-pre-splat-areas";
 import { compositePremultipliedOver } from "./composite-premultiplied-over";
 import { createPerspectiveViewDepthNode } from "./create-perspective-view-depth-node";
 import { createSceneToneMappingContext } from "./create-scene-tone-mapping-context";
+import { createTransparentSceneOutput } from "./create-transparent-scene-output";
 import { createWebGpuSelectionOutline } from "./create-webgpu-selection-outline";
+import {
+  GROUP_FOCUS_FOG_COLOR,
+  GROUP_FOCUS_FOG_STRENGTH,
+  GROUP_FOCUS_OUTSIDE_LAYER,
+} from "./group-focus-layer";
 import {
   RENDER_PIPELINE_OVERLAY_LAYER,
   RENDER_PIPELINE_PRE_SPLAT_TRANSPARENT_LAYER,
@@ -48,6 +54,7 @@ interface PipelineResources {
   backgroundScene: Scene;
   effectDisposers: (() => void)[];
   opaque: ReturnType<typeof scenePass>;
+  outsideGroup: ReturnType<typeof scenePass>;
   overlay: ReturnType<typeof scenePass>;
   pipeline: RenderPipeline;
   preSplatTransparent: ReturnType<typeof scenePass>;
@@ -76,6 +83,11 @@ export function RenderPipelineProvider({
   const nextSequenceRef = useRef(0);
   const resourcesRef = useRef<PipelineResources | null>(null);
   const areaMeasurementCount = useRef(0);
+  const groupFocusCount = useRef(0);
+  const isGroupFocusEnabled = useCallback(
+    () => groupFocusCount.current > 0,
+    [],
+  );
   const selectionOutlineCount = useRef(0);
   const enableSelectionOutline = useCallback(() => {
     selectionOutlineCount.current++;
@@ -118,6 +130,16 @@ export function RenderPipelineProvider({
             resources.opaque.getViewZNode(),
             resources.preSplatTransparent.getViewZNode(),
           );
+    if (groupFocusCount.current > 0) {
+      const outside = resources.outsideGroup;
+      const coverage = outside.getTextureNode().a.mul(GROUP_FOCUS_FOG_STRENGTH);
+      output = compositeDepthTestedPremultipliedOver(
+        output,
+        vec4(color(GROUP_FOCUS_FOG_COLOR).mul(coverage), coverage),
+        resources.opaque.getViewZNode(),
+        outside.getViewZNode(),
+      );
+    }
     // Keep selection changes out of graph rebuilds and composite under splats.
     output = compositePremultipliedOver(
       output,
@@ -128,12 +150,7 @@ export function RenderPipelineProvider({
       output = compositePremultipliedOver(output, layer.node);
       if (layer.depth !== undefined) sceneDepth = min(sceneDepth, layer.depth);
     }
-    let withEffects = compositeDepthTestedPremultipliedOver(
-      output,
-      resources.transparent,
-      resources.opaque.getViewZNode(),
-      resources.transparent.getViewZNode(),
-    );
+    let withEffects = compositePremultipliedOver(output, resources.transparent);
     sceneDepth = min(
       sceneDepth,
       resources.transparent.getTextureNode("depth").r,
@@ -178,6 +195,13 @@ export function RenderPipelineProvider({
     if (++areaMeasurementCount.current === 1) rebuildOutput();
     return () => {
       if (--areaMeasurementCount.current === 0) rebuildOutput();
+    };
+  }, [rebuildOutput]);
+
+  const enableGroupFocus = useCallback(() => {
+    if (++groupFocusCount.current === 1) rebuildOutput();
+    return () => {
+      if (--groupFocusCount.current === 0) rebuildOutput();
     };
   }, [rebuildOutput]);
 
@@ -257,8 +281,10 @@ export function RenderPipelineProvider({
   // A provider rerender is not a new renderer, camera or pipeline lease.
   const value = useMemo<RenderPipelineContextValue>(
     () => ({
+      isGroupFocusEnabled,
       camera,
       enableAreaMeasurements,
+      enableGroupFocus,
       enableSelectionOutline,
       setSelectionOutlineColor,
       registerBackground,
@@ -269,8 +295,10 @@ export function RenderPipelineProvider({
       renderer,
     }),
     [
+      isGroupFocusEnabled,
       camera,
       enableAreaMeasurements,
+      enableGroupFocus,
       enableSelectionOutline,
       setSelectionOutlineColor,
       registerBackground,
@@ -297,6 +325,11 @@ export function RenderPipelineProvider({
     opaque.opaque = true;
     opaque.transparent = false;
     opaque.setLayers(sceneLayers);
+    const outsideLayers = new Layers();
+    outsideLayers.set(GROUP_FOCUS_OUTSIDE_LAYER);
+    const outsideGroup = scenePass(scene, camera);
+    outsideGroup.transparent = false;
+    outsideGroup.setLayers(outsideLayers);
 
     const preSplatTransparent = scenePass(scene, camera);
     preSplatTransparent.opaque = false;
@@ -320,11 +353,12 @@ export function RenderPipelineProvider({
         sceneToneMapping,
         opaque.renderTarget,
       );
-      transparent.contextNode = createSceneToneMappingContext(
-        sceneToneMapping,
-        transparent.renderTarget,
-      );
     }
+    transparent.contextNode = createSceneToneMappingContext(
+      sceneToneMapping,
+      transparent.renderTarget,
+      createTransparentSceneOutput(getOpaqueViewDepth, isGroupFocusEnabled),
+    );
 
     const overlay = scenePass(scene, camera);
     overlay.opaque = false;
@@ -347,6 +381,7 @@ export function RenderPipelineProvider({
       backgroundScene,
       effectDisposers: [],
       opaque,
+      outsideGroup,
       overlay,
       pipeline,
       preSplatTransparent,
@@ -362,12 +397,21 @@ export function RenderPipelineProvider({
       selectionOutline.dispose();
       background.dispose();
       opaque.dispose();
+      outsideGroup.dispose();
       preSplatTransparent.dispose();
       areaMeasurements.dispose();
       transparent.dispose();
       overlay.dispose();
     };
-  }, [camera, rebuildOutput, renderer, scene, sceneToneMapping]);
+  }, [
+    camera,
+    getOpaqueViewDepth,
+    isGroupFocusEnabled,
+    rebuildOutput,
+    renderer,
+    scene,
+    sceneToneMapping,
+  ]);
 
   useFrame(() => {
     if (resourcesRef.current) {

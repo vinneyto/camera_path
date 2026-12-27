@@ -45,6 +45,39 @@ afterEach(() => {
 });
 
 it.each([
+  ["group", '{"object_ids":["outer","root"]}', 201],
+  ["outer/ungroup", undefined, 204],
+] as const)(
+  "forwards the hierarchy list revision unchanged: %s",
+  async (suffix, body, status) => {
+    const path = `/api/v1/projects/p/scene-objects/${suffix}`;
+    fetchMock.mockResolvedValueOnce(
+      new Response(status === 204 ? null : '{"id":"created"}', {
+        status,
+        headers: { ETag: '"8"' },
+      }),
+    );
+    const request = new NextRequest(`${origin}${path}`, {
+      method: "POST",
+      headers: {
+        origin,
+        cookie: "camera-path-session=fixture-cookie",
+        "If-Match": '"7"',
+      },
+      body,
+    });
+    const response = await POST(request);
+    expect(response.status).toBe(status);
+    expect(response.headers.get("ETag")).toBe('"8"');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [[url, options]] = fetchMock.mock.calls;
+    expect(String(url)).toBe(`${backend}${path}`);
+    expect(new Headers(options?.headers).get("If-Match")).toBe('"7"');
+    expect(options?.body).toBe(request.body);
+  },
+);
+
+it.each([
   [threadPath, "/reviewed-send"],
   ["/api/v1/projects/p/comment-pins/thread", "/reviewed-send"],
   [threadPath, ""],

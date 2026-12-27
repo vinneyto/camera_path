@@ -4,8 +4,12 @@ import {
   applyCommentSceneDiff,
   createAnchor,
   getProjectCover,
+  getProject,
+  groupSceneObjects,
+  listSceneObjects,
   replaceCommentSceneDiff,
   setCommentThreadWorkflow,
+  ungroupSceneObjects,
 } from "@camera-path/api/client/generated/client";
 import {
   forgetProjectRevision,
@@ -42,6 +46,96 @@ it("lets the session query decide whether a 401 is still authoritative", async (
 });
 
 describe("resource revision transport", () => {
+  it.each(["group", "ungroup"] as const)(
+    "binds generated %s to the scene list, not the newer project GET",
+    async (operation) => {
+      const base = `/api/v1/projects/${projectId}`;
+      const list = `${base}/scene-objects`;
+      const group = { id: "parent", group: true, parent_id: null };
+      const child = { id: "unseen", parent_id: group.id };
+      let revision = 7;
+      let rows: { id: string; group: boolean; parent_id: string | null }[] = [
+        group,
+        { id: "root", group: false, parent_id: null },
+      ];
+      const writes: (string | null)[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init: RequestInit) => {
+          const etag = `"${revision}"`;
+          const headers = { ETag: etag };
+          if (url.endsWith(list)) return Response.json(rows, { headers });
+          if (url.endsWith(base))
+            return Response.json({ id: projectId }, { headers });
+          expect(init.method).toBe("POST");
+          const match = new Headers(init.headers).get("If-Match");
+          writes.push(match);
+          if (match === null) return Response.json({}, { status: 428 });
+          if (match !== etag) return Response.json({}, { status: 409 });
+          revision++;
+          const receipt = { ETag: `"${revision}"` };
+          if (operation === "ungroup") {
+            expect(url.endsWith(`${list}/parent/ungroup`)).toBe(true);
+            rows = rows
+              .filter((row) => row.id !== group.id)
+              .map((row) => ({
+                ...row,
+                parent_id: null,
+              }));
+            return new Response(null, { status: 204, headers: receipt });
+          }
+          expect(url.endsWith(`${list}/group`)).toBe(true);
+          expect(JSON.parse(String(init.body))).toEqual({
+            object_ids: ["parent", "root"],
+          });
+          const created = { id: "new", group: true, parent_id: null };
+          rows = [
+            ...rows.map((row) =>
+              row.parent_id ? row : { ...row, parent_id: created.id },
+            ),
+            created,
+          ];
+          return Response.json(created, { status: 201, headers: receipt });
+        }),
+      );
+      const rendered = await listSceneObjects(projectId);
+      const change = (etag?: string) => {
+        const options = etag ? { headers: { "If-Match": etag } } : undefined;
+        return operation === "group"
+          ? groupSceneObjects(
+              projectId,
+              { object_ids: ["parent", "root"] },
+              options,
+            )
+          : ungroupSceneObjects(projectId, "parent", options);
+      };
+      expect(rendered.headers.get("ETag")).toBe('"7"');
+      rows = [...rows, { ...child, group: false }];
+      revision = 8;
+      const before = structuredClone(rows);
+      await getProject(projectId);
+      expect(getProjectRevision(projectId)).toBe(8);
+      await expect(change(rendered.headers.get("ETag")!)).rejects.toMatchObject(
+        { status: 409 },
+      );
+      expect(writes).toEqual(['"7"']);
+      const fresh = await listSceneObjects(projectId);
+      expect(fresh.data).toEqual(before);
+      expect(fresh.headers.get("ETag")).toBe('"8"');
+      await expect(change()).rejects.toMatchObject({ status: 428 });
+      await expect(change(fresh.headers.get("ETag")!)).resolves.toMatchObject({
+        status: operation === "group" ? 201 : 204,
+      });
+      expect(writes).toEqual(['"7"', null, '"8"']);
+      const after = await listSceneObjects(projectId);
+      if (after.status !== 200) throw new Error("Scene readback failed");
+      expect(after.headers.get("ETag")).toBe('"9"');
+      expect(after.data.find(({ id }) => id === child.id)?.parent_id).toBe(
+        operation === "group" ? group.id : null,
+      );
+    },
+  );
+
   it("sends If-Match on mutations and remembers the returned project ETag", async () => {
     rememberProjectRevision(projectId, 3);
     const fetcher = vi.fn().mockImplementation(

@@ -23,6 +23,8 @@ export interface SceneRenderPipeline {
   camera: Camera;
   registerBackground: (texture: Texture) => () => void;
   registerAfterRender?: (handler: () => void) => () => void;
+  /** Transient group focus state for renderer layers that own their own draws. */
+  isGroupFocusEnabled?: () => boolean;
   getOpaqueViewDepth: (screenUv: Node) => Node<"float">;
   registerEffect: (
     transform: RenderPipelineEffectTransform,
@@ -37,6 +39,7 @@ export interface SceneRenderPipeline {
 
 export interface RenderPipelineContextValue extends SceneRenderPipeline {
   enableAreaMeasurements: () => () => void;
+  enableGroupFocus: () => () => void;
   enableSelectionOutline: () => () => void;
   setSelectionOutlineColor: (color: string) => void;
 }

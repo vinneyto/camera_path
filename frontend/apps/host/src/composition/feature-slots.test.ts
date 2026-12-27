@@ -9,8 +9,8 @@ it("keeps scene, timeline, settings and header contributions in host order", () 
     "CameraViewScene",
     "SceneGrid",
     "SceneSkybox",
+    // SceneModels owns the hierarchy and mounts lights with the same transforms.
     "SceneModels",
-    "SceneLights",
     "AnchorsScene",
     "DistanceMeasurementsScene",
     "AreaMeasurementsScene",

@@ -5,6 +5,7 @@ import {
   useCameraState,
   useEditorTool,
   usePlaybackState,
+  useSceneInteraction,
   useSceneReviewActive,
 } from "@camera-path/store";
 
@@ -18,6 +19,7 @@ import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-serv
 import { useMobileScene } from "@camera-path/scene-runtime/viewport/use-mobile-scene";
 import { useSceneEvent } from "@camera-path/scene-runtime/viewport/use-scene-event";
 import { useSurfaceEvents } from "@camera-path/scene-runtime/viewport/use-surface-events";
+import { useDisplayedSceneGroupScope } from "@camera-path/scene-runtime/viewport/use-displayed-scene-group-scope";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import type { SceneObject } from "@camera-path/types/api";
 import type { Vec3 } from "@camera-path/types/project";
@@ -37,7 +39,9 @@ import { useCloudPlacementRaycast } from "./use-cloud-placement-raycast";
 import { useSceneEdits } from "./use-scene-edits";
 import { resolveSceneObjectTransforms } from "./resolve-scene-object-transforms";
 import { isCanonicalModelGeometry } from "./is-canonical-model-geometry";
+import { isCanonicalGroupSelection } from "./is-canonical-group-selection";
 import { sceneModelSourceKey } from "./scene-model-source-key";
+import { SceneLightsContent } from "./scene-lights-content";
 const EMPTY: SceneObject[] = [];
 export function SceneModels() {
   const query = useSceneModels();
@@ -57,6 +61,11 @@ export function SceneModels() {
     [sceneObjects],
   );
   const displayed = services.renderObjects ?? sceneObjects;
+  const { selectedObjectId, additionalObjectIds } = useSceneInteraction();
+  const scope = useDisplayedSceneGroupScope(
+    displayed,
+    !review && !capture && !handoff,
+  );
   const displayedClouds = useMemo(
     () =>
       displayed === sceneObjects
@@ -65,12 +74,12 @@ export function SceneModels() {
     [displayed, sceneObjects, clouds],
   );
   const canonicalById = useMemo(
-    () => new Map(clouds.map((cloud) => [cloud.id, cloud])),
-    [clouds],
+    () => new Map(sceneObjects.map((object) => [object.id, object])),
+    [sceneObjects],
   );
   const displayedById = useMemo(
-    () => new Map(displayedClouds.map((cloud) => [cloud.id, cloud])),
-    [displayedClouds],
+    () => new Map(displayed.map((object) => [object.id, object])),
+    [displayed],
   );
   const heldBase = handoff?.heldBase?.objects;
   const heldById = useMemo(
@@ -115,7 +124,19 @@ export function SceneModels() {
   const viewport = useViewportServices();
   const surfaceEvents = useSurfaceEvents();
   const action = useSceneObjectActionMutation();
-  const transform = useSceneObjectTransform();
+  const nativeSceneRevision = /^"(\d+)"$/.exec(
+    query.data?.headers.get("ETag") ?? "",
+  )?.[1];
+  const transform = useSceneObjectTransform(
+    nativeSceneRevision === undefined ? -1 : Number(nativeSceneRevision),
+  );
+  const draft = transform.preview;
+  const litObjects =
+    draft && !capture && canonicalGeometry(draft.id)
+      ? displayed.map((object) =>
+          object.id === draft.id ? { ...object, ...draft.transform } : object,
+        )
+      : displayed;
   const placement = useCloudPlacementInteraction({
     clouds,
     onPlace: async (assetId, position, review) => {
@@ -164,7 +185,12 @@ export function SceneModels() {
     placement,
     raycast,
     transform,
-    isReady: (id) => !capture && canonicalGeometry(id) && ready.current.has(id),
+    isReady: (id) =>
+      !capture &&
+      canonicalGeometry(id) &&
+      scope?.selectionId(id) === id &&
+      !additionalObjectIds.length &&
+      ready.current.has(id),
     isBusy: action.isPending,
     writable: services.canEdit && services.interactive && !services.viewer,
   });
@@ -184,10 +210,12 @@ export function SceneModels() {
       framed.current
     )
       return;
-    initial.current ??= clouds.map((c) => c.id);
+    initial.current ??= clouds.filter((c) => !c.group).map((c) => c.id);
     if (!initial.current.length) return;
     const transforms = resolveSceneObjectTransforms(clouds);
-    const visible = clouds.filter((c) => transforms.get(c.id)!.visible);
+    const visible = clouds.filter(
+      (c) => !c.group && transforms.get(c.id)!.visible,
+    );
     const current = new Set(visible.map((c) => c.id));
     const pending = new Map(
       visible.map((c) => [
@@ -227,9 +255,9 @@ export function SceneModels() {
     [clouds, mode, query.isSuccess, revision, review, capture, handoff],
   );
   useEffect(() => {
-    const ids = clouds.map((c) => c.id);
+    const ids = clouds.filter((c) => !c.group).map((c) => c.id);
     for (const cloud of clouds) {
-      if (ready.current.has(cloud.id)) continue;
+      if (cloud.group || ready.current.has(cloud.id)) continue;
       const error = errorMessages.current.get(cloud.id);
       viewport.setMessage(`scene-models.${cloud.id}`, {
         text: `${cloud.name}: ${error ?? "Loading…"}`,
@@ -275,6 +303,20 @@ export function SceneModels() {
     <>
       <SceneClouds
         clouds={displayedClouds}
+        scope={scope ?? undefined}
+        selectedGroupId={additionalObjectIds.length ? null : selectedObjectId}
+        transformGroupEditable={
+          !!scope &&
+          !!selectedObjectId &&
+          !!canonicalById.get(selectedObjectId)?.group &&
+          isCanonicalGroupSelection(
+            scope.path,
+            selectedObjectId,
+            sceneObjects,
+            displayed,
+            canonicalGeometry,
+          )
+        }
         boundsSource={presented}
         meshBoundsBeforeFrame={services.meshBoundsBeforeFrame}
         interactionDisabled={!!review || !!capture || !!handoff}
@@ -381,6 +423,7 @@ export function SceneModels() {
           setRevision((n) => n + 1);
         }}
       />
+      <SceneLightsContent objects={litObjects} />
       {!review &&
         !capture &&
         !handoff &&

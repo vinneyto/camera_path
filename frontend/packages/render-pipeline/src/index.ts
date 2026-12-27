@@ -34,3 +34,10 @@ export { useOpaqueDepthLines } from "./use-opaque-depth-lines";
 export { createDepthTestedDecorationMaterials } from "./create-depth-tested-decoration-materials";
 export { MeshSelectionOutline } from "./mesh-selection-outline";
 export { registerMeshOutlineDepth } from "./register-mesh-outline-depth";
+export { GroupFocusFog } from "./group-focus-fog";
+export { useGroupFocusLayer } from "./use-group-focus-layer";
+export {
+  GROUP_FOCUS_OUTSIDE_LAYER,
+  GROUP_FOCUS_FOG_COLOR,
+  GROUP_FOCUS_FOG_STRENGTH,
+} from "./group-focus-layer";

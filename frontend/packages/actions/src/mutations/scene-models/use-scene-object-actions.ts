@@ -12,11 +12,14 @@ import {
   getUpdateSceneObjectUrl,
   listSceneObjects,
   updateSceneObject,
+  type updateSceneObjectResponse,
 } from "@camera-path/api/client/generated/client";
 import {
   getLatestObservedProjectRevision,
+  orvalFetch,
   orvalFetchWithReviewedRevision,
 } from "@camera-path/api/client/orval-fetch";
+import { serializeSceneObjectUpdate } from "@camera-path/api/resources/serialize-scene-object-update";
 import type {
   SceneObject,
   SceneObjectCreate,
@@ -48,6 +51,7 @@ type Action =
       cloudId: string;
       changes: SceneObjectUpdate;
       review?: SceneObjectReview;
+      affineBasisRevision?: number;
     };
 
 export function useSceneObjectActions(explicitProjectId?: string) {
@@ -82,17 +86,15 @@ export function useSceneObjectActions(explicitProjectId?: string) {
           {
             method: add ? "POST" : "PATCH",
             headers: { "If-Match": `"${review.revision}"` },
-            body: JSON.stringify(
-              add
-                ? ({
-                    library_asset_id: action.assetId,
-                    library_asset_file_id: review.assetFileId,
-                    // Library defaults and selected files can change independently
-                    // of the reviewed project revision. Write the reviewed pose.
-                    ...review.expected,
-                  } satisfies SceneObjectCreate)
-                : action.changes,
-            ),
+            body: add
+              ? JSON.stringify({
+                  library_asset_id: action.assetId,
+                  library_asset_file_id: review.assetFileId,
+                  // Library defaults and selected files can change independently
+                  // of the reviewed project revision. Write the reviewed pose.
+                  ...review.expected,
+                } satisfies SceneObjectCreate)
+              : serializeSceneObjectUpdate(action.changes),
           },
         );
         try {
@@ -150,6 +152,28 @@ export function useSceneObjectActions(explicitProjectId?: string) {
         return deleteSceneObject(projectId, action.cloudId);
       if (action.type === "add-light")
         return createSceneObject(projectId, { light: action.light });
+      if (action.changes.local_matrix) {
+        const url = getUpdateSceneObjectUrl(projectId, action.cloudId);
+        const body = serializeSceneObjectUpdate(action.changes);
+        if (action.affineBasisRevision === undefined)
+          return orvalFetch<updateSceneObjectResponse>(url, {
+            method: "PATCH",
+            body,
+          });
+        if (
+          action.affineBasisRevision < 0 ||
+          getLatestObservedProjectRevision(projectId) !==
+            action.affineBasisRevision
+        )
+          throw new Error(
+            "Project revision changed; start a new transform from the saved scene.",
+          );
+        return orvalFetchWithReviewedRevision<updateSceneObjectResponse>(url, {
+          method: "PATCH",
+          body,
+          headers: { "If-Match": `"${action.affineBasisRevision}"` },
+        });
+      }
       return updateSceneObject(projectId, action.cloudId, action.changes);
     },
     onSuccess: (result, action, selection) => {

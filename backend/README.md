@@ -42,6 +42,54 @@ The second migration reads the current snapshot from the previous `projects` /
 `project_snapshots` schema and writes it into normalized resource tables. Older undo/redo stacks
 are intentionally discarded; CP-41 and CP-42 introduce the replacement command-based history.
 
+### Scene object groups
+
+Under `/api/v1/projects/{project_id}/scene-objects`, `POST /group` accepts two or more
+distinct saved spatial `object_ids` and an optional `name` (defaults to `Group`). It returns
+the new container as `201`. `POST /{object_id}/ungroup` takes no body and returns `204`.
+Both operations require the current project `If-Match` and advance its `ETag` once.
+Editor sessions and agent keys can group; ungrouping requires the destructive agent grant.
+Refetch the scene object list for the new hierarchy. There is no Library entry for the group.
+
+The group goes under the nearest ancestor that contains all selected top-level placements,
+or at the scene root. Selecting a descendant together with its ancestor leaves that descendant
+under the ancestor. The new group starts visible and prefers a translation-only pivot at the first
+moved object's origin in saved sort order. If needed, it tries the destination origin and a bounded
+set of old parent origins, preferring exact world origins to roundoff. Ungrouping removes just the
+container and promotes its direct children to its parent or root. Both operations preserve moved
+objects' world transforms and effective visibility, their IDs and subtrees, and their exact Library
+asset/file references.
+If the operation cannot reproduce the saved world pose, including at a descendant,
+within binary64 roundoff relative to that placement's basis, it returns `422` without changing
+the scene or revision.
+When a hidden ancestor is removed from the path, the moved object's own visibility retains
+that masking. Empty groups may be deleted; ordinary DELETE refuses to delete a nonempty group.
+
+The scene list returns `group: true` for containers. Only `parent_id` defines membership.
+Skyboxes and ambient/directional lights are nonspatial root objects and cannot be grouped.
+Point lights are spatial leaves. Ordinary placement/PATCH can put a point light directly in a
+group or at the root; ungrouping promotes a point light to the group's parent regardless of
+whether that parent is itself a group. Render its position and visibility through the same
+ancestor chain as other spatial placements. Groups and lights contribute no project geometry bounds.
+
+`local_matrix` is either null (use existing `position`, `quaternion`, and `scale`) or the
+authoritative local affine matrix. Its 16 finite numbers are column-major, `M[row + 4*column]`,
+with last row `[0, 0, 0, 1]`, an invertible linear part and a numerically usable finite inverse.
+Compose the complete parent chain
+without decomposing matrices into TRS; in particular, rotated nonuniform ancestry can produce
+shear. On matrix-backed objects `position` mirrors the translation, and quaternion/scale are
+legacy values, not a reconstruction of the matrix. Groups accept ordinary `name`, `visible`,
+`sort_order`, `parent_id` and transform patches; `group` itself is immutable. Ordinary
+parent-only PATCH preserves the local transform, not the world transform. Create or PATCH a
+spatial placement using either `local_matrix` or legacy TRS. For a matrix-backed object, use a
+replacement `local_matrix` for transform edits; null and legacy TRS edits are rejected on PATCH.
+Legacy TRS objects continue to accept ordinary TRS edits.
+
+Migration `20261226_0070` preserves existing rows, parent links, Library files and comment
+associations. Its schema downgrade refuses to discard saved groups, affine transforms or
+nested point lights. An older client that ignores matrix-backed transforms cannot render an
+edited scene faithfully; roll the server and renderer out together before enabling group writes.
+
 ### Distance measurements
 
 Under `/api/v1/projects/{project_id}/distance-measurements`, `POST` creates a measurement,
@@ -163,8 +211,39 @@ ID and preserves the pin and its thread; moving the instance does not move the w
 with revision `0`; `PUT {revision, operations}` replaces the ordered draft using its current
 proposal revision, not the project ETag. `PUT` type-checks 1–64 operations in at most 64 KiB;
 it does not mutate the canonical scene or workflow. The operation variants are `create_model`,
-`update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, and `set_skybox`.
+`update_model`, `delete_model`, `create_light`, `update_light`, `delete_light`, `set_skybox`,
+`group_objects`, `ungroup_objects`, and `decompose_glb`.
 See the generated OpenAPI components for their typed fields and exact file references.
+
+`group_objects` takes a fresh UUIDv4 as `object_id` and two or more distinct placement IDs
+as `object_ids`; `ungroup_objects` takes the group placement ID. Both use the same hierarchy
+implementation as the direct scene API. All commands see the results of earlier commands in
+the same draft. A proposal may not ungroup a container linked to an active or archived comment.
+
+`decompose_glb` takes an exact GLB placement ID; optional zero-based `scene_index` and
+`wrapper_node_index` select the source scene or an explicit wrapper. A draft may decompose
+one source within the 128 MiB source and 256 MiB output budget. The command keeps the source
+placement ID as a transform-only group, preserving its original children and marker links.
+Each new part uses its exact output file and the converter's root-relative matrix once.
+Publishing commits one complete managed Library item with the part files and immutable
+provenance, together with the draft. It does not write the scene, change source bytes, or
+regenerate files at Apply. Ready derived items have the same Library read policy as other
+ready GLBs. Pending preview URLs still require the exact public project, active draft and file.
+
+A structural draft resolves its ordered commands in a rolled-back savepoint before publication.
+The authorized draft and public discovery return `projection` with `scene_revision`, exact
+`upserts`, `removed_object_ids`, and `required_files`. Keep the saved scene for Before; for After,
+replace these rows over that same revision (not over another proposal) and use only exact file
+references, not locally computed transforms. Projection rows contain no file download URLs.
+Structural dependency conflicts prevent publishing, or produce `projection: null` if dependencies
+change later; replace the draft for a fresh review. New placement IDs needed by the ordered replay
+must still be free globally, even if an earlier create is removed again before the final After.
+If another project occupies that ID, the projection and its exact preview URLs are unavailable
+and Apply rejects the draft. A GLB decomposition also requires the exact source file incarnation:
+deleting and regenerating the source does not restore the old preview or make it applicable, even
+when file IDs and bytes match. Ordinary drafts omit `projection` and keep their existing Apply-time
+validation. Comments that do not alter the graph or its dependencies do not invalidate the
+projection, but the reviewed project revision for Apply must still match.
 
 Only an editor session can `POST /{pin_id}/thread/scene-diff/apply` with `{revision}` and the
 strong project `If-Match` from the exact canonical scene reviewed. A stale proposal or scene,

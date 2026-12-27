@@ -22,7 +22,7 @@ export function ViewerScene() {
     const transforms = resolveSceneObjectTransforms(clouds);
     expectAssets([
       ...clouds
-        .filter((object) => transforms.get(object.id)!.visible)
+        .filter((object) => !object.group && transforms.get(object.id)!.visible)
         .map((object) => object.id),
       ...(skyboxId ? [skyboxId] : []),
     ]);

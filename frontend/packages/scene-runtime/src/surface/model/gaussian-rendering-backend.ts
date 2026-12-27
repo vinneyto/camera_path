@@ -51,6 +51,7 @@ export interface GaussianCloudInstance {
   readonly bounds: SceneSurfaceBounds | null;
   readonly object: Object3D;
   setInteractionState(hovered: boolean, selected: boolean): void;
+  setGroupFocusOutside?(outside: boolean): void;
   dispose(): void;
   getHit(intersection: Intersection<Object3D>, ray: Ray): SceneSurfaceHit;
 }

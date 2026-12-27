@@ -1,18 +1,23 @@
 "use client";
 import type { SceneObject } from "@camera-path/types/api";
+import { Folder } from "lucide-react";
 
 type SceneObjectTreeProps = {
   byParent: ReadonlyMap<string | null, readonly SceneObject[]>;
   parentId: string | null;
-  selectedId: string | null;
-  onSelect: (object: SceneObject) => void;
+  selectedIds: ReadonlySet<string>;
+  inScope: (id: string) => boolean;
+  onSelect: (object: SceneObject, additive: boolean) => void;
+  onEnter: (object: SceneObject) => void;
 };
 
 export function SceneObjectTree({
   byParent,
   parentId,
-  selectedId,
+  selectedIds,
+  inScope,
   onSelect,
+  onEnter,
 }: SceneObjectTreeProps) {
   const children = byParent.get(parentId);
   if (!children?.length) return null;
@@ -26,11 +31,26 @@ export function SceneObjectTree({
         <li key={object.id}>
           <button
             type="button"
-            aria-pressed={selectedId === object.id}
+            aria-pressed={selectedIds.has(object.id)}
+            disabled={!inScope(object.id)}
             className="w-full truncate rounded px-2 py-1 text-left hover:bg-muted aria-pressed:bg-accent aria-pressed:font-medium"
             title={object.name}
-            onClick={() => onSelect(object)}
+            onClick={(event) =>
+              onSelect(object, event.ctrlKey || event.metaKey || event.shiftKey)
+            }
+            onDoubleClick={(event) => {
+              if (
+                !event.ctrlKey &&
+                !event.metaKey &&
+                !event.shiftKey &&
+                object.group
+              )
+                onEnter(object);
+            }}
           >
+            {object.group && (
+              <Folder aria-hidden className="mr-1 inline size-3.5" />
+            )}
             {object.name}
             {!object.visible && (
               <span className="ml-2 text-muted-foreground"> Hidden</span>
@@ -39,8 +59,10 @@ export function SceneObjectTree({
           <SceneObjectTree
             byParent={byParent}
             parentId={object.id}
-            selectedId={selectedId}
+            selectedIds={selectedIds}
+            inScope={inScope}
             onSelect={onSelect}
+            onEnter={onEnter}
           />
         </li>
       ))}

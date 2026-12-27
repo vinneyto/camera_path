@@ -10,6 +10,7 @@ export function useSceneObjectLifecycle() {
   const previous = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!isSuccess || !data) return;
+    actions.reconcileSceneGroupPath(data.data);
     const current = new Set(data.data.map((object) => object.id));
     if (previous.current)
       actions.clearRemovedSceneObjects(

@@ -1,4 +1,5 @@
 import type { SplatMesh } from "@sparkjsdev/spark";
+import { createSparkGroupFocusModifier } from "./create-spark-group-focus-modifier";
 import type { Intersection, Object3D, Ray } from "three";
 import { Sphere } from "three";
 import { selectGaussianInteractionGain } from "../../select-gaussian-interaction-gain";
@@ -15,6 +16,7 @@ export class SparkGaussianCloudInstance implements GaussianCloudInstance {
   readonly object: SplatMesh;
   private disposed = false;
   private interactionGain = 1;
+  private focusModifier?: ReturnType<typeof createSparkGroupFocusModifier>;
 
   constructor(
     mesh: SplatMesh,
@@ -44,6 +46,18 @@ export class SparkGaussianCloudInstance implements GaussianCloudInstance {
     if (this.disposed || this.interactionGain === gain) return;
     this.object.recolor.multiplyScalar(gain / this.interactionGain);
     this.interactionGain = gain;
+  }
+
+  setGroupFocusOutside(outside: boolean): void {
+    if (this.disposed) return;
+    const existing = this.object.covWorldModifiers ?? [];
+    if (outside) this.focusModifier ??= createSparkGroupFocusModifier();
+    const modifier = this.focusModifier;
+    if (!modifier || outside === existing.includes(modifier)) return;
+    this.object.covWorldModifiers = outside
+      ? [...existing, modifier]
+      : existing.filter((item) => item !== modifier);
+    this.object.updateGenerator();
   }
 
   getHit(intersection: Intersection<Object3D>, ray: Ray): SceneSurfaceHit {

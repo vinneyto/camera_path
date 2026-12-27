@@ -321,6 +321,46 @@ def test_public_comment_operations_are_strictly_reads(app) -> None:
     assert set(messages).isdisjoint({"author_id", "scene_view", "annotation"})
 
 
+def test_scene_matrix_patch_is_optional_but_not_nullable(app) -> None:
+    models = app.openapi()["components"]["schemas"]
+    patch = models["SceneObjectUpdate"]
+    assert "local_matrix" not in patch.get("required", ())
+    matrix = patch["properties"]["local_matrix"]
+    assert matrix["type"] == "array"
+    assert matrix["items"]["type"] == "number"
+    assert matrix["minItems"] == matrix["maxItems"] == 16
+    assert "default" not in matrix
+    for name in ("SceneObject", "SceneObjectCreate"):
+        assert {
+            option["type"] for option in models[name]["properties"]["local_matrix"]["anyOf"]
+        } == {
+            "array",
+            "null",
+        }
+
+
+@pytest.mark.parametrize(
+    ("suffix", "operation_id", "success"),
+    [
+        ("/group", "groupSceneObjects", "201"),
+        ("/{object_id}/ungroup", "ungroupSceneObjects", "204"),
+    ],
+)
+def test_scene_group_mutations_document_success_etag(app, suffix, operation_id, success) -> None:
+    path = "/api/v1/projects/{project_id}/scene-objects" + suffix
+    operation = app.openapi()["paths"][path]["post"]
+    assert operation["operationId"] == operation_id
+    assert next(item for item in operation["parameters"] if item["name"] == "If-Match")["required"]
+    response = operation["responses"][success]
+    assert response["headers"]["ETag"]["schema"]["type"] == "string"
+    if success == "201":
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/SceneObject"
+        }
+    else:
+        assert "content" not in response and "requestBody" not in operation
+
+
 def test_exported_schema_is_generated_from_the_application(app, tmp_path) -> None:
     destination = tmp_path / "openapi.json"
     export_schema(destination)

@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 
 from fastapi import HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.persistence.comment_annotations import is_comment_annotation
@@ -17,6 +18,7 @@ from camera_path.services.revisions import advance_project_revision
 from camera_path.services.scene_lights import SceneLight
 from camera_path.services.scene_primitives import PrimitiveJson, ScenePrimitive
 from camera_path.services.scene_transforms import (
+    AffineMatrix,
     normalize_quaternion,
     quaternion_from_euler_xyz,
     transformed_offset,
@@ -31,6 +33,14 @@ Quaternion = Annotated[
     tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat],
     AfterValidator(normalize_quaternion),
 ]
+SceneName = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+def _scene_name(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("Scene object name cannot be blank")
+    return value
 
 
 async def require_scene_model_file(session: AsyncSession, asset_id: str, file_id: str | None):
@@ -58,10 +68,17 @@ class SceneObject(BaseModel):
     sort_order: int
     light: SceneLight | None = None
     skybox: bool = Field(default=False, description="A background, not scene geometry.")
+    group: bool = Field(
+        default=False, description="A transform-only container with no Library file or geometry."
+    )
     visible: bool
     position: Vec3
     quaternion: Quaternion
     scale: Scale3
+    local_matrix: AffineMatrix | None = Field(
+        default=None,
+        description="Authoritative column-major affine transform, or null to use legacy local TRS.",
+    )
     name: str
     format: SceneAssetFormat | None
     download_url: str | None
@@ -79,6 +96,9 @@ class SceneObjectCreate(BaseModel):
     position: Vec3 | None = None
     quaternion: Quaternion | None = None
     scale: Scale3 | None = None
+    local_matrix: AffineMatrix | None = Field(
+        default=None, description="Column-major local affine transform instead of legacy TRS."
+    )
 
     @model_validator(mode="after")
     def require_source(self):
@@ -91,18 +111,37 @@ class SceneObjectCreate(BaseModel):
             raise ValueError("Specify exactly one of library_asset_id, primitive and light")
         if self.library_asset_id is None and self.library_asset_file_id is not None:
             raise ValueError("Only Library placements can reference a Library asset file")
+        if self.local_matrix is not None and self.model_fields_set & {
+            "position",
+            "quaternion",
+            "scale",
+        }:
+            raise ValueError("Specify local_matrix or legacy TRS fields, not both")
         if self.light is not None and (
-            self.parent_id is not None
-            or self.quaternion is not None
+            self.quaternion is not None
             or self.scale is not None
-            or (self.position is not None and self.light.type != "point")
+            or (
+                self.light.type != "point"
+                and any(
+                    value is not None
+                    for value in (self.parent_id, self.position, self.local_matrix)
+                )
+            )
         ):
-            raise ValueError("Lights are root objects; only point lights have a position")
+            raise ValueError(
+                "Only point lights have spatial placement, without legacy rotation or scale"
+            )
         if self.skybox and (
             self.library_asset_id is None
             or any(
                 value is not None
-                for value in (self.parent_id, self.position, self.quaternion, self.scale)
+                for value in (
+                    self.parent_id,
+                    self.position,
+                    self.quaternion,
+                    self.scale,
+                    self.local_matrix,
+                )
             )
         ):
             raise ValueError(
@@ -113,13 +152,17 @@ class SceneObjectCreate(BaseModel):
 
 class SceneObjectUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: SceneName | None = None
     parent_id: str | None = None
     sort_order: int | None = Field(default=None, ge=0)
     visible: bool | None = None
     position: Vec3 | None = None
     quaternion: Quaternion | None = None
     scale: Scale3 | None = None
+    local_matrix: AffineMatrix | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None,
+        description="Replace the column-major local affine transform; cannot be cleared.",
+    )
     light: SceneLight | None = None
     library_asset_id: str | None = Field(
         default=None, description="Replace the Library asset of a skybox."
@@ -132,11 +175,21 @@ class SceneObjectUpdate(BaseModel):
         for field in self.model_fields_set - {"parent_id"}:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
+        if self.local_matrix is not None and self.model_fields_set & {
+            "position",
+            "quaternion",
+            "scale",
+        }:
+            raise ValueError("Specify local_matrix or legacy TRS fields, not both")
         if self.name is not None:
-            self.name = self.name.strip()
-            if not self.name:
-                raise ValueError("Scene object name cannot be blank")
+            self.name = _scene_name(self.name)
         return self
+
+
+class SceneObjectGroupCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    object_ids: list[Annotated[str, Field(min_length=1)]] = Field(min_length=2)
+    name: Annotated[SceneName, AfterValidator(_scene_name)] = "Group"
 
 
 class SceneObjectService:
@@ -184,6 +237,7 @@ class SceneObjectService:
             primitive=record.primitive,
             light=record.light,
             skybox=skybox,
+            group=record.is_group,
             name=record.name,
             format=file_format,
             sort_order=record.sort_order,
@@ -192,6 +246,7 @@ class SceneObjectService:
             position=tuple(getattr(record, f"position_{axis}") for axis in "xyz"),
             quaternion=tuple(getattr(record, f"quaternion_{axis}") for axis in "xyzw"),
             scale=tuple(getattr(record, f"scale_{axis}") for axis in "xyz"),
+            local_matrix=record.local_matrix,
         )
 
     async def list(self, project_id: str, request: Request) -> tuple[list[SceneObject], int]:
@@ -269,8 +324,17 @@ class SceneObjectService:
                         )
                     )
                     asset_id, file_id, name = asset.id, file.id, asset.name
-                # Revalidate computed defaults too (overflow/non-finite defaults must roll back).
-                transform = SceneObjectUpdate(position=position, quaternion=quaternion, scale=scale)
+                if data.local_matrix is not None:
+                    transform = {"local_matrix": data.local_matrix}
+                elif data.skybox or (data.light is not None and data.light.type != "point"):
+                    transform = {}
+                elif data.light is not None:
+                    transform = {"position": position}
+                else:
+                    # Revalidate computed defaults too (overflow/non-finite defaults roll back).
+                    transform = SceneObjectUpdate(
+                        position=position, quaternion=quaternion, scale=scale
+                    ).model_dump(exclude_unset=True)
                 record = await self.repository.add(
                     session,
                     project_id,
@@ -278,7 +342,7 @@ class SceneObjectService:
                     file_id,
                     name,
                     data.parent_id,
-                    transform.model_dump(exclude_unset=True),
+                    transform,
                     primitive=data.primitive,
                     light=data.light.model_dump(mode="json") if data.light is not None else None,
                     skybox=data.skybox,
@@ -334,6 +398,40 @@ class SceneObjectService:
             raise HTTPException(422, str(error)) from error
         return await self._model(record, request, skybox=record.is_skybox), revision
 
+    async def group(
+        self, project_id: str, data: SceneObjectGroupCreate, expected: int, request: Request
+    ) -> tuple[SceneObject, int]:
+        try:
+            async with self.repository.sessions.begin() as session:
+                revision = await advance_project_revision(session, project_id, expected)
+                record = await self.repository.group(
+                    session, project_id, data.object_ids, name=data.name
+                )
+                model = await self._model(record, request, skybox=False)
+        except KeyError as error:
+            raise HTTPException(404, error.args[0]) from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return model, revision
+
+    async def ungroup(self, project_id: str, group_id: str, expected: int) -> int:
+        try:
+            async with self.repository.sessions.begin() as session:
+                revision = await advance_project_revision(session, project_id, expected)
+                pin_ids = await self.repository.ungroup(session, project_id, group_id)
+        except KeyError as error:
+            raise HTTPException(404, error.args[0]) from error
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        self._publish_detached_comments(project_id, pin_ids)
+        return revision
+
+    def _publish_detached_comments(self, project_id: str, pin_ids: list[str]) -> None:
+        if pin_ids:
+            self.events.publish_committed(
+                *(CommentEvent.comment("updated", project_id, pin_id) for pin_id in pin_ids)
+            )
+
     async def remove(
         self, project_id: str, object_id: str, expected: int, *, on_commit=None
     ) -> int:
@@ -343,10 +441,7 @@ class SceneObjectService:
                 pin_ids = await self.repository.remove(session, project_id, object_id)
                 if on_commit is not None:
                     await on_commit(session, None)
-            if pin_ids:
-                self.events.publish_committed(
-                    *(CommentEvent.comment("updated", project_id, pin_id) for pin_id in pin_ids)
-                )
+            self._publish_detached_comments(project_id, pin_ids)
             return revision
         except KeyError as error:
             raise HTTPException(404, str(error)) from error

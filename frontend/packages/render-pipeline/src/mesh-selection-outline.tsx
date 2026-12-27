@@ -12,9 +12,11 @@ import {
 
 export function MeshSelectionOutline({
   target,
+  includes,
   color,
 }: {
   target: Object3D;
+  includes?: (object: Object3D) => boolean;
   color: string;
 }) {
   const scene = useThree((state) => state.scene);
@@ -26,19 +28,36 @@ export function MeshSelectionOutline({
   const webGl = useRef<ReturnType<typeof createWebGlSelectionOutline> | null>(
     null,
   );
+  const refresh = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const marked: Object3D[] = [];
-    target.traverse((object) => {
-      if (
-        !object.layers.isEnabled(SELECTION_OUTLINE_OCCLUDER_LAYER) ||
-        object.layers.isEnabled(SELECTION_OUTLINE_MASK_LAYER)
-      )
-        return;
-      marked.push(object);
-      object.layers.enable(SELECTION_OUTLINE_MASK_LAYER);
-    });
-    if (!marked.length) return;
+    const marked = new Set<Object3D>();
+    function updateMask() {
+      const current = new Set<Object3D>();
+      target.traverseVisible((object) => {
+        if (
+          !object.layers.isEnabled(SELECTION_OUTLINE_OCCLUDER_LAYER) ||
+          (includes && !includes(object))
+        )
+          return;
+        if (
+          marked.has(object) ||
+          !object.layers.isEnabled(SELECTION_OUTLINE_MASK_LAYER)
+        ) {
+          current.add(object);
+          object.layers.enable(SELECTION_OUTLINE_MASK_LAYER);
+        }
+      });
+      for (const mesh of marked)
+        if (!current.has(mesh))
+          mesh.layers.disable(SELECTION_OUTLINE_MASK_LAYER);
+      marked.clear();
+      for (const object of current) marked.add(object);
+    }
+    updateMask();
+    if (!includes && !marked.size) return;
+    // A logical group can gain independently loaded surfaces without remounting.
+    refresh.current = includes ? updateMask : null;
 
     const webGpuCleanup = enableSelectionOutline?.();
     const pass =
@@ -49,21 +68,33 @@ export function MeshSelectionOutline({
     invalidate();
     return () => {
       webGl.current = null;
+      refresh.current = null;
       pass?.dispose();
       webGpuCleanup?.();
       for (const mesh of marked)
         mesh.layers.disable(SELECTION_OUTLINE_MASK_LAYER);
       invalidate();
     };
-  }, [enableSelectionOutline, invalidate, renderer, scene, target]);
+  }, [enableSelectionOutline, includes, invalidate, renderer, scene, target]);
 
   useEffect(() => {
     webGl.current?.setColor(color);
     setSelectionOutlineColor?.(color);
     invalidate();
-  }, [color, setSelectionOutlineColor, invalidate, target, renderer, scene]);
+  }, [
+    color,
+    includes,
+    setSelectionOutlineColor,
+    invalidate,
+    target,
+    renderer,
+    scene,
+  ]);
 
   // Use the current camera after orbit/projection updates, before R3F's draw.
-  useFrame(({ camera }) => webGl.current?.drawMask(camera));
+  useFrame(({ camera }) => {
+    refresh.current?.();
+    webGl.current?.drawMask(camera);
+  });
   return null;
 }
