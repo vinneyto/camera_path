@@ -3,13 +3,23 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export async function verifyTimelineReview({ browser, origin, token, config }) {
-  const { project, backend, title, applyPath, etag, capture, lanes, guest } =
-    config;
+  const {
+    project,
+    backend,
+    title,
+    applyPath,
+    etag,
+    capture,
+    lanes,
+    guest,
+    lidarSuccessor,
+  } = config;
   const viewport = { width: 1100, height: 760 };
   const page = await browser.newPage({
     viewport,
     deviceScaleFactor: 1,
     serviceWorkers: "block",
+    ...(lidarSuccessor && { reducedMotion: "reduce" }),
   });
   page.setDefaultTimeout(18000);
   const root = `/api/v1/projects/${project}`;
@@ -19,6 +29,12 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   const errors = [];
   const frames = {};
   let allowApply = false;
+  const discoveryPath = `${root}/comment-scene-diffs`;
+  const lidarPath = `${root}/camera/lidar`;
+  const discoveryGate = Promise.withResolvers();
+  const lidarGate = Promise.withResolvers();
+  const lidarFetched = Promise.withResolvers();
+  let nextTag;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const request = route.request();
@@ -44,6 +60,8 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       )
         return route.abort("blockedbyclient");
     }
+    if (lidarSuccessor && allowApply && path === discoveryPath)
+      await discoveryGate.promise;
     const response = await route.fetch({
       url: `${backend}${path}${url.search}`,
       headers: {
@@ -54,6 +72,10 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       maxRedirects: 0,
       maxRetries: 0,
     });
+    if (path === lidarPath && nextTag && response.headers().etag === nextTag) {
+      lidarFetched.resolve(await response.json());
+      await lidarGate.promise;
+    }
     if (method === "GET") reads.set(path, response.status());
     else writes.at(-1).status = response.status();
     return route.fulfill({ response });
@@ -68,6 +90,168 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
   const frame = () => page.evaluate(() => window.readReviewFrame?.());
   const laneSelector = "[data-timeline-track]";
   const markerSelector = "[data-keyframe-id]";
+
+  async function raceSuccessor(canvas) {
+    // Apply from Before: the held renderer has the old, nonempty sensor.
+    await button("Before").click();
+    await pressed("Before").waitFor();
+    await checkLanes("before");
+    await page.waitForFunction(
+      () => window.readLidarDraws().at(-1)?.sensors[0]?.shader?.size[0] === 12,
+    );
+    allowApply = true;
+    await apply.click();
+    await page.getByText("Scene proposal applied.", { exact: true }).waitFor();
+    const applied = await fetch(`${backend}${lidarPath}`, { headers: auth });
+    assert.equal(applied.headers.get("ETag"), '"14"');
+    assert.deepEqual(await applied.json(), { lidar_keyframe: null });
+    await page.waitForFunction(
+      () => window.readLidarDraws().at(-1)?.kind === "held",
+    );
+    await page.evaluate(() => window.setSubmissionLoop("never"));
+    const snapshot = () =>
+      page.evaluate(() => ({
+        count: window.readLidarDraws().length,
+        draw: window.readLidarDraws().at(-1),
+        sequence: window.readSubmissionWitness().sequence,
+        view: window.readReviewFrame().viewMatrix,
+      }));
+    const held = await snapshot();
+    assert.equal(held.draw.revision, 13);
+    assert.equal(held.draw.sensors[0].shader.size[0], 12);
+    assert.ok(held.sequence > 0);
+
+    const secondEditor = process.env.CP_REVIEW_CONCURRENT_EDITOR_TOKEN;
+    assert.ok(secondEditor && secondEditor !== token);
+    const settings = {
+      horizontal_resolution: 24,
+      vertical_resolution: 8,
+      vertical_fov_deg: 42,
+    };
+    nextTag = '"15"';
+    const readded = await fetch(`${backend}${lidarPath}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${secondEditor}`,
+        "If-Match": '"14"',
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(settings),
+    });
+    assert.equal(readded.status, 200);
+    assert.equal(readded.headers.get("ETag"), nextTag);
+    const keyframe = (await readded.json()).lidar_keyframe;
+    assert.ok(keyframe.id && keyframe.id !== lanes.before.lidar[0]);
+    for (const [key, value] of Object.entries(settings))
+      assert.equal(keyframe[key], value);
+
+    await page.evaluate(() => {
+      void window.refreshReviewLidar();
+    });
+    const discovery = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === discoveryPath,
+    );
+    discoveryGate.resolve();
+    await page.evaluate(() =>
+      Promise.all([
+        window.refreshReviewCanonical(),
+        window.refreshReviewTrajectory(),
+        window.refreshReviewAnchors(),
+      ]),
+    );
+    const discovered = await (await discovery).json();
+    assert.equal(discovered.scene_revision, 15);
+    assert.deepEqual(
+      discovered.proposals.map(({ pin_id }) => pin_id),
+      [config.otherPin],
+    );
+    await page.waitForFunction(() => window.readReviewFrame().successorStaged);
+    assert.deepEqual((await lidarFetched.promise).lidar_keyframe, keyframe);
+
+    // A held frame can still draw normally. Step it to give an erroneously
+    // admitted candidate a chance to take over, then freeze the visible frame.
+    await page.evaluate(() => window.stepSubmissionFrame());
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    const waiting = await snapshot();
+    assert.equal(waiting.draw.kind, "held");
+    assert.deepEqual(waiting.draw, held.draw);
+    assert.deepEqual(waiting.view, held.view);
+    const heldPixels = await canvas.screenshot({ animations: "disabled" });
+    const provisional = await page.evaluate(() => {
+      if (!window.readReviewFrame().committedSuccessor) return false;
+      window.stepSubmissionFrame();
+      return true;
+    });
+    // Record native outcomes even on a regression, before the held GET is released.
+    const blocked = await snapshot();
+    const savedLidar = await page.evaluate(() => window.readSavedLidar());
+    console.log(
+      JSON.stringify({ held, waiting, blocked, provisional, savedLidar }),
+    );
+    assert.deepEqual(savedLidar, ['"14"', null]);
+    assert.deepEqual(
+      blocked,
+      waiting,
+      "no successor submission or serial advance while LiDAR is held",
+    );
+    assert.equal(provisional, false);
+    assert.equal((await frame()).held, true);
+    assert.equal((await frame()).applyEnabled, false);
+    assert.ok(
+      heldPixels.equals(await canvas.screenshot({ animations: "disabled" })),
+      "the last completed held frame stays visible",
+    );
+
+    const matching = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === lidarPath &&
+        response.headers().etag === nextTag,
+    );
+    lidarGate.resolve();
+    assert.deepEqual((await (await matching).json()).lidar_keyframe, keyframe);
+    await page.waitForFunction(() => {
+      if (window.readReviewFrame().committedSuccessor) return true;
+      window.stepSubmissionFrame();
+      return false;
+    });
+    await page.evaluate(() => window.stepSubmissionFrame());
+    const successor = await snapshot();
+    assert.deepEqual(
+      successor.draw,
+      await page.evaluate(() =>
+        window.readLidarDraws().find(({ kind }) => kind === "successor"),
+      ),
+    );
+    console.log(JSON.stringify({ successor }));
+    const { sensors, ...draw } = successor.draw;
+    assert.deepEqual(draw, {
+      kind: "successor",
+      held: true, // Native draw, before the after-render acknowledgment.
+      revision: 15,
+      keyframe,
+    });
+    assert.deepEqual(
+      sensors.map(({ bins }) => bins),
+      [192],
+    );
+    assert.ok(successor.sequence > waiting.sequence);
+    await page.waitForFunction(() => !window.readReviewFrame().held);
+    // The configured adapter is in the authoritative draw; its first GPU
+    // range capture can complete asynchronously. Witness the live shader too.
+    await page.waitForFunction(() => {
+      if (window.readLidarDraws().at(-1)?.sensors[0]?.shader) return true;
+      window.stepSubmissionFrame();
+      return false;
+    });
+    const live = (await snapshot()).draw;
+    assert.equal(live.revision, 15);
+    assert.deepEqual(live.sensors, [
+      { bins: 192, shader: { size: [24, 8], fov: (42 * Math.PI) / 180 } },
+    ]);
+    await savedAnchor.waitFor();
+    assert.equal((await frame()).x, config.independentX);
+    return { held, waiting, blocked, successor, live, acknowledged: true };
+  }
 
   async function checkLanes(side) {
     const expected = lanes[side];
@@ -161,6 +345,11 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
       model: config.independent,
       trajectory: "1",
       timelines: "1",
+      ...(lidarSuccessor && {
+        lidarSuccessor: "1",
+        submission: "1",
+        handoff: "1",
+      }),
     });
     await page.goto(
       `${origin}/scripts/scene-review-fixture/http.html?${params}`,
@@ -246,12 +435,16 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     if (!capture && !guest) {
       await button("Return to orbit camera").click();
       await pressed("After").waitFor();
-      allowApply = true;
-      await apply.click();
-      await page
-        .getByText("Scene proposal applied.", { exact: true })
-        .waitFor();
-      await page.waitForFunction(() => !window.readReviewFrame?.().held);
+      if (lidarSuccessor)
+        frames.lidarSuccessor = await raceSuccessor(originalCanvas);
+      else {
+        allowApply = true;
+        await apply.click();
+        await page
+          .getByText("Scene proposal applied.", { exact: true })
+          .waitFor();
+        await page.waitForFunction(() => !window.readReviewFrame?.().held);
+      }
       await savedAnchor.waitFor();
       assert.equal(await savedAnchor.count(), 1);
       assert.deepEqual(writes, [
@@ -263,21 +456,23 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
           status: 200,
         },
       ]);
-      await page.reload({ waitUntil: "commit" });
-      await page.waitForFunction(() =>
-        window.readReviewFrame?.().ids.includes("trajectory"),
-      );
-      await frameOrbit();
-      await savedAnchor.waitFor();
-      await selectRoute();
-      await checkLanes("after");
-      assert.equal(
-        await page.getByText("Read-only comparison", { exact: true }).count(),
-        0,
-      );
-      await button("View from trajectory camera").click();
-      await verifyScrub("reloaded");
-      frames.reloaded = await frame();
+      if (!lidarSuccessor) {
+        await page.reload({ waitUntil: "commit" });
+        await page.waitForFunction(() =>
+          window.readReviewFrame?.().ids.includes("trajectory"),
+        );
+        await frameOrbit();
+        await savedAnchor.waitFor();
+        await selectRoute();
+        await checkLanes("after");
+        assert.equal(
+          await page.getByText("Read-only comparison", { exact: true }).count(),
+          0,
+        );
+        await button("View from trajectory camera").click();
+        await verifyScrub("reloaded");
+        frames.reloaded = await frame();
+      }
     } else assert.deepEqual(writes, []);
     assert.deepEqual(errors, []);
     const receipt = {
@@ -306,6 +501,8 @@ export async function verifyTimelineReview({ browser, origin, token, config }) {
     );
     throw error;
   } finally {
+    discoveryGate.resolve();
+    lidarGate.resolve();
     await page.unrouteAll({ behavior: "ignoreErrors" });
     await page.close();
   }

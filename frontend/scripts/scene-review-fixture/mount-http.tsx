@@ -24,10 +24,12 @@ import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listSceneObjects,
+  type getLidarTimelineResponse,
   type listAnchorsResponse,
 } from "@camera-path/api/client/generated/client";
 import { slots as anchors } from "@camera-path/feature-anchors";
@@ -63,6 +65,7 @@ import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 import { AnchorReviewProbe } from "./anchor-review-probe";
+import { LidarSubmissionProbe } from "./lidar-submission-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
@@ -72,6 +75,7 @@ const traceStructural = params.has("structural");
 const trajectoryReview = params.has("trajectory");
 const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
+const lidarSuccessor = params.has("lidarSuccessor");
 const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
@@ -429,6 +433,22 @@ function FrameProbe() {
         },
       });
     }
+    if (lidarSuccessor)
+      Object.assign(window, {
+        readSavedLidar: () => {
+          const response = client.getQueryData<getLidarTimelineResponse>(
+            getGetLidarTimelineQueryKey(activeProject),
+          );
+          return response?.status === 200
+            ? [response.headers.get("ETag"), response.data.lidar_keyframe]
+            : undefined;
+        },
+        refreshReviewLidar: () =>
+          client.invalidateQueries({
+            queryKey: getGetLidarTimelineQueryKey(activeProject),
+            exact: true,
+          }),
+      });
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -512,6 +532,7 @@ function Fixture() {
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                         ...(anchorReview ? [AnchorReviewProbe] : []),
+                        ...(lidarSuccessor ? [LidarSubmissionProbe] : []),
                       ],
                     },
                   },

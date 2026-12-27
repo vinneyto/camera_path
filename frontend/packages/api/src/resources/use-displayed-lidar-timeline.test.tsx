@@ -30,16 +30,22 @@ it("uses the canvas frame's LiDAR envelope without changing the panel overlay", 
   expect(panel.current.keyframe?.id).toBe("store-overlay");
 
   let trajectory = canonical;
+  let readOnly = false;
   const { result: canvas, rerender } = renderHook(useDisplayedLidarTimeline, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <FrameTrajectoryContext.Provider
-        value={{ trajectory, readOnly: true, error: null }}
+        value={{ trajectory, readOnly, error: null }}
       >
         {children}
       </FrameTrajectoryContext.Provider>
     ),
   });
   expect(canvas.current.trajectory).toBe(canonical);
+  expect(canvas.current.keyframe?.id).toBe("saved");
+  // A legacy route projection omits LiDAR just like an ordinary saved frame.
+  trajectory = { ...canonical, revision: 2 };
+  readOnly = true;
+  rerender();
   expect(canvas.current.keyframe?.id).toBe("saved");
 
   trajectory = projected;

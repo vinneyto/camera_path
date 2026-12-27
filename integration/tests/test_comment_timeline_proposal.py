@@ -244,8 +244,10 @@ def test_route_and_tracks_share_one_projection_and_lidar_keeps_exact_id(editor):
 
 
 @pytest.mark.skipif(os.environ.get("CP_TEST_TRAJECTORY_PREVIEW") != "1", reason="requires Chromium")
-@pytest.mark.parametrize("guest", [False, True], ids=["editor", "guest"])
-def test_timeline_proposal_browser(editor, guest):
+@pytest.mark.parametrize("mode", ["editor", "guest", "lidar-successor"])
+def test_timeline_proposal_browser(editor, mode):
+    guest = mode == "guest"
+    lidar_successor = mode == "lidar-successor"
     project = editor.project("Synthetic camera timeline comparison")
     keep, remove = seed_tracks(project)
     lidar = project.mutate("PATCH", "/camera/lidar", json={"horizontal_resolution": 12}).json()
@@ -285,7 +287,9 @@ def test_timeline_proposal_browser(editor, guest):
     anchor = {"label": "Timeline anchor", "surface_position": [-1, 1, 1], "lift": 1.5}
     ops = [*timeline_edits(remove), remove_timeline("lidar", id=lidar_id), create_anchor(anchor)]
     draft = replace(editor, project, diff, *ops).json()
-    capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if not guest else None
+    capture = os.environ.get("CP_TIMELINE_CAPTURE_DIR") if mode == "editor" else None
+    browser_token = editor.token
+    concurrent_token = editor.login() if lidar_successor else ""
     config = {
         "project": project.id,
         "backend": editor.url,
@@ -294,6 +298,8 @@ def test_timeline_proposal_browser(editor, guest):
         "trajectoryCase": "timelines",
         "layout": "desktop",
         "guest": guest,
+        "lidarSuccessor": lidar_successor,
+        "otherPin": other.split("/")[2],
         "applyPath": project.path + diff + "/apply",
         "etag": before.headers["etag"],
         "before": before.json(),
@@ -322,7 +328,8 @@ def test_timeline_proposal_browser(editor, guest):
         timeout=200,
         env={
             **os.environ,
-            "CP_REVIEW_HTTP_TOKEN": editor.token,
+            "CP_REVIEW_HTTP_TOKEN": browser_token,
+            "CP_REVIEW_CONCURRENT_EDITOR_TOKEN": concurrent_token,
             "CP_REVIEW_HTTP_CONFIG": json.dumps(config),
         },
     )
@@ -349,8 +356,22 @@ def test_timeline_proposal_browser(editor, guest):
         assert len(new_anchors) == 1
         assert len(anchor_reply.json()) == len(saved_anchors) + 1
         assert {key: new_anchors[0][key] for key in anchor} == anchor
-        assert saved_lidar.json() == reviewed["lidar_timeline"] == {"lidar_keyframe": None}
+        assert reviewed["lidar_timeline"] == {"lidar_keyframe": None}
+        revision = receipt["applied_scene_revision"]
+        if lidar_successor:
+            revision += 1
+            assert saved_lidar.json()["lidar_keyframe"] == {
+                **lidar["lidar_keyframe"],
+                "id": saved_lidar.json()["lidar_keyframe"]["id"],
+                "vertical_fov_deg": 42,
+                "horizontal_resolution": 24,
+                "vertical_resolution": 8,
+            }
+            assert saved_lidar.json()["lidar_keyframe"]["id"] != lidar_id
+            assert project.get("/scene-objects").headers["ETag"] == f'"{revision}"'
+        else:
+            assert saved_lidar.json() == {"lidar_keyframe": None}
         assert saved.json() == {
             **{key: value for key, value in reviewed.items() if key != "lidar_timeline"},
-            "revision": receipt["applied_scene_revision"],
+            "revision": revision,
         }
