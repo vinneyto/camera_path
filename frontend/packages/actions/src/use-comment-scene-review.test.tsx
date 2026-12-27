@@ -7,7 +7,11 @@ import { ApiError } from "@camera-path/api/client/orval-fetch";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
 import { createEditorStore, ResourceScopeProvider } from "@camera-path/store";
-import type { CommentSceneDiff, SceneObject } from "@camera-path/types/api";
+import type {
+  CommentSceneDiff,
+  SceneObject,
+  ViewportAppearance,
+} from "@camera-path/types/api";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -50,7 +54,11 @@ function ok<T>(data: T) {
   return { status: 200 as const, data, headers: new Headers() };
 }
 
-function canonical(revision: number, pinVisible = true) {
+function canonical(
+  revision: number,
+  pinVisible = true,
+  appearance?: ViewportAppearance,
+) {
   type Snapshot = Awaited<ReturnType<typeof readSceneReviewCanonical>>;
   const etag = `"${revision}"`;
   const objects: SceneObject[] = [];
@@ -62,11 +70,12 @@ function canonical(revision: number, pinVisible = true) {
     etag,
     objects,
     pins,
-    publish: vi.fn(async () => ({ etag, objects })),
+    appearance,
+    publish: vi.fn(async () => ({ etag, objects, appearance })),
   };
 }
 
-function fixture() {
+function fixture(appearance?: ViewportAppearance) {
   const store = createEditorStore();
   const actions = createEditorActions(store);
   const client = new QueryClient();
@@ -77,7 +86,14 @@ function fixture() {
   actions.connectSceneReview(pair.projectId, () => base);
   actions.selectMobilePoint(pin);
   const begin = () => actions.beginSceneReview(pair.projectId, "mobile", pin);
-  actions.provideSceneReview(begin()!, base, objects, pair.revision);
+  actions.provideSceneReview(
+    begin()!,
+    base,
+    objects,
+    pair.revision,
+    undefined,
+    appearance,
+  );
   const after = store.getState().sceneReview!.after!;
   actions.recordSceneReviewFrame(after);
   function Wrapper({ children }: { children: ReactNode }) {
@@ -111,6 +127,34 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("scene Apply reconciliation proofs", () => {
+  it("does not certify an exact Apply receipt until the reviewed appearance matches", async () => {
+    const appearance = {
+      background: { light: "#d8c8b7" },
+      vignette: { enabled: true },
+    };
+    const old = canonical(8, false);
+    const confirmed = canonical(8, false, appearance);
+    readCanonical.mockResolvedValueOnce(old).mockResolvedValueOnce(confirmed);
+    getProposal
+      .mockResolvedValueOnce(
+        ok({
+          ...draft,
+          operations: [
+            { op: "set_viewport_background", changes: appearance.background },
+            { op: "set_viewport_vignette", changes: appearance.vignette },
+          ],
+        }),
+      )
+      .mockResolvedValue(ok(applied));
+    const { confirm, retry, notice } = fixture(appearance);
+    await confirm();
+    expect(notice()).toBe("uncertain");
+    expect(old.publish).not.toHaveBeenCalled();
+    await retry();
+    expect(notice()).toBe("applied");
+    expect(confirmed.publish).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  });
   it("keeps the unchanged draft and scene pair fenced across GET-only refreshes", async () => {
     const scene = canonical(7);
     readCanonical.mockResolvedValue(scene);

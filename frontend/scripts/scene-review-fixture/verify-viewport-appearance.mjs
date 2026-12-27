@@ -141,6 +141,7 @@ export async function verifyViewportAppearance({
             canvas: box,
             edge: pixel(0.975, 0.48),
             corner: pixel(0.975, 0.16),
+            falloff: pixel(0.88, 0.48),
             center: pixel(0.5, 0.48),
           };
         },
@@ -195,7 +196,11 @@ export async function verifyViewportAppearance({
       const shown = await sample("after");
       if (item.vignette) {
         assert.ok(shown.edge[0] < (item.background ? warm[0] : light[0]) - 8);
-        assert.ok(shown.corner[0] < shown.edge[0] - 3);
+        assert.ok(shown.corner[0] <= shown.edge[0]);
+        assert.ok(
+          shown.falloff[0] > shown.edge[0] + 3,
+          "sample the unsaturated falloff",
+        );
         assert.ok(
           close(shown.center, original.center, 2),
           "lighting/control object center stays unchanged",
