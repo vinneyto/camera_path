@@ -2,9 +2,10 @@
 import { Slot } from "@camera-path/slots";
 
 import {
-  useDisplayedTrajectory,
+  useCompiledTrajectoryResource,
   useSceneModels,
 } from "@camera-path/api/resources";
+import { FrameTrajectoryContext } from "@camera-path/api/resources/use-displayed-trajectory";
 import { useEditorActions } from "@camera-path/actions";
 import { useEditorTool, useUserSettings } from "@camera-path/store";
 import { useSceneReview } from "@camera-path/store/use-scene-review";
@@ -27,6 +28,7 @@ import { useAuth } from "@camera-path/api/identity/auth-provider";
 import { TrajectoryPoseProvider } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useCameraState } from "@camera-path/store";
 import type { Vec3 } from "@camera-path/types/project";
+import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useThree } from "@react-three/fiber";
 import {
   useLayoutEffect,
@@ -59,6 +61,8 @@ export function SceneContents({
   const { orbitCamera, frameCapture } = useViewportServices();
   const lighting = selectSceneLighting(dark);
   const sceneObjects = useSceneModels();
+  const savedTrajectory = useCompiledTrajectoryResource();
+  const canonicalTrajectory = savedTrajectory.data?.data;
   const ownedReview = useSceneReview();
   const pending = usePendingScenePreview();
   const ownedHandoff = useSceneApplyHandoff();
@@ -163,11 +167,17 @@ export function SceneContents({
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest && !review && !handoff && canonicalObjects
-        ? { objects: canonicalObjects }
+        ? { objects: canonicalObjects, trajectory: canonicalTrajectory }
         : undefined,
-    [pixelRequest, review, handoff, canonicalObjects],
+    [pixelRequest, review, handoff, canonicalObjects, canonicalTrajectory],
   );
   const presented = after ?? capture;
+  // Use the same committed presentation for the graph, line and camera pose.
+  // The held store overlay is intentionally not advanced until the frame ack.
+  const frameTrajectory =
+    (presented?.trajectory as CompiledTrajectory | undefined) ??
+    canonicalTrajectory;
+  const frameReadOnly = !!(after?.trajectory || handoff || pixelRequest);
   const panorama = readScenePanorama(
     renderObjects,
     presented,
@@ -183,7 +193,6 @@ export function SceneContents({
       invalidateSceneReviewFrame(pending.presentation);
   }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
-  const { trajectory } = useDisplayedTrajectory();
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
@@ -340,7 +349,7 @@ export function SceneContents({
           },
         }}
       >
-        <TrajectoryPoseProvider trajectory={trajectory ?? null}>
+        <TrajectoryPoseProvider trajectory={frameTrajectory ?? null}>
           <SceneFrameCapture
             after={after}
             readOnlyReview={!!review}
@@ -369,7 +378,15 @@ export function SceneContents({
           />
           <SceneHoverEffect />
           <SceneSelectEffect />
-          <Slot name="project.scene" />
+          <FrameTrajectoryContext.Provider
+            value={{
+              trajectory: frameTrajectory,
+              readOnly: frameReadOnly,
+              error: presented?.trajectory ? null : savedTrajectory.error,
+            }}
+          >
+            <Slot name="project.scene" />
+          </FrameTrajectoryContext.Provider>
           {!hasCustomLighting && (
             <>
               <ambientLight intensity={lighting.ambient} />

@@ -3,6 +3,7 @@ import { trajectoryObjectId } from "@camera-path/types/trajectory-object-id";
 import type {
   EditorState,
   EditorStoreApi,
+  PendingScenePreview,
   SavedReviewSelection,
   ScenePresentation,
   SceneApplyHandoff,
@@ -30,6 +31,14 @@ import type {
   ScenePreviewAccess,
   ScenePreviewAsset,
 } from "./scene-preview-types";
+import { sceneProposalAssetReferences } from "./scene-proposal-asset-references";
+
+type Discovery = PendingCommentSceneDiffs | PublicPendingScenePreviews;
+type PreviewBasis = {
+  base: SceneReviewBase;
+  access: ScenePreviewAccess;
+  usable: ReadonlyMap<string, ScenePreviewAsset>;
+};
 
 export function createPendingScenePreviewActions(
   store: EditorStoreApi,
@@ -45,16 +54,16 @@ export function createPendingScenePreviewActions(
   },
 ) {
   let snapshot:
-    | {
-        base: SceneReviewBase;
-        discovery: PendingCommentSceneDiffs | PublicPendingScenePreviews;
+    | (PreviewBasis & {
+        discovery: Discovery;
         assets: ReadonlyMap<string, ScenePreviewAsset>;
-        access: ScenePreviewAccess;
         combined: CommentSceneComposition;
         failedAssets: readonly SceneObject[];
         blockedPublic: readonly PublicScenePreviewAsset[];
-      }
+      })
     | undefined;
+  let refreshingRoute:
+    { basis: PreviewBasis; selection: SavedReviewSelection | null } | undefined;
   let drawn: ScenePresentation | undefined;
   let handoff:
     | {
@@ -76,21 +85,34 @@ export function createPendingScenePreviewActions(
     Map<string, PublicScenePreviewAsset>
   >();
 
-  function transitionTrajectory(next: ScenePresentation["trajectory"]) {
-    const state = store.getState();
-    const previous = state.pendingScenePreview?.presentation.trajectory;
-    if (
+  function sameTrajectory(
+    previous: ScenePresentation["trajectory"],
+    next: ScenePresentation["trajectory"],
+  ) {
+    return (
       previous === next ||
-      (previous && next && JSON.stringify(previous) === JSON.stringify(next))
-    )
+      (!!previous &&
+        !!next &&
+        JSON.stringify(previous) === JSON.stringify(next))
+    );
+  }
+
+  function transitionTrajectory(
+    next: ScenePresentation["trajectory"],
+    owner?: string,
+  ) {
+    const state = store.getState();
+    const previous = state.pendingScenePreview;
+    const sameOwner = previous?.trajectoryPinId === owner;
+    if (sameOwner && sameTrajectory(previous?.presentation.trajectory, next))
       return {};
     const available = !!next?.position_segments.length;
     const interaction = state.sceneInteraction;
     return {
       trajectoryWriteEpoch: state.trajectoryWriteEpoch + 1,
       playback: { elapsed: 0, pathPosition: 0, playing: false },
-      ...(!available && {
-        camera: { cameraMode: "orbit" as const },
+      ...(!available && { camera: { cameraMode: "orbit" as const } }),
+      ...((!available || !sameOwner) && {
         previewTrajectorySelected: false,
         sceneInteraction: {
           ...interaction,
@@ -108,27 +130,125 @@ export function createPendingScenePreviewActions(
     };
   }
 
-  function clearPendingScenePreview({ resetPresence = false } = {}) {
+  function selectedTrajectoryReview(state: EditorState) {
+    const pinId = state.pendingScenePreview?.trajectoryPinId;
+    const mobile = state.mobilePointSelection;
+    const desktop = readDesktopCommentSelection(state);
+    if (mobile?.kind === "comment" && mobile.id === pinId) return mobile;
+    if (desktop?.kind === "comment" && desktop.id === pinId) return desktop;
+    return null;
+  }
+
+  function retainRoute(
+    state: EditorState,
+    { discovery, access }: { discovery: Discovery; access: ScenePreviewAccess },
+  ): PendingScenePreview | undefined {
+    const preview = state.pendingScenePreview;
+    const source = snapshot ?? refreshingRoute?.basis;
+    const base = readBase();
+    const selection = selectedTrajectoryReview(state);
+    if (
+      !base ||
+      !source ||
+      source.access !== access ||
+      !access.isCurrent() ||
+      !preview?.trajectoryPinId ||
+      !isPinCurrent(preview.trajectoryPinId) ||
+      !preview.presentation.trajectory ||
+      state.sceneApplyHandoff ||
+      state.sceneReview ||
+      state.tool.activeTool !== null ||
+      (preview.before && preview.before !== selection) ||
+      (refreshingRoute && refreshingRoute.selection !== selection) ||
+      !samePendingSceneBase(source.base, base) ||
+      base.etag !== `"${discovery.scene_revision}"`
+    )
+      return;
+    const proposals = discovery.proposals.filter(({ pin_id, revision }) => {
+      const conflict = rejected.get(pin_id);
+      return conflict?.etag !== base.etag || conflict.revision !== revision;
+    });
+    const owner = proposals.find(
+      ({ pin_id }) => pin_id === preview.trajectoryPinId,
+    );
+    if (!owner?.camera_projection?.trajectory) return;
+    if (
+      "preview_assets" in discovery &&
+      sceneProposalAssetReferences(owner).some(
+        ({ asset_id, file_id }) =>
+          !discovery.preview_assets.some(
+            (file) => file.asset_id === asset_id && file.file_id === file_id,
+          ),
+      )
+    )
+      return;
+    // Discovery can prove a route was deleted, replaced or made incompatible
+    // before waiting for Library files. Cached leases are only a fold input:
+    // no proposal-owned geometry, pipeline or Apply handle survives this gap.
+    const folded = composeCommentSceneDiffs(
+      access.projectId,
+      base.objects,
+      proposals,
+      source.usable,
+      {
+        beforePinId: preview.before?.id,
+        pinLinks: new Set(discovery.protected_object_ids),
+        sceneEtag: base.etag,
+      },
+    );
+    if (
+      folded.status.get(owner.pin_id)?.state !== "included" ||
+      !sameTrajectory(preview.presentation.trajectory, folded.beforeTrajectory)
+    )
+      return;
+    refreshingRoute = {
+      basis: { base, access, usable: source.usable },
+      selection,
+    };
+    return {
+      etag: base.etag,
+      presentation: {
+        objects: base.objects,
+        trajectory: preview.presentation.trajectory,
+      },
+      trajectoryPinId: preview.trajectoryPinId,
+      before: preview.before,
+      status: new Map(),
+      rendered: false,
+    };
+  }
+
+  function clearPendingScenePreview({
+    resetPresence = false,
+    refresh,
+  }: {
+    resetPresence?: boolean;
+    refresh?: { discovery: Discovery; access: ScenePreviewAccess };
+  } = {}) {
+    const state = store.getState();
+    const retained = refresh && retainRoute(state, refresh);
+    if (!retained) refreshingRoute = undefined;
     // Retire acquired bytes and cancel transport before renderer teardown.
     // A PNG may already have an owner even if the fold never published.
     publicOwner?.files.suspend();
     snapshot = undefined;
     drawn = undefined;
     const { pendingSceneProposalPins, pendingScenePreview, sceneApplyHandoff } =
-      store.getState();
+      state;
     if (
       pendingScenePreview ||
       sceneApplyHandoff?.successor ||
       (resetPresence && pendingSceneProposalPins.size)
     )
       store.setState({
-        ...transitionTrajectory(undefined),
+        ...(!retained && transitionTrajectory(undefined)),
         ...(resetPresence && { pendingSceneProposalPins: new Set<string>() }),
-        pendingScenePreview: null,
+        pendingScenePreview: retained ?? null,
         sceneApplyHandoff: sceneApplyHandoff
           ? withSuccessor(sceneApplyHandoff, undefined)
           : null,
       });
+    return !!retained;
   }
 
   function clearSceneApplyHandoff() {
@@ -319,7 +439,11 @@ export function createPendingScenePreviewActions(
     const { access, base, discovery, assets, combined } = snapshot;
     const status = combined.status;
     const effectiveBefore =
-      before && status.get(before.id)?.state === "included" ? before : null;
+      before &&
+      isSelected(store.getState(), before) &&
+      status.get(before.id)?.state === "included"
+        ? before
+        : null;
     const counterfactual = effectiveBefore
       ? composeCommentSceneDiffs(
           access.projectId,
@@ -341,25 +465,32 @@ export function createPendingScenePreviewActions(
       notice.pinId &&
       (notice.pair.etag !== base.etag ||
         status.get(notice.pinId)?.revision !== notice.pair.revision);
-    const presentation: ScenePresentation = {
-      objects: counterfactual?.before ?? combined.after,
-      trajectory: counterfactual
-        ? counterfactual.beforeTrajectory
-        : combined.afterTrajectory,
-      recreatedIds:
-        counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
-      draftPlacements:
-        counterfactual?.beforePlacements ?? combined.afterPlacements,
-    };
+    const trajectory = counterfactual
+      ? counterfactual.beforeTrajectory
+      : combined.afterTrajectory;
     // Composition admits at most one trajectory proposal. An omitted
     // counterfactual does not own the canonical trajectory shown in its place.
-    const trajectoryPinId = presentation.trajectory
+    const trajectoryPinId = trajectory
       ? discovery.proposals.find(
           (proposal) =>
             proposal.camera_projection?.trajectory &&
             status.get(proposal.pin_id)?.state === "included",
         )?.pin_id
       : undefined;
+    const previous = store.getState().pendingScenePreview;
+    // Keep an active playback loop on the same input across equivalent reads.
+    const presentation: ScenePresentation = {
+      objects: counterfactual?.before ?? combined.after,
+      trajectory:
+        previous?.trajectoryPinId === trajectoryPinId &&
+        sameTrajectory(previous?.presentation.trajectory, trajectory)
+          ? previous?.presentation.trajectory
+          : trajectory,
+      recreatedIds:
+        counterfactual?.beforeRecreatedIds ?? combined.afterRecreatedIds,
+      draftPlacements:
+        counterfactual?.beforePlacements ?? combined.afterPlacements,
+    };
     if ("preview_assets" in discovery)
       publicPresentations.set(
         presentation,
@@ -368,7 +499,7 @@ export function createPendingScenePreviewActions(
         ),
       );
     store.setState({
-      ...transitionTrajectory(presentation.trajectory),
+      ...transitionTrajectory(presentation.trajectory, trajectoryPinId),
       ...(staleRejection && { sceneReviewNotice: null }),
       pendingScenePreview: {
         etag: base.etag,
@@ -505,11 +636,13 @@ export function createPendingScenePreviewActions(
       base,
       discovery,
       assets,
+      usable,
       access,
       combined: { ...combined, status },
       failedAssets: failedAssets ?? [],
       blockedPublic,
     };
+    refreshingRoute = undefined;
     publish(before);
     return true;
   }
@@ -693,8 +826,20 @@ export function createPendingScenePreviewActions(
     checkPendingScenePreview(state = store.getState()) {
       const preview = state.pendingScenePreview;
       if (!preview) return;
-      if (!current()) clearPendingScenePreview();
-      else if (preview.before && !isSelected(state, preview.before))
+      if (!current()) {
+        const held = refreshingRoute;
+        if (
+          !held ||
+          !held.basis.access.isCurrent() ||
+          !samePendingSceneBase(held.basis.base, readBase()) ||
+          !preview.trajectoryPinId ||
+          !isPinCurrent(preview.trajectoryPinId) ||
+          (held.selection && !isSelected(state, held.selection)) ||
+          state.sceneReview ||
+          state.tool.activeTool !== null
+        )
+          clearPendingScenePreview();
+      } else if (preview.before && !isSelected(state, preview.before))
         publish(null);
       else if (
         state.sceneReview ||

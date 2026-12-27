@@ -9,6 +9,8 @@ import {
 } from "@camera-path/api/client/generated/client";
 import type {
   LibraryAsset,
+  CommentSceneProposal,
+  CompiledTrajectory,
   PendingCommentSceneDiffs,
   PublicPendingScenePreviews,
   SceneObject,
@@ -406,7 +408,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   const actions = createPendingScenePreviewActions(
     store,
     () => base,
-    (id) => id === selection.id,
+    (id) => id === selection.id || id === "route",
     () => (!publicPreview && access.isCurrent() ? access : undefined),
   );
   const publish = vi.spyOn(actions, "providePendingScenePreview");
@@ -423,6 +425,7 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
   return {
     publish,
     clear,
+    store,
     metadata,
     discovery,
     publicDiscovery,
@@ -463,6 +466,171 @@ function setup(publicPreview = false, panorama = false, sibling = false) {
     },
   };
 }
+
+function routeProposal(revision = 1, z = 4): CommentSceneProposal {
+  function compiled(z: number): CompiledTrajectory {
+    return {
+      project_id: "project",
+      revision: 7,
+      position_segments: [
+        {
+          source_segment_id: "segment",
+          p0: [-3, 1, z],
+          p1: [-1, 1, z],
+          p2: [1, 1, z],
+          p3: [3, 1, z],
+          length: 6,
+        },
+      ],
+      arc_length_table: [],
+      total_length: 6,
+      duration_seconds: 6,
+      camera_track: {
+        default_aim: { kind: "follow_path" },
+        keyframes: [],
+        default_orientation: {},
+        orientation_keyframes: [],
+        depth_of_field_keyframes: [],
+        world_up: [0, 1, 0],
+      },
+      motion_profile: { default_speed: 1, keyframes: [] },
+    };
+  }
+  return {
+    pin_id: "route",
+    revision,
+    state: "draft",
+    receipt: null,
+    operations: [
+      {
+        op: "set_trajectory",
+        segments: [{ kind: "spline", id: "segment", anchor_ids: ["a", "b"] }],
+      },
+    ],
+    camera_projection: {
+      scene_revision: 7,
+      trajectory: { before: compiled(0), after: compiled(z) },
+      pipeline: null,
+    },
+  };
+}
+
+it.each(["unchanged Before", "changed After", "deleted", "incompatible"])(
+  "retires Apply during held neighbor refresh and handles route %s",
+  async (change) => {
+    const h = setup();
+    const selection = { kind: "comment", id: "route" } as const;
+    h.store.setState({ mobilePointSelection: selection });
+    let route: CommentSceneProposal | undefined = routeProposal();
+    const source = h.discovery.getMockImplementation()!;
+    h.discovery.mockImplementation(async (...args) => {
+      const sample = await source(...args);
+      if (sample.status !== 200 || !route) return sample;
+      return {
+        ...sample,
+        data: { ...sample.data, proposals: [...sample.data.proposals, route] },
+      };
+    });
+    try {
+      await vi.waitFor(() =>
+        expect(h.preview()?.trajectoryPinId).toBe("route"),
+      );
+      const before = change === "unchanged Before";
+      if (before) h.actions.setPendingScenePreviewSide(selection, "before");
+      const original = h.preview().presentation;
+      expect(h.actions.getPendingReviewedPair(original, selection)?.pinId).toBe(
+        "route",
+      );
+      const playing = { playing: true, elapsed: 3, pathPosition: 0.5 };
+      h.store.setState({
+        camera: { cameraMode: "trajectory" },
+        playback: playing,
+      });
+
+      const held = Promise.withResolvers<ReturnType<typeof h.assets>>();
+      h.metadata.mockReturnValueOnce(held.promise);
+      h.replace(2);
+      await h.invalidate();
+      await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(2));
+      expect(h.preview()?.before).toBe(before ? selection : null);
+      expect(h.preview()?.presentation.trajectory).toEqual(original.trajectory);
+      expect(h.store.getState().camera.cameraMode).toBe("trajectory");
+      expect(h.store.getState().playback).toBe(playing);
+      expect(h.store.getState().mobilePointSelection).toBe(selection);
+      // Check dispatch in orbit separately from the play/camera guard.
+      h.store.setState({
+        camera: { cameraMode: "orbit" },
+        playback: { ...playing, playing: false },
+      });
+      expect(h.actions.getPendingReviewedPair(original, selection)).toBeNull();
+      expect(
+        h.actions.getPendingReviewedPair(h.preview().presentation, selection),
+      ).toBeNull();
+      h.store.setState({
+        camera: { cameraMode: "trajectory" },
+        playback: playing,
+      });
+
+      if (before) {
+        held.resolve(h.assets("/signed-2"));
+        await vi.waitFor(() => expect(h.eligible()).toBe(2));
+        expect(h.preview().before).toBe(selection);
+        expect(h.store.getState().playback).toBe(playing);
+        expect(h.store.getState().camera.cameraMode).toBe("trajectory");
+        h.store.setState({
+          camera: { cameraMode: "orbit" },
+          playback: { ...playing, playing: false },
+        });
+        expect(
+          h.actions.getPendingReviewedPair(original, selection),
+        ).toBeNull();
+        expect(
+          h.actions.getPendingReviewedPair(h.preview().presentation, selection)
+            ?.pinId,
+        ).toBe("route");
+      } else {
+        // A newer discovery supersedes the first held asset request.
+        route =
+          change === "deleted"
+            ? undefined
+            : change === "incompatible"
+              ? { ...routeProposal(2), camera_projection: null }
+              : routeProposal(2, 8);
+        const latest = Promise.withResolvers<ReturnType<typeof h.assets>>();
+        h.metadata.mockReturnValueOnce(latest.promise);
+        await h.invalidate();
+        await vi.waitFor(() => expect(h.metadata).toHaveBeenCalledTimes(3));
+        expect(h.store.getState().camera.cameraMode).toBe("orbit");
+        expect(h.store.getState().playback).toEqual({
+          playing: false,
+          elapsed: 0,
+          pathPosition: 0,
+        });
+        expect(h.preview()?.presentation.trajectory).toBeUndefined();
+        held.resolve(h.assets("/obsolete"));
+        if (change === "changed After") {
+          latest.resolve(h.assets("/signed-2"));
+          await vi.waitFor(() =>
+            expect(
+              h.preview()?.presentation.trajectory?.position_segments[0]?.p0[2],
+            ).toBe(8),
+          );
+        } else {
+          // Failed post-asset discovery cannot restore the retired route.
+          h.discovery.mockRejectedValueOnce(new Error("Refresh failed"));
+          latest.resolve(h.assets("/signed-2"));
+          await vi.waitFor(() => expect(h.discovery).toHaveBeenCalledTimes(5));
+          expect(h.preview()).toBeNull();
+        }
+        expect(
+          h.actions.getPendingReviewedPair(original, selection),
+        ).toBeNull();
+      }
+    } finally {
+      h.stop();
+    }
+  },
+);
 
 it.each([false, true])(
   "keeps known pins through failed discovery but clears them on a newer empty response (public=%s)",

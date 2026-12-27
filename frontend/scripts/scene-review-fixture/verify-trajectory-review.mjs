@@ -44,6 +44,8 @@ export async function verifyTrajectoryReview({
   const pending = new Set();
   let allowApply = false;
   let draining = false;
+  const applyResponse = Promise.withResolvers();
+  const applyAcknowledgment = Promise.withResolvers();
   const projectPath = `/api/v1/projects/${project}`;
   const routeId = "trajectory";
   page.on("pageerror", (error) => errors.push(error.message));
@@ -91,7 +93,11 @@ export async function verifyTrajectoryReview({
     if (method === "GET") {
       const group = path.replace(projectPath, "<project>");
       reads.set(group, (reads.get(group) ?? 0) + 1);
-    } else writes.at(-1).status = response.status();
+    } else {
+      writes.at(-1).status = response.status();
+      applyResponse.resolve();
+      if (!stale) await applyAcknowledgment.promise;
+    }
     if (response.headers()["content-type"]?.startsWith("application/json"))
       return route.fulfill({
         response,
@@ -180,7 +186,7 @@ export async function verifyTrajectoryReview({
       localStorage.setItem("camera-path-theme", "dark"),
     );
     await page.goto(
-      `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: independent, trajectory: "1" })}`,
+      `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model: independent, trajectory: "1", ...(!mobile && { handoff: "1" }) })}`,
       { waitUntil: "commit" },
     );
     await page.waitForFunction(() => window.readReviewFrame, null, {
@@ -384,6 +390,23 @@ export async function verifyTrajectoryReview({
     );
     await toggle.click();
     await checkPose(0, -3.1, -2.9);
+    if (!stale) {
+      const { png, cameraZ, sample } = await page.evaluate((saved) => {
+        window.reviewFrames.length = 0;
+        return window.captureReviewPixels(saved ? [4, 1, 4] : undefined);
+      }, saved);
+      assert.match(png, /^data:image\/png;base64,iVBORw0KGgo/);
+      const copied = await page.evaluate(() =>
+        window.reviewFrames.find(({ frameKind }) => frameKind === "capture"),
+      );
+      frames.canonicalCapture = {
+        cameraZ: Math.round(cameraZ * 1e6) / 1e6,
+        x: copied.x,
+        poseZ: copied.poseZ,
+      };
+      if (saved) frames.savedCapturePixel = sample;
+      await checkPose(0, -3.1, -2.9);
+    }
     const scrub = page.getByRole("slider", { name: "Playback position" });
     await scrub.fill("0.5");
     await checkPose(0, -0.07, 0.07);
@@ -413,6 +436,8 @@ export async function verifyTrajectoryReview({
     assert.ok(reads.get("<project>/trajectory/compiled") >= 1);
     assert.ok(reads.get("<project>/comment-scene-diffs") >= 1);
     if (!capture) {
+      await waitRoute(saved);
+      await page.evaluate(() => (window.reviewFrames.length = 0));
       allowApply = true;
       await apply.click();
       if (stale)
@@ -421,11 +446,32 @@ export async function verifyTrajectoryReview({
           .filter({ hasText: "The proposal was not applied" })
           .waitFor();
       else {
+        await applyResponse.promise;
+        await page.waitForFunction(() =>
+          window.reviewFrames.some(({ frameKind }) => frameKind === "held"),
+        );
+        assert.equal((await frame()).ids.includes(routeId), saved);
+        assert.equal((await frame()).poseZ, saved ? 4 : undefined);
+        applyAcknowledgment.resolve();
         await page
           .getByText("Scene proposal applied.", { exact: true })
           .waitFor();
         await page.waitForFunction(() => !window.readReviewFrame?.().held);
         await toggle.and(page.locator("button:enabled")).waitFor();
+        const firstSuccessor = await page.evaluate(() =>
+          window.reviewFrames.find(
+            ({ frameKind }) => frameKind === "successor",
+          ),
+        );
+        assert.ok(
+          firstSuccessor,
+          "the canvas must present the exact authoritative successor",
+        );
+        frames.firstSuccessor = {
+          route: firstSuccessor.visibleModels.some(({ id }) => id === routeId),
+          poseZ: firstSuccessor.poseZ,
+          x: firstSuccessor.x,
+        };
       }
       assert.deepEqual(writes, [
         {
@@ -438,6 +484,25 @@ export async function verifyTrajectoryReview({
       ]);
     }
     await writeReceipt();
+    if (!stale)
+      assert.deepEqual(frames.canonicalCapture, {
+        cameraZ: saved ? 4 : beforeProbe.camera[2],
+        poseZ: saved ? 4 : undefined,
+        x: -2.5,
+      });
+    if (saved && !stale) {
+      const [red, green, blue, alpha] = frames.savedCapturePixel ?? [];
+      assert.ok(
+        alpha === 255 && red > green + 35 && red > blue + 35,
+        "the copied canonical raster must contain the red cube on the saved route",
+      );
+    }
+    if (!capture && !stale)
+      assert.deepEqual(frames.firstSuccessor, {
+        route: true,
+        poseZ: 0,
+        x: independentX,
+      });
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -450,6 +515,8 @@ export async function verifyTrajectoryReview({
     throw error;
   } finally {
     draining = true;
+    applyResponse.resolve();
+    applyAcknowledgment.resolve();
     await Promise.allSettled([...pending]);
     await page.close();
   }

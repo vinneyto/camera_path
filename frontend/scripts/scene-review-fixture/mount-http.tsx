@@ -2,7 +2,14 @@ import "../../src/app/globals.css";
 import { createRoot } from "react-dom/client";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
-import { Raycaster, Texture, Vector2, Vector3, type Object3D } from "three";
+import {
+  Matrix4,
+  Raycaster,
+  Texture,
+  Vector2,
+  Vector3,
+  type Object3D,
+} from "three";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -23,6 +30,7 @@ import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import { useOptionalRenderPipeline } from "@camera-path/render-pipeline";
 import { useSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
+import { useTrajectoryPose } from "@camera-path/scene-runtime/viewport/trajectory-pose-provider";
 import { useViewportServices } from "@camera-path/scene-runtime/viewport/viewport-provider";
 import { Slot, SlotProvider } from "@camera-path/slots";
 import { useProjectId } from "@camera-path/store";
@@ -76,10 +84,20 @@ function FrameProbe() {
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
-  const { orbitTarget, reviewAfter } = useSceneServices();
+  const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
+    useSceneServices();
+  const pose = useTrajectoryPose();
+  const frameKind = useRef<string>(undefined);
   const drawing = useRef(false);
   useFrame(() => {
     drawing.current = traceHandoff;
+    frameKind.current = capturePresentation
+      ? "capture"
+      : reviewAfter && reviewAfter === applyHandoff?.successor
+        ? "successor"
+        : applyHandoff?.heldBase
+          ? "held"
+          : undefined;
   });
   const trace = useRef<{ preview: boolean; tool: string | null }[] | null>(
     null,
@@ -104,6 +122,34 @@ function FrameProbe() {
         store.getState().mobilePointSelection,
       readPlacementTool: () => store.getState().tool.activeTool,
       setFixtureTool: setActiveTool,
+      captureReviewPixels: async (witness?: Vec3) => {
+        const { pixels, view_matrix, projection_matrix } =
+          await frameCapture.request(new AbortController().signal);
+        const view = new Matrix4().fromArray(view_matrix);
+        const point =
+          witness &&
+          new Vector3(...witness)
+            .applyMatrix4(view)
+            .applyMatrix4(new Matrix4().fromArray(projection_matrix));
+        const sample =
+          point && Math.abs(point.x) < 1 && Math.abs(point.y) < 1
+            ? Array.from(
+                pixels
+                  .getContext("2d")!
+                  .getImageData(
+                    Math.floor(((point.x + 1) * pixels.width) / 2),
+                    Math.floor(((1 - point.y) * pixels.height) / 2),
+                    1,
+                    1,
+                  ).data,
+              )
+            : undefined;
+        return {
+          png: pixels.toDataURL(),
+          cameraZ: view.invert().elements[14],
+          sample,
+        };
+      },
       placementSample: (point: Vec3) => {
         const ndc = new Vector3(...point).project(camera);
         const bounds = gl.domElement.getBoundingClientRect();
@@ -127,7 +173,7 @@ function FrameProbe() {
         };
       },
     });
-  }, [scene, camera, gl, reviewAfter, setActiveTool, store]);
+  }, [scene, camera, gl, reviewAfter, setActiveTool, store, frameCapture]);
   useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
@@ -193,6 +239,8 @@ function FrameProbe() {
           : "webgl",
         camera: [...camera.position.toArray(), ...camera.quaternion.toArray()],
         ...(trajectoryReview && {
+          frameKind: frameKind.current,
+          poseZ: pose.current?.position[2],
           forward: camera.getWorldDirection(new Vector3()).toArray(),
           cameraMode: store.getState().camera.cameraMode,
           playback: store.getState().playback,
@@ -247,6 +295,7 @@ function FrameProbe() {
     selectObject,
     store,
     activeProject,
+    pose,
   ]);
   return null;
 }

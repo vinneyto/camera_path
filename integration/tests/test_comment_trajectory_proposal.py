@@ -254,8 +254,8 @@ def test_trajectory_proposal_browser(editor, case, layout):
     independent = cube([-2.5, 0.6, -2.5], "#299c7c")
     cube([4, 1, 0], "#2777ab")
     cube([4.3, 0.4, -1.6], "#c96d3c")
-    if layout == "mobile" and case == "saved":
-        cube([4, 1, 4], "#a979d7")
+    if case == "saved":
+        cube([4, 1, 4], "#a979d7" if layout == "mobile" else "#df304a")
     main_pin = project.mutate(
         "POST", CREATE, 201, json=note(title, position=[2.5, 0.3, -1])
     ).json()["pin"]["id"]
