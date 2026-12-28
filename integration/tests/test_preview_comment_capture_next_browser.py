@@ -11,11 +11,14 @@ from uuid import uuid4
 
 import pytest
 from conftest import ROOT
-from test_comment_placement_preview_browser import triangle
+from glb_fixtures import triangle
+from production_browser import production_browser_session as production_browser_session
+from production_browser import wait_for_project
 from test_comment_threads import CREATE, comment_counts, note, pin_thread
 from test_library import upload
 
 FRONTEND = ROOT / "frontend"
+SHARED_IMAGE = os.environ.get("CP491_RUN") == "1"
 
 
 @contextmanager
@@ -65,8 +68,15 @@ def start_local_build(backend_url, output):
 
 
 @pytest.fixture
-def preview_capture_target(editor, request):
+def preview_capture_target(request):
     case = request.node.callspec.id
+    if SHARED_IMAGE:
+        editor, origin, artifacts = request.getfixturevalue("production_browser_session")
+        output = artifacts / "preview-comment-capture" / case
+        output.mkdir(parents=True, exist_ok=True)
+        yield editor, origin, output
+        return
+    editor = request.getfixturevalue("editor")
     output = (
         Path(os.environ.get("CP_NEXT_COMMENT_CAPTURE_ARTIFACTS", editor.directory))
         / f"preview-{case}"
@@ -77,7 +87,7 @@ def preview_capture_target(editor, request):
 
 
 @pytest.mark.skipif(
-    os.environ.get("CP_TEST_NEXT_COMMENT_CAPTURE") != "1",
+    not SHARED_IMAGE and os.environ.get("CP_TEST_NEXT_COMMENT_CAPTURE") != "1",
     reason="requires the compiled Next frontend and Chromium",
 )
 @pytest.mark.parametrize(
@@ -138,6 +148,7 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     )
     assert not route.json()["position_segments"] and not route.json().get("timeline")
     counts = comment_counts(editor)
+    wait_for_project(origin, project)
     log_path = output / "browser.log"
     browser_path = output / "browser.json"
     with log_path.open("w") as log:

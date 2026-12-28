@@ -18,6 +18,7 @@ interface DropdownMenuProps {
   align?: ComponentProps<typeof Menu.Content>["align"];
   side?: ComponentProps<typeof Menu.Content>["side"];
   zIndex?: number;
+  modal?: ComponentProps<typeof Menu.Root>["modal"];
 }
 
 export function DropdownMenu({
@@ -27,9 +28,10 @@ export function DropdownMenu({
   align = "end",
   side,
   zIndex = CONTEXT_MENU_Z_INDEX,
+  modal = true,
 }: DropdownMenuProps) {
   return (
-    <Menu.Root>
+    <Menu.Root modal={modal}>
       <Menu.Trigger asChild>{trigger}</Menu.Trigger>
       <Menu.Portal>
         <Menu.Content

@@ -5,6 +5,18 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "integration/pyproject.toml"
+      - "integration/uv.lock"
+      - "integration/tests/conftest.py"
+      - "integration/tests/servers.py"
+      - "integration/tests/production_browser.py"
+      - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_preview_comment_capture_next_browser.py"
+      - "integration/tests/glb_fixtures.py"
+      - "integration/tests/test_production_browser_ci491.py"
+      - "integration/tests/test_library.py"
+      - "integration/tests/test_shared_model_source_browser.py"
+      - "integration/tests/test_comment_threads.py"
       - "compose.images.yml"
       - ".github/scripts/smoke-container.sh"
       - ".github/workflows/container-images.yml"
@@ -13,6 +25,18 @@ on:
     paths:
       - "backend/**"
       - "frontend/**"
+      - "integration/pyproject.toml"
+      - "integration/uv.lock"
+      - "integration/tests/conftest.py"
+      - "integration/tests/servers.py"
+      - "integration/tests/production_browser.py"
+      - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_preview_comment_capture_next_browser.py"
+      - "integration/tests/glb_fixtures.py"
+      - "integration/tests/test_production_browser_ci491.py"
+      - "integration/tests/test_library.py"
+      - "integration/tests/test_shared_model_source_browser.py"
+      - "integration/tests/test_comment_threads.py"
       - "compose.images.yml"
       - ".github/scripts/smoke-container.sh"
       - ".github/workflows/container-images.yml"
@@ -31,7 +55,8 @@ env:
 jobs:
   build:
     name: Build ${{ matrix.service }} (amd64)
-    runs-on: ubuntu-latest
+    # Match the Ubuntu version supported by the locked Playwright dependency.
+    runs-on: ${{ matrix.service == 'frontend' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
@@ -73,6 +98,44 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}-amd64
       - name: Test the built image
         run: bash .github/scripts/smoke-container.sh "${{ matrix.service }}" "camera-path-${{ matrix.service }}:ci"
+      - uses: astral-sh/setup-uv@v6
+        if: matrix.service == 'frontend'
+        timeout-minutes: 2
+        with:
+          version: "0.10.3"
+      - name: Install disposable browser backend dependencies
+        if: matrix.service == 'frontend'
+        timeout-minutes: 4
+        run: |
+          uv sync --frozen --no-dev --python 3.13 --project backend
+          uv sync --frozen --no-dev --python 3.13 --project integration
+      - name: Install Chromium headless shell
+        if: matrix.service == 'frontend'
+        timeout-minutes: 4
+        working-directory: frontend
+        run: npx --no-install playwright install --with-deps --only-shell chromium
+      - name: Exercise the built frontend in Chromium
+        id: production_browser
+        if: matrix.service == 'frontend'
+        timeout-minutes: 7
+        env:
+          CP491_RUN: "1"
+          CP491_FRONTEND_IMAGE: camera-path-frontend:ci
+          CP491_EXPECTED_SHA: ${{ github.sha }}
+          CP491_ARTIFACTS: ${{ runner.temp }}/cp491-production-browser
+        run: |
+          mkdir -p "$CP491_ARTIFACTS"
+          integration/.venv/bin/python -m pytest -c integration/pyproject.toml -s \
+            integration/tests/test_production_browser_ci491.py \
+            integration/tests/test_comment_capture_next_browser.py \
+            integration/tests/test_preview_comment_capture_next_browser.py \
+            --api-report="$CP491_ARTIFACTS/api-coverage.json"
+      - uses: actions/upload-artifact@v4
+        if: failure() && matrix.service == 'frontend' && steps.production_browser.outcome == 'failure'
+        with:
+          name: production-frontend-browser-diagnostics
+          path: ${{ runner.temp }}/cp491-production-browser/
+          retention-days: 7
       - uses: docker/login-action@v3
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

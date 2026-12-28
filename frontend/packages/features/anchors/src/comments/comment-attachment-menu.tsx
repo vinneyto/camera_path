@@ -16,6 +16,7 @@ export function CommentAttachmentMenu({
   project,
   onProject,
   menuZIndex = CONTEXT_MENU_Z_INDEX,
+  modal = true,
 }: {
   triggerRef: RefObject<HTMLButtonElement | null>;
   locked: boolean;
@@ -24,6 +25,7 @@ export function CommentAttachmentMenu({
   project?: CommentProjectLink;
   onProject: (project: CommentProjectLink) => void;
   menuZIndex?: number;
+  modal?: boolean;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const openingProjectPicker = useRef(false);
@@ -35,6 +37,7 @@ export function CommentAttachmentMenu({
         align="start"
         side="top"
         zIndex={menuZIndex}
+        modal={modal}
         trigger={
           <Button
             ref={triggerRef}
