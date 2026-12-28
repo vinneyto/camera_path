@@ -227,10 +227,11 @@ export function MobileCommentComposer({
               annotation.frame ||
               annotation.capturing,
             )}
-            onCapture={() => {
-              events.emit("stopOrbitInertia", undefined);
-              void annotation.start();
-            }}
+            onCapture={() =>
+              void annotation.start(() =>
+                events.emit("stopOrbitInertia", undefined),
+              )
+            }
           />
         }
         actions={

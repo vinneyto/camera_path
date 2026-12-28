@@ -38,6 +38,8 @@ const state = vi.hoisted(() => ({
   object: vi.fn(),
   reset: vi.fn(),
   view: undefined as CommentSceneView | undefined,
+  captureMode: undefined as "displayed" | "comparison" | undefined,
+  captureEvents: [] as string[],
 }));
 
 vi.mock(
@@ -125,21 +127,43 @@ const pin: MobilePointSelection = {
 };
 
 function FrameSource() {
-  const { frameCapture } = useViewportServices();
+  const { events, frameCapture } = useViewportServices();
   useLayoutEffect(() => {
-    const disconnect = frameCapture.connect(() =>
-      frameCapture.accept(() => ({
-        pixels: document.createElement("canvas"),
-        css_width: 390,
-        css_height: 720,
-        view_matrix: [],
-        projection_matrix: [],
-        ndc_depth: "minus_one_to_one",
-      })),
+    const copy = () => ({
+      pixels: document.createElement("canvas"),
+      css_width: 390,
+      css_height: 720,
+      view_matrix: [],
+      projection_matrix: [],
+      ndc_depth: "minus_one_to_one" as const,
+    });
+    const stop = events.subscribe("stopOrbitInertia", () =>
+      state.captureEvents.push("stop"),
     );
+    const disconnect = frameCapture.connect(
+      () => {
+        state.captureEvents.push("queued");
+        frameCapture.accept(copy);
+      },
+      undefined,
+      state.captureMode === "comparison"
+        ? () => ({ isCurrent: () => true, subscribe: () => () => {} })
+        : undefined,
+      state.captureMode
+        ? () => (state.captureMode === "comparison" ? false : () => true)
+        : undefined,
+    );
+    if (state.captureMode === "displayed")
+      frameCapture.recordDisplayed(() => {
+        state.captureEvents.push("displayed");
+        return copy();
+      });
     frameCapture.recordView(state.view);
-    return disconnect;
-  }, [frameCapture]);
+    return () => {
+      stop();
+      disconnect();
+    };
+  }, [events, frameCapture]);
   return null;
 }
 
@@ -210,6 +234,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.canEdit = true;
   state.view = undefined;
+  state.captureMode = undefined;
+  state.captureEvents = [];
   state.text = "<b>Note</b>";
   state.submit.mockReset().mockResolvedValue({ pin: { id: "pin" } });
   state.assertDraft.mockReset();
@@ -230,6 +256,25 @@ function chooseAttachment(name: string) {
 function startScreenshot() {
   fireEvent.click(screen.getByRole("button", { name: "Screenshot" }));
 }
+
+it.each(["displayed", "comparison"] as const)(
+  "snaps the touch composer in %s mode, stopping inertia only before a queued comparison",
+  async (mode) => {
+    state.captureMode = mode;
+    // Both paths start with unsettled orbit inertia; only the comparison may
+    // stop it before requesting a future draw.
+    open(pin);
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Screenshot" }), {
+      pointerType: "touch",
+    });
+    startScreenshot();
+    await screen.findByLabelText("Annotation canvas");
+    expect(state.captureEvents).toEqual(
+      mode === "comparison" ? ["stop", "queued"] : ["displayed"],
+    );
+    expect(state.submit).not.toHaveBeenCalled();
+  },
+);
 
 it("overlays the workspace with only a header and the shared message composer", () => {
   const { container } = render(

@@ -21,7 +21,9 @@ export function SceneViewport(props: SceneViewportProps) {
           onCreated={configureWebGlViewport}
           camera={DEFAULT_EDITOR_CAMERA_PROPS}
           dpr={[1, 2]}
-          gl={{ antialias: false }}
+          // Read the displayed framebuffer on comment camera activation,
+          // without submitting another draw just for the screenshot.
+          gl={{ antialias: false, preserveDrawingBuffer: true }}
           shadows="percentage"
           style={{
             backgroundColor: `rgb(${context.background

@@ -5,12 +5,20 @@ existing container smoke and **before** publication. It checks the OCI revision
 label, starts the image already loaded by the job, and never invokes Next build
 or a dev server. The renderer is Chromium's software WebGL (SwiftShader).
 
-The suite uses a disposable real backend, two synthetic Library models and an
-isolated editor session. It holds a real updated scene-list response after a
-backend write, then verifies that its release changes visible pixels without
-remounting the editor or the canvas. A browser mouse drag also has to move the
-camera. Failure blocks the frontend job. The Actions diagnostic artifact stores
-browser logs, scene pixels, a Playwright trace and service logs, not the SQLite
+All three tests share one Next container, disposable API and synthetic editor
+session, with a different project and fresh Chromium context per case:
+
+- **Live scene:** a real updated scene-list response is held after a backend
+  write. Releasing it must change the visible pixels without remounting the
+  editor or canvas. A real mouse drag must move the camera.
+- **Desktop and mobile comment camera:** the existing #490 scenarios check
+  strong ETags after a delayed scene read, photograph the displayed pixels
+  while the real GLB is held, and verify that the GLB renders live after
+  release without changing the frozen raster. Cancel and context loss preserve
+  the draft; the browser must not write any data.
+
+Failure blocks the frontend job. The Actions diagnostic artifact stores
+scenario logs, images and Playwright traces plus service logs, not the SQLite
 database or Library directory. Traces can include the disposable session, so
 never run this harness with real credentials.
 
@@ -29,6 +37,7 @@ CP491_RUN=1 CP491_FRONTEND_IMAGE=camera-path-frontend:ci \
   CP491_EXPECTED_SHA="$(git rev-parse HEAD)" CP491_ARTIFACTS="$artifacts" \
   integration/.venv/bin/python -m pytest -c integration/pyproject.toml -s \
   integration/tests/test_production_browser_ci491.py \
+  integration/tests/test_comment_capture_next_browser.py \
   --api-report="$artifacts/api-coverage.json"
 ```
 
@@ -45,5 +54,5 @@ the newly seeded project and does not own/stop the caller's frontend. Never poin
 it at a live service. To inspect a saved trace:
 
 ```bash
-(cd frontend && npx --no-install playwright show-trace "$artifacts/trace.zip")
+(cd frontend && npx --no-install playwright show-trace "$artifacts/comment-capture/mobile/trace.zip")
 ```

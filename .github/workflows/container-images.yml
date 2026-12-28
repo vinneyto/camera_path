@@ -9,6 +9,9 @@ on:
       - "integration/uv.lock"
       - "integration/tests/conftest.py"
       - "integration/tests/servers.py"
+      - "integration/tests/production_browser.py"
+      - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_comment_placement_preview_browser.py"
       - "integration/tests/test_production_browser_ci491.py"
       - "integration/tests/test_library.py"
       - "integration/tests/test_shared_model_source_browser.py"
@@ -25,6 +28,9 @@ on:
       - "integration/uv.lock"
       - "integration/tests/conftest.py"
       - "integration/tests/servers.py"
+      - "integration/tests/production_browser.py"
+      - "integration/tests/test_comment_capture_next_browser.py"
+      - "integration/tests/test_comment_placement_preview_browser.py"
       - "integration/tests/test_production_browser_ci491.py"
       - "integration/tests/test_library.py"
       - "integration/tests/test_shared_model_source_browser.py"
@@ -109,7 +115,7 @@ jobs:
       - name: Exercise the built frontend in Chromium
         id: production_browser
         if: matrix.service == 'frontend'
-        timeout-minutes: 4
+        timeout-minutes: 7
         env:
           CP491_RUN: "1"
           CP491_FRONTEND_IMAGE: camera-path-frontend:ci
@@ -119,6 +125,7 @@ jobs:
           mkdir -p "$CP491_ARTIFACTS"
           integration/.venv/bin/python -m pytest -c integration/pyproject.toml -s \
             integration/tests/test_production_browser_ci491.py \
+            integration/tests/test_comment_capture_next_browser.py \
             --api-report="$CP491_ARTIFACTS/api-coverage.json"
       - uses: actions/upload-artifact@v4
         if: failure() && matrix.service == 'frontend' && steps.production_browser.outcome == 'failure'
