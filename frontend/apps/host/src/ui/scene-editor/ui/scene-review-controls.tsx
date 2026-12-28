@@ -31,6 +31,7 @@ export function SceneReviewControls({
     closeMobilePoint,
     endSceneReview,
     dismissSceneReviewNotice,
+    expireSceneApplyNotice,
     retrySceneReviewRefresh,
     retrySceneApplyAssets,
   } = useEditorActions();
@@ -124,6 +125,12 @@ export function SceneReviewControls({
   // be reachable after a successful but ambiguously acknowledged Apply hides it.
   const showNotice =
     canEdit && notice && (busy || notice.kind === "applied" || !notice.pinId);
+  const appliedNotice = canEdit && notice?.kind === "applied" ? notice : null;
+  useEffect(() => {
+    if (!appliedNotice) return;
+    const timer = setTimeout(() => expireSceneApplyNotice(appliedNotice), 5000);
+    return () => clearTimeout(timer);
+  }, [appliedNotice, expireSceneApplyNotice]);
   return (
     <>
       {canShow && (
