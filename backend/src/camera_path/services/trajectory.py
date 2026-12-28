@@ -1,6 +1,10 @@
+from math import isfinite
+
+from pydantic import ValidationError
 from sqlalchemy import text
 
 from camera_path.models import (
+    DEFAULT_PROJECT_DURATION_SECONDS,
     AimTimeline,
     CameraTrack,
     CompiledTrajectory,
@@ -9,12 +13,16 @@ from camera_path.models import (
     MotionProfile,
     OrientationTimeline,
     Project,
+    ProjectTimeline,
+    ProjectTimelinePatch,
+    ScenePointDepthOfFieldFocus,
     SpiralSegment,
     SpiralSegmentCreate,
     SplineSegment,
     SplineSegmentCreate,
     new_id,
 )
+from camera_path.persistence.records import ProjectTimelineRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
@@ -26,8 +34,10 @@ from camera_path.repositories.orientation_timeline import OrientationTimelineRep
 from camera_path.repositories.scene_point import ScenePointRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
+from camera_path.services.api_keys import require_destructive_permission
 from camera_path.services.base import ServiceBase
-from camera_path.trajectory import compile_project
+from camera_path.services.revisions import advance_project_revision
+from camera_path.trajectory import GeometryError, compile_project
 
 
 class TrajectoryService(ServiceBase):
@@ -37,6 +47,56 @@ class TrajectoryService(ServiceBase):
 
     def compile_draft(self, project: Project) -> CompiledTrajectory:
         return compile_project(project, tolerance=self.compile_tolerance)
+
+    async def patch_project_timeline(
+        self, project_id: str, patch: ProjectTimelinePatch, expected: int, *, destructive: bool
+    ) -> CompiledTrajectory:
+        if not patch:
+            raise GeometryError("Supply at least one timeline field")
+        await self.repository.initialize()
+        async with self.repository.session_factory.begin() as session:
+            await advance_project_revision(session, project_id, expected)
+            project = await self.repository._load(session, project_id, include_chat=False)
+            if project.timeline is None:
+                duration = self.compile_draft(project).duration_seconds
+                previous = ProjectTimeline(
+                    duration_seconds=duration
+                    if duration > 0 and isfinite(duration)
+                    else DEFAULT_PROJECT_DURATION_SECONDS
+                )
+            else:
+                previous = project.timeline
+            try:
+                updated = ProjectTimeline.model_validate({**previous.model_dump(), **patch})
+            except ValidationError as error:
+                raise GeometryError(error.errors()[0]["msg"]) from error
+            for name in ("camera_progress", "orientation", "depth_of_field"):
+                if name not in patch:
+                    continue
+                before, after = getattr(previous, name), getattr(updated, name)
+                if before == "legacy" and name == "camera_progress" and after is None:
+                    require_destructive_permission(destructive)
+                if before is not None and before != "legacy":
+                    retained = (
+                        {key.id for key in after.keys} if after not in (None, "legacy") else set()
+                    )
+                    if any(key.id not in retained for key in before.keys):
+                        require_destructive_permission(destructive)
+            if "depth_of_field" in patch and updated.depth_of_field != "legacy":
+                for key in updated.depth_of_field.keys:
+                    if (
+                        isinstance(key.focus, ScenePointDepthOfFieldFocus)
+                        and key.focus.scene_point_id not in project.scene_points
+                    ):
+                        raise GeometryError("Depth of field must reference a saved scene point")
+            record = await session.get(ProjectTimelineRecord, project_id)
+            payload = updated.model_dump(mode="json")
+            if record is None:
+                session.add(ProjectTimelineRecord(project_id=project_id, data=payload))
+            else:
+                record.data = payload
+            project.timeline = updated
+            return self.compile_draft(project)
 
     async def save_agent_draft(self, draft: Project, expected: int, *, on_commit=None) -> Project:
         """Commit the resources changed by a multi-command agent turn atomically."""

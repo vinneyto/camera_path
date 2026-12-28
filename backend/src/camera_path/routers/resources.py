@@ -44,6 +44,7 @@ from camera_path.models import (
     ProjectCoverUpdate,
     ProjectCreate,
     ProjectMetadata,
+    ProjectTimelinePatch,
     ProjectUpdateBody,
     ScenePoint,
     ScenePointCreate,
@@ -612,6 +613,41 @@ async def get_compiled_trajectory(
     project_id: str, service: TrajectoryServiceDep, response: Response
 ) -> CompiledTrajectory:
     compiled = await service.compile(project_id)
+    set_revision_etag(response, compiled.revision)
+    return compiled
+
+
+@router.patch(
+    "/projects/{project_id}/timeline",
+    response_model=CompiledTrajectory,
+    tags=["Timelines"],
+    summary="Edit the project timeline in seconds",
+    description=(
+        "Set the project duration or replace individual seconds tracks without changing saved "
+        "route geometry. Omitted fields are unchanged. Null removes camera progress; legacy "
+        "selects the corresponding route-relative source. Returns the revised compiled snapshot."
+    ),
+    operation_id="patchProjectTimeline",
+    responses={
+        **MUTATION_ERROR_RESPONSES,
+        403: {
+            "description": "Track or key removal requires the destructive permission for agent keys."
+        },
+    },
+)
+@client_authenticated
+async def patch_project_timeline(
+    project_id: str,
+    data: ProjectTimelinePatch,
+    service: TrajectoryServiceDep,
+    request: Request,
+    response: Response,
+    destructive: ClientDestructivePermission,
+    _guard: MutationGuard,
+) -> CompiledTrajectory:
+    compiled = await service.patch_project_timeline(
+        project_id, data, request.state.project_write_revision, destructive=destructive
+    )
     set_revision_etag(response, compiled.revision)
     return compiled
 

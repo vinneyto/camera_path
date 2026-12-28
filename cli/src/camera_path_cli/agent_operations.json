@@ -91,6 +91,7 @@
   "listSceneObjects": {"method": "GET", "path": "projects/{project_id}/scene-objects", "summary": "List scene objects", "path_parameters": ["project_id"]},
   "listScenePoints": {"method": "GET", "path": "projects/{project_id}/scene-points", "summary": "List scene points", "path_parameters": ["project_id"]},
   "listSceneTextLabels": {"method": "GET", "path": "projects/{project_id}/scene-text-labels", "summary": "List scene text labels", "path_parameters": ["project_id"]},
+  "patchProjectTimeline": {"method": "PATCH", "path": "projects/{project_id}/timeline", "summary": "Edit the project timeline in seconds", "path_parameters": ["project_id"], "revision": true, "body": true},
   "removeCommentAnnotation": {"method": "DELETE", "path": "projects/{project_id}/comment-pins/{pin_id}/thread/messages/{message_id}/annotation", "summary": "Remove a private screenshot from a comment message", "auth": "self-issued-local-client", "path_parameters": ["project_id", "pin_id", "message_id"], "revision": true},
   "replaceAnchorWithAsset": {"method": "POST", "path": "projects/{project_id}/anchors/{anchor_id}/replace-with-asset", "summary": "Replace an anchor with a library asset", "path_parameters": ["project_id", "anchor_id"], "revision": true, "body": true},
   "replaceCommentSceneDiff": {"method": "PUT", "path": "projects/{project_id}/comment-pins/{pin_id}/thread/scene-diff", "summary": "Replace a comment thread's scene diff (supports create_anchor)", "auth": "self-issued-local-client", "path_parameters": ["project_id", "pin_id"], "body": true},

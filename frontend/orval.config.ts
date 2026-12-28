@@ -16,6 +16,13 @@ export default defineConfig({
           name: "orvalFetch",
         },
         operations: {
+          patchProjectTimeline: {
+            // Track replacement must use the revision of the edited snapshot.
+            mutator: {
+              path: "packages/api/src/client/orval-fetch.ts",
+              name: "orvalFetchWithReviewedRevision",
+            },
+          },
           createCommentSceneProposal: {
             mutator: {
               path: "packages/api/src/client/orval-fetch.ts",

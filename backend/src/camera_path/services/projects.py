@@ -12,7 +12,7 @@ from camera_path.models import (
     new_id,
 )
 from camera_path.persistence.comment_scene_diff import SceneProposalRecord
-from camera_path.persistence.records import CommentPinRecord, ProjectRecord
+from camera_path.persistence.records import CommentPinRecord, ProjectRecord, ProjectTimelineRecord
 from camera_path.repositories import ProjectRepository
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.anchor import AnchorRepository
@@ -127,6 +127,9 @@ class ProjectService(ServiceBase):
             )
             await LidarTimelineRepository(session).replace(project_id, LidarTimeline())
             await TrajectoryRepository(session).replace(project_id, [])
+            await session.execute(
+                delete(ProjectTimelineRecord).where(ProjectTimelineRecord.project_id == project_id)
+            )
             await session.flush()
             await AnchorRepository(session).replace(project_id, {})
             await ScenePointRepository(session).replace(project_id, {})

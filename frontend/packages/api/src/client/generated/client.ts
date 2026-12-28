@@ -122,6 +122,7 @@ import type {
   ProjectCoverUpdate,
   ProjectCreate,
   ProjectMetadata,
+  ProjectTimelinePatch,
   ProjectUpdate,
   PublicCommentThread,
   PublicPendingScenePreviews,
@@ -19962,6 +19963,140 @@ export const useDeleteTrajectorySegment = <TError = void | ErrorResponse,
         TContext
       > => {
       return useMutation(getDeleteTrajectorySegmentMutationOptions(options), queryClient);
+    }
+
+export type patchProjectTimelineResponse200 = {
+  data: CompiledTrajectory
+  status: 200
+}
+
+export type patchProjectTimelineResponse401 = {
+  data: void
+  status: 401
+}
+
+export type patchProjectTimelineResponse403 = {
+  data: void
+  status: 403
+}
+
+export type patchProjectTimelineResponse404 = {
+  data: ErrorResponse
+  status: 404
+}
+
+export type patchProjectTimelineResponse409 = {
+  data: ErrorResponse
+  status: 409
+}
+
+export type patchProjectTimelineResponse422 = {
+  data: ErrorResponse
+  status: 422
+}
+
+export type patchProjectTimelineResponse428 = {
+  data: ErrorResponse
+  status: 428
+}
+
+export type patchProjectTimelineResponseSuccess = (patchProjectTimelineResponse200) & {
+  headers: Headers;
+};
+export type patchProjectTimelineResponseError = (patchProjectTimelineResponse401 | patchProjectTimelineResponse403 | patchProjectTimelineResponse404 | patchProjectTimelineResponse409 | patchProjectTimelineResponse422 | patchProjectTimelineResponse428) & {
+  headers: Headers;
+};
+
+export type patchProjectTimelineResponse = (patchProjectTimelineResponseSuccess | patchProjectTimelineResponseError)
+
+export const getPatchProjectTimelineUrl = (projectId: string,) => {
+
+
+
+
+  return `/api/v1/projects/${projectId}/timeline`
+}
+
+/**
+ * Set the project duration or replace individual seconds tracks without changing saved route geometry. Omitted fields are unchanged. Null removes camera progress; legacy selects the corresponding route-relative source. Returns the revised compiled snapshot.
+ * @summary Edit the project timeline in seconds
+ */
+export const patchProjectTimeline = async (projectId: string,
+    projectTimelinePatch: ProjectTimelinePatch, options?: Parameters<typeof orvalFetchWithReviewedRevision>[1]): Promise<patchProjectTimelineResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetchWithReviewedRevision<patchProjectTimelineResponse>(getPatchProjectTimelineUrl(projectId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(projectTimelinePatch)
+  }
+);}
+
+
+
+
+
+export const getPatchProjectTimelineMutationKey = () => ['patchProjectTimeline'] as const;
+
+export const getPatchProjectTimelineMutationOptions = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+): UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext> => {
+
+const mutationKey = getPatchProjectTimelineMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof patchProjectTimeline>>, PatchProjectTimelineMutationVariables> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  patchProjectTimeline(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PatchProjectTimelineMutationResult = NonNullable<Awaited<ReturnType<typeof patchProjectTimeline>>>
+    export type PatchProjectTimelineMutationBody = ProjectTimelinePatch
+    export type PatchProjectTimelineMutationError = void | ErrorResponse
+    export type PatchProjectTimelineMutationVariables = {projectId: string;data: ProjectTimelinePatch}
+
+    /**
+ * @summary Edit the project timeline in seconds
+ */
+export const usePatchProjectTimeline = <TError = void | ErrorResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchProjectTimeline>>, TError,PatchProjectTimelineMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetchWithReviewedRevision>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof patchProjectTimeline>>,
+        TError,
+        PatchProjectTimelineMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPatchProjectTimelineMutationOptions(options), queryClient);
     }
 
 export type clearTrajectoryResponse204 = {

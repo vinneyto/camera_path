@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import (
+    CompiledProjectTimeline,
     CompiledTrajectory,
     LidarTimeline,
     Project,
@@ -39,6 +40,7 @@ from camera_path.services.scene_diff_operations import (
 from camera_path.services.scene_diff_projection import MAX_PROJECTION_BYTES
 from camera_path.services.trajectory import TrajectoryService
 from camera_path.trajectory.compiler import GeometryError
+from camera_path.trajectory.project_timeline import compile_timeline
 
 
 def encoded(value) -> bytes:
@@ -84,13 +86,16 @@ class StoredCameraProposal(SceneDiffObject):
     trajectory: ProjectedTrajectory | None
     pipeline: ProjectedPipeline | None
 
-    def present(self, revision: int) -> CameraProposalProjection:
+    def present(
+        self, revision: int, timeline: CompiledProjectTimeline | None
+    ) -> CameraProposalProjection:
         route = self.trajectory
+        fields = {"revision": revision, **({"timeline": timeline} if timeline else {})}
         return CameraProposalProjection(
             scene_revision=revision,
             trajectory=ProjectedTrajectory(
-                before=route.before.model_copy(update={"revision": revision}),
-                after=route.after.model_copy(update={"revision": revision}),
+                before=route.before.model_copy(update=fields),
+                after=route.after.model_copy(update=fields),
             )
             if route
             else None,
@@ -125,6 +130,17 @@ class CameraProposalResolver:
     def __init__(self, trajectory: TrajectoryService, jobs: PassJobService):
         self.trajectory = trajectory
         self.jobs = jobs
+
+    async def present(
+        self, session: AsyncSession, project_id: str, stored: StoredCameraProposal, revision: int
+    ) -> CameraProposalProjection:
+        timeline = None
+        if stored.trajectory is not None:
+            project = await self.trajectory.repository._load(
+                session, project_id, include_chat=False
+            )
+            timeline = compile_timeline(project)
+        return stored.present(revision, timeline)
 
     async def resolve(
         self,
@@ -335,7 +351,9 @@ def project_compiled(
     compiled: CompiledTrajectory, authored: Project, edits_tracks: bool
 ) -> ProjectedCompiledTrajectory:
     return ProjectedCompiledTrajectory(
-        **compiled.model_dump(),
+        # Version 1 stores only the legacy comparison inputs. The independent
+        # project clock is attached from the exact live read at presentation.
+        **compiled.model_dump(exclude={"timeline"}),
         lidar_timeline=LidarTimeline(lidar_keyframe=authored.camera_track.lidar_keyframe)
         if edits_tracks
         else None,

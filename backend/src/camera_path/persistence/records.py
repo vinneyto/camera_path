@@ -117,6 +117,15 @@ class ProjectRecord(Base):
     )
 
 
+class ProjectTimelineRecord(Base):
+    __tablename__ = "project_timelines"
+
+    project_id: Mapped[str] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
 class LegacyChatTurnReceipt(Base):
     __tablename__ = "legacy_chat_turn_receipts"
 

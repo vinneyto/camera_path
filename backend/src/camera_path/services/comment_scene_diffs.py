@@ -415,9 +415,8 @@ class CommentSceneDiffs:
 
     async def _review_camera(self, session, project_id, revision, operations, stored):
         try:
-            return (await self.camera.resolve(session, project_id, operations, stored)).present(
-                revision
-            )
+            camera = await self.camera.resolve(session, project_id, operations, stored)
+            return await self.camera.present(session, project_id, camera, revision)
         except ReferenceConflictError:
             return None
 
@@ -793,9 +792,9 @@ class CommentSceneDiffs:
                 payload = {"commands": raw, "camera": serialized}
                 # The route uses exclude_unset for legacy fields. Publish the exact
                 # stored shape on both the replacement response and subsequent reads.
-                fields["camera_projection"] = StoredCameraProposal.model_validate(
-                    serialized
-                ).present(current)
+                fields["camera_projection"] = await self.camera.present(
+                    session, project_id, StoredCameraProposal.model_validate(serialized), current
+                )
             if operations is not None:
                 before = await snapshot(session, project_id)
                 resolved = None

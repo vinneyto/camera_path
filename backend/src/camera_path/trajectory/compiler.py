@@ -32,6 +32,7 @@ from camera_path.models import (
 )
 from camera_path.trajectory.bezier import approximate_quintic
 from camera_path.trajectory.planner import QuinticPiece, plan_minimum_jerk
+from camera_path.trajectory.project_timeline import compile_timeline
 
 Vector = NDArray[np.float64]
 
@@ -461,6 +462,7 @@ def compile_project(project: Project, tolerance: float = 1e-3) -> CompiledTrajec
         )
     ]
     return CompiledTrajectory(
+        timeline=compile_timeline(project),
         project_id=project.id,
         revision=project.revision,
         position_segments=curves,
