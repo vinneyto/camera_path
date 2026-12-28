@@ -191,3 +191,33 @@ it.each([null, undefined, { ...camera.camera_projection!, scene_revision: 2 }])(
     expect(result.after).toEqual([peer]);
   },
 );
+
+it("keeps granular edits in the compiled slot and switches exact LiDAR presence", () => {
+  const saved = { ...after, lidar_timeline: { lidar_keyframe: { id } } };
+  const edited = { ...after, lidar_timeline: { lidar_keyframe: null } };
+  const trackProposal: CommentSceneProposal = {
+    ...camera,
+    operations: [{ op: "remove_timeline", timeline: { kind: "lidar", id } }],
+    camera_projection: {
+      scene_revision: 3,
+      trajectory: { before: saved, after: edited },
+      pipeline: null,
+    },
+  };
+  const result = composeCommentSceneDiffs(
+    "project",
+    [peer],
+    [
+      trackProposal,
+      { ...camera, pin_id: "b", proposal_id: "b", pin_ids: ["b"] },
+      independent,
+    ],
+    new Map(),
+    { sceneEtag: '"3"', beforePinId: "a" },
+  );
+  expect(result.beforeTrajectory).toBe(saved);
+  expect(result.afterTrajectory).toBe(edited);
+  expect(result.status.get("b")?.state).toBe("preview-conflict");
+  expect(result.before[0]?.name).toBe("Neighbor preview");
+  expect(result.after[0]?.name).toBe("Neighbor preview");
+});

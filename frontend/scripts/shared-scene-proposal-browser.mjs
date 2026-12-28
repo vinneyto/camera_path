@@ -97,7 +97,7 @@ try {
     executablePath: process.env.CP_EDITOR_CHROMIUM_PATH,
     args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
   });
-  const url = `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model, mesh: model, shared: "1" })}`;
+  const url = `${origin}/scripts/scene-review-fixture/http.html?${new URLSearchParams({ project, model, mesh: model, shared: "1", ...(mode === "capture" && { screenshotPerf: "1" }) })}`;
 
   async function open(who, peer, token) {
     const context = await browser.newContext({
@@ -239,8 +239,19 @@ try {
     }
     if (mode === "capture") {
       const basename = `${who}-${side}.png`;
+      const performanceProbe = await page.evaluate(() => {
+        try {
+          return window.measureScreenshotFrames();
+        } catch (error) {
+          return { error: String(error) };
+        }
+      });
+      await page.evaluate(() => window.editor.waitForFrame());
+      const start = performance.now();
       await page.screenshot({ path: `${evidence}/${basename}` });
       captures.push({
+        performanceProbe,
+        screenshotMs: performance.now() - start,
         filename: basename,
         pin: peer.id,
         scene_revision: canonicalRevision,

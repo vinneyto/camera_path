@@ -20,6 +20,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # A downgrade would render former preview hits as ordinary saved-scene pins.
-    if op.get_bind().scalar(sa.text("SELECT 1 FROM comment_pins WHERE preview_origin LIMIT 1")):
+    bind = op.get_bind()
+    # Hold the SQLite writer through both the safety check and the schema change.
+    bind.exec_driver_sql("UPDATE comment_pins SET id=id WHERE 0")
+    if bind.scalar(sa.text("SELECT 1 FROM comment_pins WHERE preview_origin LIMIT 1")):
         raise RuntimeError("Cannot downgrade while comments placed on preview geometry exist")
     op.drop_column("comment_pins", "preview_origin")

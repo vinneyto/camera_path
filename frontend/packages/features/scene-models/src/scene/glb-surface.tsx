@@ -6,6 +6,7 @@ import {
   useGroupFocusLayer,
 } from "@camera-path/render-pipeline";
 import { downloadSceneFile } from "@camera-path/scene-runtime/surface/model/download-scene-file";
+import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { setMeshPlacementTargets } from "@camera-path/scene-runtime/picking/set-mesh-placement-targets";
 import type { SceneSurfaceProps } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
 import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
@@ -39,7 +40,7 @@ type GlbSurfaceProps = Pick<
     | "onSurfacePointerMove"
     | "onSurfacePointerUp"
   > & {
-    fileKey: string;
+    fileKey?: string;
     url: string | null | undefined;
     selected: boolean;
     focusOutside?: boolean;
@@ -67,13 +68,14 @@ export function GlbSurface({
 }: GlbSurfaceProps) {
   const { accentColor } = useUserSettings();
   const services = useOptionalSceneServices();
+  const modelSources = useSceneModelSources();
   const readPublicAsset = services?.readPublicAsset;
   const authorization = url
     ? services?.publicAssetAuthorization?.(url)
     : undefined;
   const group = useRef<Group>(null);
   const [outlineTarget, setOutlineTarget] = useState<{
-    fileKey: string;
+    fileKey?: string;
     root: Group;
   } | null>(null);
   const reportReady = useEffectEvent(
@@ -86,6 +88,12 @@ export function GlbSurface({
   );
   const reportError = useEffectEvent((error: Error) => onError?.(error));
   const downloadUrl = useEffectEvent(() => url);
+  const currentLease = useEffectEvent(
+    (key: string, owner: typeof modelSources) =>
+      key === fileKey && owner === modelSources && !authorization
+        ? url
+        : undefined,
+  );
   const acquirePublicFile = useEffectEvent(
     (source: string, signal: AbortSignal) => readPublicAsset?.(source, signal),
   );
@@ -93,6 +101,7 @@ export function GlbSurface({
   useGroupFocusLayer(outlineTarget?.root, focusOutside);
 
   useEffect(() => {
+    if (modelSources === null || modelSources?.signal.aborted) return;
     const parent = group.current;
     const source = downloadUrl();
     if (!source) {
@@ -101,8 +110,14 @@ export function GlbSurface({
     }
     if (!parent || !hasUrl) return;
     const controller = new AbortController();
-    const publicFile = acquirePublicFile(source, controller.signal);
-    const signal = publicFile?.signal ?? controller.signal;
+    const lifetime = modelSources
+      ? AbortSignal.any([controller.signal, modelSources.signal])
+      : controller.signal;
+    const publicFile = acquirePublicFile(source, lifetime);
+    const signal = publicFile?.signal ?? lifetime;
+    const transfer = new AbortController();
+    const transferSignal = AbortSignal.any([signal, transfer.signal]);
+    let markSourceReady: (() => void) | undefined;
     let resource: GLTF | undefined;
     let unregisterOutlineDepth: (() => void) | undefined;
     reportLoading();
@@ -120,18 +135,29 @@ export function GlbSurface({
     function download(source: string) {
       return downloadSceneFile(
         source,
-        controller.signal,
+        signal,
         reportProgress,
         (response) => `Could not download the model (${response.status})`,
       );
     }
 
     async function downloadWithRenewal(initialUrl: string) {
+      if (fileKey && modelSources) {
+        const lease = modelSources.acquire(
+          fileKey,
+          initialUrl,
+          transferSignal,
+          reportProgress,
+          () => currentLease(fileKey, modelSources),
+        );
+        markSourceReady = lease.ready;
+        return lease.promise;
+      }
       try {
         return await download(initialUrl);
       } catch (error) {
         const latestUrl = downloadUrl();
-        if (controller.signal.aborted || !latestUrl || latestUrl === initialUrl)
+        if (signal.aborted || !latestUrl || latestUrl === initialUrl)
           throw error;
         return download(latestUrl);
       }
@@ -179,6 +205,7 @@ export function GlbSurface({
       target.add(resource.scene);
       unregisterOutlineDepth = registerMeshOutlineDepth(resource.scene);
       setOutlineTarget({ fileKey, root: resource.scene });
+      markSourceReady?.();
       publicFile?.ready();
       reportReady({
         bounds: {
@@ -190,23 +217,27 @@ export function GlbSurface({
       });
     }
 
-    void load(parent, source).catch((error: unknown) => {
-      releaseResource();
-      if (!signal.aborted) {
-        reportError(
-          error instanceof Error
-            ? error
-            : new Error("Could not load the GLB model"),
-        );
-      }
-    });
+    signal.addEventListener("abort", releaseResource, { once: true });
+    void load(parent, source)
+      .catch((error: unknown) => {
+        releaseResource();
+        if (!signal.aborted) {
+          reportError(
+            error instanceof Error
+              ? error
+              : new Error("Could not load the GLB model"),
+          );
+        }
+      })
+      .finally(() => transfer.abort());
 
     return () => {
       controller.abort();
+      signal.removeEventListener("abort", releaseResource);
       releaseResource();
     };
     // A renewed signed URL points to the same immutable file.
-  }, [fileKey, hasUrl, retry, authorization]);
+  }, [fileKey, hasUrl, retry, authorization, modelSources]);
 
   useLayoutEffect(() => {
     // The shared placement raycaster visits registered surfaces, not arbitrary
@@ -236,9 +267,15 @@ export function GlbSurface({
       onPointerOut={raycastable || commentOnly ? onPointerOut : undefined}
       onPointerCancel={raycastable || commentOnly ? onPointerCancel : undefined}
     >
-      {selected && hasUrl && outlineTarget?.fileKey === fileKey && (
-        <MeshSelectionOutline color={accentColor} target={outlineTarget.root} />
-      )}
+      {selected &&
+        hasUrl &&
+        outlineTarget &&
+        outlineTarget.fileKey === fileKey && (
+          <MeshSelectionOutline
+            color={accentColor}
+            target={outlineTarget.root}
+          />
+        )}
     </group>
   );
 }

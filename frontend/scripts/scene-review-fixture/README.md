@@ -123,6 +123,22 @@ commits one disposable proposal per case while holding the real success
 response. That capture is labeled `pending-write` and verifies readback and
 reload. Never aim the fixture at shared data.
 
+## Comment screenshots over a pending preview
+
+```bash
+CP_TEST_COMPARISON_SCREENSHOT=1 integration/.venv/bin/python -m pytest -q -s -c integration/pyproject.toml integration/tests/test_comment_screenshot_comparison_browser.py
+```
+
+The production comment composer captures a synthetic moved cube and a distinct
+background on each side in desktop and emulated touch Chromium. A native frame
+trace checks entry for saved-frame flashes; the fixture checks frozen and
+attached pixels, camera metadata, an explicitly canonical capture, and independent
+HTTP readback. Held GLB cases distinguish waiting for the selected side from
+retiring a request when the user switches sides. The Apply cases verify zero
+POSTs during capture and from retired preflights, followed by one fresh Apply and
+saved readback on disposable state. For write-free PNGs, select only the `draw`
+cases with `-k draw` and set `CP_COMPARISON_SCREENSHOT_DIR` to a private directory.
+
 ## Comment placement over a pending preview
 
 ```bash

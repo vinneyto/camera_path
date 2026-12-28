@@ -16,6 +16,7 @@ import type {
   CommentPreviewHit,
   CommentPreviewSurface,
 } from "@camera-path/types/editor-state";
+import { useSceneModelSources } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import type { SceneObject } from "@camera-path/types/api";
 import type { ThreeEvent } from "@react-three/fiber";
 
@@ -99,6 +100,7 @@ export function SceneClouds({
   onLoading,
   preparing,
 }: SceneCloudsProps) {
+  const modelSources = useSceneModelSources();
   const candidate = transformInteraction?.preview;
   const draft =
     candidate && (canonicalGeometry?.(candidate.id) ?? true)
@@ -159,6 +161,7 @@ export function SceneClouds({
     return JSON.stringify([
       resourceKey ?? [cloud.project_id, cloud.id],
       sceneModelSourceKey(cloud),
+      cloud.primitive ? undefined : modelSources?.id,
     ]);
   }
   const entries = displayClouds.map((cloud) => ({
@@ -209,6 +212,8 @@ export function SceneClouds({
     .filter(
       ({ cloud, hidden }) =>
         !cloud.group &&
+        (cloud.primitive ||
+          (modelSources !== null && !modelSources?.signal.aborted)) &&
         (!readOnly || hidden || transforms.get(cloud.id)!.visible),
     )
     .map(({ cloud, resourceKey, preview, hidden }) => {

@@ -20,10 +20,12 @@ export function CommentSceneReviewButton({
   selection,
   disabled,
   canApply,
+  captureApplyGuard,
 }: {
   selection: Selection;
   disabled: boolean;
   canApply: boolean;
+  captureApplyGuard?: () => () => boolean;
 }) {
   const actions = useEditorActions();
   const preview = usePendingScenePreview();
@@ -73,8 +75,10 @@ export function CommentSceneReviewButton({
     !rejection?.conflict;
   function applyChanges() {
     if (!ready || !stamp) return;
-    // The review owner reserves synchronously, including before this rerenders.
-    void confirm(stamp, selection);
+    const mayDispatch = captureApplyGuard?.();
+    if (mayDispatch && !mayDispatch()) return;
+    // The shared review owner, not the component, reserves synchronously.
+    void confirm(stamp, selection, mayDispatch);
   }
   if ((!canApply && !conflict) || (!status && !rejection && !outcome))
     return null;

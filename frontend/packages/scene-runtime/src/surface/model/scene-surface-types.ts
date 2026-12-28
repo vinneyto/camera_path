@@ -67,6 +67,8 @@ export interface SceneSurfaceProps extends Omit<
   renderObject?: boolean;
   /** Identifies a cloud transferred between placement preview and project scene. */
   resourceKey?: string;
+  /** Immutable file identity for the authorized byte cache, separate from placement. */
+  fileKey?: string;
   source: GaussianCloudSource;
 }
 

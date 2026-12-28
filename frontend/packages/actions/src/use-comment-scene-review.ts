@@ -19,14 +19,18 @@ import {
   getListSceneObjectsQueryKey,
 } from "@camera-path/api/client/generated/client";
 import { readSceneReviewCanonical } from "@camera-path/api/resources/read-scene-review-canonical";
+import { projectKeys } from "@camera-path/api/project/project-keys";
 import { assertReviewPanorama } from "@camera-path/api/resources/assert-review-panorama";
 import { useAuth } from "@camera-path/api/identity/auth-provider";
 import type { CommentSceneDiff, LibraryAsset } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { matchesReviewedScene } from "./matches-reviewed-scene";
 import { readReviewedProposalResult } from "./read-reviewed-proposal-result";
 import { commentSceneProposalKey } from "./comment-scene-proposal-key";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
+import { sameViewportAppearance } from "@camera-path/types/same-viewport-appearance";
 
 export function useCommentSceneReview() {
   const client = useQueryClient();
@@ -65,7 +69,10 @@ export function useCommentSceneReview() {
       if (!permission() || signal.aborted) return;
       if (
         proposal.operations.some(
-          ({ op }) => op === "set_trajectory" || op === "set_pipeline_draft",
+          (op) =>
+            op.op === "set_trajectory" ||
+            op.op === "set_pipeline_draft" ||
+            isTimelineProposalOperation(op),
         )
       )
         throw new Error(
@@ -166,6 +173,7 @@ export function useCommentSceneReview() {
           proposal,
         ),
         proposal.proposal_id,
+        foldViewportAppearance(base.appearance, proposal.operations),
       );
     } catch (error) {
       if (permission() && !signal.aborted)
@@ -181,19 +189,28 @@ export function useCommentSceneReview() {
   async function confirm(
     after: ScenePresentation,
     selection?: SavedReviewSelection,
+    mayDispatch?: () => boolean,
   ) {
     const access = editorAccess();
     const legacy = "intent" in after ? (after as SceneReviewAfter) : undefined;
-    const currentPair = () =>
-      selection
+    const currentPair = () => {
+      if (mayDispatch && !mayDispatch()) return null;
+      return selection
         ? actions.getPendingReviewedPair(after, selection)
         : legacy
           ? actions.getReviewedScenePair(legacy)
           : null;
+    };
     const pair = currentPair();
     const selected = selection ?? legacy?.intent.selection;
     if (!access || !pair || !selected || pair.projectId !== projectId) return;
-    const check = actions.reserveSceneApplyCheck(pair, access, selected, after);
+    const check = actions.reserveSceneApplyCheck(
+      pair,
+      access,
+      selected,
+      after,
+      mayDispatch,
+    );
     if (!check) return;
     try {
       await confirmReviewed(pair, access, check.isCurrent);
@@ -320,6 +337,8 @@ export function useCommentSceneReview() {
         const permission = readAccess.isCurrent;
         if (!permission()) return "uncertain";
         const reviewed = Number(pair.etag.slice(1, -1));
+        const { lidar_timeline: reviewedLidar, ...reviewedTrajectory } =
+          pair.camera?.trajectory?.after ?? {};
         const result = await readReviewedProposalResult(
           client,
           pair,
@@ -365,12 +384,20 @@ export function useCommentSceneReview() {
           canonical.pins.some(({ id }) => pinIds.has(id)) ||
           (canonical.revision === receipt.applied_scene_revision &&
             (!matchesReviewedScene(pair.objects, canonical.objects) ||
+              (pair.appearance !== undefined &&
+                !sameViewportAppearance(
+                  pair.appearance,
+                  canonical.appearance,
+                )) ||
               (pair.camera?.trajectory &&
                 JSON.stringify(canonical.trajectory) !==
                   JSON.stringify({
-                    ...pair.camera.trajectory.after,
+                    ...reviewedTrajectory,
                     revision: canonical.revision,
-                  }))))
+                  })) ||
+              (reviewedLidar &&
+                JSON.stringify(canonical.lidar) !==
+                  JSON.stringify(reviewedLidar))))
         )
           return "uncertain";
         const base = await canonical.publish();
@@ -378,6 +405,19 @@ export function useCommentSceneReview() {
         onVerifiedApply?.(base);
         verified = true;
         void refreshPending(false, permission);
+        if (reviewedLidar) {
+          // Direct track queries also back the ordinary editing commands.
+          for (const key of [
+            projectKeys.speed,
+            projectKeys.aim,
+            projectKeys.orientation,
+            projectKeys.depthOfField,
+          ])
+            void client.invalidateQueries({
+              queryKey: key(pair.projectId),
+              exact: true,
+            });
+        }
         if (pair.camera?.pipeline) {
           void client.invalidateQueries({
             queryKey: getListJobsQueryKey(),

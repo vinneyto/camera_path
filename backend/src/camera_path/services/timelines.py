@@ -1,3 +1,5 @@
+from sqlalchemy import select, text
+
 from camera_path.models import (
     AimTimeline,
     CameraKeyframe,
@@ -25,6 +27,8 @@ from camera_path.models import (
     SpeedKeyframeUpdate,
     new_id,
 )
+from camera_path.persistence.records import ProjectRecord
+from camera_path.repositories import ProjectNotFoundError
 from camera_path.repositories.aim_timeline import AimTimelineRepository
 from camera_path.repositories.camera_track import CameraTrackRepository
 from camera_path.repositories.depth_of_field_timeline import DepthOfFieldTimelineRepository
@@ -56,6 +60,21 @@ class TimelineService(ServiceBase):
         draft.camera_track.default_orientation = CameraOrientation()
         draft.camera_track.orientation_keyframes.clear()
         return await self._save_orientation(draft, expected)
+
+    async def get_lidar(self, project_id: str) -> tuple[LidarTimeline, int]:
+        await self.repository.initialize()
+        async with self.repository.session_factory() as session:
+            # SQLite does not BEGIN on SELECT in legacy transaction mode.
+            await session.execute(text("BEGIN"))
+            revision = await session.scalar(
+                select(ProjectRecord.revision).where(
+                    ProjectRecord.id == project_id,
+                    ProjectRecord.id.in_(self.repository.publicly_readable_ids()),
+                )
+            )
+            if revision is None:
+                raise ProjectNotFoundError(project_id)
+            return await LidarTimelineRepository(session).get(project_id), revision
 
     async def set_lidar(self, project_id: str, data: LidarSettings | None) -> Project:
         draft = await self.repository.get(project_id)

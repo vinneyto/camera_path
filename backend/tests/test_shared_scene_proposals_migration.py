@@ -10,10 +10,12 @@ from alembic.script import ScriptDirectory
 from alembic import command
 from camera_path.config import settings
 
-PREVIOUS = "20261226_0071"
+LABELS = "20261228_0072"
 SHARED = "20261227_0073"
 OPS = '[ {"op":"delete_model", "object_id":"fixture"} ]'
 LEGACY = [("applied", 2, "[]", 7, 8), ("pending", 3, OPS, None, None)]
+LABEL_READ = "SELECT id, project_id, position, text, line_mode, format FROM scene_text_labels"
+SAVED_LABEL = ("label", "p", "[1.5,2,3]", "kept label", "single-line", "plain")
 
 
 def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_path, monkeypatch):
@@ -24,7 +26,7 @@ def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_pat
     (head,) = scripts.get_heads()
     assert SHARED in {item.revision for item in scripts.iterate_revisions(head, "base")}
     predecessor = scripts.get_revision(SHARED).down_revision
-    assert PREVIOUS in {item.revision for item in scripts.iterate_revisions(predecessor, "base")}
+    assert LABELS in {item.revision for item in scripts.iterate_revisions(predecessor, "base")}
     command.upgrade(config, predecessor)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO projects (id,name,revision) VALUES ('p','P',9),('q','Q',0)")
@@ -32,6 +34,11 @@ def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_pat
             VALUES ('applied','p',1,2,3),('pending','p',4,5,6),('unlinked','p',7,8,9),
                    ('foreign','q',-1,-2,-3)""")
         db.executemany("INSERT INTO comment_scene_diffs VALUES (?,?,?,?,?)", LEGACY)
+        db.execute(
+            "INSERT INTO scene_text_labels (id, project_id, position, text, line_mode, format) "
+            "VALUES (?,?,?,?,?,?)",
+            SAVED_LABEL,
+        )
         db.execute(
             "INSERT INTO comment_messages (id,pin_id,text,created_at,is_solution) "
             "VALUES ('pending','pending','kept',0,0)"
@@ -45,6 +52,7 @@ def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_pat
             "FROM scene_proposals ORDER BY id"
         )
         assert db.execute(read).fetchall() == LEGACY
+        assert db.execute(LABEL_READ).fetchall() == [SAVED_LABEL]
         assert db.execute("SELECT DISTINCT project_id FROM scene_proposals").fetchall() == [("p",)]
         assert (
             db.execute("SELECT name FROM sqlite_master WHERE name='comment_scene_diffs'").fetchone()
@@ -80,6 +88,7 @@ def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_pat
     with closing(sqlite3.connect(path)) as db, db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (SHARED,)
         assert db.execute(read).fetchall() == LEGACY
+        assert db.execute(LABEL_READ).fetchall() == [SAVED_LABEL]
         assert db.execute(
             "SELECT id FROM comment_pins WHERE proposal_id='pending' ORDER BY id"
         ).fetchall() == [("pending",), ("unlinked",)]
@@ -87,8 +96,10 @@ def test_shared_scene_proposals_migrate_exactly_and_fence_lossy_rollback(tmp_pat
 
     command.downgrade(config, predecessor)
     with closing(sqlite3.connect(path)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (predecessor,)
         assert db.execute("SELECT * FROM comment_scene_diffs ORDER BY pin_id").fetchall() == LEGACY
         assert db.execute("SELECT text FROM comment_messages").fetchall() == [("kept",)]
+        assert db.execute(LABEL_READ).fetchall() == [SAVED_LABEL]
     command.upgrade(config, SHARED)
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("PRAGMA foreign_keys=ON")

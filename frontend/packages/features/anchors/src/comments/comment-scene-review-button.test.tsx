@@ -60,6 +60,26 @@ it.each(["pending handoff", "disabled by the parent"])(
   },
 );
 
+it("does not start preflight if capture starts before Apply can rerender", () => {
+  confirm.mockResolvedValue(undefined);
+  const mayDispatch = vi.fn(() => false);
+  render(
+    <CommentSceneReviewButton
+      selection={selection}
+      disabled={false}
+      canApply
+      captureApplyGuard={() => mayDispatch}
+    />,
+  );
+  const apply = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Apply changes",
+  });
+  expect(apply.disabled).toBe(false);
+  apply.click();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(mayDispatch).toHaveBeenCalledOnce();
+});
+
 it("keeps conflict status but no Apply control in a public thread", () => {
   state = "conflict";
   render(

@@ -7,23 +7,30 @@ from math import isfinite
 from typing import Literal
 from uuid import UUID
 
+from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from camera_path.models import (
     CompiledTrajectory,
-    LookAtPointAim,
-    ScenePointDepthOfFieldFocus,
+    LidarTimeline,
+    Project,
     SplineSegment,
 )
 from camera_path.persistence.enums import JobStatus
 from camera_path.persistence.records import AnchorRecord, JobRecord, TrajectorySegmentRecord
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.trajectory import TrajectoryRepository
+from camera_path.services.camera_timeline_proposal import (
+    fold_trajectory,
+    persist_timeline_changes,
+    referenced_points,
+)
 from camera_path.services.job_pass_models import JobDefinition, ReplaceAnchorPass
 from camera_path.services.library_metadata import LibraryError
 from camera_path.services.pass_jobs import PassJobService
 from camera_path.services.scene_diff_operations import (
+    TIMELINE_COMMANDS,
     SceneDiffObject,
     SceneDiffOperation,
     SceneDiffSetPipelineDraft,
@@ -40,9 +47,18 @@ def encoded(value) -> bytes:
     ).encode()
 
 
+class ProjectedCompiledTrajectory(CompiledTrajectory):
+    # LiDAR is not a compiler input. Carry its exact static setting with the
+    # compiled side so the lanes and renderer switch together. Omit for legacy
+    # route-only proposals (which leave the canonical LiDAR query in charge).
+    lidar_timeline: LidarTimeline | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
 class ProjectedTrajectory(SceneDiffObject):
-    before: CompiledTrajectory
-    after: CompiledTrajectory
+    before: ProjectedCompiledTrajectory
+    after: ProjectedCompiledTrajectory
 
 
 class ProjectedPipelineDraft(SceneDiffObject):
@@ -117,44 +133,61 @@ class CameraProposalResolver:
         operations: list[SceneDiffOperation],
         stored: StoredCameraProposal | None = None,
     ) -> StoredCameraProposal:
+        result, _ = await self._resolve(session, project_id, operations, stored)
+        return result
+
+    async def _resolve(
+        self,
+        session: AsyncSession,
+        project_id: str,
+        operations: list[SceneDiffOperation],
+        stored: StoredCameraProposal | None = None,
+    ) -> tuple[StoredCameraProposal, tuple[Project, Project] | None]:
         route, pipeline = camera_commands(operations)
+        edits_tracks = any(isinstance(op, TIMELINE_COMMANDS) for op in operations)
         dependencies = []
         trajectory_states = None
+        authored_states = None
         pipeline_states = None
-        if route:
+        if route or edits_tracks:
             project = await self.trajectory.repository._load(
                 session, project_id, include_chat=False
             )
-            foreign_segment = await session.scalar(
-                select(TrajectorySegmentRecord.id)
-                .where(
-                    TrajectorySegmentRecord.id.in_([item.id for item in route.segments]),
-                    TrajectorySegmentRecord.project_id != project_id,
+            if route:
+                foreign_segment = await session.scalar(
+                    select(TrajectorySegmentRecord.id)
+                    .where(
+                        TrajectorySegmentRecord.id.in_([item.id for item in route.segments]),
+                        TrajectorySegmentRecord.project_id != project_id,
+                    )
+                    .limit(1)
                 )
-                .limit(1)
+                if foreign_segment:
+                    raise ReferenceConflictError(
+                        "The trajectory references unavailable segment IDs"
+                    )
+            before = project.model_copy(update={"revision": 0})
+            after = (
+                fold_trajectory(before, operations)
+                if edits_tracks
+                else before.model_copy(update={"segments": route.segments})
             )
-            needed = anchor_ids([*project.segments, *route.segments])
-            if foreign_segment or not needed.issubset(project.anchors):
+            authored_states = (before, after) if edits_tracks else None
+            needed = anchor_ids([*before.segments, *after.segments])
+            if not needed.issubset(project.anchors):
                 raise ReferenceConflictError(
                     "The trajectory references unavailable anchors or segment IDs"
                 )
-            camera = project.camera_track
-            points = {
-                aim.scene_point_id
-                for aim in [camera.default_aim, *(key.aim for key in camera.keyframes.values())]
-                if isinstance(aim, LookAtPointAim)
-            } | {
-                key.focus.scene_point_id
-                for key in camera.depth_of_field_keyframes.values()
-                if isinstance(key.focus, ScenePointDepthOfFieldFocus)
-            }
+            points = referenced_points(before) | referenced_points(after)
             # Keep unrelated comments, assets and unused anchors out of the fence.
-            # Saved timeline state is retained; all inputs to the compiler are pinned.
+            # Retain the exact dependency shape of existing route-only proposals.
             dependencies.append(
                 [
                     self.trajectory.compile_tolerance,
                     [item.model_dump(mode="json") for item in project.segments],
-                    camera.model_dump(mode="json", exclude={"lidar_keyframe"}),
+                    before.camera_track.model_dump(
+                        mode="json", exclude=set() if edits_tracks else {"lidar_keyframe"}
+                    ),
                     project.motion_profile.model_dump(mode="json"),
                     {
                         id_: project.anchors[id_].model_dump(mode="json", exclude={"label"})
@@ -168,8 +201,6 @@ class CameraProposalResolver:
                 ]
             )
             if stored is None:
-                before = project.model_copy(update={"revision": 0})
-                after = before.model_copy(update={"segments": route.segments})
                 try:
                     compiled = self.trajectory.compile_draft(after)
                     if not (
@@ -183,8 +214,10 @@ class CameraProposalResolver:
                             "The proposed route must have a playable length and duration"
                         )
                     trajectory_states = ProjectedTrajectory(
-                        before=self.trajectory.compile_draft(before),
-                        after=compiled,
+                        before=project_compiled(
+                            self.trajectory.compile_draft(before), before, edits_tracks
+                        ),
+                        after=project_compiled(compiled, after, edits_tracks),
                     )
                 except (ValueError, KeyError, OverflowError) as error:
                     raise ReferenceConflictError(
@@ -231,13 +264,13 @@ class CameraProposalResolver:
             if stored is not None:
                 if basis != stored.basis:
                     raise ReferenceConflictError("The saved trajectory or pipeline draft changed")
-                return stored
+                return stored, authored_states
             result = StoredCameraProposal(
                 basis=basis, trajectory=trajectory_states, pipeline=pipeline_states
             )
             if len(encoded(result.model_dump(mode="json", by_alias=True))) > MAX_PROJECTION_BYTES:
                 raise ReferenceConflictError("The resolved camera proposal is too large")
-            return result
+            return result, authored_states
         except ValueError as error:
             raise ReferenceConflictError(
                 "The camera proposal contains non-finite settings"
@@ -279,7 +312,7 @@ class CameraProposalResolver:
     ) -> None:
         # Recompile against exactly the inputs under the project writer lock; do not
         # trust a persisted projection if the compiler/settings changed on rollout.
-        observed = await self.resolve(session, project_id, operations)
+        observed, authored_states = await self._resolve(session, project_id, operations)
         if encoded(observed.model_dump(mode="json", by_alias=True)) != encoded(
             stored.model_dump(mode="json", by_alias=True)
         ):
@@ -287,6 +320,8 @@ class CameraProposalResolver:
         route, pipeline = camera_commands(operations)
         if route:
             await TrajectoryRepository(session).replace(project_id, route.segments)
+        if authored_states is not None:
+            await persist_timeline_changes(session, *authored_states)
         if pipeline:
             if pipeline.mode == "create":
                 self.jobs.add_draft(session, str(pipeline.job_id), pipeline.definition)
@@ -294,3 +329,14 @@ class CameraProposalResolver:
                 job = await self.jobs._load(session, pipeline.job_id)
                 await self.jobs.apply_definition(session, job, pipeline.definition)
             await session.flush()
+
+
+def project_compiled(
+    compiled: CompiledTrajectory, authored: Project, edits_tracks: bool
+) -> ProjectedCompiledTrajectory:
+    return ProjectedCompiledTrajectory(
+        **compiled.model_dump(),
+        lidar_timeline=LidarTimeline(lidar_keyframe=authored.camera_track.lidar_keyframe)
+        if edits_tracks
+        else None,
+    )

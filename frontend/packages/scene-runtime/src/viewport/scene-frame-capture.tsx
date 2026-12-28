@@ -4,31 +4,55 @@ import {
   observeWebGpuDeviceLoss,
   useOptionalRenderPipeline,
 } from "@camera-path/render-pipeline";
-import type { CommentSceneView } from "@camera-path/types/api";
+import type {
+  CommentSceneView,
+  ViewportVignette,
+} from "@camera-path/types/api";
 import { addAfterEffect, useFrame, useThree } from "@react-three/fiber";
 import { useEffectEvent, useLayoutEffect, useRef } from "react";
 import { copySceneFrame } from "./copy-scene-frame";
 import { isUsableSceneView } from "./is-usable-scene-view";
 import { readSceneFrameMetadata } from "./read-scene-frame-metadata";
 import { useViewportServices } from "./viewport-provider";
+import { ViewportVignetteLayer } from "./viewport-vignette-layer";
 import type { ScenePresentation } from "@camera-path/store/editor-store";
+import type {
+  CommentFrameScope,
+  ScenePixelRequest,
+} from "./viewport-frame-capture";
+
+type ReadyPixels = Readonly<{
+  request: ScenePixelRequest;
+  presentation: ScenePresentation;
+}>;
 
 export function SceneFrameCapture({
   after,
+  backgroundOverride,
+  fallbackBackground,
+  vignette,
   trajectory = null,
   readOnlyReview = false,
   pixelsReadyFor,
   canCopyPixels,
+  readCommentScope,
   canSubmitSuccessor,
   onReviewFrame,
   readyHandoff,
   onHandoffFrame,
 }: {
   after?: ScenePresentation;
+  backgroundOverride?: string;
+  fallbackBackground?: string;
+  vignette?: ViewportVignette;
   trajectory?: NonNullable<ScenePresentation["trajectory"]> | null;
   readOnlyReview?: boolean;
-  pixelsReadyFor?: object;
-  canCopyPixels?: (request: object) => boolean;
+  pixelsReadyFor?: ReadyPixels;
+  canCopyPixels?: (
+    ready: ReadyPixels,
+    trajectory: NonNullable<ScenePresentation["trajectory"]> | null,
+  ) => boolean;
+  readCommentScope?: (selection?: object) => CommentFrameScope | undefined;
   /** Present only while this committed successor still owns the handoff. */
   canSubmitSuccessor?: () => boolean;
   onReviewFrame?: (
@@ -46,12 +70,17 @@ export function SceneFrameCapture({
   const registerAfterRender = pipeline?.registerAfterRender;
   const registerFrameGuard = pipeline?.registerFrameGuard;
   const webGpuRenderer = pipeline?.renderer;
+  const readyRequest = pixelsReadyFor?.request;
+  const readyPresentation = pixelsReadyFor?.presentation;
   const rendererUsable = useRef<() => boolean>(undefined);
   const frame = useRef<{
     after?: ScenePresentation;
+    backgroundOverride?: string;
+    fallbackBackground?: string;
+    vignette?: ViewportVignette;
     trajectory: typeof trajectory;
     readOnlyReview: boolean;
-    pixelsReadyFor?: object;
+    pixelsReadyFor?: ReadyPixels;
     readyHandoff?: ScenePresentation;
   }>(undefined);
   const reportReviewFrame = useEffectEvent(
@@ -62,7 +91,11 @@ export function SceneFrameCapture({
     ) => onReviewFrame?.(stamp, drawnTrajectory, rendererCurrent),
   );
   const canCopy = useEffectEvent(
-    (request: object) => canCopyPixels?.(request) ?? true,
+    (ready: ReadyPixels, drawnTrajectory: typeof trajectory) =>
+      canCopyPixels?.(ready, drawnTrajectory) ?? true,
+  );
+  const readComment = useEffectEvent((selection?: object) =>
+    readCommentScope?.(selection),
   );
   const reportHandoffFrame = useEffectEvent(
     (stamp: ScenePresentation, displayed: boolean) =>
@@ -90,6 +123,9 @@ export function SceneFrameCapture({
       // a readiness report that might have arrived after this frame began.
       frame.current = {
         after,
+        backgroundOverride,
+        fallbackBackground,
+        vignette,
         trajectory,
         readOnlyReview,
         pixelsReadyFor,
@@ -100,10 +136,20 @@ export function SceneFrameCapture({
     submitWebGl ? 1 : 0,
   );
   useLayoutEffect(() => {
-    if (pixelsReadyFor || readyHandoff) get().invalidate();
-  }, [after, canSubmitSuccessor, get, pixelsReadyFor, readyHandoff]);
+    if (readyRequest || readyHandoff) get().invalidate();
+  }, [
+    after,
+    canSubmitSuccessor,
+    get,
+    readyRequest,
+    readyPresentation,
+    readyHandoff,
+  ]);
   useLayoutEffect(() => {
     const canvas = gl.domElement;
+    const vignetteLayer = new ViewportVignetteLayer(canvas);
+    const previousBackground = canvas.style.backgroundColor;
+    let presentedBackground: string | undefined;
     const lossError = "The scene graphics context was lost.";
     const disconnect = frameCapture.connect(
       () => get().invalidate(),
@@ -112,6 +158,7 @@ export function SceneFrameCapture({
         if (!webGpuRenderer && gl.getContext().isContextLost())
           return lossError;
       },
+      (selection) => readComment(selection),
     );
     const rendererCurrent = () => {
       if (!frameCapture.ownsRenderer(disconnect) || get().gl !== gl)
@@ -140,6 +187,12 @@ export function SceneFrameCapture({
       if (current.gl !== gl) return;
       frameCapture.checkRenderer();
       if (frameCapture.error) return;
+      const { backgroundOverride, fallbackBackground, vignette } = presented;
+      if (presentedBackground !== backgroundOverride) {
+        presentedBackground = backgroundOverride;
+        canvas.style.backgroundColor = backgroundOverride ?? previousBackground;
+      }
+      const mask = vignetteLayer.show(vignette);
       let view: CommentSceneView | undefined;
       try {
         const source = readSceneFrameMetadata(canvas, current.camera);
@@ -161,17 +214,23 @@ export function SceneFrameCapture({
           presented.readyHandoff,
           presented.after === presented.readyHandoff,
         );
+      const request = frameCapture.readPixelRequest();
+      const candidate = presented.pixelsReadyFor;
       if (
-        presented.after ||
         presented.readOnlyReview ||
-        !presented.pixelsReadyFor ||
-        presented.pixelsReadyFor !== frameCapture.readPixelRequest() ||
-        !canCopy(presented.pixelsReadyFor)
+        !request ||
+        candidate?.request !== request ||
+        presented.after !== request.comment?.presentation ||
+        !canCopy(candidate, presented.trajectory)
       )
         return;
       frameCapture.accept(() => {
         if (!view) throw new Error("The presented scene frame is not usable.");
-        return copySceneFrame(canvas, view);
+        return copySceneFrame(canvas, view, {
+          backdrop:
+            backgroundOverride ?? (mask ? fallbackBackground : undefined),
+          mask,
+        });
       });
     }
     const unregister = registerAfterRender
@@ -182,6 +241,9 @@ export function SceneFrameCapture({
     );
     return () => {
       frame.current = undefined;
+      vignetteLayer.dispose();
+      if (presentedBackground !== undefined)
+        canvas.style.backgroundColor = previousBackground;
       rendererUsable.current = undefined;
       stopObserving?.();
       canvas.removeEventListener("webglcontextlost", loseContext);

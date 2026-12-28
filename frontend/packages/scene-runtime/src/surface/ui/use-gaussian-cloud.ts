@@ -4,15 +4,20 @@ import { useEffect, useEffectEvent, useState } from "react";
 import type { GaussianCloudLoadProgress } from "@camera-path/scene-runtime/surface/model/gaussian-cloud-load-progress";
 import type { GaussianCloudInstance } from "@camera-path/scene-runtime/surface/model/gaussian-rendering-backend";
 import type { GaussianCloudSource } from "@camera-path/scene-runtime/surface/model/scene-surface-types";
-import { useGaussianCloudResourceCache } from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
+import {
+  useGaussianCloudResourceCache,
+  useSceneModelSources,
+} from "@camera-path/scene-runtime/surface/ui/scene-surface-provider";
 import { useOptionalSceneServices } from "@camera-path/scene-runtime/viewport/scene-services-provider";
 
 interface LoadedGaussianCloud {
   instance: GaussianCloudInstance;
   resourceKey: string | undefined;
+  fileKey?: string;
   name: string | undefined;
   source: GaussianCloudSource;
   authorization?: AbortSignal;
+  scope?: AbortSignal;
 }
 
 interface UseGaussianCloudOptions {
@@ -20,6 +25,7 @@ interface UseGaussianCloudOptions {
   onProgress?: (progress: GaussianCloudLoadProgress) => void;
   initialWorldMatrix?: readonly number[];
   resourceKey?: string;
+  fileKey?: string;
   retry?: object;
   source: GaussianCloudSource;
 }
@@ -36,10 +42,12 @@ export function useGaussianCloud({
   onProgress,
   initialWorldMatrix,
   resourceKey,
+  fileKey,
   retry,
   source,
 }: UseGaussianCloudOptions): UseGaussianCloudResult {
   const cache = useGaussianCloudResourceCache();
+  const modelSources = useSceneModelSources();
   const services = useOptionalSceneServices();
   const readPublicAsset = services?.readPublicAsset;
   const authorization =
@@ -64,6 +72,10 @@ export function useGaussianCloud({
   } | null>(null);
   const cloud =
     loaded &&
+    modelSources !== null &&
+    loaded.scope === modelSources?.signal &&
+    loaded.fileKey === fileKey &&
+    !loaded.scope?.aborted &&
     loaded.authorization === authorization &&
     !authorization?.aborted &&
     (resourceKey === undefined
@@ -84,7 +96,10 @@ export function useGaussianCloud({
   const getInitialWorldMatrix = useEffectEvent(() => initialWorldMatrix);
 
   useEffect(() => {
+    if (modelSources === null || modelSources?.signal.aborted) return;
     let active = true;
+    const isCurrent = () =>
+      active && !modelSources?.signal.aborted && !authorization?.aborted;
     let release: (() => void) | undefined;
     const options = { name, worldMatrix: getInitialWorldMatrix() };
     function observe(allowNewLease: boolean) {
@@ -94,9 +109,11 @@ export function useGaussianCloud({
         resourceKey,
         (url, signal) => acquirePublicFile(url, signal),
         authorization,
+        modelSources ?? undefined,
+        fileKey,
       );
       const unsubscribe = lease.subscribeProgress((value) => {
-        if (!active) return;
+        if (!isCurrent()) return;
         setProgressState({ source, resourceKey, name, value });
         // Relay directly rather than scheduling an effect for every chunk.
         notifyProgress(value);
@@ -107,22 +124,25 @@ export function useGaussianCloud({
       };
       void lease.promise.then(
         (result) => {
-          if (!active) return;
+          if (!isCurrent()) return;
           setFailed(null);
           setLoaded({
             instance: result,
             name,
             source,
             resourceKey,
+            fileKey,
             authorization,
+            scope: modelSources?.signal,
           });
         },
         (reason: unknown) => {
-          if (!active) return;
-          // A renewed URL can arrive while a keyed transfer is still running.
-          // It stays shared if healthy; retry once if that earlier lease fails.
+          if (!isCurrent()) return;
+          // The shared byte owner already handles its transport's lease retry.
+          // Keep the existing fallback for resources loaded outside that owner.
           if (
             allowNewLease &&
+            !lease.sharedSource &&
             lease.source.kind === "url" &&
             source.kind === "url" &&
             lease.source.url !== source.url
@@ -145,7 +165,16 @@ export function useGaussianCloud({
     };
     // Keyed placements can renew the lease without tearing down the instance:
     // the cache releases on a microtask, and an acquired failure is evicted.
-  }, [cache, name, resourceKey, source, retry, authorization]);
+  }, [
+    cache,
+    name,
+    resourceKey,
+    fileKey,
+    source,
+    retry,
+    authorization,
+    modelSources,
+  ]);
 
   const progress =
     progressState &&

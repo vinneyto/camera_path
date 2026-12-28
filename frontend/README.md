@@ -72,9 +72,9 @@ proposal that owns the actual hit, not the open thread. A preview surface blocks
 placement on saved geometry hidden behind it. Starting a preview comment from
 another proposal's Before side keeps that comparison for the placement draft.
 If the rendered hit is retired, Send preserves the text but requires a fresh
-placement. Other geometry tools and comment screenshots keep their existing
-saved-scene behavior. The temporary screenshot pass pauses preview placement;
-the open draft can use its original hit once the same preview draws again.
+placement. Other geometry tools keep their saved-scene behavior. Comment screenshots pause
+preview placement; the open draft can use its original hit only once the same
+preview draws again.
 
 **Apply changes** in any linked thread saves the exact reviewed proposal. The
 other linked threads see the same saved result and retain their conversations
@@ -92,8 +92,11 @@ threads or any saved scene changes.
 
 ## Comment annotations
 
-The **Screenshot** camera button in the comment composer freezes the next rendered
-scene frame. Send it with a text comment either as-is or with freehand marks.
+The **Screenshot** camera button in the comment composer freezes a completed
+frame of the selected Before/After comparison without switching sides. If the
+comparison changes before the frame is ready, take a new screenshot rather than
+falling back to the saved scene. Send it with a text comment either as-is or
+with freehand marks.
 Undo and Redo affect whole strokes in the current capture only. The drawing
 layer blocks scene input and uses the frozen canvas, not a screenshot of the
 page. Desktop keeps the comment editor and project chat available. Mobile

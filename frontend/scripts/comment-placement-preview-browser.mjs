@@ -57,6 +57,7 @@ const commentPath = `/api/v1/projects/${project}/comment-pins/thread`;
 const writes = [];
 const errors = [];
 const captures = [];
+const screenshotMeasurements = [];
 const checks = [];
 let browser;
 let explicitSubmit;
@@ -118,7 +119,12 @@ try {
     pendingRoutes.add(pending);
     return pending.finally(() => pendingRoutes.delete(pending));
   });
-  const query = new URLSearchParams({ project, model: id, placement: "1" });
+  const query = new URLSearchParams({
+    project,
+    model: id,
+    placement: "1",
+    ...(capture && { screenshotPerf: "1" }),
+  });
   async function ready() {
     await page.waitForFunction(
       () => window.readReviewFrame?.()?.backend === "webgl",
@@ -267,11 +273,29 @@ try {
   async function screenshot(state) {
     if (capture) {
       const filename = `${layout}-${state}.png`;
+      // Do not move the camera during the initial placement gesture. Time
+      // the warmed scene itself on the Before/After review frames below.
+      const render = state.includes("thread")
+        ? await page.evaluate(() => {
+            try {
+              return window.measureScreenshotFrames();
+            } catch (error) {
+              return { error: String(error) };
+            }
+          })
+        : undefined;
+      if (render) await frame();
+      const start = performance.now();
       await page.screenshot({
         path: join(capture, filename),
         animations: "disabled",
       });
       captures.push(filename);
+      screenshotMeasurements.push({
+        filename,
+        render,
+        screenshotMs: performance.now() - start,
+      });
     }
   }
 
@@ -647,6 +671,7 @@ try {
     deviceScaleFactor,
     frames: frames.length,
     captures,
+    ...(capture && { screenshotMeasurements }),
     checks,
     writes: writes.map(
       ({

@@ -5,9 +5,11 @@ import type {
   SceneReviewAfter,
   SceneReviewBase,
   SceneReviewIntent,
+  SceneReviewNotice,
   ScenePresentation,
 } from "@camera-path/store/editor-store";
 import type { SceneObject, SessionResponse } from "@camera-path/types/api";
+import { sameViewportAppearance } from "@camera-path/types/same-viewport-appearance";
 import { readDesktopCommentSelection } from "@camera-path/store";
 import { readEditorSession } from "@camera-path/api/identity/read-editor-session";
 import type { QueryClient } from "@tanstack/react-query";
@@ -53,6 +55,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       pinIds: readonly string[];
       etag: string;
       revision: number;
+      mayDispatch?: () => boolean;
       unsubscribe: () => void;
     }
   >();
@@ -107,7 +110,10 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     const canonical = scope?.isCurrent(intent.selection.id)
       ? scope.readBase()
       : null;
-    return canonical?.etag === base.etag;
+    return (
+      canonical?.etag === base.etag &&
+      sameViewportAppearance(canonical.appearance, base.appearance)
+    );
   }
 
   function getReviewedScenePair(
@@ -130,6 +136,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       etag: review.snapshot.base.etag,
       revision: review.snapshot.revision,
       objects: review.snapshot.objects,
+      appearance: review.snapshot.appearance,
       ...(after.draftAnchors?.length && { createsAnchors: true as const }),
     };
   }
@@ -292,6 +299,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       revision?: number,
       draftAnchors?: ScenePresentation["draftAnchors"],
       proposalId?: string,
+      appearance?: ScenePresentation["appearance"],
     ) {
       const review = store.getState().sceneReview;
       if (review?.intent !== intent || review.snapshot) return false;
@@ -312,8 +320,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
             revision,
             proposalId,
             draftAnchors,
+            appearance,
           },
-          after: { intent, objects: derived, draftAnchors },
+          after: { intent, objects: derived, draftAnchors, appearance },
           rendered: false,
         },
       });
@@ -338,6 +347,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
                   intent,
                   objects: review.snapshot.objects,
                   draftAnchors: review.snapshot.draftAnchors,
+                  appearance: review.snapshot.appearance,
                 }
               : null,
           rendered: false,
@@ -391,6 +401,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           check.presentation === presentation &&
           check.owner === scope &&
           check.access.isCurrent() &&
+          (check.mayDispatch?.() ?? true) &&
           check.pinIds.includes(pinId)
         )
           return true;
@@ -402,6 +413,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       access: SceneApplyAccess,
       selection: SavedReviewSelection,
       presentation: ScenePresentation,
+      mayDispatch?: () => boolean,
     ) {
       const owner = scope;
       const currentPresentation = (state: EditorState) =>
@@ -411,6 +423,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       if (
         owner?.projectId !== pair.projectId ||
         apply.isBlocked() ||
+        mayDispatch?.() === false ||
         getSceneReviewEditor(pair.projectId) !== access ||
         currentPresentation(store.getState()) !== presentation
       )
@@ -428,7 +441,8 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         previous.owner === owner &&
         previous.presentation === presentation &&
         previous.etag === pair.etag &&
-        previous.revision === pair.revision
+        previous.revision === pair.revision &&
+        (previous.mayDispatch?.() ?? true)
       )
         return;
       previous?.unsubscribe();
@@ -451,6 +465,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         pinIds: pair.pinIds ?? [pair.pinId],
         etag: pair.etag,
         revision: pair.revision,
+        mayDispatch,
         unsubscribe,
       };
       checking.set(key, check);
@@ -458,6 +473,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       return {
         isCurrent: () =>
           !retired &&
+          (mayDispatch?.() ?? true) &&
           checking.get(key) === check &&
           scope === owner &&
           access.isCurrent() &&
@@ -562,6 +578,14 @@ export function createSceneReviewActions(store: EditorStoreApi) {
     },
     dismissSceneReviewNotice() {
       if (!apply.isBlocked()) store.setState({ sceneReviewNotice: null });
+    },
+    expireSceneApplyNotice(notice: SceneReviewNotice) {
+      // The store can change before React cleans up the old banner's effect.
+      store.setState((state) =>
+        notice.kind === "applied" && state.sceneReviewNotice === notice
+          ? { sceneReviewNotice: null }
+          : state,
+      );
     },
     endSceneReview,
   };

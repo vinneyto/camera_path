@@ -26,6 +26,7 @@ export async function readReviewedProposalResult(
           permission,
           signal,
           includeTrajectory: !!pair.camera?.trajectory,
+          includeLidar: !!pair.camera?.trajectory?.after.lidar_timeline,
           includeAnchors: pair.createsAnchors,
         },
       );

@@ -1,8 +1,9 @@
 import type {
   CommentSceneProposal,
-  CompiledTrajectory,
+  ProjectedCompiledTrajectory,
   ProjectedPipelineDraft,
   SceneObject,
+  ViewportAppearance,
 } from "@camera-path/types/api";
 import { collectProposedAnchors } from "./collect-proposed-anchors";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
@@ -10,6 +11,8 @@ import {
   indexCommentSceneProposals,
   type DiscoveredSceneProposal,
 } from "./index-comment-scene-proposals";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
+import { isTimelineProposalOperation } from "./is-timeline-proposal-operation";
 import { mergeProjectedPreview } from "./merge-projected-preview";
 import { sceneDiffImpact, type SceneDiffImpact } from "./scene-diff-impact";
 import type { ScenePreviewAsset } from "./scene-preview-types";
@@ -23,8 +26,10 @@ import { updateCommentPreviewSurfaces } from "./update-comment-preview-surfaces"
 export type CommentSceneComposition = {
   after: readonly SceneObject[];
   before: readonly SceneObject[];
-  beforeTrajectory?: CompiledTrajectory;
-  afterTrajectory?: CompiledTrajectory;
+  beforeTrajectory?: ProjectedCompiledTrajectory;
+  afterTrajectory?: ProjectedCompiledTrajectory;
+  beforeAppearance?: ViewportAppearance;
+  afterAppearance?: ViewportAppearance;
   beforePipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterPipelines: ReadonlyMap<string, ProjectedPipelineDraft | null>;
   afterRecreatedIds: ReadonlySet<string>;
@@ -40,6 +45,7 @@ export type CommentSceneComposition = {
 };
 
 type Operation = CommentSceneProposal["operations"][number];
+type AppearanceSlot = "light" | "dark" | "vignette";
 type Identities = Map<string, symbol>;
 type Target = { object?: symbol; parent?: symbol };
 type Projected = { objects: readonly SceneObject[]; ids: Identities };
@@ -61,10 +67,12 @@ export function composeCommentSceneDiffs(
     beforePinId,
     pinLinks,
     sceneEtag,
+    appearance,
   }: {
     beforePinId?: string;
     pinLinks?: ReadonlySet<string>;
     sceneEtag?: string;
+    appearance?: ViewportAppearance;
   } = {},
 ): CommentSceneComposition {
   const index = indexCommentSceneProposals(projectId, proposals);
@@ -93,9 +101,11 @@ export function composeCommentSceneDiffs(
   );
   let after = canonical;
   let afterIds = originalIds;
-  let afterTrajectory: CompiledTrajectory | undefined;
+  let afterTrajectory: ProjectedCompiledTrajectory | undefined;
+  let afterAppearance = appearance;
   const afterPipelines = new Map<string, ProjectedPipelineDraft | null>();
   const pipelineIds = new Set<string>();
+  const ownedAppearance = new Set<AppearanceSlot>();
 
   function tryFold(
     scene: readonly SceneObject[],
@@ -253,12 +263,17 @@ export function composeCommentSceneDiffs(
       projection,
       camera_projection: camera,
     } = proposal;
-    const route = operations.find((op) => op.op === "set_trajectory");
+    const timelines = operations.some(isTimelineProposalOperation);
+    const trajectory =
+      operations.some((op) => op.op === "set_trajectory") || timelines;
     const pipeline = operations.find((op) => op.op === "set_pipeline_draft");
     if (
       camera === null ||
       (camera && sceneEtag !== `"${camera.scene_revision}"`) ||
-      !!route !== !!camera?.trajectory ||
+      trajectory !== !!camera?.trajectory ||
+      (timelines &&
+        (!camera?.trajectory?.before.lidar_timeline ||
+          !camera.trajectory.after.lidar_timeline)) ||
       !!pipeline !== !!camera?.pipeline ||
       (camera?.trajectory &&
         (camera.trajectory.before.project_id !== projectId ||
@@ -276,7 +291,7 @@ export function composeCommentSceneDiffs(
       continue;
     }
     if (
-      (route && afterTrajectory) ||
+      (trajectory && afterTrajectory) ||
       (pipeline && pipelineIds.has(pipeline.job_id))
     ) {
       status.set(key, {
@@ -310,6 +325,26 @@ export function composeCommentSceneDiffs(
         state: "canonical-conflict",
         revision,
         reason: standalone,
+      });
+      continue;
+    }
+    const appearanceSlots = new Set<AppearanceSlot>();
+    for (const op of operations) {
+      if (op.op === "set_viewport_background") {
+        // Null clears the override; only omission leaves the theme unclaimed.
+        if (op.changes.light !== undefined) appearanceSlots.add("light");
+        if (op.changes.dark !== undefined) appearanceSlots.add("dark");
+      }
+      // Partial vignette patches read the other saved parameters, and a reset
+      // replaces all of them. Review the effect as one slot.
+      if (op.op === "set_viewport_vignette") appearanceSlots.add("vignette");
+    }
+    if ([...appearanceSlots].some((slot) => ownedAppearance.has(slot))) {
+      status.set(key, {
+        state: "preview-conflict",
+        revision,
+        reason:
+          "Another proposal already changes this viewport appearance setting.",
       });
       continue;
     }
@@ -370,6 +405,8 @@ export function composeCommentSceneDiffs(
     );
     after = combined;
     afterIds = combinedIds;
+    for (const slot of appearanceSlots) ownedAppearance.add(slot);
+    afterAppearance = foldViewportAppearance(afterAppearance, operations);
     if (camera?.trajectory) afterTrajectory = camera.trajectory.after;
     if (pipeline && camera?.pipeline) {
       pipelineIds.add(pipeline.job_id);
@@ -396,6 +433,7 @@ export function composeCommentSceneDiffs(
   let before = after;
   let beforeIds = afterIds;
   let beforeTrajectory = afterTrajectory;
+  let beforeAppearance = afterAppearance;
   const beforePipelines = new Map(afterPipelines);
   const afterAnchors = accepted.flatMap(({ key, proposal }) =>
     collectProposedAnchors(key, proposal),
@@ -411,6 +449,7 @@ export function composeCommentSceneDiffs(
     before = canonical;
     beforeIds = new Map(originalIds);
     beforeAnchors = [];
+    beforeAppearance = appearance;
     beforeCommentSurfaces = new Map();
     for (const {
       key,
@@ -442,6 +481,10 @@ export function composeCommentSceneDiffs(
         const remaining = mergeProjection(before, beforeIds, projected);
         if (typeof remaining !== "string") {
           before = remaining;
+          beforeAppearance = foldViewportAppearance(
+            beforeAppearance,
+            proposal.operations,
+          );
           beforeAnchors.push(...collectProposedAnchors(key, proposal));
         } else if (proposal.camera_projection) {
           if (proposal.camera_projection.trajectory)
@@ -470,6 +513,10 @@ export function composeCommentSceneDiffs(
         } else {
           before = remaining;
           beforeIds = ids;
+          beforeAppearance = foldViewportAppearance(
+            beforeAppearance,
+            proposal.operations,
+          );
           beforeAnchors.push(...collectProposedAnchors(key, proposal));
         }
         updateCommentSurfaces();
@@ -482,6 +529,7 @@ export function composeCommentSceneDiffs(
         });
         if (typeof remaining === "string") continue;
         before = remaining;
+        beforeAppearance = foldViewportAppearance(beforeAppearance, [op]);
         advance(beforeIds, op, births[index]!);
       }
       updateCommentSurfaces();
@@ -516,6 +564,8 @@ export function composeCommentSceneDiffs(
     after,
     beforeTrajectory,
     afterTrajectory,
+    beforeAppearance,
+    afterAppearance,
     beforePipelines: byPin(beforePipelines),
     afterPipelines: byPin(afterPipelines),
     beforeRecreatedIds: recreated(beforeIds),

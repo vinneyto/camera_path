@@ -27,6 +27,7 @@ import {
 import { commentSceneProposalKey } from "./comment-scene-proposal-key";
 import { indexCommentSceneProposals } from "./index-comment-scene-proposals";
 import { foldCommentSceneDiff } from "./fold-comment-scene-diff";
+import { foldViewportAppearance } from "./fold-viewport-appearance";
 import { samePendingSceneBase } from "./same-pending-scene-base";
 import { sameSceneApplyHandoffBase } from "./same-scene-apply-handoff-base";
 import { PublicPreviewFiles } from "./public-preview-files";
@@ -81,13 +82,13 @@ export function createPendingScenePreviewActions(
     | undefined;
   let refreshingRoute:
     { basis: PreviewBasis; selection: SavedReviewSelection | null } | undefined;
-  let refreshingBefore:
+  // Keep the user's choice across a read gap, not its old frame or write authority.
+  let beforePreference:
     | {
         access: ScenePreviewAccess;
         selection: SavedReviewSelection;
         key: string;
         revision: number;
-        etag: string;
       }
     | undefined;
   let drawn:
@@ -245,6 +246,7 @@ export function createPendingScenePreviewActions(
         beforePinId: preview.before?.id,
         pinLinks: new Set(discovery.protected_object_ids),
         sceneEtag: base.etag,
+        appearance: base.appearance,
       },
     );
     if (
@@ -261,6 +263,7 @@ export function createPendingScenePreviewActions(
       presentation: {
         objects: base.objects,
         trajectory: preview.presentation.trajectory,
+        appearance: base.appearance,
       },
       trajectoryOwner: { key: entry.key, pinIds: entry.pinIds },
       before: preview.before,
@@ -277,37 +280,7 @@ export function createPendingScenePreviewActions(
     refresh?: { discovery: Discovery; access: ScenePreviewAccess };
   } = {}) {
     const state = store.getState();
-    const before = state.pendingScenePreview?.before;
-    const selected = before && snapshot?.index.byPin.get(before.id);
-    const previous =
-      (before &&
-        selected &&
-        snapshot && {
-          access: snapshot.access,
-          selection: before,
-          key: selected.key,
-          revision: selected.proposal.revision,
-          etag: snapshot.base.etag,
-        }) ||
-      refreshingBefore;
-    const next =
-      refresh &&
-      previous &&
-      indexCommentSceneProposals(
-        refresh.access.projectId,
-        refresh.discovery.proposals,
-      ).byPin.get(previous.selection.id);
-    // Keep only the user's comparison choice, not a stale frame, lease or Apply authority.
-    refreshingBefore =
-      refresh &&
-      previous &&
-      previous.access === refresh.access &&
-      isSelected(state, previous.selection) &&
-      next?.key === previous.key &&
-      next.proposal.revision === previous.revision &&
-      previous.etag === `"${refresh.discovery.scene_revision}"`
-        ? previous
-        : undefined;
+    if (resetPresence) beforePreference = undefined;
     const retained = refresh && retainRoute(state, refresh);
     if (!retained) refreshingRoute = undefined;
     // Retire acquired bytes and cancel transport before renderer teardown.
@@ -579,6 +552,17 @@ export function createPendingScenePreviewActions(
       status.get(before.id)?.state === "included"
         ? before
         : null;
+    const beforeProposal =
+      effectiveBefore && index.byPin.get(effectiveBefore.id);
+    beforePreference =
+      effectiveBefore && beforeProposal
+        ? {
+            selection: effectiveBefore,
+            access,
+            key: beforeProposal.key,
+            revision: beforeProposal.proposal.revision,
+          }
+        : undefined;
     const counterfactual = effectiveBefore
       ? composeCommentSceneDiffs(
           access.projectId,
@@ -591,6 +575,7 @@ export function createPendingScenePreviewActions(
             beforePinId: effectiveBefore.id,
             pinLinks: new Set(discovery.protected_object_ids),
             sceneEtag: base.etag,
+            appearance: base.appearance,
           },
         )
       : null;
@@ -617,6 +602,9 @@ export function createPendingScenePreviewActions(
     // Keep an active playback loop on the same input across equivalent reads.
     const presentation: ScenePresentation = {
       objects: counterfactual?.before ?? combined.after,
+      appearance: counterfactual
+        ? counterfactual.beforeAppearance
+        : combined.afterAppearance,
       trajectory:
         previous?.trajectoryOwner?.key === trajectoryOwner?.key &&
         sameTrajectory(previous?.presentation.trajectory, trajectory)
@@ -700,6 +688,10 @@ export function createPendingScenePreviewActions(
         createsAnchors: true as const,
       }),
       // Receipt readback must match the admitted standalone draft, never the overlay.
+      appearance: foldViewportAppearance(
+        draft.base.appearance,
+        proposal.operations,
+      ),
       objects: standalone
         ? withCurrentLeases(standalone, draft.base, draft.assets)
         : foldCommentSceneDiff(
@@ -732,17 +724,16 @@ export function createPendingScenePreviewActions(
       access.projectId,
       discovery.proposals,
     );
-    const savedSide = refreshingBefore;
+    const savedSide = beforePreference;
     const selected = savedSide && index.byPin.get(savedSide.selection.id);
     const before =
       store.getState().pendingScenePreview?.before ??
       (savedSide?.access === access &&
-      savedSide.etag === base.etag &&
+      isSelected(store.getState(), savedSide.selection) &&
       selected?.key === savedSide.key &&
       selected.proposal.revision === savedSide.revision
         ? savedSide.selection
         : null);
-    refreshingBefore = undefined;
     const proposals = index.entries
       .filter(({ key, proposal }) => {
         const conflict = rejected.get(key);
@@ -785,6 +776,7 @@ export function createPendingScenePreviewActions(
       {
         pinLinks: new Set(discovery.protected_object_ids),
         sceneEtag: base.etag,
+        appearance: base.appearance,
       },
     );
     const status = new Map(combined.status);
@@ -1005,8 +997,8 @@ export function createPendingScenePreviewActions(
     },
     checkPendingScenePreview(state = store.getState(), previous?: EditorState) {
       currentCommentFrame();
-      if (refreshingBefore && !isSelected(state, refreshingBefore.selection))
-        refreshingBefore = undefined;
+      if (beforePreference && !isSelected(state, beforePreference.selection))
+        beforePreference = undefined;
       const preview = state.pendingScenePreview;
       if (!preview) return;
       const desktop = readDesktopCommentSelection(state);

@@ -25,6 +25,7 @@ from camera_path.repositories.lidar_timeline import LidarTimelineRepository
 from camera_path.repositories.orientation_timeline import OrientationTimelineRepository
 from camera_path.repositories.scene_object import SceneObjectRepository
 from camera_path.repositories.scene_point import ScenePointRepository
+from camera_path.repositories.scene_text_label import SceneTextLabelRepository
 from camera_path.repositories.speed_timeline import SpeedTimelineRepository
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.base import ServiceBase
@@ -58,13 +59,21 @@ class ProjectService(ServiceBase):
     async def get_project(self, project_id: str) -> Project:
         return await self.repository.get(project_id)
 
-    async def update_project(self, project_id: str, data: ProjectUpdate) -> Project:
+    async def update_project(
+        self, project_id: str, data: ProjectUpdate, *, expected_revision: int | None = None
+    ) -> Project:
         draft = await self.repository.get(project_id)
-        expected = draft.revision
-        draft.name = data.name
+        expected = draft.revision if expected_revision is None else expected_revision
+        if "name" in data:
+            draft.name = data["name"]
         async with self._transaction(draft, expected) as session:
             record = await session.get(ProjectRecord, project_id)
             record.name = draft.name
+            if "viewport_appearance" in data:
+                draft.viewport_appearance = draft.viewport_appearance.with_changes(
+                    data["viewport_appearance"]
+                )
+                record.viewport_appearance = draft.viewport_appearance.to_storage()
         return draft
 
     async def delete_project(
@@ -82,6 +91,7 @@ class ProjectService(ServiceBase):
             name=current.name,
             revision=current.revision,
             cover_version=current.cover_version,
+            viewport_appearance=current.viewport_appearance,
         )
         async with self._transaction(draft, expected) as session:
             visible_ids = (
@@ -97,6 +107,7 @@ class ProjectService(ServiceBase):
             await SceneObjectRepository.clear_project(session, project_id)
             await DistanceMeasurementRepository.clear_project(session, project_id)
             await AreaMeasurementRepository.clear_project(session, project_id)
+            await SceneTextLabelRepository.clear_project(session, project_id)
             await session.execute(
                 delete(CommentPinRecord).where(CommentPinRecord.project_id == project_id)
             )

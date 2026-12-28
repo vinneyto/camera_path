@@ -9,8 +9,12 @@ import {
   Texture,
   Vector2,
   Vector3,
+  WebGLRenderer,
   type Object3D,
 } from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { SparkGaussianRenderingBackend } from "@camera-path/scene-runtime/surface/adapters/spark/spark-gaussian-rendering-backend";
+import { SceneModelSourceCache } from "@camera-path/scene-runtime/surface/model/scene-model-source-cache";
 import { slots as grid } from "@camera-path/feature-scene-grid";
 import type { Vec3 } from "@camera-path/types/project";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -25,10 +29,12 @@ import { AuthProvider } from "@camera-path/api/identity/auth-provider";
 import { editorSessionQueryKey } from "@camera-path/api/identity/editor-session-query-key";
 import {
   getGetCompiledTrajectoryQueryKey,
+  getGetLidarTimelineQueryKey,
   getListAnchorsQueryKey,
   getListCommentPinsQueryKey,
   getListSceneObjectsQueryKey,
   listSceneObjects,
+  type getLidarTimelineResponse,
   type listAnchorsResponse,
   type listSceneObjectsResponse,
 } from "@camera-path/api/client/generated/client";
@@ -37,6 +43,11 @@ import { slots as playback } from "@camera-path/feature-playback";
 import { CameraViewScene } from "@camera-path/feature-camera-view/scene/scene";
 import { slots as cameraView } from "@camera-path/feature-camera-view";
 import { slots as trajectory } from "@camera-path/feature-trajectory";
+import { slots as aim } from "@camera-path/feature-camera-aim";
+import { slots as orientation } from "@camera-path/feature-camera-orientation";
+import { slots as depthOfField } from "@camera-path/feature-depth-of-field";
+import { slots as speed } from "@camera-path/feature-speed-track";
+import { slots as lidar } from "@camera-path/feature-lidar";
 import { SceneModels } from "@camera-path/feature-scene-models/scene/scene";
 import { SceneSkybox } from "@camera-path/feature-scene-models/scene/scene-skybox";
 import {
@@ -60,20 +71,64 @@ import { ProjectProviders } from "@host/providers/project-providers";
 import { ProjectScene } from "@host/ui/project-workspace/ui/project-scene";
 import { useElementHeight } from "@host/ui/project-workspace/ui/use-element-height";
 import { AnchorReviewProbe } from "./anchor-review-probe";
+import { LidarSubmissionProbe } from "./lidar-submission-probe";
 
 const params = new URLSearchParams(location.search);
 const projectId = params.get("project")!;
 const model = params.get("model")!;
-const traceHandoff = params.has("handoff");
-const traceStructural = params.has("structural");
+const modelCache = params.has("modelCache");
+const traceHandoff = params.has("handoff") || modelCache;
+const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
+const screenshotReview = params.has("screenshot");
+const screenshotPerf = params.has("screenshotPerf");
+const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
+const lidarSuccessor = params.has("lidarSuccessor");
+if (modelCache) {
+  const counts = { glb: 0, splat: 0 };
+  const leases: { path: string; lease: string }[] = [];
+  const acquire = SceneModelSourceCache.prototype.acquire;
+  SceneModelSourceCache.prototype.acquire = function (...args) {
+    const url = new URL(args[1], location.origin);
+    const lease = url.searchParams.get("fixture_lease");
+    if (
+      url.pathname.startsWith("/lease-retry/") &&
+      (lease === "A" || lease === "B")
+    ) {
+      leases.push({ path: url.pathname.slice("/lease-retry".length), lease });
+    }
+    return acquire.apply(this, args);
+  };
+  const parse = GLTFLoader.prototype.parseAsync;
+  GLTFLoader.prototype.parseAsync = function (...args) {
+    counts.glb++;
+    return parse.apply(this, args);
+  };
+  const create = SparkGaussianRenderingBackend.prototype.createCloud;
+  SparkGaussianRenderingBackend.prototype.createCloud = function (...args) {
+    counts.splat++;
+    return create.apply(this, args);
+  };
+  Object.assign(window, {
+    readLoaderCounts: () => ({ ...counts }),
+    readFixtureLeaseAcquisitions: () => leases.slice(),
+  });
+}
 const reviewFrames: { frameKind?: string }[] = [];
 // Monotonic for this fixture page even if the frame probe effect restarts.
 let acknowledgedAfter = false;
 const placement = params.has("placement");
 const shared = params.has("shared");
 const anchorReview = params.has("anchorReview");
+const appearanceLease = params.has("appearanceLease");
+const appearanceMeshPoint = new Vector3(
+  ...((params.get("appearanceLease")?.split(",").map(Number) ?? [
+    0, 0, 0,
+  ]) as Vec3),
+);
+const comparisonStamps = new WeakMap<object, number>();
+let lastComparisonStamp = 0;
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 });
@@ -113,16 +168,62 @@ function FrameProbe() {
   const activeProject = useProjectId();
   const { scene, camera, gl } = useThree();
   const get = useThree((state) => state.get);
-  const { frameCapture } = useViewportServices();
+  const { frameCapture, orbitCamera } = useViewportServices();
   const { changeChatMessage, selectObject, setActiveTool } = useEditorActions();
   const store = useEditorStoreApi();
   const pipeline = useOptionalRenderPipeline();
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
-  const { orbitTarget, reviewAfter, applyHandoff, capturePresentation } =
-    useSceneServices();
+  const {
+    backend: surfaceBackend,
+    orbitTarget,
+    reviewAfter,
+    applyHandoff,
+    capturePresentation,
+    renderObjects,
+  } = useSceneServices();
   const sharedPresentation = shared ? reviewAfter : null;
+  const placementParent = surfaceBackend.container ?? scene;
+  useLayoutEffect(() => {
+    if (!modelCache) return;
+    Object.assign(window, {
+      refreshModelCacheScene: () =>
+        client.invalidateQueries({
+          queryKey: getListSceneObjectsQueryKey(activeProject),
+          exact: true,
+        }),
+      frameCacheFixture: () => {
+        if (!orbitCamera.current) return false;
+        orbitCamera.current.set(
+          {
+            // Leave all placements unobscured by the real desktop thread.
+            position: [-0.65, 0, 8],
+            target: [-0.65, 0, 0],
+            fov: 36,
+            zoom: 1,
+            near: 0.1,
+            far: 100,
+          },
+          () => orbitCamera.takeOwnership(),
+        );
+        return true;
+      },
+      projectCacheProbe: (points: Vec3[]) =>
+        points.map((point) => {
+          const v = new Vector3(...point).project(camera);
+          const { width, height } = gl.domElement.getBoundingClientRect();
+          return [
+            Math.round(((v.x + 1) * width) / 2),
+            Math.round(((1 - v.y) * height) / 2),
+          ];
+        }),
+    });
+  }, [activeProject, camera, gl, orbitCamera]);
   const pose = useTrajectoryPose();
+  const appearancePresentation = appearanceLease ? reviewAfter : undefined;
+  const appearanceMeshUrl = appearanceLease
+    ? renderObjects?.find(({ id }) => id === params.get("mesh"))?.download_url
+    : undefined;
   const { trajectory: drawnTrajectory } = useDisplayedTrajectory();
   const committedSuccessor =
     !!reviewAfter && reviewAfter === applyHandoff?.successor;
@@ -163,7 +264,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement && !trajectoryReview && !shared) return;
+    if (!placement && !trajectoryReview && !shared && !screenshotReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -231,26 +332,186 @@ function FrameProbe() {
     });
   }, [scene, camera, gl, reviewAfter, setActiveTool, store, frameCapture]);
   useLayoutEffect(() => {
+    if (!screenshotReview) return;
+    const witnesses = [-1.25, 1.25].map((x) => new Vector3(x, 0, 0.51));
+    const projected = () => [
+      ...witnesses.map((point) => {
+        const { x, y } = point.clone().project(camera);
+        return [(x + 1) / 2, (1 - y) / 2];
+      }),
+      [0.1, 0.1], // Clear sky, away from the test placements and ground grid.
+    ];
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const ctx = sample.getContext("2d", { willReadFrequently: true })!;
+    const frames: unknown[] = [];
+    let active = false;
+    let last = gl.info.render.frame;
+    Object.assign(window, {
+      screenshotWitnesses: projected,
+      startScreenshotTrace: () => {
+        frames.length = 0;
+        active = true;
+      },
+      finishScreenshotTrace: () => {
+        active = false;
+        return frames;
+      },
+      screenshotView: () => frameCapture.readView(),
+      screenshotComparisonRevision: () => ({
+        preview: store.getState().pendingScenePreview?.etag,
+        scene: getProjectRevision(activeProject),
+      }),
+    });
+    return afterRender(() => {
+      if (!active || gl.info.render.frame === last) return;
+      last = gl.info.render.frame;
+      const { domElement: canvas } = gl;
+      frames.push({
+        view: frameCapture.readView(),
+        frameKind: frameKind.current,
+        samples: projected().map(([x, y]) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.drawImage(
+            canvas,
+            Math.floor(x * canvas.width),
+            Math.floor(y * canvas.height),
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+          );
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+        }),
+      });
+    });
+  }, [activeProject, afterRender, camera, frameCapture, gl, store]);
+  useLayoutEffect(() => {
+    if (!screenshotPerf || !(gl instanceof WebGLRenderer)) return;
+    const measureScreenshotFrames = () => {
+      const context = gl.getContext();
+      const debug = context.getExtension("WEBGL_debug_renderer_info");
+      const renderer =
+        debug && context.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+      if (typeof renderer !== "string" || !renderer.includes("SwiftShader"))
+        throw new Error(`Not running on SwiftShader: ${renderer}`);
+      const owner = orbitCamera.current;
+      if (!owner) throw new Error("Orbit camera not mounted");
+      const pose = owner.get();
+      const authorize = () => orbitCamera.takeOwnership();
+      const pixel = new Uint8Array(4);
+      const readBack = () => {
+        if (gl.getRenderTarget() !== null)
+          throw new Error("Expected the default WebGL framebuffer");
+        // Chromium implements WebGL finish() as flush(). Unlike that call,
+        // a synchronous readPixels must wait for the submitted canvas draw.
+        context.readPixels(
+          context.drawingBufferWidth >> 1,
+          context.drawingBufferHeight >> 1,
+          1,
+          1,
+          context.RGBA,
+          context.UNSIGNED_BYTE,
+          pixel,
+        );
+      };
+      const draw = (dx: number) => {
+        const last = gl.info.render.frame;
+        const oldX = camera.position.x;
+        const [x, y, z] = pose.position;
+        owner.set({ ...pose, position: [x + dx, y, z] }, authorize);
+        readBack(); // Drain earlier commands before the timed draw.
+        const start = performance.now();
+        get().advance(performance.now(), false);
+        context.finish();
+        readBack();
+        const ms = performance.now() - start;
+        if (
+          gl.info.render.frame <= last ||
+          !gl.info.render.calls ||
+          camera.position.x === oldX ||
+          context.getError() !== context.NO_ERROR
+        )
+          throw new Error(
+            "No verified camera-changing WebGL draw and readback",
+          );
+        return ms;
+      };
+      try {
+        for (const x of [0.08, -0.08, 0.08]) draw(x);
+        const warmMs = Array.from({ length: 9 }, (_, i) =>
+          draw(i % 2 ? 0.08 : -0.08),
+        );
+        return {
+          renderer,
+          drawingBuffer: [
+            context.drawingBufferWidth,
+            context.drawingBufferHeight,
+          ],
+          dpr: gl.getPixelRatio(),
+          deviceDpr: window.devicePixelRatio,
+          method:
+            "actual R3F draw through synchronous 1-pixel default-framebuffer readback",
+          warmMs,
+        };
+      } finally {
+        owner.set(pose, authorize);
+        get().invalidate();
+      }
+    };
+    Object.assign(window, { measureScreenshotFrames });
+  }, [camera, get, gl, orbitCamera]);
+  useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
+    function placementId(object: Object3D) {
+      // SceneObjectInteractor mounts flat world-matrix groups under the
+      // surface provider's renderer container (or the bare scene). Loaded
+      // glTF descendants can carry arbitrary userData beneath these roots.
+      if (
+        screenshotReview &&
+        (object.parent !== placementParent ||
+          object.type !== "Group" ||
+          object.matrixAutoUpdate)
+      )
+        return;
+      const id: unknown = object.userData.sceneObjectID;
+      if (typeof id === "string") return id;
+    }
+    const belongsTo = (mesh: Object3D, root: Object3D) =>
+      // Screenshot placements are flat, so no other placement can be below root.
+      screenshotReview || owningPlacement(mesh) === root;
     const read = () => {
+      if (
+        appearancePresentation &&
+        !comparisonStamps.has(appearancePresentation)
+      )
+        comparisonStamps.set(appearancePresentation, ++lastComparisonStamp);
       let x: number | undefined;
       let meshReady = false;
+      let nestedPlacementTag = false;
       const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
       scene.traverse((object) => {
-        if (typeof object.userData.sceneObjectID === "string")
-          ids.add(object.userData.sceneObjectID);
-        if (object.userData.sceneObjectID === model)
-          x = object.matrixWorld.elements[12];
+        const id = placementId(object);
+        if (id !== undefined) ids.add(id);
+        if (id === model) x = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
-        if (object.userData.sceneObjectID === params.get("mesh")) {
+        if (id === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
+            if (child.type === "Mesh" && belongsTo(child, object))
               meshReady = true;
+            if (
+              screenshotReview &&
+              child !== object &&
+              typeof child.userData.sceneObjectID === "string"
+            )
+              nestedPlacementTag = true;
           });
         }
       });
@@ -280,13 +541,12 @@ function FrameProbe() {
         });
       if (traceHandoff)
         scene.traverseVisible((object) => {
-          const id = object.userData.sceneObjectID;
-          if (typeof id !== "string") return;
+          const id = placementId(object);
+          if (id === undefined) return;
           let meshCount = 0;
           let gaussianOwner: string | undefined;
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
-              meshCount++;
+            if (child.type === "Mesh" && belongsTo(child, object)) meshCount++;
             if (child !== object && child.name === id)
               gaussianOwner = child.uuid;
           });
@@ -333,6 +593,14 @@ function FrameProbe() {
         meshReady,
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
+        ...(screenshotReview && { nestedPlacementTag }),
+        ...(appearanceLease && {
+          comparisonStamp:
+            appearancePresentation &&
+            comparisonStamps.get(appearancePresentation),
+          meshUrl: appearanceMeshUrl,
+          meshNdc: appearanceMeshPoint.clone().project(camera).toArray(),
+        }),
         panorama:
           scene.background instanceof Texture &&
           scene.background.image instanceof HTMLImageElement
@@ -390,7 +658,7 @@ function FrameProbe() {
           if (!drawing.current || drawn === current) return;
           drawn = current;
           drawing.current = false;
-          reviewFrames.push(read());
+          reviewFrames.push({ ...read(), frameKind: frameKind.current });
         })
       : undefined;
     if (submissionProbe) {
@@ -454,6 +722,22 @@ function FrameProbe() {
         },
       });
     }
+    if (lidarSuccessor)
+      Object.assign(window, {
+        readSavedLidar: () => {
+          const response = client.getQueryData<getLidarTimelineResponse>(
+            getGetLidarTimelineQueryKey(activeProject),
+          );
+          return response?.status === 200
+            ? [response.headers.get("ETag"), response.data.lidar_keyframe]
+            : undefined;
+        },
+        refreshReviewLidar: () =>
+          client.invalidateQueries({
+            queryKey: getGetLidarTimelineQueryKey(activeProject),
+            exact: true,
+          }),
+      });
     if (traceHandoff) Object.assign(window, { reviewFrames });
     return () => {
       unsubscribe();
@@ -477,6 +761,9 @@ function FrameProbe() {
     get,
     gl,
     pipeline,
+    placementParent,
+    appearancePresentation,
+    appearanceMeshUrl,
   ]);
   return null;
 }
@@ -528,6 +815,9 @@ function Fixture() {
                     ? [grid]
                     : []),
                   ...(trajectoryReview ? [cameraView, trajectory] : []),
+                  ...(timelineReview
+                    ? [speed, aim, orientation, depthOfField, lidar]
+                    : []),
                   {
                     project: {
                       scene: [
@@ -536,6 +826,7 @@ function Fixture() {
                         ...(trajectoryReview ? [] : [CameraViewScene]),
                         FrameProbe,
                         ...(anchorReview ? [AnchorReviewProbe] : []),
+                        ...(lidarSuccessor ? [LidarSubmissionProbe] : []),
                       ],
                     },
                   },

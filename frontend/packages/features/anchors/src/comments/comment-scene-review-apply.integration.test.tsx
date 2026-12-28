@@ -194,8 +194,16 @@ function prepareSuccess(
     }),
   );
   const objects = [...reviewedObjects];
-  const publish = vi.fn(async () => ({ etag: '"8"', objects }));
-  const canonical = { revision: 8, etag: '"8"', objects, pins: [], publish };
+  const appearance = undefined;
+  const publish = vi.fn(async () => ({ etag: '"8"', objects, appearance }));
+  const canonical = {
+    revision: 8,
+    etag: '"8"',
+    objects,
+    pins: [],
+    appearance,
+    publish,
+  };
   readCanonical.mockResolvedValue(canonical);
   return { acknowledge: () => acknowledged.resolve(ok(receipt)), publish };
 }
