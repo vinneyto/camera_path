@@ -169,6 +169,7 @@ export function CameraProgressEditor({
               readOnly={draft.locked}
               value={values.time}
               onChange={(event) => draft.change("time", event.target.value)}
+              onBlur={draft.confirmTime}
               className="w-20"
             />
           </label>

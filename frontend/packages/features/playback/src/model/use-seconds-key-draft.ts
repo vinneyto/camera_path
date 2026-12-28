@@ -7,7 +7,8 @@ export type SecondsKeySave = { revision: number; onSaved: () => void };
 type Draft<Key, Fields> = {
   revision: number;
   keys: readonly Key[];
-  selected?: string;
+  // undefined: still entering Time; null: explicitly editing a new key.
+  sourceId?: string | null;
   changes: Partial<Fields>;
   retired?: boolean;
 };
@@ -23,11 +24,25 @@ export function useSecondsKeyDraft<
   readKey: (key: Key) => Fields,
 ) {
   const [draft, setDraft] = useState<Draft<Key, Fields> | null>(null);
-  const base = draft?.selected
-    ? draft.keys.find((key) => key.id === draft.selected)
-    : draft?.keys.find(
-        (key) => key.time_seconds === Number(draft.changes.time),
-      );
+  function keyAtEnteredTime(current: Draft<Key, Fields>) {
+    const entered = current.changes.time;
+    return entered
+      ? current.keys.find((key) => key.time_seconds === Number(entered))
+      : undefined;
+  }
+  function bindTime(current: Draft<Key, Fields>) {
+    const entered = current.changes.time;
+    const time = entered ? Number(entered) : NaN;
+    if (current.sourceId !== undefined || !Number.isFinite(time) || time < 0)
+      return current;
+    return { ...current, sourceId: keyAtEnteredTime(current)?.id ?? null };
+  }
+  const base =
+    draft && draft.sourceId !== null
+      ? draft.sourceId === undefined
+        ? keyAtEnteredTime(draft)
+        : draft.keys.find((key) => key.id === draft.sourceId)
+      : undefined;
   const baseline = base ? readKey(base) : defaults;
   const values = { ...baseline, ...draft?.changes };
   const time = values.time !== "" ? Number(values.time) : NaN;
@@ -68,14 +83,21 @@ export function useSecondsKeyDraft<
           : null,
     select(key: Key) {
       if (!keys || stale || retired || dirty) return;
-      setDraft({ revision, keys, selected: key.id, changes: {} });
+      setDraft({ revision, keys, sourceId: key.id, changes: {} });
+    },
+    confirmTime() {
+      if (!stale && !retired)
+        setDraft((current) => current && bindTime(current));
     },
     change<Field extends keyof Fields>(field: Field, value: Fields[Field]) {
       if (!keys || stale || retired) return;
       setDraft((current) => {
         const changes: Partial<Fields> = Object.assign({}, current?.changes);
         changes[field] = value;
-        return { ...(current ?? { revision, keys }), changes };
+        const next = { ...(current ?? { revision, keys }), changes };
+        // A non-Time edit uses the values shown for the complete timestamp.
+        // Treat digit prefixes as previews until blur, edit or submission.
+        return field === "time" ? next : bindTime(next);
       });
     },
     rebase:
@@ -88,7 +110,12 @@ export function useSecondsKeyDraft<
             for (const field in changes) {
               if (changes[field] === baseline[field]) delete changes[field];
             }
-            setDraft({ revision, keys, selected: base?.id, changes });
+            setDraft({
+              revision,
+              keys,
+              sourceId: bindTime(draft).sourceId,
+              changes,
+            });
           }
         : undefined,
     discard: () => setDraft(null),
@@ -96,6 +123,10 @@ export function useSecondsKeyDraft<
       | (SecondsKeySave & { id: string; time: number; base: Key | undefined })
       | null {
       if (!draft || !canSave) return null;
+      // Enter can submit while Time still has focus. Pin even if the request
+      // later fails, so a subsequent move cannot select another saved key.
+      if (draft.sourceId === undefined)
+        setDraft((current) => (current === draft ? bindTime(draft) : current));
       return {
         id: base?.id ?? crypto.randomUUID(),
         time,
