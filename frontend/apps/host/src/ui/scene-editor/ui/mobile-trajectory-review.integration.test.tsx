@@ -204,7 +204,7 @@ it.each(["View from trajectory camera", "Play"] as const)(
   },
 );
 
-it("does not offer camera/play entry for empty Before and restores only the displayed After", () => {
+it("plays empty Before without camera motion and restores only the displayed After", () => {
   const { inspect, selection, fetch } = mount({
     ...route(4),
     position_segments: [],
@@ -213,7 +213,10 @@ it("does not offer camera/play entry for empty Before and restores only the disp
   });
   tap("Before");
   expect(button("View from trajectory camera").disabled).toBe(true);
-  expect(screen.queryByRole("button", { name: "Play" })).toBeNull();
+  expect(
+    screen.getByRole("slider", { name: "Playback position" }).getAttribute("max"),
+  ).toBe("10");
+  expect(button("Play").disabled).toBe(false);
   expect(inspect()).toMatchObject({
     selection,
     before: selection,
@@ -221,6 +224,15 @@ it("does not offer camera/play entry for empty Before and restores only the disp
     camera: "orbit",
     playing: false,
   });
+  tap("Play");
+  expect(inspect()).toMatchObject({
+    selection,
+    before: selection,
+    z: undefined,
+    camera: "orbit",
+    playing: true,
+  });
+  tap("Pause");
   tap("After");
   expect(inspect()).toMatchObject({
     selection,
