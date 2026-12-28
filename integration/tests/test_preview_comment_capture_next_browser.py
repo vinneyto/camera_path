@@ -26,9 +26,21 @@ def start_local_build(backend_url, output):
         port = sock.getsockname()[1]
     with (output / "next.log").open("w") as log:
         server = subprocess.Popen(
-            ["node", "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", str(port)],
+            [
+                "node",
+                "node_modules/next/dist/bin/next",
+                "start",
+                "-H",
+                "127.0.0.1",
+                "-p",
+                str(port),
+            ],
             cwd=FRONTEND,
-            env={**os.environ, "NEXT_TELEMETRY_DISABLED": "1", "CAMERA_PATH_BACKEND_URL": backend_url},
+            env={
+                **os.environ,
+                "NEXT_TELEMETRY_DISABLED": "1",
+                "CAMERA_PATH_BACKEND_URL": backend_url,
+            },
             stdout=log,
             stderr=subprocess.STDOUT,
         )
@@ -55,7 +67,10 @@ def start_local_build(backend_url, output):
 @pytest.fixture
 def preview_capture_target(editor, request):
     case = request.node.callspec.id
-    output = Path(os.environ.get("CP_NEXT_COMMENT_CAPTURE_ARTIFACTS", editor.directory)) / f"preview-{case}"
+    output = (
+        Path(os.environ.get("CP_NEXT_COMMENT_CAPTURE_ARTIFACTS", editor.directory))
+        / f"preview-{case}"
+    )
     output.mkdir(parents=True, exist_ok=True)
     with start_local_build(editor.url, output) as origin:
         yield editor, origin, output
@@ -115,7 +130,12 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     metadata = project.get()
     route = project.get("/trajectory/compiled")
     revision = metadata.json()["revision"]
-    assert scene.headers["etag"] == metadata.headers["etag"] == route.headers["etag"] == f'"{revision}"'
+    assert (
+        scene.headers["etag"]
+        == metadata.headers["etag"]
+        == route.headers["etag"]
+        == f'"{revision}"'
+    )
     assert not route.json()["position_segments"] and not route.json().get("timeline")
     counts = comment_counts(editor)
     log_path = output / "browser.log"
@@ -149,7 +169,12 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     assert (output / "browser.json").is_file(), log_path.read_text()
     report = json.loads((output / "browser.json").read_text())
     assert report["violations"] == []
-    assert len(report["writes"]) == len(set(report["writes"])) == len(report["completed"]) == send_count
+    assert (
+        len(report["writes"])
+        == len(set(report["writes"]))
+        == len(report["completed"])
+        == send_count
+    )
     for n, saved in enumerate(report["completed"], 1):
         assert saved["etag"] == f'"{revision + n}"'
         thread = project.get(pin_thread(saved["pin"])).json()
@@ -166,7 +191,9 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     assert current.headers["etag"] == f'"{final_revision}"'
     current_metadata = project.get()
     assert current_metadata.headers["etag"] == current.headers["etag"]
-    assert current_metadata.json()["name"] == ("Synthetic revision advance" if held else metadata.json()["name"])
+    assert current_metadata.json()["name"] == (
+        "Synthetic revision advance" if held else metadata.json()["name"]
+    )
     current_route = project.get("/trajectory/compiled")
     assert current_route.headers["etag"] == current.headers["etag"]
     assert {k: v for k, v in current_route.json().items() if k != "revision"} == {
@@ -189,10 +216,18 @@ def test_preview_comment_capture_in_next(preview_capture_target, send_count, hel
     if held:
         current_hold, advance, stale_hold, released = report["phases"]
         assert [phase["label"] for phase in (current_hold, advance, stale_hold, released)] == [
-            "current-read-held", "independent-advance", "stale-read-held", "stale-read-released",
+            "current-read-held",
+            "independent-advance",
+            "stale-read-held",
+            "stale-read-released",
         ]
         assert current_hold["revision"] == revision + 1
-        assert advance["etag"] == stale_hold["sceneEtag"] == stale_hold["metadataEtag"] == f'"{final_revision}"'
+        assert (
+            advance["etag"]
+            == stale_hold["sceneEtag"]
+            == stale_hold["metadataEtag"]
+            == f'"{final_revision}"'
+        )
         assert stale_hold["revision"] == released["revision"] == final_revision
         assert released["discoveryReads"] == 2
         for gate, camera in zip((current_hold, stale_hold), cameras, strict=False):
