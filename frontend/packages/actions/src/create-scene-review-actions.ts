@@ -369,8 +369,11 @@ export function createSceneReviewActions(store: EditorStoreApi) {
         return;
       store.setState({ sceneReview: { ...review, rendered: true } });
     },
-    invalidateSceneReviewFrame(after: ScenePresentation) {
-      pending.invalidatePendingSceneFrame(after);
+    invalidateSceneReviewFrame(
+      after: ScenePresentation,
+      stage?: "initial-asset-load",
+    ) {
+      pending.invalidatePendingSceneFrame(after, stage);
       const review = store.getState().sceneReview;
       if (review?.after === after && review.rendered)
         store.setState({ sceneReview: { ...review, rendered: false } });

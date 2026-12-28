@@ -88,6 +88,7 @@ export function SceneContents({
   const {
     recordSceneReviewFrame,
     invalidateSceneReviewFrame,
+    suspendPendingSceneFrameForCapture,
     setSceneReviewNotice,
     publicSceneAssetAuthorization,
     readPendingSceneAsset,
@@ -199,11 +200,18 @@ export function SceneContents({
   const hasCustomLighting = hasVisibleSceneLights(renderObjects);
   const { gaussianDpr } = useUserSettings();
   useSceneReviewLifetime(canEdit, userId, loading, depthSupported);
-  useLayoutEffect(() => {
-    if (pixelRequest && pending)
-      invalidateSceneReviewFrame(pending.presentation);
-  }, [pixelRequest, pending, invalidateSceneReviewFrame]);
   const store = useEditorStoreApi();
+  useLayoutEffect(() => {
+    function suspendForCapture() {
+      if (!frameCapture.readPixelRequest()) return;
+      const current = store.getState().pendingScenePreview?.presentation;
+      if (current) suspendPendingSceneFrameForCapture(current);
+    }
+    // The pixel request starts synchronously, before React swaps the graph.
+    const unsubscribe = frameCapture.observePixelRequest(suspendForCapture);
+    suspendForCapture();
+    return unsubscribe;
+  }, [frameCapture, store, suspendPendingSceneFrameForCapture]);
   const [orbitTarget, setOrbitTarget] = useState<Vec3>([0, 0, 0]);
   const [bounds, setBounds] = useState<
     Record<string, SceneSurfaceReady["bounds"]>
@@ -337,9 +345,17 @@ export function SceneContents({
           // Include canonical Before; keep Apply and capture on their normal receipts.
           meshBoundsBeforeFrame:
             canShowPending && !handoff && (!!normalPreview || !!pending.before),
-          reportPresentationBounds: (stamp, id, value) => {
+          reportPresentationBounds: (stamp, id, value, failure) => {
             if (!ownsPresentation(stamp)) return;
-            if (!value && stamp === after) invalidateSceneReviewFrame(stamp);
+            // A returning owner must report fresh bounds. Its initial load is
+            // not a loss of readiness in an already presented frame.
+            if (!value && stamp === after)
+              invalidateSceneReviewFrame(
+                stamp,
+                failure || assetBounds.get(stamp)?.[id]
+                  ? undefined
+                  : "initial-asset-load",
+              );
             setAssetBounds((previous) => {
               const prior = previous.get(stamp);
               if (!value && !prior?.[id]) return previous;
@@ -358,6 +374,8 @@ export function SceneContents({
             )
               return;
             const active = state.sceneReview?.after;
+            if (stamp === after && ownsPresentation(stamp))
+              invalidateSceneReviewFrame(stamp);
             if (active && active === stamp)
               setSceneReviewNotice(active.intent, error.message);
             else if (object) failPendingSceneAsset(stamp, object);
@@ -416,7 +434,12 @@ export function SceneContents({
                 });
             }}
             onReviewFrame={(stamp, trajectory, rendererCurrent) => {
-              if (!pixelRequest && !handoff && stamp === after)
+              if (
+                !pixelRequest &&
+                !frameCapture.readPixelRequest() &&
+                !handoff &&
+                stamp === after
+              )
                 recordSceneReviewFrame(
                   stamp,
                   assetsReady,

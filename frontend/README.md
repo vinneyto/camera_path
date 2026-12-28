@@ -73,7 +73,8 @@ placement on saved geometry hidden behind it. Starting a preview comment from
 another proposal's Before side keeps that comparison for the placement draft.
 If the rendered hit is retired, Send preserves the text but requires a fresh
 placement. Other geometry tools and comment screenshots keep their existing
-saved-scene behavior.
+saved-scene behavior. The temporary screenshot pass pauses preview placement;
+the open draft can use its original hit once the same preview draws again.
 
 **Apply changes** in any linked thread saves the exact reviewed proposal. The
 other linked threads see the same saved result and retain their conversations

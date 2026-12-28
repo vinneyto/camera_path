@@ -255,18 +255,39 @@ def test_comment_placement_keeps_pending_preview(editor, layout):
     receipt = json.loads(Path(config["receipt"]).read_text())
     assert receipt["layout"] == layout
     if not capture and layout == "desktop":
-        assert receipt["checks"] == ["context-restored-without-rebinding", "foreign-before"]
+        assert receipt["checks"] == [
+            "context-restored-without-rebinding",
+            "context-lost-during-screenshot",
+            "foreign-before-screenshot-cancel",
+            "screenshot-attached",
+        ]
     assert len(receipt["writes"]) == added_count
+    for offset, entry in enumerate(receipt["writes"]):
+        assert entry["method"] == "POST" and entry["status"] == 201
+        assert entry["pathname"] == f"/api/v1/projects/{project.id}{CREATE}"
+        assert entry["ifMatch"] == f'"{expected_revision - added_count + offset}"'
+        assert entry["pinId"] == by_text[entry["text"]]["id"]
     writes = {entry["text"]: entry for entry in receipt["writes"]}
     assert len(writes) == added_count
     assert len(pins) == 4 + len(targets) + int(not capture)
-    for target in targets:
+    for index, target in enumerate(targets):
         saved_pin = by_text[target["text"]]
         assert saved_pin["scene_object_id"] == target["original"]
         assert saved_pin["preview_proposal_id"] == target["proposal"]
         exact = project.get(diff(saved_pin["id"])).json()
         assert exact == (draft if target["proposal"] == draft["proposal_id"] else neighbor)
-        assert project.get(pin_thread(saved_pin["id"])).json()["pin"] == saved_pin
+        thread = project.get(pin_thread(saved_pin["id"])).json()
+        assert thread["pin"] == saved_pin
+        annotation = thread["messages"][0]["annotation"]
+        if not capture and layout == "desktop" and index == 1:
+            sent = writes[target["text"]]["annotation"]
+            assert annotation["css_width"] == sent["css_width"]
+            assert annotation["css_height"] == sent["css_height"]
+            assert annotation["strokes"] == []
+            png = editor.request("GET", annotation["image_url"])
+            assert png.status_code == 200 and png.content.startswith(b"\x89PNG\r\n\x1a\n")
+        else:
+            assert annotation is None
         assert saved_pin["position"] == (
             target["point"] if capture else writes[target["text"]]["position"]
         )

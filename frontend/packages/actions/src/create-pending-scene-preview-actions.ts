@@ -48,6 +48,7 @@ type PlacementDraft = Extract<
 type CommentFrame = {
   readonly presentation: ScenePresentation;
   readonly rendererCurrent?: () => boolean;
+  suspendedHit?: CommentPreviewHit;
 };
 type PreviewBasis = {
   base: SceneReviewBase;
@@ -481,7 +482,7 @@ export function createPendingScenePreviewActions(
     return state.pendingScenePreview?.presentation;
   }
 
-  function liveCommentFrame() {
+  function currentCommentFrame() {
     if (
       commentFrame &&
       (commentFrame.presentation !== currentCommentPresentation() ||
@@ -492,8 +493,17 @@ export function createPendingScenePreviewActions(
   }
 
   function isCommentPreviewHitCurrent(hit: CommentPreviewHit) {
-    const frame = liveCommentFrame();
-    return !!frame && commentHits.get(hit) === frame;
+    const frame = currentCommentFrame();
+    return !!frame && !frame.suspendedHit && commentHits.get(hit) === frame;
+  }
+
+  function invalidatePendingSceneDraw(presentation: ScenePresentation) {
+    if (drawn?.presentation === presentation) drawn = undefined;
+    const preview = store.getState().pendingScenePreview;
+    if (preview?.presentation === presentation && preview.rendered)
+      store.setState({
+        pendingScenePreview: { ...preview, rendered: false },
+      });
   }
 
   function isSelected(
@@ -994,7 +1004,7 @@ export function createPendingScenePreviewActions(
       );
     },
     checkPendingScenePreview(state = store.getState(), previous?: EditorState) {
-      liveCommentFrame();
+      currentCommentFrame();
       if (refreshingBefore && !isSelected(state, refreshingBefore.selection))
         refreshingBefore = undefined;
       const preview = state.pendingScenePreview;
@@ -1077,8 +1087,8 @@ export function createPendingScenePreviewActions(
       presentation: ScenePresentation,
       placementId: string,
     ): CommentPreviewHit | undefined {
-      const frame = liveCommentFrame();
-      if (frame?.presentation !== presentation) return;
+      const frame = currentCommentFrame();
+      if (frame?.presentation !== presentation || frame.suspendedHit) return;
       const surface = presentation.commentSurfaces?.get(placementId);
       if (!surface) return;
       const hit = { presentation, placementId, surface };
@@ -1095,14 +1105,18 @@ export function createPendingScenePreviewActions(
       const state = store.getState();
       const preview = state.pendingScenePreview;
       if (presentation === currentCommentPresentation()) {
-        // A new complete draw after retirement starts a new lease even when
-        // the composed presentation object itself has not changed.
-        if (!assetsReady) commentFrame = undefined;
-        else if (
-          commentFrame?.presentation !== presentation ||
-          commentFrame.rendererCurrent !== rendererCurrent
-        )
+        const previous = currentCommentFrame();
+        const sameRenderer =
+          previous && previous.rendererCurrent === rendererCurrent;
+        // Returning from canonical capture can take several draws to restore
+        // the exact preview. None of those partial draws admits a comment.
+        if (!assetsReady) {
+          if (!sameRenderer || !previous.suspendedHit) commentFrame = undefined;
+        } else if (!sameRenderer || previous.suspendedHit) {
           commentFrame = { presentation, rendererCurrent };
+          if (sameRenderer && previous.suspendedHit)
+            commentHits.set(previous.suspendedHit, commentFrame);
+        }
       }
       if (
         !current() ||
@@ -1122,14 +1136,37 @@ export function createPendingScenePreviewActions(
       if (!assetsReady || preview.before || preview.rendered) return;
       store.setState({ pendingScenePreview: { ...preview, rendered: true } });
     },
-    invalidatePendingSceneFrame(presentation: ScenePresentation) {
-      if (drawn?.presentation === presentation) drawn = undefined;
-      if (commentFrame?.presentation === presentation) commentFrame = undefined;
-      const preview = store.getState().pendingScenePreview;
-      if (preview?.presentation === presentation && preview.rendered)
-        store.setState({
-          pendingScenePreview: { ...preview, rendered: false },
-        });
+    suspendPendingSceneFrameForCapture(presentation: ScenePresentation) {
+      const frame = currentCommentFrame();
+      if (frame?.presentation === presentation && !frame.suspendedHit) {
+        const state = store.getState();
+        // Only the hit already owned by the open composer may survive. A
+        // hover, queued placement gesture, or canonical pick cannot inherit it.
+        const draft = [
+          readDesktopCommentSelection(state),
+          state.mobilePointSelection,
+        ].find(
+          (selection) =>
+            selection?.kind === "surface" &&
+            selection.hit.preview &&
+            commentHits.get(selection.hit.preview) === frame,
+        );
+        if (draft?.kind === "surface" && draft.hit.preview)
+          frame.suspendedHit = draft.hit.preview;
+        else commentFrame = undefined;
+      }
+      invalidatePendingSceneDraw(presentation);
+    },
+    invalidatePendingSceneFrame(
+      presentation: ScenePresentation,
+      stage?: "initial-asset-load",
+    ) {
+      if (
+        commentFrame?.presentation === presentation &&
+        !(stage === "initial-asset-load" && commentFrame.suspendedHit)
+      )
+        commentFrame = undefined;
+      invalidatePendingSceneDraw(presentation);
     },
     publicSceneAssetAuthorization(
       presentation: ScenePresentation,

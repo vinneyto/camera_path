@@ -85,6 +85,7 @@ try {
       writes.push({
         method: request.method(),
         pathname,
+        ifMatch: request.headers()["if-match"],
         payload: request.postDataJSON(),
       });
       if (
@@ -329,8 +330,8 @@ try {
     assert.ok(frames.some(({ tool }) => tool === "comment"));
     assert.equal(frames.at(-1).tool, null);
   }
-  async function send(target, hit) {
-    await field.fill(target.text);
+  async function send(target, hit, attachment = false) {
+    assert.equal(await field.inputValue(), target.text);
     const previousCount = writes.length;
     explicitSubmit = target.text;
     const [response] = await Promise.all([
@@ -340,11 +341,24 @@ try {
           response.request().method() === "POST",
       ),
       interact(page.getByRole("button", { name: "Send comment", exact: true })),
-    ]);
+    ]).catch(async (error) => {
+      throw new Error(
+        `No response for ${target.text}; ${writes.length - previousCount} write attempts; ${await page.getByRole("alert").allTextContents()}`,
+        { cause: error },
+      );
+    });
     assert.equal(response.status(), 201);
     assert.equal(writes.length, previousCount + 1);
-    const { payload } = writes.at(-1);
+    const sent = writes.at(-1);
+    const { payload } = sent;
+    assert.match(sent.ifMatch, /^"\d+"$/);
     assert.deepEqual(payload.position, hit);
+    if (attachment) {
+      assert.match(payload.annotation.png_base64, /^iVBOR/);
+      assert.deepEqual(payload.annotation.strokes, []);
+      assert.ok(payload.annotation.css_width > 0);
+      assert.ok(payload.annotation.css_height > 0);
+    } else assert.equal("annotation" in payload, false);
     if (target.proposal) {
       assert.equal("scene_object_id" in payload, false);
       assert.deepEqual(payload.preview_hit, {
@@ -356,6 +370,8 @@ try {
       assert.equal(payload.scene_object_id, target.original);
     }
     const { pin } = await response.json();
+    sent.status = response.status();
+    sent.pinId = pin.id;
     assert.deepEqual(pin.position, hit);
     assert.equal(pin.scene_object_id, target.original);
     assert.equal(pin.preview_proposal_id, target.proposal);
@@ -392,6 +408,14 @@ try {
   });
   const sendButton = page.getByRole("button", {
     name: "Send comment",
+    exact: true,
+  });
+  const screenshotButton = page.getByRole("button", {
+    name: "Screenshot",
+    exact: true,
+  });
+  const closeAnnotation = page.getByRole("button", {
+    name: "Close annotation",
     exact: true,
   });
   const staleNotice = page.getByText(
@@ -443,10 +467,11 @@ try {
     const hit = await press(await sample(positive), positive);
     if (!mobile) await page.keyboard.up("Control");
     assert.equal(await field.inputValue(), "");
+    await field.fill(positive.text);
     await send(positive, hit);
     await closeThread();
 
-    if (!mobile) {
+    for (const duringCapture of mobile ? [] : [false, true]) {
       // Real context loss must retire an open draft even after a fresh frame
       // of the same proposal, without discarding the retained draft text.
       await arm(targets[0]);
@@ -454,7 +479,7 @@ try {
       await page.keyboard.up("Control");
       const staleText = "Unsent draft from the lost viewport";
       await field.fill(staleText);
-      await sendButton.evaluate(async (button) => {
+      await sendButton.evaluate(async (button, duringCapture) => {
         const canvas = document.querySelector("canvas");
         const context = canvas.getContext("webgl2");
         const lose = context.getExtension("WEBGL_lose_context");
@@ -480,6 +505,16 @@ try {
           lose.restoreContext();
           return restored;
         };
+        if (duringCapture) {
+          const screenshot = button.form.querySelector(
+            '[aria-label="Screenshot"]',
+          );
+          if (!screenshot || screenshot.disabled)
+            throw new Error("Expected available screenshot capture");
+          // Both native calls are in the same event turn: the request is
+          // pending, its canonical framebuffer cannot have been copied yet.
+          screenshot.click();
+        }
         lose.loseContext();
         if (!context.isContextLost() || lossDelivered)
           throw new Error(
@@ -487,8 +522,15 @@ try {
           );
         button.form.requestSubmit(button);
         await lost;
-      });
-      await staleNotice.waitFor();
+      }, duringCapture);
+      if (duringCapture) {
+        const cancel = page.getByRole("button", {
+          name: "Cancel annotation capture",
+          exact: true,
+        });
+        await cancel.waitFor();
+        await interact(cancel);
+      } else await staleNotice.waitFor();
       assert.equal(await field.inputValue(), staleText);
       assert.equal(writes.length, 1);
       await page.evaluate(() => window.restorePlacementContext());
@@ -500,7 +542,11 @@ try {
       assert.equal(await field.inputValue(), restoredText);
       assert.equal(writes.length, 1);
       await closeThread();
-      checks.push("context-restored-without-rebinding");
+      checks.push(
+        duringCapture
+          ? "context-lost-during-screenshot"
+          : "context-restored-without-rebinding",
+      );
     }
 
     // The usual touch sheet owns its current selection until closed. Desktop
@@ -516,17 +562,31 @@ try {
     }
     for (const target of targets) {
       const foreignBefore = !mobile && target === targets[0];
+      const attachment = !mobile && target === targets[1];
       if (!foreignBefore) await waitForPreview();
       await arm(target);
       const position = await press(await sample(target), target);
       if (!mobile) await page.keyboard.up("Control");
+      await field.fill(target.text);
       if (foreignBefore) {
         await frame();
         assert.equal(await comparison.count(), 0);
         await checkForeignBefore();
       }
-      await send(target, position);
-      if (foreignBefore) checks.push("foreign-before");
+      if (foreignBefore || attachment) {
+        const previousCount = writes.length;
+        await interact(screenshotButton);
+        await closeAnnotation.waitFor({ state: "visible" });
+        if (foreignBefore) {
+          await interact(closeAnnotation);
+          await closeAnnotation.waitFor({ state: "hidden" });
+          await checkForeignBefore();
+        } else await waitForPreview();
+        assert.equal(writes.length, previousCount);
+      }
+      await send(target, position, attachment);
+      if (foreignBefore) checks.push("foreign-before-screenshot-cancel");
+      if (attachment) checks.push("screenshot-attached");
       await closeThread();
     }
   }
@@ -589,11 +649,30 @@ try {
     captures,
     checks,
     writes: writes.map(
-      ({ payload: { text, position, preview_hit, scene_object_id } }) => ({
+      ({
+        method,
+        pathname,
+        ifMatch,
+        status,
+        pinId,
+        payload: { text, position, preview_hit, scene_object_id, annotation },
+      }) => ({
+        method,
+        pathname,
+        ifMatch,
+        status,
+        pinId,
         text,
         position,
         preview_hit,
         scene_object_id,
+        ...(annotation && {
+          annotation: {
+            css_width: annotation.css_width,
+            css_height: annotation.css_height,
+            strokes: annotation.strokes.length,
+          },
+        }),
       }),
     ),
   };

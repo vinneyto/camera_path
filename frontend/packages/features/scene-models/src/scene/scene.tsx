@@ -434,7 +434,7 @@ export function SceneModels() {
         }}
         onError={(id, error) => {
           if (presented)
-            services.reportPresentationBounds?.(presented, id, null);
+            services.reportPresentationBounds?.(presented, id, null, "error");
           if (after && !canonicalGeometry(id))
             return services.failReview?.(after, error, displayedById.get(id));
           ready.current.delete(id);

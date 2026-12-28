@@ -146,32 +146,40 @@ function placementReview() {
     ids.flatMap((id, i) => proposal(selections[i].id, id).operations),
     assets,
   );
-  const base = { objects, etag: '"7"' };
+  let base = { objects, etag: '"7"' };
   actions.connectSceneReview("p", () => base);
-  actions.providePendingScenePreview(
-    base,
-    {
-      scene_revision: 7,
-      protected_object_ids: [],
-      proposals: selections.map(({ id }, i) => ({
-        ...proposal(id),
-        operations: [
-          {
-            op: "update_model",
-            object_id: ids[i],
-            changes: { position: [0, i + 1, 0] },
-          },
-        ],
-      })),
-    },
-    assets,
-    access,
-  );
+  const publish = (revision = 1) =>
+    actions.providePendingScenePreview(
+      base,
+      {
+        scene_revision: 7,
+        protected_object_ids: [],
+        proposals: selections.map(({ id }, i) => ({
+          ...proposal(id),
+          revision,
+          operations: [
+            {
+              op: "update_model",
+              object_id: ids[i],
+              changes: { position: [0, i + 1, 0] },
+            },
+          ],
+        })),
+      },
+      assets,
+      access,
+    );
+  publish();
   return {
     store,
     actions,
     ids,
     selections,
+    client,
+    publish,
+    changeBase: () => {
+      base = { objects, etag: '"8"' };
+    },
     presentation: () => store.getState().pendingScenePreview!.presentation,
   };
 }
@@ -252,6 +260,98 @@ it.each(["invalidate", "incomplete", "tool", "selection", "renderer"] as const)(
     const fresh = actions.readCommentPreviewHit(same, ids[1])!;
     expect(actions.isCommentPreviewHitCurrent(fresh)).toBe(true);
     expect(actions.isCommentPreviewHitCurrent(old)).toBe(false);
+  },
+);
+
+it.each([
+  "unchanged",
+  "invalidated frame",
+  "different renderer",
+  "renderer loss",
+  "different version",
+  "different scene revision",
+  "selection round trip",
+  "project round trip",
+  "session round trip",
+] as const)(
+  "canonical capture suspends only the selected hit: %s",
+  (change) => {
+    const {
+      store,
+      actions,
+      ids,
+      presentation,
+      selections: [a],
+      publish,
+      client,
+      changeBase,
+    } = placementReview();
+    const before = presentation();
+    const isRendererCurrent = () => true;
+    let renderer = isRendererCurrent;
+    actions.recordSceneReviewFrame(before, true, null, renderer);
+    const hit = actions.readCommentPreviewHit(before, ids[1])!;
+    const unselected = actions.readCommentPreviewHit(before, ids[1])!;
+    const draft = {
+      kind: "surface" as const,
+      hit: {
+        position: [0, 2, 0] as [number, number, number],
+        normal: null,
+        sceneObjectId: null,
+        preview: hit,
+      },
+    };
+    actions.selectDesktopComment(draft, { fromCoordinates: true });
+    expect(store.getState().desktopCommentDraft).toBe(draft);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(true);
+    actions.suspendPendingSceneFrameForCapture(before);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+    expect(actions.readCommentPreviewHit(before, ids[1])).toBeUndefined();
+    // An unrelated offscreen/canonical frame cannot restore this hit.
+    actions.recordSceneReviewFrame({ ...before }, true, null, renderer);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+
+    if (change === "invalidated frame")
+      actions.invalidateSceneReviewFrame(before);
+    if (change === "different renderer") renderer = () => true;
+    if (change === "different version") publish(2);
+    if (change === "different scene revision") changeBase();
+    if (change === "selection round trip") {
+      actions.selectDesktopComment(a);
+      actions.setActiveTool("comment");
+      actions.selectDesktopComment(draft);
+      actions.setActiveTool(null);
+    }
+    if (change === "session round trip") {
+      client.setQueryData(editorSessionQueryKey, {
+        user_id: "other",
+        username: "other",
+      });
+      client.setQueryData(editorSessionQueryKey, {
+        user_id: "editor",
+        username: "editor",
+      });
+    }
+    if (change === "project round trip") {
+      actions.connectSceneReviewAuthority("other", client);
+      actions.connectSceneReviewAuthority("p", client);
+    }
+    if (change === "renderer loss") {
+      // The production renderer loss listener disconnects this preview scope.
+      actions.connectSceneReview("p", () => ({ objects: [], etag: '"7"' }));
+    }
+
+    if (change === "unchanged") {
+      // Restoring the graph can take more than one draw; no hit is live yet.
+      actions.invalidateSceneReviewFrame(before, "initial-asset-load");
+      actions.recordSceneReviewFrame(before, false, null, renderer);
+      expect(actions.isCommentPreviewHitCurrent(hit)).toBe(false);
+    }
+    actions.recordSceneReviewFrame(before, true, null, renderer);
+    expect(actions.isCommentPreviewHitCurrent(hit)).toBe(
+      change === "unchanged",
+    );
+    expect(actions.isCommentPreviewHitCurrent(unselected)).toBe(false);
   },
 );
 

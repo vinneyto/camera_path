@@ -911,6 +911,8 @@ function setup({
         clear: () => act(() => actions.clearPendingScenePreview()),
         invalidate: () =>
           act(() => actions.invalidateSceneReviewFrame(presentation())),
+        suspendCapture: () =>
+          act(() => actions.suspendPendingSceneFrameForCapture(presentation())),
         paint: () => act(() => actions.recordSceneReviewFrame(presentation())),
         place: () => act(place),
       };
@@ -2799,6 +2801,30 @@ it.each(["before Send", "after Send"])(
   },
 );
 
+it.each(["before Send", "before transport"])(
+  "defers the exact preview draft during screenshot capture %s",
+  async (timing) => {
+    const test = setup();
+    const preview = test.createPreview({ foreignBefore: true });
+    type("Preview text through Screenshot");
+    await act(async () => {
+      if (timing === "before Send") preview.suspendCapture();
+      fireEvent.click(send());
+      if (timing === "before transport") preview.suspendCapture();
+    });
+    expect(test.writes).toHaveLength(0);
+    expect(field().value).toBe("Preview text through Screenshot");
+    preview.paint();
+    await act(async () => fireEvent.click(send()));
+    expect(test.writes).toHaveLength(1);
+    expect(test.writes[0].body).toMatchObject({
+      text: "Preview text through Screenshot",
+      position: [1, 2, 3],
+      preview_hit: { proposal_id: "shared-proposal", revision: 3 },
+    });
+  },
+);
+
 it("does not replay a lost preview Send after the same frame identity recovers", async () => {
   const test = setup();
   const preview = test.createPreview();
@@ -2807,6 +2833,7 @@ it("does not replay a lost preview Send after the same frame identity recovers",
   fireEvent.click(send());
   await screen.findByText(/check the thread.*saved/i);
   expect(test.writes).toHaveLength(1);
+  preview.suspendCapture();
   preview.invalidate();
   preview.paint();
   await act(async () =>
