@@ -77,6 +77,7 @@ const modelCache = params.has("modelCache");
 const traceHandoff = params.has("handoff") || modelCache;
 const traceStructural = params.has("structural") || modelCache;
 const trajectoryReview = params.has("trajectory");
+const screenshotReview = params.has("screenshot");
 const timelineReview = params.has("timelines");
 const submissionProbe = params.has("submission");
 const lidarSuccessor = params.has("lidarSuccessor");
@@ -169,12 +170,14 @@ function FrameProbe() {
   const backend = pipeline?.renderer.backend;
   const afterRender = pipeline?.registerAfterRender ?? addAfterEffect;
   const {
+    backend: surfaceBackend,
     orbitTarget,
     reviewAfter,
     applyHandoff,
     capturePresentation,
     renderObjects,
   } = useSceneServices();
+  const placementParent = surfaceBackend.container ?? scene;
   useLayoutEffect(() => {
     if (!modelCache) return;
     Object.assign(window, {
@@ -255,7 +258,7 @@ function FrameProbe() {
     });
   });
   useLayoutEffect(() => {
-    if (!placement && !trajectoryReview) return;
+    if (!placement && !trajectoryReview && !screenshotReview) return;
     Object.assign(window, {
       startPlacementTrace: () => (trace.current = []),
       stopPlacementTrace: () => {
@@ -323,10 +326,84 @@ function FrameProbe() {
     });
   }, [scene, camera, gl, reviewAfter, setActiveTool, store, frameCapture]);
   useLayoutEffect(() => {
+    if (!screenshotReview) return;
+    const witnesses = [-1.25, 1.25].map((x) => new Vector3(x, 0, 0.51));
+    const projected = () => [
+      ...witnesses.map((point) => {
+        const { x, y } = point.clone().project(camera);
+        return [(x + 1) / 2, (1 - y) / 2];
+      }),
+      [0.1, 0.1], // Clear sky, away from the test placements and ground grid.
+    ];
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const ctx = sample.getContext("2d", { willReadFrequently: true })!;
+    const frames: unknown[] = [];
+    let active = false;
+    let last = gl.info.render.frame;
+    Object.assign(window, {
+      screenshotWitnesses: projected,
+      startScreenshotTrace: () => {
+        frames.length = 0;
+        active = true;
+      },
+      finishScreenshotTrace: () => {
+        active = false;
+        return frames;
+      },
+      screenshotView: () => frameCapture.readView(),
+      screenshotComparisonRevision: () => ({
+        preview: store.getState().pendingScenePreview?.etag,
+        scene: getProjectRevision(activeProject),
+      }),
+    });
+    return afterRender(() => {
+      if (!active || gl.info.render.frame === last) return;
+      last = gl.info.render.frame;
+      const { domElement: canvas } = gl;
+      frames.push({
+        view: frameCapture.readView(),
+        frameKind: frameKind.current,
+        samples: projected().map(([x, y]) => {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.drawImage(
+            canvas,
+            Math.floor(x * canvas.width),
+            Math.floor(y * canvas.height),
+            1,
+            1,
+            0,
+            0,
+            1,
+            1,
+          );
+          return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+        }),
+      });
+    });
+  }, [activeProject, afterRender, camera, frameCapture, gl, store]);
+  useLayoutEffect(() => {
     acknowledgedAfter ||= !!store.getState().pendingScenePreview?.rendered;
     const unsubscribe = store.subscribe((state) => {
       acknowledgedAfter ||= !!state.pendingScenePreview?.rendered;
     });
+    function placementId(object: Object3D) {
+      // SceneObjectInteractor mounts flat world-matrix groups under the
+      // surface provider's renderer container (or the bare scene). Loaded
+      // glTF descendants can carry arbitrary userData beneath these roots.
+      if (
+        screenshotReview &&
+        (object.parent !== placementParent ||
+          object.type !== "Group" ||
+          object.matrixAutoUpdate)
+      )
+        return;
+      const id: unknown = object.userData.sceneObjectID;
+      if (typeof id === "string") return id;
+    }
+    const belongsTo = (mesh: Object3D, root: Object3D) =>
+      // Screenshot placements are flat, so no other placement can be below root.
+      screenshotReview || owningPlacement(mesh) === root;
     const read = () => {
       if (
         appearancePresentation &&
@@ -335,19 +412,25 @@ function FrameProbe() {
         comparisonStamps.set(appearancePresentation, ++lastComparisonStamp);
       let x: number | undefined;
       let meshReady = false;
+      let nestedPlacementTag = false;
       const meshOwnerIds: string[] = [];
       const ids = new Set<string>();
       scene.traverse((object) => {
-        if (typeof object.userData.sceneObjectID === "string")
-          ids.add(object.userData.sceneObjectID);
-        if (object.userData.sceneObjectID === model)
-          x = object.matrixWorld.elements[12];
+        const id = placementId(object);
+        if (id !== undefined) ids.add(id);
+        if (id === model) x = object.matrixWorld.elements[12];
         // The GLB owner and empty group exist before it attaches its meshes.
-        if (object.userData.sceneObjectID === params.get("mesh")) {
+        if (id === params.get("mesh")) {
           meshOwnerIds.push(object.uuid);
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
+            if (child.type === "Mesh" && belongsTo(child, object))
               meshReady = true;
+            if (
+              screenshotReview &&
+              child !== object &&
+              typeof child.userData.sceneObjectID === "string"
+            )
+              nestedPlacementTag = true;
           });
         }
       });
@@ -377,13 +460,12 @@ function FrameProbe() {
         });
       if (traceHandoff)
         scene.traverseVisible((object) => {
-          const id = object.userData.sceneObjectID;
-          if (typeof id !== "string") return;
+          const id = placementId(object);
+          if (id === undefined) return;
           let meshCount = 0;
           let gaussianOwner: string | undefined;
           object.traverseVisible((child) => {
-            if (child.type === "Mesh" && owningPlacement(child) === object)
-              meshCount++;
+            if (child.type === "Mesh" && belongsTo(child, object)) meshCount++;
             if (child !== object && child.name === id)
               gaussianOwner = child.uuid;
           });
@@ -422,6 +504,7 @@ function FrameProbe() {
         meshReady,
         meshOwners: meshOwnerIds.length,
         meshOwnerIds,
+        ...(screenshotReview && { nestedPlacementTag }),
         ...(appearanceLease && {
           comparisonStamp:
             appearancePresentation &&
@@ -467,7 +550,7 @@ function FrameProbe() {
           if (!drawing.current || drawn === current) return;
           drawn = current;
           drawing.current = false;
-          reviewFrames.push(read());
+          reviewFrames.push({ ...read(), frameKind: frameKind.current });
         })
       : undefined;
     if (submissionProbe) {
@@ -569,6 +652,7 @@ function FrameProbe() {
     get,
     gl,
     pipeline,
+    placementParent,
     appearancePresentation,
     appearanceMeshUrl,
   ]);

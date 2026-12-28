@@ -798,6 +798,70 @@ it.each([
   },
 );
 
+it("keeps Before for the same selected thread across a scene read gap without reviving its frame", () => {
+  const store = createEditorStore();
+  const actions = createEditorActions(store);
+  const client = new QueryClient();
+  client.setQueryData(editorSessionQueryKey, {
+    user_id: "editor",
+    username: "editor",
+  });
+  const authority = actions.connectSceneReviewAuthority("p", client);
+  const objects: SceneReviewBase["objects"] = [];
+  let base = { objects, etag: '"7"' };
+  const viewport = actions.connectSceneReview("p", () => base);
+  const selection = { kind: "comment", id: "a" } as const;
+  const draft = proposal("a");
+  const publish = (revision: number) => {
+    base = { objects, etag: `"${revision}"` };
+    expect(
+      actions.providePendingScenePreview(
+        base,
+        {
+          scene_revision: revision,
+          proposals: [draft],
+          protected_object_ids: [],
+        },
+        new Map(),
+        actions.getSceneReviewEditor("p")!,
+      ),
+    ).toBe(true);
+  };
+  const preview = () => store.getState().pendingScenePreview!;
+  try {
+    actions.selectMobilePoint(selection);
+    publish(7);
+    actions.setPendingScenePreviewSide(selection, "before");
+    const retired = preview().presentation;
+    actions.clearPendingScenePreview();
+    expect(preview()).toBeNull();
+    publish(8);
+    expect(preview().before).toBe(selection);
+    expect(preview().presentation).not.toBe(retired);
+    expect(actions.getPendingReviewedPair(retired, selection)).toBeNull();
+
+    // Closing and reopening during another read gap is a new selection intent.
+    actions.clearPendingScenePreview();
+    actions.closeMobilePoint(selection);
+    const reopened = { ...selection };
+    actions.selectMobilePoint(reopened);
+    publish(9);
+    expect(preview().before).toBeNull();
+    actions.setPendingScenePreviewSide(reopened, "before");
+    expect(preview().before).toBe(reopened);
+    client.setQueryData(editorSessionQueryKey, {
+      user_id: "next-editor",
+      username: "next-editor",
+    });
+    publish(9);
+    expect(preview().before).toBeNull();
+  } finally {
+    viewport.disconnect();
+    authority();
+    client.clear();
+  }
+});
+
 it("composes before selection, compares just the selected proposal, and rejects retired frames", async () => {
   const store = createEditorStore();
   const actions = createEditorActions(store);
@@ -985,7 +1049,28 @@ it("applies only the exact current Before proposal without acknowledging any Aft
       actions.dispatchPendingSceneApply(stamp, target, send, refresh, access);
     await dispatch(retired);
     await dispatch(presentation, { ...selection });
+    let mayDispatch = true;
+    const startCapture = store.subscribe((state) => {
+      if (state.sceneReviewNotice?.kind === "pending") mayDispatch = false;
+    });
+    const guardedSend = vi.fn(async () => {
+      throw new ApiError("Unexpected Apply", 503);
+    });
+    // The pending notice synchronously notifies subscribers before the POST.
+    await actions.dispatchPendingSceneApply(
+      presentation,
+      selection,
+      guardedSend,
+      refresh,
+      access,
+      () => mayDispatch,
+    );
+    startCapture();
+    expect(mayDispatch).toBe(false);
+    expect(guardedSend).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+    expect(store.getState().sceneReviewNotice).toBeNull();
+    // Ordinary Before Apply still works without a drawn frame or capture guard.
     const pending = dispatch();
     await dispatch();
     expect(send).toHaveBeenCalledExactlyOnceWith(pair);

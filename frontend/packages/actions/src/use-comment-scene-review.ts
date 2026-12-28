@@ -172,15 +172,18 @@ export function useCommentSceneReview() {
   async function confirm(
     after: ScenePresentation,
     selection?: SavedReviewSelection,
+    mayDispatch?: () => boolean,
   ) {
     const access = editorAccess();
     const legacy = "intent" in after ? (after as SceneReviewAfter) : undefined;
-    const currentPair = () =>
-      selection
+    const currentPair = () => {
+      if (mayDispatch && !mayDispatch()) return null;
+      return selection
         ? actions.getPendingReviewedPair(after, selection)
         : legacy
           ? actions.getReviewedScenePair(legacy)
           : null;
+    };
     const pair = currentPair();
     if (!access || !pair || pair.projectId !== projectId) return;
     const permission = access.isCurrent;
@@ -370,6 +373,7 @@ export function useCommentSceneReview() {
         send,
         refresh,
         access,
+        mayDispatch,
       );
       if (permission()) void refreshPending();
     } else if (legacy)

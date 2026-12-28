@@ -20,10 +20,12 @@ export function CommentSceneReviewButton({
   selection,
   disabled,
   canApply,
+  captureApplyGuard,
 }: {
   selection: Selection;
   disabled: boolean;
   canApply: boolean;
+  captureApplyGuard?: () => () => boolean;
 }) {
   const actions = useEditorActions();
   const preview = usePendingScenePreview();
@@ -70,10 +72,12 @@ export function CommentSceneReviewButton({
     !rejection?.conflict;
   function applyChanges() {
     if (!ready || !stamp || applying.current) return;
+    const mayDispatch = captureApplyGuard?.();
+    if (mayDispatch && !mayDispatch()) return;
     // Close the same-turn gap before React can disable the button for preflight.
     applying.current = true;
     setChecking(true);
-    void confirm(stamp, selection).finally(() => {
+    void confirm(stamp, selection, mayDispatch).finally(() => {
       applying.current = false;
       setChecking(false);
     });

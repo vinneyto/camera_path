@@ -355,6 +355,7 @@ export function createSceneReviewActions(store: EditorStoreApi) {
       send: Parameters<typeof apply.dispatch>[1],
       refresh: Parameters<typeof apply.dispatch>[2],
       access: SceneApplyAccess,
+      mayDispatch?: () => boolean,
     ) {
       const pair = pending.getPendingReviewedPair(presentation, selection);
       if (!pair || apply.isBlocked() || !access.isCurrent()) return;
@@ -381,7 +382,9 @@ export function createSceneReviewActions(store: EditorStoreApi) {
           return outcome;
         },
         access,
-        () => !!pending.getPendingReviewedPair(presentation, selection),
+        () =>
+          (!mayDispatch || mayDispatch()) &&
+          !!pending.getPendingReviewedPair(presentation, selection),
       );
       const notice = store.getState().sceneReviewNotice;
       if (

@@ -15,6 +15,7 @@ import type {
   SceneReview,
   SceneReviewBase,
 } from "@camera-path/store/editor-store";
+import type { ScenePixelRequest } from "@camera-path/scene-runtime/viewport/viewport-frame-capture";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +28,7 @@ export function useCanonicalViewportFrame({
   review,
   orbit,
 }: {
-  pixelRequest?: Readonly<{ requiresPresentation: boolean }>;
+  pixelRequest?: ScenePixelRequest;
   handoff: SceneApplyHandoff | null;
   pending: PendingScenePreview | null;
   review: SceneReview | null;
@@ -89,11 +90,13 @@ export function useCanonicalViewportFrame({
     (!successorHasCamera || !!trajectory);
 
   const [cameraRequest, setCameraRequest] = useState<object>();
+  const comparison = pixelRequest?.comment?.presentation;
   // Ordinary orbit annotations without a route need only the saved objects.
   // An explicit canonical request or a camera comparison cannot downgrade to
   // that path if a later error or discovery update retires the route.
   const captureHasCamera =
     !!pixelRequest &&
+    !comparison?.trajectory &&
     (pixelRequest.requiresPresentation ||
       cameraRequest === pixelRequest ||
       !orbit ||
@@ -115,6 +118,7 @@ export function useCanonicalViewportFrame({
   const capture = useMemo<ScenePresentation | undefined>(
     () =>
       pixelRequest &&
+      !comparison &&
       !review &&
       !handoff &&
       scene &&
@@ -128,6 +132,7 @@ export function useCanonicalViewportFrame({
         : undefined,
     [
       pixelRequest,
+      comparison,
       review,
       handoff,
       scene,
@@ -242,6 +247,7 @@ export function useCanonicalViewportFrame({
     capture,
     successorCurrent,
     evidenceCurrent,
+    captureHasCamera,
     authoritativeTrajectory: trajectory as CompiledTrajectory | undefined,
     authoritativeAnchors: anchors,
     authoritativeLidar: lidar,

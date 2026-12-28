@@ -65,8 +65,8 @@ This never changes After or revives a rejected proposal. Closing the thread
 restores **After**.
 Placing a comment keeps the pending preview visible. A visible saved surface
 can receive the comment; a preview-only or changed surface blocks placement,
-including on saved geometry hidden behind it. Other geometry tools and comment
-screenshots keep their existing saved-scene behavior.
+including on saved geometry hidden behind it. Other geometry tools keep their
+existing saved-scene behavior.
 
 **Apply changes** in the thread saves only that pin's reviewed change and keeps
 the thread and files. Editors can activate it directly from either comparison
@@ -83,8 +83,11 @@ changes.
 
 ## Comment annotations
 
-The **Screenshot** camera button in the comment composer freezes the next rendered
-scene frame. Send it with a text comment either as-is or with freehand marks.
+The **Screenshot** camera button in the comment composer freezes a completed
+frame of the selected Before/After comparison without switching sides. If the
+comparison changes before the frame is ready, take a new screenshot rather than
+falling back to the saved scene. Send it with a text comment either as-is or
+with freehand marks.
 Undo and Redo affect whole strokes in the current capture only. The drawing
 layer blocks scene input and uses the frozen canvas, not a screenshot of the
 page. Desktop keeps the comment editor and project chat available. Mobile
