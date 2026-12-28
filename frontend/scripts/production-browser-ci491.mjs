@@ -224,6 +224,11 @@ try {
     );
     assert.ok(await sameOwner(), "orbit remounted the viewport");
     assert.deepEqual(evidence.errors, []);
+    assert.equal(
+      evidence.pixels.released.blue,
+      -1,
+      "CP491_NEGATIVE_PROBE: deliberate impossible blue-pixel count",
+    );
     console.log(
       JSON.stringify({
         revision: JSON.parse(etag),
