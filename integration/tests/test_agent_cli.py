@@ -122,6 +122,35 @@ def test_agent_cli_uses_a_preissued_key(editor, agent_files):
     submit_and_check(b, config, job, token)
 
 
+def test_agent_cli_edits_seconds_without_a_route(editor, agent_files):
+    config, key_file, _ = agent_files
+    _, agent = issue(editor, "agent")
+    key_file.parent.mkdir(mode=0o700)
+    key_file.write_text(agent["Authorization"].removeprefix("Bearer "))
+    key_file.chmod(0o600)
+    project = editor.project("Agent timeline")
+    args = ("--project-id", project.id, "--with-etag")
+    before = project.get("/trajectory/compiled")
+    body = editor.directory / "timeline.json"
+    body.write_text('{"duration_seconds":12.5}')
+    changed = cli(
+        editor,
+        config,
+        "patchProjectTimeline",
+        *args,
+        "--if-match",
+        before.headers["etag"],
+        "--json",
+        str(body),
+    )
+    assert changed.returncode == 0, changed.stderr
+    read = cli(editor, config, "getCompiledTrajectory", *args)
+    assert read.returncode == 0, read.stderr
+    assert json.loads(changed.stdout) == json.loads(read.stdout)
+    assert json.loads(read.stdout)["data"]["timeline"]["duration_seconds"] == 12.5
+    assert json.loads(read.stdout)["data"]["position_segments"] == []
+
+
 def test_agent_cli_edits_scene_and_transfers_assets(editor, agent_files):
     b = editor
     config, key_file, _ = agent_files

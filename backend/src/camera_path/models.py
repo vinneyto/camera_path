@@ -408,6 +408,9 @@ class Project(BaseModel):
 
 class ProjectCreate(BaseModel):
     name: str = Field(default="Untitled camera path", min_length=1, max_length=128)
+    timeline_duration_seconds: ProjectDuration | None = Field(
+        default=None, description="Start with a seconds timeline and no camera-progress track."
+    )
 
 
 class LegacyProjectRename(BaseModel):

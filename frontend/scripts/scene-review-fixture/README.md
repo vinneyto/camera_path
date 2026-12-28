@@ -47,6 +47,12 @@ Use `npm ci` and `uv sync --locked` for the test dependencies. On a host lacking
 the default browser, set `CP_EDITOR_CHROMIUM_PATH` to an explicitly installed
 Chromium executable and record its version with the result.
 
+For project seconds playback, run `CP_TEST_TRAJECTORY_PREVIEW=1
+backend/.venv/bin/pytest -x -s integration/tests/test_project_timeline.py -k browser`
+from the repository root. The desktop and touch-emulated cases forward real
+revision-guarded editor writes through the disposable FastAPI fixture. They check
+the mounted seconds slider and native WebGL camera without capturing PNGs.
+
 Desktop tests an intervening real scene write and a `409` on the exact stale
 pair. It holds the browser refresh to inspect the rejection and red dot, then
 checks both disappear when the new pair becomes eligible without another POST.

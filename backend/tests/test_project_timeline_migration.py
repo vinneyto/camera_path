@@ -25,16 +25,22 @@ def test_seconds_overlay_is_additive_and_refuses_a_lossy_schema_downgrade(tmp_pa
         db.execute("INSERT INTO projects (id,name,revision) VALUES ('old','Legacy',8)")
     command.upgrade(config, TIMELINE)
     with closing(sqlite3.connect(path)) as db, db:
-        assert db.execute("SELECT id,name,revision FROM projects").fetchall() == [("old", "Legacy", 8)]
+        assert db.execute("SELECT id,name,revision FROM projects").fetchall() == [
+            ("old", "Legacy", 8)
+        ]
         assert db.execute("SELECT * FROM project_timelines").fetchall() == []
         db.execute("INSERT INTO project_timelines VALUES ('old', ?)", ('{"duration_seconds":12}',))
     with pytest.raises(RuntimeError, match="Cannot downgrade.*authored project timelines"):
         command.downgrade(config, PREDECESSOR)
     with closing(sqlite3.connect(path)) as db, db:
         assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (TIMELINE,)
-        assert db.execute("SELECT data FROM project_timelines").fetchone() == ('{"duration_seconds":12}',)
+        assert db.execute("SELECT data FROM project_timelines").fetchone() == (
+            '{"duration_seconds":12}',
+        )
         db.execute("DELETE FROM project_timelines WHERE project_id='old'")
     command.downgrade(config, PREDECESSOR)
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("SELECT id,name,revision FROM projects").fetchall() == [("old", "Legacy", 8)]
+        assert db.execute("SELECT id,name,revision FROM projects").fetchall() == [
+            ("old", "Legacy", 8)
+        ]
         assert db.execute("PRAGMA table_info(project_timelines)").fetchall() == []

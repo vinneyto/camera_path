@@ -19,7 +19,12 @@ from camera_path.models import (
     SplineSegment,
 )
 from camera_path.persistence.enums import JobStatus
-from camera_path.persistence.records import AnchorRecord, JobRecord, TrajectorySegmentRecord
+from camera_path.persistence.records import (
+    AnchorRecord,
+    JobRecord,
+    ProjectTimelineRecord,
+    TrajectorySegmentRecord,
+)
 from camera_path.repositories.exceptions import ReferenceConflictError
 from camera_path.repositories.trajectory import TrajectoryRepository
 from camera_path.services.camera_timeline_proposal import (
@@ -135,7 +140,7 @@ class CameraProposalResolver:
         self, session: AsyncSession, project_id: str, stored: StoredCameraProposal, revision: int
     ) -> CameraProposalProjection:
         timeline = None
-        if stored.trajectory is not None:
+        if stored.trajectory is not None and await session.get(ProjectTimelineRecord, project_id):
             project = await self.trajectory.repository._load(
                 session, project_id, include_chat=False
             )

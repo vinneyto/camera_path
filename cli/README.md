@@ -42,6 +42,12 @@ from the snapshot you inspected. Fetch and inspect a fresh snapshot after a 409
 before deciding whether to retry. If a write times out, inspect its state before
 retrying because the backend may have accepted it.
 
+For project animation in seconds, read `getCompiledTrajectory --project-id … --with-etag`
+and use that ETag with `patchProjectTimeline --project-id … --if-match … --json …`.
+For example `{"duration_seconds":12}` changes only the clock. See the
+[project timeline contract](../docs/project-timeline.md) for per-track payloads,
+explicit removal, and the legacy fallback.
+
 To propose anchors rather than save them directly, read `getCommentSceneDiff`
 for the thread and pass this shape to `replaceCommentSceneDiff --project-id …
 --pin-id … --json draft.json`. Use its current proposal revision (`0` for a new

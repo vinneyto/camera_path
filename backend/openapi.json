@@ -6678,6 +6678,19 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "timeline_duration_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start with a seconds timeline and no camera-progress track.",
+            "title": "Timeline Duration Seconds"
           }
         },
         "title": "ProjectCreate",

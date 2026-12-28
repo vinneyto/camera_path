@@ -23,6 +23,7 @@ import {
   orvalFetch,
 } from "@camera-path/api/client/orval-fetch";
 import { useDisplayedTrajectory } from "@camera-path/api/resources";
+import { getProjectClock } from "@camera-path/trajectory-math";
 import { useProjectUpdates } from "@camera-path/api/project/use-project-updates";
 import { useEditorActions } from "@camera-path/actions";
 import { AuthProvider } from "@camera-path/api/identity/auth-provider";
@@ -645,6 +646,8 @@ function FrameProbe() {
     };
     Object.assign(window, {
       readReviewFrame: read,
+      secondsAtReviewRouteProgress: (progress: number) =>
+        getProjectClock(drawnTrajectory ?? null).secondsAtLegacyProgress(progress),
       readReviewChatMessage: () => store.getState().chatComposer.message,
       readReviewMobilePoint: () => store.getState().mobilePointSelection,
       selectReviewObject: (id: string | null) => selectObject({ id }),

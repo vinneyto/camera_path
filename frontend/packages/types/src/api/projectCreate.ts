@@ -12,4 +12,6 @@ export interface ProjectCreate {
      * @maxLength 128
      */
   name?: string;
+  /** Start with a seconds timeline and no camera-progress track. */
+  timeline_duration_seconds?: number | null;
 }

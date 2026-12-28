@@ -254,6 +254,11 @@ async function run() {
     return verifyStructuralReview({ browser, origin, renderer, token, config });
   }
   if (trajectory) {
+    if (config.trajectoryCase === "project-seconds") {
+      const { verifyProjectTimeline } =
+        await import("./scene-review-fixture/verify-project-timeline.mjs");
+      return verifyProjectTimeline({ browser, origin, token, config });
+    }
     if (config.trajectoryCase === "timelines") {
       const { verifyTimelineReview } =
         await import("./scene-review-fixture/verify-timeline-review.mjs");
