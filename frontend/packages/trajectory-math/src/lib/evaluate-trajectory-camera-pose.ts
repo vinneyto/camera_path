@@ -3,6 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from "three";
 import { evaluateAim } from "@camera-path/trajectory-math/lib/evaluate-aim";
 import { evaluateCameraOrientation } from "@camera-path/trajectory-math/lib/evaluate-camera-orientation";
 import { locateOnPath } from "@camera-path/trajectory-math/lib/locate-on-path";
+import type { CameraOrientation } from "@camera-path/types/project";
 import type { CompiledTrajectory } from "@camera-path/types/trajectory";
 
 export interface TrajectoryCameraPose {
@@ -14,9 +15,16 @@ export interface TrajectoryCameraPose {
 export function evaluateTrajectoryCameraPose(
   trajectory: CompiledTrajectory,
   pathPosition: number,
+  {
+    channelPathPosition = pathPosition,
+    orientation = evaluateCameraOrientation(trajectory, channelPathPosition),
+  }: {
+    channelPathPosition?: number;
+    orientation?: CameraOrientation;
+  } = {},
 ): TrajectoryCameraPose {
   const sample = locateOnPath(trajectory, pathPosition);
-  const direction = evaluateAim(trajectory, pathPosition);
+  const direction = evaluateAim(trajectory, channelPathPosition, pathPosition);
   if (direction.lengthSq() === 0) direction.copy(sample.tangent);
   if (direction.lengthSq() === 0) direction.set(0, 0, -1);
   direction.normalize();
@@ -36,7 +44,6 @@ export function evaluateTrajectoryCameraPose(
   );
 
   const quaternion = new Quaternion().setFromRotationMatrix(rotation);
-  const orientation = evaluateCameraOrientation(trajectory, pathPosition);
   quaternion
     .multiply(
       new Quaternion().setFromAxisAngle(

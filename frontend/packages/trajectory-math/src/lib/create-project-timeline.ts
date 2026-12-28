@@ -1,0 +1,108 @@
+import type { CompiledSecondsDepthOfFieldKeyframe } from "@camera-path/types/api";
+import type { CameraOrientation } from "@camera-path/types/project";
+import type {
+  CompiledTrajectory,
+  ResolvedDepthOfFieldFocus,
+} from "@camera-path/types/trajectory";
+import { evaluateCameraOrientation } from "./evaluate-camera-orientation";
+import { evaluateDepthOfFieldKeyframe } from "./evaluate-depth-of-field-keyframe";
+import { evaluateSpeed } from "./evaluate-speed";
+import { evaluateTrajectoryCameraPose } from "./evaluate-trajectory-camera-pose";
+import { getProjectClock } from "./get-project-clock";
+import { sampleSecondsTrack } from "./sample-seconds-track";
+
+function blendOrientation(
+  left: CameraOrientation,
+  right: CameraOrientation,
+  weight: number,
+): CameraOrientation {
+  return {
+    yaw_deg: left.yaw_deg + (right.yaw_deg - left.yaw_deg) * weight,
+    pitch_deg: left.pitch_deg + (right.pitch_deg - left.pitch_deg) * weight,
+    roll_deg: left.roll_deg + (right.roll_deg - left.roll_deg) * weight,
+  };
+}
+
+function presentFocus(key: CompiledSecondsDepthOfFieldKeyframe) {
+  const focus: ResolvedDepthOfFieldFocus =
+    key.focus?.kind === "scene_point" && key.focus_position
+      ? {
+          kind: "scene_point",
+          scene_point_id: key.focus.scene_point_id,
+          position: key.focus_position,
+        }
+      : { kind: "center_weighted_9" };
+  return {
+    id: key.id,
+    focus,
+    bokeh_scale: key.bokeh_scale ?? 6,
+    focus_range_scale: key.focus_range_scale ?? 0.25,
+  };
+}
+
+export function createProjectTimeline(trajectory: CompiledTrajectory | null) {
+  const clock = getProjectClock(trajectory);
+  const orientationTrack = trajectory?.timeline?.orientation;
+  const dofTrack = trajectory?.timeline?.depth_of_field;
+  const orientationAt = (frame: ReturnType<typeof clock.frameAt>) => {
+    if (!trajectory) return null;
+    if (!orientationTrack || orientationTrack === "legacy") {
+      return evaluateCameraOrientation(trajectory, frame.pathPosition);
+    }
+    return sampleSecondsTrack(
+      orientationTrack.keys,
+      frame.elapsed,
+      trajectory.camera_track.default_orientation,
+      ({ orientation }) => ({
+        yaw_deg: orientation.yaw_deg ?? 0,
+        pitch_deg: orientation.pitch_deg ?? 0,
+        roll_deg: orientation.roll_deg ?? 0,
+      }),
+      blendOrientation,
+    );
+  };
+  const depthOfFieldAt = (frame: ReturnType<typeof clock.frameAt>) => {
+    if (dofTrack && dofTrack !== "legacy") {
+      const key = sampleSecondsTrack(
+        dofTrack.keys,
+        frame.elapsed,
+        null,
+        (key) => key,
+      );
+      return key ? presentFocus(key) : null;
+    }
+    return trajectory
+      ? evaluateDepthOfFieldKeyframe(trajectory, frame.pathPosition)
+      : null;
+  };
+  const poseAt = (
+    frame: ReturnType<typeof clock.frameAt>,
+    orientation = orientationAt(frame),
+  ) =>
+    trajectory?.position_segments.length &&
+    frame.cameraProgress !== null &&
+    orientation
+      ? evaluateTrajectoryCameraPose(trajectory, frame.cameraProgress, {
+          channelPathPosition: frame.pathPosition,
+          orientation,
+        })
+      : null;
+  return {
+    ...clock,
+    poseAt: (seconds: number) => poseAt(clock.frameAt(seconds)),
+    depthOfFieldAt: (seconds: number) => depthOfFieldAt(clock.frameAt(seconds)),
+    at(seconds: number) {
+      const frame = clock.frameAt(seconds);
+      const orientation = orientationAt(frame);
+      return {
+        ...frame,
+        orientation,
+        depthOfField: depthOfFieldAt(frame),
+        legacySpeed: trajectory
+          ? evaluateSpeed(trajectory, frame.pathPosition)
+          : null,
+        pose: poseAt(frame, orientation),
+      };
+    },
+  };
+}

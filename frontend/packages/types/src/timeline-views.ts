@@ -53,4 +53,5 @@ export type PlaybackTrajectory = Pick<
   | "total_length"
   | "duration_seconds"
   | "motion_profile"
+  | "timeline"
 >;
