@@ -11,11 +11,15 @@ const {
   proposal,
   proposalRevision,
   sendCount,
+  held,
   output,
 } = cfg;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
 const api = `/api/v1/projects/${project}`;
 const create = `${api}/comment-pins/thread`;
+const pending = `${api}/comment-scene-diffs`;
+const sceneList = `${api}/scene-objects`;
+const staleRevisionName = "Synthetic revision advance";
 const browser = await chromium.launch({
   executablePath: process.env.CP_EDITOR_CHROMIUM_PATH,
   args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
@@ -24,8 +28,47 @@ const writes = [];
 const violations = [];
 const completed = [];
 const cameras = [];
+const phases = [];
+const gates = [];
 let permit;
 let page;
+async function reached(promise, message) {
+  const abort = AbortSignal.timeout(16000);
+  return Promise.race([
+    promise,
+    new Promise((_, reject) =>
+      abort.addEventListener("abort", () => reject(new Error(message)), {
+        once: true,
+      }),
+    ),
+  ]);
+}
+function holdDiscovery(revision) {
+  const release = Promise.withResolvers();
+  const gate = {
+    revision,
+    release,
+    arrived: Promise.withResolvers(),
+    outstanding: new Map(),
+    released: false,
+  };
+  gates.push(gate);
+  return gate;
+}
+async function waitForHeld(gate) {
+  const active = async () => {
+    while (!gate.outstanding.size) await gate.arrived.promise;
+    return [...gate.outstanding.values()].at(-1);
+  };
+  return reached(
+    active(),
+    `No active real discovery held at revision ${gate.revision}`,
+  );
+}
+function releaseDiscovery(gate) {
+  gate.released = true;
+  gate.release.resolve();
+}
 try {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 660 },
@@ -82,6 +125,19 @@ try {
       return { green: green.size, blue, points };
     };
     window.previewCaptureHits = [];
+    // Count the existing comparison queue deadline, not rAF activity (which
+    // can also occur during an ordinary retained-buffer photo). Do not alter it.
+    window.previewCaptureQueue = null;
+    const setTimeout = window.setTimeout;
+    window.setTimeout = function (callback, delay, ...args) {
+      if (
+        window.previewCaptureQueue !== null &&
+        delay === 4000 &&
+        new Error().stack?.includes(".queueCapture")
+      )
+        window.previewCaptureQueue++;
+      return Reflect.apply(setTimeout, this, [callback, delay, ...args]);
+    };
     window.addEventListener(
       "pointerup",
       (event) => {
@@ -97,9 +153,50 @@ try {
   page = await context.newPage();
   page.setDefaultTimeout(16000);
   page.on("pageerror", (error) => violations.push(error.message));
-  await page.route(`${origin}/api/v1/**`, (route) => {
+  page.on("requestfailed", (request) => {
+    for (const gate of gates) {
+      if (gate.outstanding.delete(request) && !gate.outstanding.size)
+        gate.arrived = Promise.withResolvers();
+    }
+  });
+  await page.route(`${origin}/api/v1/**`, async (route) => {
     const request = route.request();
-    if (request.method() === "GET") return route.continue();
+    if (request.method() === "GET") {
+      if (
+        new URL(request.url()).pathname !== pending ||
+        !gates.some((gate) => !gate.released)
+      )
+        return route.continue();
+      const response = await route.fetch({ maxRetries: 0 });
+      if (!response.ok()) return route.fulfill({ response });
+      const data = await response.json();
+      const gate = gates.find(
+        (gate) => !gate.released && data.scene_revision === gate.revision,
+      );
+      if (!gate) return route.fulfill({ response });
+      const peer = completed[0]?.pin;
+      const entry = data.proposals.find(
+        ({ proposal_id }) => proposal_id === proposal,
+      );
+      assert.equal(entry?.revision, proposalRevision);
+      assert.ok(peer && entry.pin_ids.includes(peer));
+      gate.outstanding.set(request, {
+        revision: data.scene_revision,
+        proposalRevision: entry.revision,
+        includesCommittedPin: true,
+      });
+      gate.arrived.resolve();
+      await gate.release.promise;
+      try {
+        await route.fulfill({ response });
+      } catch (error) {
+        // A superseded discovery may cancel this client GET while held.
+        if (gate.outstanding.has(request)) throw error;
+      } finally {
+        gate.outstanding.delete(request);
+      }
+      return;
+    }
     const allowed = permit;
     permit = undefined; // one dispatch; do not retry an uncertain Send
     const reject = () => {
@@ -140,6 +237,10 @@ try {
     "[data-scene-annotation] div[aria-hidden=true] > canvas",
   );
   const banner = page.getByText(/Your draft is still here\./);
+  const draft = page.getByRole("complementary", {
+    name: "New comment",
+    exact: true,
+  });
   const pointerSites = [];
   async function waitForPixels(after) {
     await page.waitForFunction((after) => {
@@ -162,6 +263,9 @@ try {
     const p = sites[Math.floor(sites.length * [0.26, 0.75, 0.52, 0.9][i])];
     assert.ok(p, "Expected an exposed interior hit on the proposal-only mesh");
     pointerSites.push(p);
+    const previousHits = await page.evaluate(
+      () => window.previewCaptureHits.length,
+    );
     await page.keyboard.down("Control");
     try {
       await page.mouse.move(p.x, p.y);
@@ -170,13 +274,89 @@ try {
     } finally {
       await page.keyboard.up("Control");
     }
-    await page
-      .getByRole("complementary", { name: "New comment", exact: true })
-      .waitFor();
-    assert.equal(
-      await page.evaluate(() => window.previewCaptureHits.at(-1)),
-      true,
+    await draft.waitFor();
+    assert.deepEqual(
+      await page.evaluate(
+        (from) => window.previewCaptureHits.slice(from),
+        previousHits,
+      ),
+      [true],
     );
+  }
+  async function photo(phase, text, expectCopy, gate) {
+    const writesBefore = writes.length;
+    const heldAtClick = gate
+      ? !gate.released && gate.outstanding.size > 0
+      : null;
+    if (gate)
+      assert.equal(heldAtClick, true, `${phase} lost the held browser GET`);
+    assert.equal(await field.inputValue(), text);
+    await page.evaluate(() => (window.previewCaptureQueue = 0));
+    await button("Screenshot").click();
+    await page
+      .getByLabel("Annotation canvas", { exact: true })
+      .or(banner)
+      .first()
+      .waitFor();
+    const queued = await page.evaluate(() => {
+      const queued = window.previewCaptureQueue;
+      window.previewCaptureQueue = null;
+      return queued;
+    });
+    const error = (await banner.allTextContents()).join("; ");
+    const mode =
+      queued === 1 && !error
+        ? "queued-comparison"
+        : queued === 0 &&
+            error ===
+              "The scene comparison is not ready to capture. Your draft is still here."
+          ? "comparison-admission-refused"
+          : "unexpected";
+    const live = expectCopy
+      ? await scene.evaluate((canvas) => {
+          const { green, blue } = window.samplePreviewCapture(canvas);
+          return { green, blue };
+        })
+      : null;
+    const raster = error
+      ? null
+      : await annotation.evaluate((canvas) => {
+          const { green, blue } = window.samplePreviewCapture(canvas);
+          return { green, blue, width: canvas.width, height: canvas.height };
+        });
+    const receipt = {
+      phase,
+      queued,
+      error,
+      mode,
+      live,
+      raster,
+      heldAtClick,
+      heldAtResult: gate ? !gate.released && gate.outstanding.size > 0 : null,
+      writesBefore,
+      writesAfter: writes.length,
+      draftPreserved: false,
+    };
+    cameras.push(receipt);
+    if (!error) await button("Close annotation").click();
+    receipt.draftPreserved = (await field.inputValue()) === text;
+    assert.equal(receipt.draftPreserved, true);
+    assert.equal(receipt.writesAfter, receipt.writesBefore);
+    if (gate) assert.equal(receipt.heldAtResult, true);
+    assert.equal(
+      mode,
+      expectCopy ? "queued-comparison" : "comparison-admission-refused",
+      JSON.stringify(receipt),
+    );
+    if (expectCopy)
+      assert.ok(
+        raster.green >= 18 &&
+          raster.blue >= 18 &&
+          raster.width > 0 &&
+          raster.height > 0,
+        `Expected frozen After pixels: ${JSON.stringify(raster)}`,
+      );
+    else assert.equal(await annotation.count(), 0);
   }
   await page.goto(`${origin}/projects/${project}/comment/${source}`, {
     waitUntil: "domcontentloaded",
@@ -216,7 +396,7 @@ try {
     // Observe the application's real discovery refresh; do not fill its cache.
     const discovered = page.waitForResponse(
       async (response) =>
-        new URL(response.url()).pathname === `${api}/comment-scene-diffs` &&
+        new URL(response.url()).pathname === pending &&
         response.request().method() === "GET" &&
         response.ok() &&
         (await response.json()).scene_revision === baseRevision + 1,
@@ -250,30 +430,101 @@ try {
     await waitForPixels(true);
     await button("Close comment").click();
   }
-  await place(sendCount);
   const unsent = "Keep this unsent After draft";
-  await field.fill(unsent);
-  await waitForPixels(true);
-  const start = performance.now();
-  await button("Screenshot").click();
-  await annotation.or(banner).first().waitFor();
-  const error = (await banner.allTextContents()).join("; ");
-  cameras.push({ error, millis: Math.round(performance.now() - start) });
-  assert.equal(error, "");
-  const raster = await annotation.evaluate((canvas) => {
-    const { green, blue } = window.samplePreviewCapture(canvas);
-    return { green, blue, width: canvas.width, height: canvas.height };
-  });
-  cameras[0].raster = raster;
-  assert.ok(
-    raster.green >= 18 &&
-      raster.blue >= 18 &&
-      raster.width > 0 &&
-      raster.height > 0,
-    `Expected frozen After pixels: ${JSON.stringify(raster)}`,
-  );
-  await button("Close annotation").click();
-  assert.equal(await field.inputValue(), unsent);
+  if (!held) {
+    await place(sendCount);
+    await field.fill(unsent);
+    await photo("settled", unsent, true);
+  } else {
+    const revision = cfg.sceneRevision + sendCount;
+    const current = holdDiscovery(revision);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    phases.push({
+      label: "current-read-held",
+      ...(await waitForHeld(current)),
+    });
+    // A native hit must be admitted during the held duplicate read, not before.
+    await place(sendCount);
+    await field.fill(unsent);
+    await photo("current-held", unsent, true, current);
+    releaseDiscovery(current);
+
+    const stale = holdDiscovery(revision + 1);
+    const newScene = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === sceneList &&
+        response.ok() &&
+        response.headers().etag === `"${revision + 1}"`,
+    );
+    const newMetadata = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === api &&
+        response.request().method() === "GET" &&
+        response.ok() &&
+        response.headers().etag === `"${revision + 1}"`,
+    );
+    // Separate request actor, not a camera/page write. Keep the saved scene
+    // and proposal unchanged while making the owning native hit stale.
+    const advance = await context.request.patch(origin + api, {
+      headers: { "If-Match": `"${revision}"` },
+      data: { name: staleRevisionName },
+      maxRetries: 0,
+    });
+    assert.equal(advance.status(), 200);
+    assert.equal(advance.headers().etag, `"${revision + 1}"`);
+    phases.push({ label: "independent-advance", etag: advance.headers().etag });
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const [read, metadata] = await Promise.all([newScene, newMetadata]);
+    assert.equal(await read.finished(), null);
+    assert.equal(await metadata.finished(), null);
+    // Witness the newer canonical commit without requesting a readable frame:
+    // a display-only or unreadable viewport must not hold up the refusal test.
+    await page
+      .getByRole("heading", { name: staleRevisionName, exact: true })
+      .waitFor();
+    phases.push({
+      label: "stale-read-held",
+      ...(await waitForHeld(stale)),
+      sceneEtag: read.headers().etag,
+      metadataEtag: metadata.headers().etag,
+    });
+    // Exercise the existing valid draft after its presentation was retired.
+    // Do not require #499's display continuity (or that green disappears).
+    await photo("stale-held", unsent, false, stale);
+
+    const returned = [];
+    const refreshed = page.waitForResponse(async (response) => {
+      if (
+        new URL(response.url()).pathname !== pending ||
+        !response.ok() ||
+        (await response.json()).scene_revision !== revision + 1
+      )
+        return false;
+      returned.push(response);
+      // The connector rereads discovery after resolving the asset identity.
+      return returned.length === 2;
+    });
+    releaseDiscovery(stale);
+    await refreshed;
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    phases.push({
+      label: "stale-read-released",
+      revision: revision + 1,
+      discoveryReads: returned.length,
+    });
+    // The old hit may not borrow authority from a replacement presentation.
+    // Keep its text witness, then explicitly re-place on the fresh After.
+    assert.equal(await field.inputValue(), unsent);
+    await button("Close comment").click();
+    await place(sendCount + 1);
+    await field.fill(unsent);
+    await photo("fresh-retry", unsent, true);
+  }
   assert.equal(writes.length, sendCount);
   assert.deepEqual(violations, []);
 } catch (error) {
@@ -286,9 +537,10 @@ try {
       .catch(() => {});
   throw error;
 } finally {
+  for (const gate of gates) releaseDiscovery(gate);
   await writeFile(
     join(output, "browser.json"),
-    JSON.stringify({ writes, violations, completed, cameras }, null, 2),
+    JSON.stringify({ writes, violations, completed, cameras, phases }, null, 2),
   );
   await browser.close();
 }
