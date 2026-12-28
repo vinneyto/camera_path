@@ -365,6 +365,8 @@ export function DesktopCommentThread({
             }
             inlineActions={
               <CommentAttachmentMenu
+                // Keep outside clicks on the panel instead of the Canvas behind it.
+                modal={false}
                 triggerRef={attachmentTrigger}
                 locked={attachmentsLocked}
                 fileDisabled={files.pickerDisabled}
